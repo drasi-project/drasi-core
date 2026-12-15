@@ -4,14 +4,14 @@
 # expect: continuousModels.relay.admission :: admission
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
-  relay: {kind: application, inputs: [orders], admission: {storage: main}}
+  relay: {kind: drasi.continuous-model/application, inputs: [orders], admission: {storage: main}}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [relay]
     completion: handled
     delivery: {maxStreams: 1, receiptsPerStream: 8}

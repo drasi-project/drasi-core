@@ -19,13 +19,13 @@ use serde_json::{json, Value};
 /// Which of the four factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `drasi.mysql/changes`: untracked row changes.
+    /// `drasi.source/mysql-changes`: untracked row changes.
     Changes,
-    /// `drasi.mysql/untracked-transactions`: untracked whole transactions.
+    /// `drasi.source/mysql-untracked-transactions`: untracked whole transactions.
     UntrackedTransactions,
-    /// `drasi.mysql/transactions`: whole transactions, query-owned progress.
+    /// `drasi.source/mysql-transactions`: whole transactions, query-owned progress.
     Transactions,
-    /// `drasi.mysql/positional-changes`: untracked rows keyed by `@N` offsets.
+    /// `drasi.source/mysql-positional-changes`: untracked rows keyed by `@N` offsets.
     PositionalChanges,
 }
 

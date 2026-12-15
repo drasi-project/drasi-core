@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! gRPC source plugin (`drasi.network/grpc-source`).
+//! gRPC source plugin (`drasi.source/grpc`).
 //!
 //! Serves the published `drasi.v1.SourceService` (`SubmitEvent`, bidirectional
 //! `StreamEvents`, `HealthCheck`) and the durable producer-session protocol
@@ -55,8 +55,8 @@ pub mod proto {
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.network/grpc-source`.
-pub const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
+/// Factory kind `drasi.source/grpc`.
+pub const NETWORK_GRPC_SOURCE: &str = "drasi.source/grpc";
 
 /// Creates [`NETWORK_GRPC_SOURCE`] sources.
 pub struct GrpcSourceFactory;

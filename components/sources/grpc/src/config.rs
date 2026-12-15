@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/grpc-source`.
+//! Configuration for `drasi.source/grpc`.
 
 use anyhow::Result;
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};

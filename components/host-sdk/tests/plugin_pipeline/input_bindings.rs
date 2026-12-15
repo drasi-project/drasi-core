@@ -112,7 +112,10 @@ async fn separately_loaded_continuous_model_receives_live_input_bindings_case() 
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "fixture/input-bindings")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == "fixture.continuous-model/input-bindings"
+        })
         .context("missing input-binding continuous model in recovery fixture")?
         .clone();
     assert!(factory.metadata().capabilities.input_binding_updates);
@@ -256,7 +259,8 @@ async fn separately_loaded_subscriber_receives_input_bindings_case() -> Result<(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "fixture/input-binding-subscriber"
+            factory.metadata().implementation.name.as_ref()
+                == "fixture.reaction/input-binding-subscriber"
         })
         .context("missing input-binding subscriber in recovery fixture")?;
     let directory = directory()?;
@@ -307,7 +311,8 @@ fn transaction_steps_reject_required_input_binding_updates() -> Result<()> {
         .transactional_factories()
         .into_iter()
         .find(|factory| {
-            factory.implementation().name.as_ref() == "fixture/input-binding-transactional"
+            factory.implementation().name.as_ref()
+                == "fixture.continuous-model/input-binding-transactional"
         })
         .context("missing input-binding transaction fixture")?;
     let definition = TransactionStepDefinition {

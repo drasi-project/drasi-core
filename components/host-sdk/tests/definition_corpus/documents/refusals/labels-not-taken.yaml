@@ -2,9 +2,9 @@
 # expect: continuousModels.totals.inputs[0].as :: label
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [{from: orders, as: placed}]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

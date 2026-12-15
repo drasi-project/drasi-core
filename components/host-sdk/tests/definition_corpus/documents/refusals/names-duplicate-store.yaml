@@ -2,8 +2,8 @@
 # expect: storage.vault :: also declared under secretStores
 version: 1
 storage:
-  vault: {kind: memory}
+  vault: {kind: drasi.state-store/memory}
 secretStores:
   vault:
-    kind: drasi.file/secret-store
+    kind: drasi.secret-store/file
     config: {path: ./secrets.json}

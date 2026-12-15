@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Results views (`drasi.test/results-view`), reactions that declare their
+//! Results views (`drasi.reaction/test-results-view`), reactions that declare their
 //! input a snapshot input: added beside a running producer, a view starts
 //! from the producer's current contents and then follows its changes, with
 //! no gap and no duplicate; it starts from them again after it or its

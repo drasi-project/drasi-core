@@ -4,8 +4,8 @@
 //! PostgreSQL logical-replication source.
 //!
 //! Two factories stream a pgoutput publication: whole commits
-//! (`drasi.postgres/transactions`) and one envelope per row change
-//! (`drasi.postgres/changes`). Each owns or borrows one replication slot,
+//! (`drasi.source/postgres-transactions`) and one envelope per row change
+//! (`drasi.source/postgres-changes`). Each owns or borrows one replication slot,
 //! pauses at transaction boundaries, reconnects after transport failures,
 //! supports managed updates, and drops its managed slots on erasing removal.
 //! The factories are [`PostgresTransactionsFactory`] and
@@ -64,9 +64,9 @@ pub use drasi_postgres_common::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the whole-commit source.
-pub const POSTGRES_TRANSACTIONS: &str = "drasi.postgres/transactions";
+pub const POSTGRES_TRANSACTIONS: &str = "drasi.source/postgres-transactions";
 /// Factory kind of the row-change source.
-pub const POSTGRES_CHANGES: &str = "drasi.postgres/changes";
+pub const POSTGRES_CHANGES: &str = "drasi.source/postgres-changes";
 
 /// Creates [`POSTGRES_TRANSACTIONS`] sources.
 pub struct PostgresTransactionsFactory;

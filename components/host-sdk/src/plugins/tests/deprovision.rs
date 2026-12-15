@@ -68,7 +68,11 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/stateful-model", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "test.continuous-model/stateful-model",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::default(),

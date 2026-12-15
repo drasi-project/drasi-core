@@ -138,7 +138,7 @@ fn specification(
     identity: Option<PluginIdentity>,
 ) -> ComponentSpecification {
     let mut implementation =
-        ImplementationIdentity::try_new("fixture/service", "7").expect("implementation");
+        ImplementationIdentity::try_new("fixture.service/service", "7").expect("implementation");
     implementation.plugin = identity;
     ComponentSpecification {
         descriptor: descriptor(id, &[], &[]),
@@ -157,8 +157,11 @@ fn runtime_specification(
     semantic_kind: Option<ComponentSemanticKind>,
 ) -> ComponentSpecification {
     let mut spec = ComponentSpecification {
-        implementation: ImplementationIdentity::try_new("drasi.test/runtime-component", "1")
-            .expect("runtime adapter"),
+        implementation: ImplementationIdentity::try_new(
+            "drasi.service/test-runtime-component",
+            "1",
+        )
+        .expect("runtime adapter"),
         configuration_version: 1,
         configuration: BTreeMap::from([
             (
@@ -1169,7 +1172,10 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         let ComponentEntityConstruction::Factory { implementation, .. } = &node.construction else {
             panic!("factory");
         };
-        assert_eq!(implementation.name.as_ref(), "drasi.test/runtime-component");
+        assert_eq!(
+            implementation.name.as_ref(),
+            "drasi.service/test-runtime-component"
+        );
         assert!(
             implementation.plugin.is_none(),
             "provenance belongs to the wrapped instance"
@@ -1967,7 +1973,7 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         assert!(matches!(
             &service.construction,
             ComponentEntityConstruction::Factory { implementation, configuration_version: 3 }
-                if implementation.name.as_ref() == "fixture/service" && implementation.version.as_ref() == "7"
+                if implementation.name.as_ref() == "fixture.service/service" && implementation.version.as_ref() == "7"
         ));
         assert_eq!(topology.dependencies(&component_id).count(), 2);
         let mut inspection = inspector.snapshot().as_ref().clone();

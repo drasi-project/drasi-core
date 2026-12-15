@@ -24,17 +24,17 @@ parameters:
 defaults:
   pipeCapacity: ${env:DRASI_RUN_VALUES_PIPES:-32}
 storage:
-  main: {kind: test/indexes, config: {path: "${param:DIR}/indexes"}}
+  main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     config: {port: "${param:PORT}"}
   feed:
-    kind: test/admitting
+    kind: test.source/admitting
     admission: {storage: main, capacity: "${param:CAP}"}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs:
       - from: orders
         pipe: {capacity: "${param:CAP}"}
@@ -44,12 +44,12 @@ continuousModels:
     config:
       query: "MATCH (o) WHERE o.total > ${param:LIMIT} RETURN o"
   kept:
-    kind: test/stateful
+    kind: test.continuous-model/stateful
     inputs: [{from: late, pipe: {kind: qos, storage: main, capacity: "${param:CAP}"}}]
     snapshots: {maxReaders: "${param:CAP}"}
 reactions:
   audit:
-    kind: test/delivering
+    kind: test.reaction/delivering
     storage: main
     inputs: [late]
     delivery: {maxStreams: "${param:CAP}", receiptsPerStream: 4}
@@ -277,8 +277,8 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
 
 #[test]
 fn a_reference_that_does_not_resolve_is_refused_at_its_field() {
-    let text = "version: 1\nparameters:\n  CAP: {default: 4}\nsources:\n  orders: {kind: test/source}\n\
-                continuousModels:\n  late:\n    kind: test/model\n    inputs:\n      - from: orders\n        \
+    let text = "version: 1\nparameters:\n  CAP: {default: 4}\nsources:\n  orders: {kind: test.source/source}\n\
+                continuousModels:\n  late:\n    kind: test.continuous-model/model\n    inputs:\n      - from: orders\n        \
                 pipe: {capacity: \"${env:DRASI_RUN_VALUES_UNSET}\", maxBytes: \"${param:CAP}\"}\n        \
                 policy: {activation: \"${param:MISSING}\", requiredForBinding: \"x-${param:CAP}\"}\n";
     let error = compile_with(text, &BTreeMap::from([("EXTRA".into(), json!(1))])).unwrap_err();
@@ -316,16 +316,16 @@ version: 1
 storage:
   main: {kind: "${env:STORE_KIND}"}
 identityProviders:
-  login: {kind: test/identity, context: {tenant: "${param:TENANT}"}}
+  login: {kind: test.identity-provider/identity, context: {tenant: "${param:TENANT}"}}
 sources:
-  "${env:NAME}": {kind: test/source}
+  "${env:NAME}": {kind: test.source/source}
   orders: {kind: "${env:KIND}", version: "${env:VERSION}"}
-  feed: {kind: test/feed, description: "${env:TEXT}", streams: {out: "${env:STREAM}"}}
+  feed: {kind: test.source/feed, description: "${env:TEXT}", streams: {out: "${env:STREAM}"}}
 bootstrapProviders:
-  history: {kind: test/provider}
+  history: {kind: test.bootstrap-provider/provider}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     storage: "${env:STORE}"
     identity: "${env:IDENTITY}"
     controlInputs: ["${env:CONTROL}"]
@@ -379,7 +379,7 @@ continuousModels:
 fn a_parameter_cannot_fill_a_secret_setting() {
     assert_eq!(
         refusal(
-            "version: 1\nparameters:\n  P: {default: x}\nsources:\n  orders: {kind: test/source, config: {password: \"${param:P}\"}}\n",
+            "version: 1\nparameters:\n  P: {default: x}\nsources:\n  orders: {kind: test.source/source, config: {password: \"${param:P}\"}}\n",
             "sources.orders.config.password"
         ),
         "a parameter cannot fill a secret setting; write `${secret:NAME}` or `${env:NAME}`"
@@ -389,10 +389,10 @@ fn a_parameter_cannot_fill_a_secret_setting() {
 #[test]
 fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let text = "version: 1\nparameters:\n  ARCHIVE: {default: false}\n  DIR: {default: /data}\n\
-                storage:\n  history: {kind: memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
-                main: {kind: test/indexes, config: {path: \"${param:DIR}/indexes\"}}\n\
-                continuousModels:\n  past: {kind: test/stateful, storage: history}\n  \
-                kept: {kind: test/stateful, storage: main}\n";
+                storage:\n  history: {kind: drasi.state-store/memory, config: {enableArchive: \"${param:ARCHIVE}\"}}\n  \
+                main: {kind: test.state-store/indexes, config: {path: \"${param:DIR}/indexes\"}}\n\
+                continuousModels:\n  past: {kind: test.continuous-model/stateful, storage: history}\n  \
+                kept: {kind: test.continuous-model/stateful, storage: main}\n";
     let stored = compile_with(text, &BTreeMap::new()).unwrap();
     let entry = |desired: &DesiredInstance, name: &str| {
         desired.topology.resource_configurations[&ResourceId::try_new(name).unwrap()].clone()
@@ -444,8 +444,8 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
 fn a_temporary_files_limit_takes_a_reference_and_the_state_transfer_does_not() {
     let text = |transfer: &str| {
         format!(
-            "version: 1\nparameters:\n  BYTES: {{default: 1024}}\nsources:\n  orders: {{kind: test/source}}\n\
-             continuousModels:\n  late:\n    kind: test/model\n    inputs:\n      - from: orders\n        \
+            "version: 1\nparameters:\n  BYTES: {{default: 1024}}\nsources:\n  orders: {{kind: test.source/source}}\n\
+             continuousModels:\n  late:\n    kind: test.continuous-model/model\n    inputs:\n      - from: orders\n        \
              policy: {{stateTransfer: {transfer}}}\n"
         )
     };

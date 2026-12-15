@@ -17,14 +17,14 @@ instance:
   id: yaml-pipeline
 sources:
   numbers:
-    kind: drasi.standard/counter
+    kind: drasi.source/counter
     config:
       start: 1
       count: 10
       intervalMs: 500
 continuousModels:
   evens:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [numbers]
     bootstrap: none
     config:
@@ -33,7 +33,7 @@ continuousModels:
       outboxCapacity: 1000
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: evens
       pipe: {capacity: 64}

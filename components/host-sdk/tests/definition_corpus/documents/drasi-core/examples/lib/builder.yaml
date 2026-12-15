@@ -15,7 +15,7 @@ instance:
   allowExternalComponentIds: true
 sources:
   stock-prices:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     id: 5704c000-0000-4000-8000-000000000001
     config:
       host: 127.0.0.1
@@ -28,11 +28,11 @@ sources:
 bootstrapProviders:
   # The program builds stock-prices-bootstrap with {"path": "${definition:dir}/bootstrap_data.jsonl"}.
   stock-prices-bootstrap:
-    kind: application
+    kind: drasi.bootstrap-provider/application
     description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
 continuousModels:
   all-prices:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [stock-prices]
     bootstrap:
       provider: stock-prices-bootstrap
@@ -45,7 +45,7 @@ continuousModels:
                sp.volume AS volume
 reactions:
   console-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: all-prices
       pipe: {capacity: 64}

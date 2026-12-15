@@ -1,10 +1,10 @@
 # Seed for drasi-server/examples/configs/05-advanced-features/adaptive-batching.yaml (instance adaptive-batching-demo)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# Note: adaptive-http: the example's 'http-adaptive' reaction is the server drasi.network/http-reaction with adaptive batching; its adaptive* settings
+# Note: adaptive-http: the example's 'http-adaptive' reaction is the server drasi.reaction/http with adaptive batching; its adaptive* settings
 #   are the plugin's `adaptive` object (adaptiveMinBatchSize -> minBatchSize, adaptiveMaxBatchSize -> maxBatchSize, adaptiveBatchTimeoutMs ->
 #   maxWaitMs) and its batch route's url /events/batch is the plugin's batchEndpoint. adaptiveWindowSize, a count of observations, has no
 #   counterpart: the plugin's observation window, windowMs, is a time.
-# Note: adaptive-grpc: the example's 'grpc-adaptive' reaction is the server drasi.network/grpc-reaction with adaptive batching, as for adaptive-http;
+# Note: adaptive-grpc: the example's 'grpc-adaptive' reaction is the server drasi.reaction/grpc with adaptive batching, as for adaptive-http;
 #   initialConnectionTimeoutMs is the plugin's connectTimeoutMs. maxRetries and connectionRetryAttempts are left out: a reaction makes one
 #   delivery attempt and the graph retries.
 
@@ -13,21 +13,21 @@ instance:
   id: adaptive-batching-demo
 sources:
   high-volume-stream:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 100
 continuousModels:
   all-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-volume-stream]
     config:
       query: |
         MATCH (e:Event)
         RETURN e.id AS EventId, e.type AS Type, e.data AS Data
   event-stats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [high-volume-stream]
     config:
       query: |
@@ -35,7 +35,7 @@ continuousModels:
         RETURN count(e) AS TotalEvents
 reactions:
   adaptive-http:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [all-events]
     config:
       baseUrl: ${env:WEBHOOK_URL:-http://localhost:3000}
@@ -55,7 +55,7 @@ reactions:
         maxBatchSize: 500
         maxWaitMs: 2000
   adaptive-grpc:
-    kind: drasi.network/grpc-reaction
+    kind: drasi.reaction/grpc
     inputs: [all-events]
     config:
       endpoint: ${env:GRPC_ENDPOINT:-grpc://localhost:50052}
@@ -66,7 +66,7 @@ reactions:
         maxBatchSize: 200
         maxWaitMs: 1000
   batch-debug:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [event-stats]
     config:
       defaultTemplate:

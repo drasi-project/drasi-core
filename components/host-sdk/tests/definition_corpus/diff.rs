@@ -407,7 +407,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
         edited.sources.insert(
             "mutation-added".into(),
             ComponentEntry {
-                kind: "drasi.standard/mock".into(),
+                kind: "drasi.source/mock".into(),
                 ..ComponentEntry::default()
             },
         );
@@ -729,7 +729,8 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
                 section,
                 RoleSection::ContinuousModels | RoleSection::Reactions
             ) && !entry.inputs.is_empty()
-                && ["drasi.query/indexed", "drasi.standard/log"].contains(&entry.kind.as_str())
+                && ["drasi.continuous-model/query", "drasi.reaction/log"]
+                    .contains(&entry.kind.as_str())
         })
         .cloned()
         .collect();
@@ -938,7 +939,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
     edited.storage.insert(
         "mutation-store".into(),
         StoreEntry {
-            kind: "memory".into(),
+            kind: "drasi.state-store/memory".into(),
             ..StoreEntry::default()
         },
     );

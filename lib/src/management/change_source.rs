@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The `drasi.lib/configuration-changes` source (specification 7.6): it
+//! The `drasi.source/configuration-changes` source (specification 7.6): it
 //! publishes each committed configuration change as one change set
 //! ([`ConfigurationChange::to_change_set`]).
 //!
@@ -43,7 +43,7 @@ use crate::graph::{
 };
 
 /// The kind of the configuration-changes source.
-pub const CONFIGURATION_CHANGES: &str = "drasi.lib/configuration-changes";
+pub const CONFIGURATION_CHANGES: &str = "drasi.source/configuration-changes";
 
 const OUTPUT: &str = "out";
 
@@ -241,7 +241,7 @@ impl ReplayProvider for Output {
 /// configuration as one change set on its `out` port.
 ///
 /// It is built by [`ConfigurationChangesSourceFactory`] for the kind
-/// `drasi.lib/configuration-changes`.
+/// `drasi.source/configuration-changes`.
 pub struct ConfigurationChangesSource {
     descriptor: ComponentDescriptor,
     output: Arc<Output>,

@@ -17,11 +17,11 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use drasi_continuous_query::settings::QueryIndexed;
+use drasi_continuous_query::settings::ContinuousQuery;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::DrasiLib;
-use drasi_reaction_log::settings::{StandardLog, StandardLogFormat, StandardLogOutput};
-use drasi_source_counter::settings::StandardCounter;
+use drasi_reaction_log::settings::{LogReaction, LogReactionFormat, LogReactionOutput};
+use drasi_source_counter::settings::CounterSource;
 
 #[tokio::main]
 #[allow(clippy::print_stdout)]
@@ -39,7 +39,7 @@ async fn main() -> Result<()> {
         .with_plugins(&plugins)
         .with_source(
             "numbers",
-            StandardCounter {
+            CounterSource {
                 count: 10,
                 start: 1,
                 interval_ms: 100,
@@ -48,14 +48,14 @@ async fn main() -> Result<()> {
         )
         .with_continuous_model(
             "evens",
-            QueryIndexed::new("MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value")
+            ContinuousQuery::new("MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value")
                 .input("numbers"),
         )
         .with_reaction(
             "printer",
-            StandardLog {
-                format: StandardLogFormat::Compact,
-                output: StandardLogOutput::Stdout,
+            LogReaction {
+                format: LogReactionFormat::Compact,
+                output: LogReactionOutput::Stdout,
                 ..Default::default()
             }
             .input("evens"),

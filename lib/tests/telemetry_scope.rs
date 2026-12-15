@@ -178,7 +178,11 @@ async fn assembly_additions_and_replacement_use_the_owning_graph_policy() {
     let (observed, mut observations) = watch::channel(Vec::new());
     let factory = Arc::new(ProbeFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("telemetry-probe", "1.0.0").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "test.service/telemetry-probe",
+                "1.0.0",
+            )
+            .unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {

@@ -2,4 +2,4 @@
 # expect: storage.memory :: reserved
 version: 1
 storage:
-  memory: {kind: memory}
+  memory: {kind: drasi.state-store/memory}

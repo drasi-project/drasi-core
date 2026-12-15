@@ -33,25 +33,25 @@ const INPUTS: &str = r#"
 version: 1
 instance: {id: gpu-lab-graph}
 sources:
-  postgres: {kind: application}
-  decisions: {kind: application}
+  postgres: {kind: drasi.source/application}
+  decisions: {kind: drasi.source/application}
 continuousModels:
   tables:
-    kind: drasi.standard/stateful-middleware
+    kind: drasi.continuous-model/stateful-middleware
     inputs: [postgres]
     config: {middleware: [], pipeline: []}
   policy:
-    kind: drasi.standard/stateful-middleware
+    kind: drasi.continuous-model/stateful-middleware
     inputs: [decisions]
     config: {middleware: [], pipeline: []}
   held-tables:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables]
     config:
       query: |
         MATCH (f:fleet_state) RETURN f.fleet_id AS fleet_id, f.plan_version AS plan_version
   held-decisions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [policy]
     config:
       query: |
@@ -61,10 +61,10 @@ continuousModels:
 /// The simulator, declared as a definition declares it, and its readers.
 const SIMULATOR: &str = r#"
   simulator:
-    kind: gpu.lab/telemetry-simulator
+    kind: gpu-lab.continuous-model/telemetry-simulator
     inputs: [tables, policy]
   samples:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [simulator]
     config:
       query: |
@@ -74,7 +74,7 @@ const SIMULATOR: &str = r#"
                s.applied_plan_version AS applied_plan_version,
                s.managed_memory_mib AS managed_memory_mib
   executions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [simulator]
     config:
       query: |
@@ -82,7 +82,7 @@ const SIMULATOR: &str = r#"
         RETURN e.id AS id, e.state AS state, e.reason AS reason, e.gpu_id AS gpu_id,
                e.applied_plan_version AS applied_plan_version
   applied:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [simulator]
     config:
       query: |
@@ -92,7 +92,7 @@ const SIMULATOR: &str = r#"
                p.application.applied_plan_version AS applied_plan_version,
                p.application.error AS error
   timeline:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [tables, simulator]
     config:
       query: |

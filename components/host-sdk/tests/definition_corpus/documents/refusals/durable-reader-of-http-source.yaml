@@ -4,14 +4,14 @@
 # expect: continuousModels.locations.inputs[0].from :: [M1.a]
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
   tracker:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config: {host: 127.0.0.1, port: 9000}
 continuousModels:
   locations:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [tracker]
     config: {query: "MATCH (l:Location) RETURN l.id AS id"}

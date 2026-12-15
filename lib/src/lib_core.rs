@@ -100,7 +100,7 @@ pub struct ShutdownOutcome {
 /// #     factories: FactoryRegistry,
 /// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
 /// // `resources` resolves the query's store, for example both through the
 /// // Host SDK.
 /// let core = DrasiLib::builder()
@@ -116,10 +116,10 @@ pub struct ShutdownOutcome {
 ///         r#"
 /// version: 1
 /// sources:
-///   events: {kind: application}
+///   events: {kind: drasi.source/application}
 /// continuousModels:
 ///   my-query:
-///     kind: drasi.query/indexed
+///     kind: drasi.continuous-model/query
 ///     inputs: [events]
 ///     config: {query: "MATCH (n:Person) RETURN n.name, n.age"}
 /// "#,
@@ -1193,7 +1193,7 @@ impl DrasiLib {
     /// #     factories: FactoryRegistry,
     /// #     resources: Arc<dyn ManagementResourceResolver>,
     /// # ) -> Result<(), Box<dyn std::error::Error>> {
-    /// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+    /// // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
     /// // `resources` resolves the query's store, for example both through the
     /// // Host SDK.
     /// let core = DrasiLib::builder()
@@ -1209,10 +1209,10 @@ impl DrasiLib {
     ///         r#"
     /// version: 1
     /// sources:
-    ///   events: {kind: application}
+    ///   events: {kind: drasi.source/application}
     /// continuousModels:
     ///   my-query:
-    ///     kind: drasi.query/indexed
+    ///     kind: drasi.continuous-model/query
     ///     inputs: [events]
     ///     config: {query: "MATCH (n) RETURN n"}
     /// "#,

@@ -43,8 +43,11 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/stateful-model", "1")
-                .expect("fixture identity"),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/stateful-model",
+                "1",
+            )
+            .expect("fixture identity"),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {

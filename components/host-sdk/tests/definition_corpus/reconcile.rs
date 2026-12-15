@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 
 use drasi_contracts::configuration_change::Directive;
-use drasi_lib::definition::{GraphDefinition, RoleSection, APPLICATION_KIND};
+use drasi_lib::definition::{is_application_kind, GraphDefinition, RoleSection};
 use drasi_lib::management::{ApplyMode, ApplyOptions};
 use drasi_lib::test_support::reconciliation::{harness, record, Recording};
 use drasi_lib::DrasiLib;
@@ -177,7 +177,7 @@ fn left_out(document: &Document, definition: &GraphDefinition) -> Option<String>
     let unsupplied: Vec<&String> = [RoleSection::ContinuousModels, RoleSection::Services]
         .into_iter()
         .flat_map(|section| definition.section(section))
-        .filter(|(_, entry)| entry.kind == APPLICATION_KIND)
+        .filter(|(_, entry)| is_application_kind(&entry.kind))
         .map(|(name, _)| name)
         .collect();
     (!unsupplied.is_empty())

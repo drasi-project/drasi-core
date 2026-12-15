@@ -100,7 +100,8 @@ fn a_slot_provides_what_every_resource_bound_to_it_provides() {
         descriptor: descriptor(),
         role: ComponentRole::ContinuousModel,
         completion: None,
-        implementation: ImplementationIdentity::try_new("test/kind", "1").expect("identity"),
+        implementation: ImplementationIdentity::try_new("test.continuous-model/kind", "1")
+            .expect("identity"),
         configuration_version: 1,
         configuration: BTreeMap::new(),
         dependencies: BTreeMap::from([
@@ -126,7 +127,8 @@ fn a_refusal_at_build_names_the_setting_and_its_references() {
         descriptor: descriptor(),
         role: ComponentRole::Source,
         completion: None,
-        implementation: ImplementationIdentity::try_new("test/kind", "1").expect("identity"),
+        implementation: ImplementationIdentity::try_new("test.continuous-model/kind", "1")
+            .expect("identity"),
         configuration_version: 1,
         configuration: BTreeMap::from([(
             Arc::from("groups"),
@@ -485,7 +487,7 @@ impl ComponentFactory for Claiming {
 fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
     let factory = |claims: InstanceClaims, lists: KindCapabilities| Claiming {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/claiming", "1")
+            implementation: ImplementationIdentity::try_new("test.continuous-model/claiming", "1")
                 .expect("identity"),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
@@ -502,7 +504,8 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
         descriptor: descriptor(),
         role: ComponentRole::ContinuousModel,
         completion: None,
-        implementation: ImplementationIdentity::try_new("test/claiming", "1").expect("identity"),
+        implementation: ImplementationIdentity::try_new("test.continuous-model/claiming", "1")
+            .expect("identity"),
         configuration_version: 1,
         configuration: BTreeMap::new(),
         dependencies: BTreeMap::new(),
@@ -529,7 +532,10 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
     let defect = check(&factory(slot.clone(), KindCapabilities::new()))
         .expect_err("a claim outside the lists");
     let message = format!("{defect:#}");
-    assert!(message.contains("test/claiming"), "{message}");
+    assert!(
+        message.contains("test.continuous-model/claiming"),
+        "{message}"
+    );
     assert!(
         message.contains("`persistence` at slot 'indexes'"),
         "{message}"
@@ -589,7 +595,8 @@ impl ComponentFactory for TokenRule {
 fn a_build_judges_the_secret_not_its_placeholder() {
     let rule = TokenRule {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/token", "1").expect("identity"),
+            implementation: ImplementationIdentity::try_new("test.reaction/token", "1")
+                .expect("identity"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema {

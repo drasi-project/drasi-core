@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The standard SQLite source plugin's replay journal through the Host SDK:
-//! the `drasi.sqlite/replay-transactions` factory bound to an actual query's
+//! the `drasi.source/sqlite-replay-transactions` factory bound to an actual query's
 //! `source_progress`, written through its authenticated REST API, and read
 //! directly with `next()` into a real continuous query plugin instance.
 

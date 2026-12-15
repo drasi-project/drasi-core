@@ -87,7 +87,7 @@ impl ReaderState {
     }
 }
 
-/// The SQL Server CDC source (`drasi.mssql/changes`).
+/// The SQL Server CDC source (`drasi.source/mssql-changes`).
 pub struct MsSqlSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,

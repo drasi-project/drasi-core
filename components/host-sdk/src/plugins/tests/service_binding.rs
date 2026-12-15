@@ -33,8 +33,11 @@ struct Factory(Arc<Received>);
 impl sdk::Factory for Factory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/combined-services", "1")
-                .unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/combined-services",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::default(),
@@ -108,7 +111,7 @@ impl sdk::PluginContinuousModel for ContinuousModel {
 
 fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<PluginLibrary>> {
     Ok(PluginLibrary::from_definition(sdk::PluginDefinition::new(
-        "fixture/combined-services",
+        "fixture.continuous-model/combined-services",
         "1",
         vec![Arc::new(Factory(received))],
         vec![GraphChangeCodec::schema()],

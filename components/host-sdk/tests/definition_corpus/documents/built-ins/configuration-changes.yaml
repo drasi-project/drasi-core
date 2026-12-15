@@ -1,16 +1,16 @@
-# `drasi.lib/configuration-changes` (4.5, 7.6): a source that publishes each
+# `drasi.source/configuration-changes` (4.5, 7.6): a source that publishes each
 # accepted change to the instance's configuration, read by a query that lists
 # the reactions in use, whose results an application reaction is told of.
 
 version: 1
 sources:
   configuration:
-    kind: drasi.lib/configuration-changes
+    kind: drasi.source/configuration-changes
 continuousModels:
   reactions-in-use:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [configuration]
     config:
       query: MATCH (c:Component) WHERE c.role = 'reaction' RETURN c.name AS name, c.kind AS kind
 reactions:
-  audit: {kind: application, completion: handled, inputs: [reactions-in-use]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [reactions-in-use]}

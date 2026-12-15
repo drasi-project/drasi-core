@@ -42,7 +42,7 @@ impl Factory {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("fixture/batch-service", "1")
+                implementation: ImplementationIdentity::try_new("fixture.service/batch", "1")
                     .expect("configuration batch identity fixture"),
                 role: ComponentRole::Service,
                 configuration_version: 1,

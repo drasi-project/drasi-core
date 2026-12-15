@@ -29,21 +29,21 @@ use crate::support::definition::{self, id, Application};
 const FIRST: &str = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   late:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     description: How many orders there are.
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
 reactions:
-  alerts: {kind: application, completion: accepted, inputs: [late]}
+  alerts: {kind: drasi.reaction/application, completion: accepted, inputs: [late]}
 "#;
 
 async fn instance(yaml: &str, application: &Application) -> anyhow::Result<DrasiLib> {
@@ -106,7 +106,7 @@ impl Keeper {
         };
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/keeper", version)
+                implementation: ImplementationIdentity::try_new("test.service/keeper", version)
                     .expect("keeper"),
                 role: ComponentRole::Service,
                 configuration_version: 1,
@@ -232,19 +232,19 @@ parameters:
   LIMIT: {default: 5}
   UNUSED: {default: 1}
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 services:
   ledger:
-    kind: test/keeper
+    kind: test.service/keeper
     version: "1"
     storage: main
     config: {token: "${env:KEEPER_TOKEN}", limit: "${param:LIMIT}"}
   journal:
-    kind: test/keeper
+    kind: test.service/keeper
     version: "1"
     storage: main
   scratch:
-    kind: test/keeper
+    kind: test.service/keeper
     version: "1"
 "#;
 
@@ -406,21 +406,21 @@ async fn a_second_definition_adds_updates_removes_and_renames() -> anyhow::Resul
         r#"
 version: 1
 sources:
-  orders: {{kind: application}}
+  orders: {{kind: drasi.source/application}}
 continuousModels:
   overdue:
     id: {late}
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {{query: "MATCH (o:Order) WHERE o.late = true RETURN o.id AS id"}}
   count:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {{query: "MATCH (o:Order) RETURN count(o) AS n"}}
 reactions:
-  alerts: {{kind: application, completion: accepted, inputs: [overdue]}}
+  alerts: {{kind: drasi.reaction/application, completion: accepted, inputs: [overdue]}}
 "#
     );
     let preview = core
@@ -559,12 +559,12 @@ async fn a_merge_adds_and_updates_and_removes_nothing() -> anyhow::Result<()> {
 version: 1
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
   count:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS n"}
@@ -802,8 +802,8 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
     // A kind change with `id`.
     assert_eq!(
         refused(FIRST.replace(
-            "  late:\n    kind: drasi.query/indexed",
-            &format!("  late:\n    id: {late}\n    kind: drasi.lib/topology")
+            "  late:\n    kind: drasi.continuous-model/query",
+            &format!("  late:\n    id: {late}\n    kind: drasi.source/topology")
         ))
         .await
         .first()
@@ -880,7 +880,7 @@ async fn a_missing_application_constructor_is_refused_until_supplied() -> anyhow
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
     let added =
-        format!("{FIRST}  audit: {{kind: application, completion: accepted, inputs: [totals]}}\n");
+        format!("{FIRST}  audit: {{kind: drasi.reaction/application, completion: accepted, inputs: [totals]}}\n");
     let error = core
         .apply_definition(&definition(&added), ApplyOptions::default())
         .await
@@ -947,8 +947,8 @@ async fn a_version_only_change_is_refused() -> anyhow::Result<()> {
     let error = core
         .apply_definition(
             &definition(&KEEPERS.replace(
-                "  scratch:\n    kind: test/keeper\n    version: \"1\"",
-                "  scratch:\n    kind: test/keeper\n    version: \"2\"",
+                "  scratch:\n    kind: test.service/keeper\n    version: \"1\"",
+                "  scratch:\n    kind: test.service/keeper\n    version: \"2\"",
             )),
             ApplyOptions::default(),
         )
@@ -1081,7 +1081,7 @@ async fn a_merge_into_an_instance_that_cannot_be_exported() -> anyhow::Result<()
 version: 1
 continuousModels:
   downstream:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [adapted]
     config: {query: "MATCH (o) RETURN count(o) AS n"}
@@ -1137,7 +1137,7 @@ async fn a_partial_edit_reads_an_existing_query() -> anyhow::Result<()> {
     )?;
     let revision = core.desired_configuration()?.revision;
     let entry: drasi_lib::definition::ComponentEntry = serde_json::from_value(serde_json::json!({
-        "kind": "application",
+        "kind": "drasi.reaction/application",
         "completion": "accepted",
         "inputs": ["totals"],
     }))?;

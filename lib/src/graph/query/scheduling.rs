@@ -330,7 +330,7 @@ pub struct QueryScheduledSourceFactory {
     descriptor: FactoryDescriptor,
 }
 /// The kind of a query's own scheduled source.
-pub(crate) const LIB_QUERY_SCHEDULED_SOURCE: &str = "drasi.lib/query-scheduled-source";
+pub(crate) const LIB_QUERY_SCHEDULED_SOURCE: &str = "drasi.source/query-scheduled";
 
 impl Default for QueryScheduledSourceFactory {
     // INVARIANT: a constant implementation identity is valid.

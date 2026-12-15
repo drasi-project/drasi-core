@@ -773,7 +773,7 @@ async fn schema_missing_factory_remains_explicit() {
             descriptor: descriptor(id.clone(), true),
             role: ComponentRole::Source,
             completion: None,
-            implementation: ImplementationIdentity::try_new("test/unregistered-schema-source", "1")
+            implementation: ImplementationIdentity::try_new("test.source/unregistered-schema", "1")
                 .unwrap(),
             configuration_version: 1,
             configuration: Default::default(),
@@ -945,7 +945,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
         probe.hold_initialization.store(true, Ordering::Release);
         let factory = Arc::new(DeferredSchemaFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/deferred-schema-source", "1")
+                implementation: ImplementationIdentity::try_new("test.source/deferred-schema", "1")
                     .unwrap(),
                 role: ComponentRole::Source,
                 configuration_version: 1,

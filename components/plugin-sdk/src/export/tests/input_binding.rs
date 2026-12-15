@@ -29,7 +29,11 @@ impl Factory for TestFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/input-bindings", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/input-bindings",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
@@ -320,6 +324,7 @@ fn input_binding_updates_require_matching_capability_and_supported_role() -> any
     };
     metadata.implementation.plugin = Some(plugin.clone());
     metadata.role = ComponentRole::Source;
+    metadata.implementation.name = "fixture.source/input-bindings".into();
     metadata
         .ports
         .retain(|port| port.direction() == PortDirection::Output);

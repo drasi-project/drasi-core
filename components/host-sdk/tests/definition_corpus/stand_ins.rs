@@ -41,23 +41,27 @@ const KINDS: &[(&str, ComponentRole, Option<Reads>)] = &[
     // The GPU cluster lab's one plugin of its own, which reads the
     // database's rows and the policy's decisions as they are.
     (
-        "gpu.lab/telemetry-simulator",
+        "gpu-lab.continuous-model/telemetry-simulator",
         ComponentRole::ContinuousModel,
         Some(Reads::GraphChanges),
     ),
-    ("move-a-wall/scene", ComponentRole::Source, None),
+    ("move-a-wall.source/scene", ComponentRole::Source, None),
     (
-        "stockroom/alerts",
+        "stockroom.reaction/alerts",
         ComponentRole::Reaction,
         Some(Reads::QueryResults),
     ),
-    ("stockroom/file", ComponentRole::Source, None),
-    ("stockroom/lifecycle-probe", ComponentRole::Service, None),
+    ("stockroom.source/file", ComponentRole::Source, None),
+    (
+        "stockroom.service/lifecycle-probe",
+        ComponentRole::Service,
+        None,
+    ),
 ];
 
 /// A kind registered at two versions, which a definition must name with
 /// its version.
-const VERSIONED: &str = "corpus.test/versioned";
+const VERSIONED: &str = "corpus-test.source/versioned";
 
 /// The stand-in factories, each at version 1, and the versioned kind at
 /// versions 1 and 2.

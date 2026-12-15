@@ -159,9 +159,9 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
     // Materialized state is the stateful middleware, the same continuous model
     // runtime as the queries around it; stateless middleware projects reads.
     let kind = if materialized {
-        "drasi.standard/stateful-middleware"
+        "drasi.continuous-model/stateful-middleware"
     } else {
-        "drasi.standard/middleware"
+        "drasi.continuous-model/middleware"
     };
     let mapper_factory = mapper_library
         .factories()

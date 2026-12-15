@@ -5,7 +5,7 @@ it('the packaged client reads a query as the Server serves it: its definition en
   const path = '/api/v1/instances/gpu-demo/continuous-models/ui-gpus';
   const entry = {
     name: 'ui-gpus',
-    kind: 'drasi.query/indexed',
+    kind: 'drasi.continuous-model/query',
     inputs: ['tables', 'simulator'],
     config: { query: 'MATCH (g:gpu_inventory) RETURN g.gpu_id AS gpu_id', outboxCapacity: 128 },
   };

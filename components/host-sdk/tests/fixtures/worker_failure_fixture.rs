@@ -26,7 +26,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-pub const IMPLEMENTATION: &str = "fixture/worker-failure-reaction";
+pub const IMPLEMENTATION: &str = "fixture.reaction/worker-failure";
 
 pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(

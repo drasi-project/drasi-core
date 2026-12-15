@@ -291,7 +291,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     let mut password = field(T::String, None);
     password.secret = true;
     let mut source = Fixture::new(
-        "test/source",
+        "test.source/source",
         "1",
         Source,
         vec![data("out", Output), state("snapshot", Output)],
@@ -307,7 +307,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     let mut token = field(T::String, None);
     token.secret = true;
     let model = Fixture::new(
-        "test/model",
+        "test.continuous-model/model",
         "1",
         ContinuousModel,
         vec![data("in", Input), state("bootstrap", Input), data("out", Output)],
@@ -366,47 +366,52 @@ pub(crate) fn factories() -> FactoryRegistry {
             Some(json!({"type": "string", "x-drasi-ref": "namespace"})),
         ),
     );
-    let reaction = Fixture::new("test/reaction", "1", Reaction, vec![data("in", Input)])
-        .field("outputs", derived("inputLabels"))
-        .field("streams", derived("inputStreams"))
-        .field(
-            "routes",
-            field(
-                T::Object,
-                Some(json!({"type": "object", "x-drasi-keys": "inputLabels"})),
-            ),
-        );
+    let reaction = Fixture::new(
+        "test.reaction/reaction",
+        "1",
+        Reaction,
+        vec![data("in", Input)],
+    )
+    .field("outputs", derived("inputLabels"))
+    .field("streams", derived("inputStreams"))
+    .field(
+        "routes",
+        field(
+            T::Object,
+            Some(json!({"type": "object", "x-drasi-keys": "inputLabels"})),
+        ),
+    );
     let plain = Fixture::new(
-        "test/plain-reaction",
+        "test.reaction/plain",
         "1",
         Reaction,
         vec![data("in", Input)],
     );
     let provider = Fixture::new(
-        "test/provider",
+        "test.bootstrap-provider/provider",
         "1",
         BootstrapProvider,
         vec![state("snapshot", Output)],
     );
     let mut paired = Fixture::new(
-        "test/paired-provider",
+        "test.bootstrap-provider/paired-provider",
         "1",
         BootstrapProvider,
         vec![state("snapshot", Output)],
     );
     paired.paired = true;
     let coordinated = Fixture::new(
-        "test/coordinated-source",
+        "test.source/coordinated",
         "1",
         Source,
         vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
     )
     .primaries(None, Some("out"))
     .field("stream", derived("stream"));
-    let feed = Fixture::new("test/feed", "1", Source, vec![data("out", Output)])
+    let feed = Fixture::new("test.source/feed", "1", Source, vec![data("out", Output)])
         .field("stream", derived("stream"));
     let mut slotted = Fixture::new(
-        "test/slotted",
+        "test.continuous-model/slotted",
         "1",
         ContinuousModel,
         vec![data("in", Input)],
@@ -423,7 +428,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     use ResourceRole as R;
     // Host SDK plugin slots (5.3).
     let stateful = Fixture::new(
-        "test/stateful",
+        "test.continuous-model/stateful",
         "1",
         ContinuousModel,
         vec![data("in", Input), data("out", Output)],
@@ -435,12 +440,17 @@ pub(crate) fn factories() -> FactoryRegistry {
     .slot("input_progress", R::Checkpoint, 0)
     .slot("identity", R::Identity, 0)
     .slot("output_snapshots", R::OutputCatalogue, 0);
-    let admitting = Fixture::new("test/admitting", "1", Source, vec![data("out", Output)])
-        .field("stream", derived("stream"))
-        .slot("admission", R::StateStore, 0)
-        .slot("state", R::IndexBackend, 0);
+    let admitting = Fixture::new(
+        "test.source/admitting",
+        "1",
+        Source,
+        vec![data("out", Output)],
+    )
+    .field("stream", derived("stream"))
+    .slot("admission", R::StateStore, 0)
+    .slot("state", R::IndexBackend, 0);
     let wide = Fixture::new(
-        "test/wide-source",
+        "test.source/wide",
         "1",
         Source,
         vec![data("out", Output), data("audit", Output)],
@@ -451,7 +461,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     // process has no saved starting point until each subscriber recovers its
     // progress.
     let progressing = Fixture::new(
-        "test/progress-source",
+        "test.source/progress",
         "1",
         Source,
         vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
@@ -466,24 +476,31 @@ pub(crate) fn factories() -> FactoryRegistry {
             relations.with_starts_after_subscribers()
         })
     });
-    let delivering = Fixture::new("test/delivering", "1", Reaction, vec![data("in", Input)])
-        .slot("delivery", R::IndexBackend, 1)
-        .slot("state", R::IndexBackend, 0);
+    let delivering = Fixture::new(
+        "test.reaction/delivering",
+        "1",
+        Reaction,
+        vec![data("in", Input)],
+    )
+    .slot("delivery", R::IndexBackend, 1)
+    .slot("state", R::IndexBackend, 0);
     let scheduled = Fixture::new(
-        "test/scheduled",
+        "test.continuous-model/scheduled",
         "1",
         ContinuousModel,
         vec![data("in", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
     .slot("scheduling", R::FutureQueue, 0);
-    let odd = Fixture::new("test/odd", "1", ContinuousModel, vec![data("in", Input)]).slot(
-        "gizmo",
-        R::Component,
-        0,
-    );
+    let odd = Fixture::new(
+        "test.continuous-model/odd",
+        "1",
+        ContinuousModel,
+        vec![data("in", Input)],
+    )
+    .slot("gizmo", R::Component, 0);
     let mut passthrough = Fixture::new(
-        "test/passthrough",
+        "test.continuous-model/passthrough",
         "1",
         ContinuousModel,
         vec![data("in", Input), data("out", Output)],
@@ -531,34 +548,53 @@ pub(crate) fn factories() -> FactoryRegistry {
         passthrough,
         bridge_source,
         bridge_reaction,
-        Fixture::new("test/versioned", "1", Source, vec![data("out", Output)]),
-        Fixture::new("test/versioned", "2", Source, vec![data("out", Output)]),
+        Fixture::new(
+            "test.source/versioned",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        ),
+        Fixture::new(
+            "test.source/versioned",
+            "2",
+            Source,
+            vec![data("out", Output)],
+        ),
         // Declares a persistent, durable output within its lists.
-        Fixture::new("test/claiming", "1", Source, vec![data("out", Output)])
-            .field("stream", derived("stream"))
-            .field("refuse", field(T::Boolean, None))
-            .refusing_at("refuse")
-            .claiming(
-                InstanceClaims::new()
-                    .providing(Claim::component(Capability::Persistence))
-                    .providing(Claim::output(
-                        Capability::OutputIdentity(IdentityGrade::Durable),
-                        PortId::try_new("out").unwrap(),
-                    )),
-                KindCapabilities::origin_outputs(),
-            ),
+        Fixture::new(
+            "test.source/claiming",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .field("refuse", field(T::Boolean, None))
+        .refusing_at("refuse")
+        .claiming(
+            InstanceClaims::new()
+                .providing(Claim::component(Capability::Persistence))
+                .providing(Claim::output(
+                    Capability::OutputIdentity(IdentityGrade::Durable),
+                    PortId::try_new("out").unwrap(),
+                )),
+            KindCapabilities::origin_outputs(),
+        ),
         // A source that resumes from its subscribers' committed positions.
-        Fixture::new("test/restartable", "1", Source, vec![data("out", Output)])
-            .field("stream", derived("stream"))
-            .claiming(
-                InstanceClaims::new().providing(Claim::any_output(Capability::RestartableOutput)),
-                KindCapabilities::new()
-                    .with_provides(Claim::any_output(Capability::RestartableOutput)),
-            ),
+        Fixture::new(
+            "test.source/restartable",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .claiming(
+            InstanceClaims::new().providing(Claim::any_output(Capability::RestartableOutput)),
+            KindCapabilities::new().with_provides(Claim::any_output(Capability::RestartableOutput)),
+        ),
         // A continuous model with persistent state on a store that provides
         // `persistence`, which resumes from the input position it committed.
         Fixture::new(
-            "test/durable-subscriber",
+            "test.continuous-model/durable-subscriber",
             "1",
             ContinuousModel,
             vec![data("in", Input), data("out", Output)],
@@ -571,7 +607,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         // A reaction keyed on its producers' identity: exactly once, or at
         // least once.
         Fixture::new(
-            "test/keyed-reaction",
+            "test.reaction/keyed",
             "1",
             Reaction,
             vec![data("in", Input)],
@@ -595,7 +631,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         ),
         // A source whose credentials come from an identity provider.
         Fixture::new(
-            "test/needs-identity",
+            "test.source/needs-identity",
             "1",
             Source,
             vec![data("out", Output)],
@@ -608,7 +644,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         ),
         // A source that starts only after its subscribers have started.
         Fixture::new(
-            "test/after-subscribers",
+            "test.source/after-subscribers",
             "1",
             Source,
             vec![data("out", Output), state("snapshot", Output)],
@@ -620,15 +656,18 @@ pub(crate) fn factories() -> FactoryRegistry {
                 ComponentDescription::undeclared().with_starts_after_subscribers(),
             )
         }),
-        relay("test/relay", vec![data("in", Input), data("out", Output)]),
         relay(
-            "test/lane-relay",
+            "test.continuous-model/relay",
+            vec![data("in", Input), data("out", Output)],
+        ),
+        relay(
+            "test.continuous-model/lane-relay",
             vec![data("in", Input), data("out", Output), state("snapshot", Output)],
         ),
         // A continuous model whose output, which has no state lane, gives
         // starting state when its `starting` setting is true.
         Fixture::new(
-            "test/starting",
+            "test.continuous-model/starting",
             "1",
             ContinuousModel,
             vec![data("in", Input), data("out", Output)],
@@ -653,7 +692,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         // and its `runtime` setting as runtime; its `live` setting is in
         // neither (7.3).
         Fixture::new(
-            "test/fingerprinted",
+            "test.continuous-model/fingerprinted",
             "1",
             ContinuousModel,
             vec![data("in", Input), data("out", Output)],
@@ -672,21 +711,30 @@ pub(crate) fn factories() -> FactoryRegistry {
             ))
         }),
         // A kind that runs only where the configuration persists.
-        Fixture::new("test/config-bound", "1", Source, vec![data("out", Output)])
-            .field("stream", derived("stream"))
-            .claiming(
-                InstanceClaims::new()
-                    .requiring(Claim::component(Capability::ConfigurationPersistence)),
-                KindCapabilities::new()
-                    .with_requires(Claim::component(Capability::ConfigurationPersistence)),
-            ),
+        Fixture::new(
+            "test.source/config-bound",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .claiming(
+            InstanceClaims::new().requiring(Claim::component(Capability::ConfigurationPersistence)),
+            KindCapabilities::new()
+                .with_requires(Claim::component(Capability::ConfigurationPersistence)),
+        ),
         // Declares a claim its (empty) lists do not allow: a defect.
-        Fixture::new("test/defective", "1", Source, vec![data("out", Output)])
-            .field("stream", derived("stream"))
-            .claiming(
-                InstanceClaims::new().providing(Claim::component(Capability::Secrets)),
-                KindCapabilities::new(),
-            ),
+        Fixture::new(
+            "test.source/defective",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .claiming(
+            InstanceClaims::new().providing(Claim::component(Capability::Secrets)),
+            KindCapabilities::new(),
+        ),
     ] {
         registry.register(Arc::new(fixture)).unwrap();
     }
@@ -714,7 +762,7 @@ fn relay(kind: &str, ports: Vec<PortDescriptor>) -> Fixture {
         )
 }
 
-/// The lists of `test/durable-subscriber`.
+/// The lists of `test.continuous-model/durable-subscriber`.
 fn durable_subscriber_lists() -> KindCapabilities {
     KindCapabilities::new()
         .with_may_provide(Claim::component(Capability::Persistence))
@@ -727,7 +775,7 @@ fn durable_subscriber_lists() -> KindCapabilities {
         .with_may_require(Claim::any_input(Capability::RestartableOutput))
 }
 
-/// `test/durable-subscriber`'s declaration: persistent on a `processing`
+/// `test.continuous-model/durable-subscriber`'s declaration: persistent on a `processing`
 /// resource that provides `persistence`, with `atomicCommit` unless its
 /// publication is not atomic; a volatile identity otherwise.
 fn durable_subscriber(request: &DeclareContext<'_>) -> InstanceDeclaration {
@@ -789,7 +837,7 @@ pub(crate) fn providers() -> ProviderRegistry {
     ProviderRegistry::with(vec![
         descriptor(
             SecretStores,
-            "test/secret-store",
+            "test.secret-store/secrets",
             schema(vec![
                 ("path", required(ConfigurationType::String, false)),
                 ("key", required(ConfigurationType::String, true)),
@@ -798,14 +846,19 @@ pub(crate) fn providers() -> ProviderRegistry {
         ),
         descriptor(
             Storage,
-            "test/indexes",
+            "test.state-store/indexes",
             schema(vec![("path", required(ConfigurationType::String, false))]),
             false,
         ),
-        descriptor(Storage, "test/volatile-indexes", schema(vec![]), true),
         descriptor(
             Storage,
-            "test/temporary-indexes",
+            "test.state-store/volatile-indexes",
+            schema(vec![]),
+            true,
+        ),
+        descriptor(
+            Storage,
+            "test.state-store/temporary-indexes",
             schema(vec![(
                 "path",
                 ConfigurationField {
@@ -820,7 +873,12 @@ pub(crate) fn providers() -> ProviderRegistry {
             )]),
             false,
         ),
-        descriptor(IdentityProviders, "test/identity", schema(vec![]), false),
+        descriptor(
+            IdentityProviders,
+            "test.identity-provider/identity",
+            schema(vec![]),
+            false,
+        ),
     ])
     .unwrap()
 }

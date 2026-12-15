@@ -5,7 +5,7 @@
 //! apply, preview and seeding for each component a change adds or updates,
 //! with the values resolved then, and again when a component is built at a
 //! start, with the values resolved for that build. The sequence source
-//! (`drasi.test/sequence`) refuses more `groups` than `keys`.
+//! (`drasi.source/test-sequence`) refuses more `groups` than `keys`.
 
 use std::time::Duration;
 
@@ -23,10 +23,10 @@ fn rows(groups: &str) -> String {
 version: 1
 sources:
   rows:
-    kind: drasi.test/sequence
+    kind: drasi.source/test-sequence
     config: {{seed: 1, keys: 2, groups: {groups}, label: Row}}
   other:
-    kind: drasi.test/sequence
+    kind: drasi.source/test-sequence
     config: {{seed: 2, keys: 2, groups: 2, label: Row}}
 "#
     )

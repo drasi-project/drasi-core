@@ -18,7 +18,8 @@ fn specification(id: &ComponentId, query: &str) -> ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(id.clone(), Vec::new()).unwrap(),
         role: ComponentRole::ContinuousModel,
         completion: None,
-        implementation: ImplementationIdentity::try_new("test.lib/journal", "1").unwrap(),
+        implementation: ImplementationIdentity::try_new("test-lib.continuous-model/journal", "1")
+            .unwrap(),
         configuration_version: 1,
         configuration: BTreeMap::from([(
             "query".into(),

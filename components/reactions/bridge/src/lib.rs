@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bridge reaction plugin (`drasi.bridge/reaction`, factory
+//! Bridge reaction plugin (`drasi.reaction/bridge`, factory
 //! [`BridgeReactionFactory`]): the sending endpoint of an inter-instance
 //! bridge link. Each input is one admission at the receiver. A durable sender
 //! keeps its sender mapping in a synced file it owns under

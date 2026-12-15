@@ -14,10 +14,10 @@ instance:
 sources:
   # The program builds inventory with {"capacity": 8}.
   inventory:
-    kind: application
+    kind: drasi.source/application
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -28,7 +28,7 @@ continuousModels:
 reactions:
   # The program builds alerts with {"capacity": 8}.
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     inputs:
     - from: low-stock
       pipe: {capacity: 8}

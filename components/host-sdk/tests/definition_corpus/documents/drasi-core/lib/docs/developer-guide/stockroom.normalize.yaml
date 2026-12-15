@@ -3,7 +3,7 @@
 #   reporting and Ctrl-C as in stockroom.default.yaml.
 # Note: `normalize` is the library's MiddlewareModel (in-memory; its middleware registry holds
 #   drasi-middleware's source middleware factories) built from a declarative definition, written as
-#   drasi.standard/middleware: its middleware list and pipeline are that plugin's own settings, and each
+#   drasi.continuous-model/middleware: its middleware list and pipeline are that plugin's own settings, and each
 #   middleware's config takes that middleware's own keys, in their current camelCase spelling (parseJson,
 #   maxJsonBytes, targetName). The starter's `normalize` feature adds drasi-middleware (parse_json, promote).
 # Note: `inventory` and `alerts` are the program's own source and sink objects (kind application);
@@ -22,11 +22,11 @@ defaults:
 sources:
   # The program builds inventory with {"path": "encoded-inventory.json"}.
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
 continuousModels:
   normalize:
-    kind: drasi.standard/middleware
+    kind: drasi.continuous-model/middleware
     inputs: [inventory]
     config:
       middleware:
@@ -48,7 +48,7 @@ continuousModels:
           onError: fail
       pipeline: [read-payload, quantity-at-root]
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [normalize]
     bootstrap: none
     config:
@@ -60,7 +60,7 @@ continuousModels:
 reactions:
   # The program builds alerts with {"label": "low-stock"}.
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled

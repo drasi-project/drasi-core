@@ -139,7 +139,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'postgres', kind: 'source', label: 'SOURCE + INITIAL LOAD', title: 'Database changes',
     summary: 'Snapshot, then each transaction.', x: 945, y: 95, components: ['postgres', 'postgres-bootstrap'],
-    implementation: 'postgres · drasi.postgres/transactions + postgres-bootstrap · drasi.postgres/coordinated-bootstrap · storage gpu-db-indexes (drasi.rocksdb/indexes)',
+    implementation: 'postgres · drasi.source/postgres-transactions + postgres-bootstrap · drasi.bootstrap-provider/postgres-coordinated · storage gpu-db-indexes (drasi.state-store/rocksdb)',
     detail: 'Reads one exported snapshot of the eleven published tables, then follows the replication stream from exactly that position. It emits each committed transaction complete, never row by row, and keeps its position in the instance\'s RocksDB storage.',
     input: 'The PostgreSQL snapshot and logical replication stream of gpu_demo_publication.',
     output: 'Graph changes: one node per row, labeled with its table and keyed by the table\'s key columns.',
@@ -149,7 +149,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'tables', kind: 'continuous-model', label: 'STOCK MIDDLEWARE', title: 'Current table rows',
     summary: 'One commit, one change.', x: 1215, y: 95, components: ['tables'],
-    implementation: 'tables · drasi.standard/stateful-middleware (no middleware configured) · storage gpu-db-indexes (drasi.rocksdb/indexes)',
+    implementation: 'tables · drasi.continuous-model/stateful-middleware (no middleware configured) · storage gpu-db-indexes (drasi.state-store/rocksdb)',
     detail: 'Keeps the current rows of every published table together with the source position, and republishes each committed transaction whole. Every query and continuous model that reads the database subscribes here, so each of them sees one commit as one change and starts from the same stored rows.',
     input: 'Complete transactions from the postgres source, through a pipe of capacity one.',
     output: 'The same graph changes, one batch per commit, to every subscriber.',
@@ -159,7 +159,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'policy', kind: 'continuous-model', label: 'QUERY + STOCK POLICY', title: 'Policy evaluator',
     summary: 'One decision per workload/cluster.', x: 1215, y: 535, components: ['placement-pairs', 'policy'],
-    implementation: 'placement-pairs · drasi.query/indexed → policy · drasi.standard/policy · Regorus',
+    implementation: 'placement-pairs · drasi.continuous-model/query → policy · drasi.continuous-model/policy · Regorus',
     detail: 'The placement-pairs query returns one row per workload and regional cluster with everything the rules read: the workload\'s purpose, its data profile and that profile\'s policy. The Continuous Policy evaluates eligibility.rego once per row; customer, classification, purpose and region must all pass (placement.rego).',
     input: 'PlacementPair rows: workload, data profile, policy and cluster facts per pair.',
     output: 'PlacementEligibility nodes: the pair\'s facts with authorization, reasons, status, error and policy_hash.',
@@ -171,7 +171,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'simulator', kind: 'continuous-model', label: 'THE LAB\'S OWN PLUGIN', title: 'Telemetry simulator',
     summary: 'Simulated execution + telemetry.', x: 1215, y: 335, components: ['simulator'],
-    implementation: 'simulator · gpu.lab/telemetry-simulator · the only component of this graph that is not a stock Drasi plugin',
+    implementation: 'simulator · gpu-lab.continuous-model/telemetry-simulator · the only component of this graph that is not a stock Drasi plugin',
     detail: 'Stands in for the GPU fleet. It applies the saved plan it reads from the tables, lets a replica run only where the current policy decision allows it, and reports each GPU\'s load on that GPU\'s interval, including background load, power state and paused reporting.',
     input: 'The configuration and the saved plan from tables; PlacementEligibility decisions from policy.',
     output: 'GpuSample (one report per GPU), PolicyEnforcement (one execution per replica), AppliedPlan (how far the saved plan is applied) and its own fleet_events.',
@@ -181,7 +181,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'planning', kind: 'query', label: '5 CONTINUOUS QUERIES', title: 'Planning inputs',
     summary: 'Capacity, candidates, evidence.', x: 945, y: 335, components: planningQueries,
-    implementation: `${planningQueries.join(' · ')} · drasi.query/indexed`,
+    implementation: `${planningQueries.join(' · ')} · drasi.continuous-model/query`,
     detail: 'placement-gpus gives each GPU\'s capacity for planning from its latest report; placement-candidates lists which GPU may technically host which workload. capacity-evidence and policy-evidence collect the capacities and the policy decisions into one list each, and placement-context joins them to the database\'s config_revision and plan_version: what a solve is stamped with.',
     input: 'Inventory, workloads and fleet_state from tables; GpuSample from simulator; PlacementEligibility from policy.',
     output: 'PlacementGpu, PlacementCandidate and one PlacementContext row.',
@@ -193,7 +193,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'optimization', kind: 'continuous-model', label: 'STOCK OPTIMIZATION × 2', title: 'Placement optimizer',
     summary: 'Placement + what-if losses.', x: 675, y: 335, components: ['solver', 'capacity-check'],
-    implementation: 'solver, capacity-check · drasi.standard/optimization · good_lp with the microlp mixed-integer solver',
+    implementation: 'solver, capacity-check · drasi.continuous-model/optimization · good_lp with the microlp mixed-integer solver',
     detail: 'solver places every replica on one eligible, policy-allowed GPU within memory and compute limits and the spread rule, moving as few replicas of the saved plan as possible, then lowering the busiest GPU\'s load. It re-solves the same model with each worker and each region removed. capacity-check is the same resource model without policy.',
     input: 'Workloads and the saved plan from tables; allowed pairs from policy; capacities, candidates and the context row from the planning queries.',
     output: 'PlacementStatus, which lists the whole solution, PlacementAssignment per replica and PlacementScenario from solver; CapacityStatus from capacity-check.',
@@ -204,7 +204,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'proposal', kind: 'query', label: '1 CONTINUOUS QUERY', title: 'Plan proposal',
     summary: 'The latest answer as one row.', x: 405, y: 335, components: ['placement-proposal'],
-    implementation: 'placement-proposal · drasi.query/indexed',
+    implementation: 'placement-proposal · drasi.continuous-model/query',
     detail: 'Restates the solver\'s status row as the proposal: its status, the stamps and evidence it solved from, and the complete list of assignments, which the status row carries as its solution. An answer solved without the fleet\'s stamps is not a proposal. The row says what the solver found; it does not say that anything was saved.',
     input: 'PlacementStatus from solver.',
     output: 'One PlacementProposal row, replaced whenever the solver answers again.',
@@ -216,7 +216,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'proposals', kind: 'reaction', label: 'STOCK HTTP REACTION', title: 'Proposal delivery',
     summary: 'Post each proposal to control.', x: 135, y: 335, components: ['plan-proposals'],
-    implementation: 'plan-proposals · drasi.network/http-reaction',
+    implementation: 'plan-proposals · drasi.reaction/http',
     detail: 'Posts the proposal row as JSON to the control service each time it is added or updated. It has no logic of its own: the control service decides whether a proposal becomes the saved plan.',
     input: 'The PlacementProposal row from placement-proposal.',
     output: 'POST ${env:PLAN_ENDPOINT} with an internal bearer token.',
@@ -226,7 +226,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'support', kind: 'query', label: '5 CONTINUOUS QUERIES', title: 'Saved plan and lists',
     summary: 'Lists the dashboard rows embed.', x: 1215, y: 730, components: supportQueries,
-    implementation: `${supportQueries.join(' · ')} · drasi.query/indexed`,
+    implementation: `${supportQueries.join(' · ')} · drasi.continuous-model/query`,
     detail: 'Each of these collects rows of one table into a single list, so a dashboard query can embed it: the saved plan\'s assignments, each decision\'s moves, the number of replicas the configuration asks for, the policy rules and the data profiles.',
     input: 'gpu_plan_assignments, placement_decision_moves, workload_requirements, placement_policies and data_profiles from tables.',
     output: 'PlanView, DecisionMoves, FleetDemand, PolicyRules and DataProfiles rows.',
@@ -237,7 +237,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'views', kind: 'query', label: '9 CONTINUOUS QUERIES', title: 'Dashboard queries',
     summary: 'Join saved state with evidence.', x: 945, y: 730, components: queryIds,
-    implementation: 'ui-* · drasi.query/indexed',
+    implementation: 'ui-* · drasi.continuous-model/query',
     detail: 'Each query returns the rows of one part of the dashboard. They join what the database says (configuration, saved plan, decisions, events) with what the graph observed (reports, executions, policy decisions, solver results), and stamp rows with config_revision so the page can tell which rows belong together.',
     input: 'tables, simulator, policy, solver, capacity-check, placement-proposal and the five list queries.',
     output: 'Rows for the gpu-demo-ui reaction, one query per dashboard feed.',
@@ -249,7 +249,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'delivery', kind: 'reaction', label: 'STOCK SSE REACTION', title: 'Dashboard updates',
     summary: 'Snapshots and live changes.', x: 675, y: 730, components: ['gpu-demo-ui'],
-    implementation: 'gpu-demo-ui · drasi.network/sse-reaction',
+    implementation: 'gpu-demo-ui · drasi.reaction/sse',
     detail: 'Serves each dashboard query\'s current rows as a snapshot and streams every later change as a server-sent event, named by the query it came from. The port is reachable only inside the demo network; the control service proxies it to the browser.',
     input: 'The nine ui-* queries.',
     output: 'GET /snapshot/{query} and the event stream at /events.',

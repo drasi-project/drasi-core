@@ -534,7 +534,8 @@ impl Factory for ProbeFactory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/progress", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("fixture.source/progress", "1")
+                .unwrap(),
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {
@@ -677,7 +678,7 @@ fn export() -> &'static sdk::__host::ExportedPlugin {
     EXPORT.get_or_init(|| {
         sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
-                "fixture/progress",
+                "fixture.source/progress",
                 "1",
                 vec![Arc::new(ProbeFactory(true))],
                 vec![GraphChangeCodec::schema()],
@@ -702,7 +703,7 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrar
     if !recovery_enabled {
         return Ok(super::super::PluginLibrary::from_definition(
             sdk::PluginDefinition::new(
-                "fixture/progress",
+                "fixture.source/progress",
                 "1",
                 vec![Arc::new(ProbeFactory(false))],
                 vec![GraphChangeCodec::schema()],

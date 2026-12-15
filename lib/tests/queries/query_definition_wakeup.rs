@@ -20,10 +20,10 @@ const HOLD: Duration = Duration::from_millis(300);
 const GRAPH: &str = r#"
 version: 1
 sources:
-  items: {kind: application}
+  items: {kind: drasi.source/application}
 continuousModels:
   held:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [items]
     config:
@@ -32,7 +32,7 @@ continuousModels:
         RETURN n.id AS id,
         drasi.trueFor(n.ready = true, duration({milliseconds: 300})) AS held
 reactions:
-  watch: {kind: application, completion: accepted, inputs: [held]}
+  watch: {kind: drasi.reaction/application, completion: accepted, inputs: [held]}
 "#;
 
 /// The `held` value of the next row the reaction receives.

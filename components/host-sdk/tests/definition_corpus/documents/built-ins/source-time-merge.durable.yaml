@@ -1,16 +1,16 @@
-# `drasi.lib/source-time-merge` (4.5) on a durable store: its buffer is a
+# `drasi.continuous-model/source-time-merge` (4.5) on a durable store: its buffer is a
 # `sourceTimeMergeStorage` entry on the store, it reads the admission journals
 # of its sources, and its reader reads it through a durable `qos` pipe.
 
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application, admission: {storage: main}}
-  shipments: {kind: application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {storage: main}}
+  shipments: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   ordered:
-    kind: drasi.lib/source-time-merge
+    kind: drasi.continuous-model/source-time-merge
     inputs: [orders, shipments]
     storage: main
     config:
@@ -20,6 +20,6 @@ continuousModels:
       maxBufferedBytes: 1048576
 reactions:
   sorted:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 16}}]

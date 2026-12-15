@@ -360,7 +360,7 @@ fn fixture_service(
         config,
         RoleSection::Services,
         name,
-        json!({"kind": "fixture/instance-host", "config": {
+        json!({"kind": "fixture.service/instance-host", "config": {
             "mode": mode, "marker": marker, "start_delay_ms": start_ms, "stop_delay_ms": stop_ms
         }}),
     )
@@ -783,14 +783,16 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
 
 fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     let package = match implementation {
-        "drasi.standard/counter" => "drasi-source-counter",
-        "drasi.standard/middleware" => "drasi-continuous-middleware",
-        "drasi.standard/arithmetic" => "drasi-continuous-arithmetic",
-        "drasi.standard/capture" => "drasi-reaction-capture",
-        "drasi.sqlite/changes" => "drasi-source-sqlite",
-        "drasi.sqlite/snapshot" => "drasi-bootstrap-sqlite",
-        "drasi.query/indexed" => "drasi-continuous-query",
-        "drasi.test/keyed-total" | "drasi.test/results-view" => "drasi-test-components",
+        "drasi.source/counter" => "drasi-source-counter",
+        "drasi.continuous-model/middleware" => "drasi-continuous-middleware",
+        "drasi.continuous-model/arithmetic" => "drasi-continuous-arithmetic",
+        "drasi.reaction/capture" => "drasi-reaction-capture",
+        "drasi.source/sqlite-changes" => "drasi-source-sqlite",
+        "drasi.bootstrap-provider/sqlite-snapshot" => "drasi-bootstrap-sqlite",
+        "drasi.continuous-model/query" => "drasi-continuous-query",
+        "drasi.continuous-model/test-keyed-total" | "drasi.reaction/test-results-view" => {
+            "drasi-test-components"
+        }
         _ => anyhow::bail!("unknown test implementation {implementation}"),
     };
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_drasi-instance-host"));
@@ -925,7 +927,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         RoleSection::Sources,
         "input",
         json!({
-            "kind": "drasi.standard/counter", "id": id(962), "autoStart": false,
+            "kind": "drasi.source/counter", "id": id(962), "autoStart": false,
             "config": {"count": 64, "intervalMs": 20}, "streams": {"out": "p/input"}
         }),
     )?;
@@ -934,7 +936,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         &mut parent_config,
         RoleSection::Reactions,
         "capture",
-        json!({"kind": "drasi.standard/capture", "config": {"path": output}, "inputs": ["from-child"]}),
+        json!({"kind": "drasi.reaction/capture", "config": {"path": output}, "inputs": ["from-child"]}),
     )?;
     bridge(
         &mut parent_config,
@@ -979,7 +981,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         RoleSection::ContinuousModels,
         "arithmetic",
         json!({
-            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "kind": "drasi.continuous-model/arithmetic", "config": {"add": 10},
             "inputs": ["from-parent"], "streams": {"out": "c/output"}
         }),
     )?;
@@ -1115,7 +1117,7 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
         RoleSection::Reactions,
         "capture",
         json!({
-            "kind": "drasi.standard/capture", "config": {"path": directory.join("output")},
+            "kind": "drasi.reaction/capture", "config": {"path": directory.join("output")},
             "inputs": ["inlet"]
         }),
     )?;
@@ -1226,14 +1228,14 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
         &mut config,
         RoleSection::Sources,
         "input",
-        json!({"kind": "drasi.standard/counter", "config": {"count": 100000, "intervalMs": 20}}),
+        json!({"kind": "drasi.source/counter", "config": {"count": 100000, "intervalMs": 20}}),
     )?;
     standard(
         &mut config,
         RoleSection::ContinuousModels,
         "arithmetic",
         json!({
-            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "kind": "drasi.continuous-model/arithmetic", "config": {"add": 10},
             "inputs": ["input"], "isolation": "gpu"
         }),
     )?;
@@ -1242,7 +1244,7 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
         &mut config,
         RoleSection::Reactions,
         "capture",
-        json!({"kind": "drasi.standard/capture", "config": {"path": output}, "inputs": ["arithmetic"]}),
+        json!({"kind": "drasi.reaction/capture", "config": {"path": output}, "inputs": ["arithmetic"]}),
     )?;
     let mut host = HostProcess::spawn(&config, &directory)?;
     let status = host.wait(|status| status.ready)?;
@@ -1333,7 +1335,7 @@ fn items(config: &mut HostConfig, database: &Path, port: u16) -> Result<()> {
         RoleSection::Sources,
         "items",
         json!({
-            "kind": "drasi.sqlite/changes",
+            "kind": "drasi.source/sqlite-changes",
             "bootstrap": {"provider": "items-rows"},
             "config": {
                 "path": database, "tables": tables, "restApi": true, "restPort": port,
@@ -1345,7 +1347,7 @@ fn items(config: &mut HostConfig, database: &Path, port: u16) -> Result<()> {
         config,
         RoleSection::BootstrapProviders,
         "items-rows",
-        json!({"kind": "drasi.sqlite/snapshot", "config": {"path": database, "tables": tables}}),
+        json!({"kind": "drasi.bootstrap-provider/sqlite-snapshot", "config": {"path": database, "tables": tables}}),
     )
 }
 
@@ -1385,7 +1387,7 @@ fn view(config: &mut HostConfig, name: &str, input: &str, journal: &Path) -> Res
         config,
         RoleSection::Reactions,
         name,
-        json!({"kind": "drasi.test/results-view", "config": {"journal": journal}, "inputs": [input]}),
+        json!({"kind": "drasi.reaction/test-results-view", "config": {"journal": journal}, "inputs": [input]}),
     )
 }
 
@@ -1543,7 +1545,7 @@ fn subscribers_in_a_child_start_from_a_parent_sources_current_contents() -> Resu
         RoleSection::ContinuousModels,
         "summary",
         json!({
-            "kind": "drasi.query/indexed", "inputs": ["items"], "isolation": "gpu",
+            "kind": "drasi.continuous-model/query", "inputs": ["items"], "isolation": "gpu",
             "config": {"query": "MATCH (n:items) RETURN count(n) AS count, sum(n.value) AS total"}
         }),
     )?;
@@ -1552,7 +1554,7 @@ fn subscribers_in_a_child_start_from_a_parent_sources_current_contents() -> Resu
         RoleSection::ContinuousModels,
         "totals",
         json!({
-            "kind": "drasi.test/keyed-total", "inputs": ["items"], "isolation": "gpu",
+            "kind": "drasi.continuous-model/test-keyed-total", "inputs": ["items"], "isolation": "gpu",
             "config": {"groupBy": "grp", "sum": "value", "scale": 1, "label": "Total"}
         }),
     )?;
@@ -1566,7 +1568,7 @@ fn subscribers_in_a_child_start_from_a_parent_sources_current_contents() -> Resu
             RoleSection::Reactions,
             name,
             json!({
-                "kind": "drasi.standard/capture", "config": {"path": path},
+                "kind": "drasi.reaction/capture", "config": {"path": path},
                 "inputs": [input], "isolation": "gpu"
             }),
         )?;
@@ -1631,7 +1633,7 @@ fn subscribers_in_the_parent_start_from_a_child_sources_current_contents() -> Re
         RoleSection::ContinuousModels,
         "summary",
         json!({
-            "kind": "drasi.query/indexed", "inputs": ["items"],
+            "kind": "drasi.continuous-model/query", "inputs": ["items"],
             "config": {"query": "MATCH (n:items) RETURN count(n) AS count, sum(n.value) AS total"}
         }),
     )?;
@@ -1640,7 +1642,7 @@ fn subscribers_in_the_parent_start_from_a_child_sources_current_contents() -> Re
         &mut config,
         RoleSection::Reactions,
         "summary-out",
-        json!({"kind": "drasi.standard/capture", "config": {"path": summary}, "inputs": ["summary"]}),
+        json!({"kind": "drasi.reaction/capture", "config": {"path": summary}, "inputs": ["summary"]}),
     )?;
     let journal = directory.join("view");
     view(&mut config, "view", "items", &journal)?;
@@ -1742,7 +1744,7 @@ fn rebuilt_totals(
         RoleSection::ContinuousModels,
         "totals",
         json!({
-            "kind": "drasi.test/keyed-total", "inputs": ["items"],
+            "kind": "drasi.continuous-model/test-keyed-total", "inputs": ["items"],
             "config": {"groupBy": "grp", "sum": "value", "scale": 1, "label": "Total"}
         }),
     )?;
@@ -1752,7 +1754,7 @@ fn rebuilt_totals(
         RoleSection::ContinuousModels,
         "sums",
         json!({
-            "kind": "drasi.test/keyed-total", "inputs": ["totals"],
+            "kind": "drasi.continuous-model/test-keyed-total", "inputs": ["totals"],
             "config": {"groupBy": "group", "sum": "total", "scale": 10, "label": "Sum"}
         }),
     )?;

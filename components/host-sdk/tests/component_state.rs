@@ -46,7 +46,7 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("probe/stateful-reaction", "1")
+            implementation: ImplementationIdentity::try_new("probe.reaction/stateful", "1")
                 .expect("test implementation"),
             role: ComponentRole::Reaction,
             configuration_version: 1,

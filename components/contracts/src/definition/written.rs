@@ -24,10 +24,10 @@ use super::{ComponentEntry, InputEntry};
 /// use drasi_contracts::definition::Entry;
 /// use serde_json::json;
 ///
-/// let reaction = Entry::kind("drasi.standard/log")
+/// let reaction = Entry::kind("drasi.reaction/log")
 ///     .input("hot-sensors")
 ///     .setting("format", "compact");
-/// let source = Entry::kind("drasi.network/http-source").config(json!({"port": 9000}));
+/// let source = Entry::kind("drasi.source/http").config(json!({"port": 9000}));
 /// # let _ = (reaction, source);
 /// ```
 #[derive(Debug, Clone)]
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn an_entry_carries_what_its_methods_set() {
-        let entry = Entry::kind("drasi.standard/log")
+        let entry = Entry::kind("drasi.reaction/log")
             .version("2")
             .input("orders")
             .input("east.out")
@@ -171,7 +171,7 @@ mod tests {
             .auto_start(false)
             .into_component_entry()
             .expect("an entry");
-        assert_eq!(entry.kind, "drasi.standard/log");
+        assert_eq!(entry.kind, "drasi.reaction/log");
         assert_eq!(entry.version.as_deref(), Some("2"));
         assert_eq!(
             entry.inputs,

@@ -1270,8 +1270,11 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         let stops = Arc::new(AtomicUsize::new(0));
         let factory = Arc::new(PluginServiceFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/root-membership", "1")
-                    .unwrap(),
+                implementation: ImplementationIdentity::try_new(
+                    "test.service/root-membership",
+                    "1",
+                )
+                .unwrap(),
                 role: ComponentRole::Service,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {

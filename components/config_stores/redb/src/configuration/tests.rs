@@ -27,7 +27,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
         role: ComponentRole::Service,
         completion: None,
-        implementation: ImplementationIdentity::try_new("identity/service", "1")?,
+        implementation: ImplementationIdentity::try_new("identity.service/service", "1")?,
         configuration_version: 1,
         configuration: BTreeMap::new(),
         dependencies: BTreeMap::new(),
@@ -51,7 +51,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
     desired.providers = vec![drasi_lib::management::DesiredProvider {
         name: "main".into(),
         section: drasi_contracts::definition::ProviderSection::Storage,
-        kind: "drasi.rocksdb/indexes".into(),
+        kind: "drasi.state-store/rocksdb".into(),
         version: None,
         description: None,
         temporary: Some(true),

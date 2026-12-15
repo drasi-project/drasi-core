@@ -31,9 +31,9 @@ fn compile_with_directory(
 const TEMPORARY: &str = r#"
 version: 1
 storage:
-  scratch: {kind: test/temporary-indexes, temporary: true}
+  scratch: {kind: test.state-store/temporary-indexes, temporary: true}
 continuousModels:
-  late: {kind: test/stateful, storage: scratch}
+  late: {kind: test.continuous-model/stateful, storage: scratch}
 "#;
 
 #[test]
@@ -59,7 +59,10 @@ fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_d
     let error = compile_with_directory(&written, Some(Path::new("/tmp/drasi"))).unwrap_err();
     assert!(refused_at(&error, "storage.scratch.config.path").contains("DrasiLib fills"));
 
-    let unmarked = TEMPORARY.replace("test/temporary-indexes", "test/volatile-indexes");
+    let unmarked = TEMPORARY.replace(
+        "test.state-store/temporary-indexes",
+        "test.state-store/volatile-indexes",
+    );
     let error = compile_with_directory(&unmarked, Some(Path::new("/tmp/drasi"))).unwrap_err();
     assert!(refused_at(&error, "storage.scratch.temporary").contains("marks no location"));
 }
@@ -71,12 +74,12 @@ fn a_temporary_store_is_volatile_whatever_its_provider_declares() {
             r#"
 version: 1
 storage:
-  scratch: {{kind: test/temporary-indexes, {temporary}}}
+  scratch: {{kind: test.state-store/temporary-indexes, {temporary}}}
 sources:
-  orders: {{kind: test/feed}}
-  tracked: {{kind: test/progress-source, storage: scratch}}
+  orders: {{kind: test.source/feed}}
+  tracked: {{kind: test.source/progress, storage: scratch}}
 continuousModels:
-  totals: {{kind: test/stateful, storage: scratch, inputs: [orders]}}
+  totals: {{kind: test.continuous-model/stateful, storage: scratch, inputs: [orders]}}
 "#
         )
     };

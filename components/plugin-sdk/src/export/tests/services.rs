@@ -98,7 +98,14 @@ impl Factory for ShapedFactory {
     fn metadata(&self) -> FactoryMetadata {
         let role = self.shape.role.unwrap_or(ComponentRole::ContinuousModel);
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/services", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                format!(
+                    "fixture.{}/services",
+                    drasi_contracts::Role::from(role).kebab()
+                ),
+                "1",
+            )
+            .unwrap(),
             role,
             configuration_version: 1,
             configuration: if self.shape.unpublished {
@@ -234,7 +241,7 @@ fn define(shape: Shape) -> anyhow::Result<PluginDefinition> {
 
 fn define_with(shape: Shape, seen: Arc<Seen>) -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
-        "fixture/services",
+        "fixture-services",
         "1",
         vec![Arc::new(ShapedFactory { shape, seen })],
         vec![GraphChangeCodec::schema()],

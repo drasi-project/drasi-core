@@ -4,12 +4,12 @@
 # channel, which restarts it (M1.a) (5.5).
 version: 1
 storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+  main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+  ticks: {kind: drasi.source/counter, config: {count: 4}}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 64}}]
     config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

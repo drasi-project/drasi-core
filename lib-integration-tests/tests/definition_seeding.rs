@@ -39,13 +39,13 @@ instance:
 defaults:
   pipeCapacity: ${param:CAPACITY}
 storage:
-  history: {kind: memory, config: {enableArchive: true}}
+  history: {kind: drasi.state-store/memory, config: {enableArchive: true}}
 sources:
-  orders: {kind: application, description: Orders from the program.}
+  orders: {kind: drasi.source/application, description: Orders from the program.}
 continuousModels:
-  relay: {kind: application, inputs: [orders]}
+  relay: {kind: drasi.continuous-model/application, inputs: [orders]}
 reactions:
-  audit: {kind: application, completion: accepted, inputs: [relay], storage: history}
+  audit: {kind: drasi.reaction/application, completion: accepted, inputs: [relay], storage: history}
 "#;
 
 /// What each constructor call received.
@@ -514,9 +514,9 @@ async fn a_durable_instance_seeds_once_and_then_uses_its_stored_configuration() 
 const TEMPORARY: &str = r#"
 version: 1
 storage:
-  scratch: {kind: drasi.rocksdb/indexes, temporary: true}
+  scratch: {kind: drasi.state-store/rocksdb, temporary: true}
 reactions:
-  keeper: {kind: application, completion: accepted, storage: scratch}
+  keeper: {kind: drasi.reaction/application, completion: accepted, storage: scratch}
 "#;
 
 fn host() -> anyhow::Result<(
@@ -672,7 +672,7 @@ async fn a_restored_snapshot_is_matched_against_this_process() -> anyhow::Result
 fn late_provider() -> anyhow::Result<ProviderDescriptor> {
     Ok(ProviderDescriptor {
         section: ProviderSection::Storage,
-        implementation: ImplementationIdentity::try_new("test/late-indexes", "1")?,
+        implementation: ImplementationIdentity::try_new("test.state-store/late-indexes", "1")?,
         configuration_version: 1,
         configuration: ConfigurationSchema {
             fields: BTreeMap::new(),
@@ -686,7 +686,7 @@ fn late_provider() -> anyhow::Result<ProviderDescriptor> {
 
 #[tokio::test]
 async fn a_provider_registered_after_build_is_visible_to_the_next_compile() -> anyhow::Result<()> {
-    let text = "version: 1\nstorage:\n  late: {kind: test/late-indexes}\n";
+    let text = "version: 1\nstorage:\n  late: {kind: test.state-store/late-indexes}\n";
     let registry = drasi_lib::definition::ProviderRegistry::new();
     let first = DrasiLib::builder()
         .with_provider_registry(registry.clone())

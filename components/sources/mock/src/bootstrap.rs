@@ -24,7 +24,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 /// The bootstrap provider's factory kind.
-pub const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.standard/mock-bootstrap";
+pub const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.bootstrap-provider/mock";
 /// Number of nodes each bootstrap session emits.
 pub const MOCK_BOOTSTRAP_EVENT_COUNT: u64 = 10;
 /// Label of the bootstrap nodes.

@@ -405,7 +405,7 @@ impl Component for ApplicationReaction {
             .as_ref()
             .context("application reaction has no declared configuration metadata")?;
         Ok(serde_json::json!({
-            "kind": "application",
+            "kind": "drasi.reaction/application",
             "properties": properties,
         }))
     }

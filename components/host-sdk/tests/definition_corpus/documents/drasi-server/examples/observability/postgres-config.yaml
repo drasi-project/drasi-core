@@ -11,7 +11,7 @@ instance:
     profile: ${env:DRASI_DEMO_PROFILE:-persistence}
 sources:
   observations:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     config:
       host: ${env:DRASI_DEMO_PG_HOST}
       port: ${env:DRASI_DEMO_PG_PORT:-5432}
@@ -26,12 +26,12 @@ sources:
         keyColumns: [id]
 continuousModels:
   observed-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [observations]
     bootstrap: none
     config:
       query: MATCH (n:observation) RETURN n.id AS id, n.value AS value
 reactions:
   observed-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [observed-values]

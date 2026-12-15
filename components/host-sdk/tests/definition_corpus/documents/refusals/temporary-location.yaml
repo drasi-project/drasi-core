@@ -3,6 +3,6 @@
 version: 1
 storage:
   scratch:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: true
     config: {path: ./scratch}

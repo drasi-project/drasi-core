@@ -31,8 +31,8 @@ use super::{
     InstanceSettings, LagPolicy, PipeEntry, PipeKind, PluginConfig, PolicyEntry, ProviderSection,
     QosRecovery, QosRecoveryKind, RecoveryEntry, Retention, RoleSection, SecretStoreEntry, Setting,
     StartAfter, StateTransfer, StateTransferName, StepEntry, StoreEntry, SubscriptionStart,
-    SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer, APPLICATION_KIND,
-    MEMORY_STORE, REFERENCE_WORDS,
+    SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer, MEMORY_STATE_STORE_KIND,
+    REFERENCE_WORDS,
 };
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references::escape;
@@ -436,8 +436,9 @@ impl<'a> Exporter<'a> {
     }
 
     fn provider(&mut self, provider: &DesiredProvider, definition: &mut GraphDefinition) {
-        let factory = provider.kind != APPLICATION_KIND
-            && !(provider.section == ProviderSection::Storage && provider.kind == MEMORY_STORE);
+        let memory = provider.section == ProviderSection::Storage
+            && provider.kind == MEMORY_STATE_STORE_KIND;
+        let factory = !(memory || super::is_application_kind(&provider.kind));
         let descriptor = factory
             .then(|| {
                 self.context
@@ -658,7 +659,9 @@ impl<'a> Exporter<'a> {
         let topology = &self.desired.topology;
         Some(ComponentEntry {
             kind: if application {
-                APPLICATION_KIND.to_owned()
+                drasi_contracts::Role::from(component.role)
+                    .application_kind()
+                    .to_owned()
             } else {
                 specification.implementation.name.to_string()
             },

@@ -1,6 +1,6 @@
 # Seed for learning-drasi-server/tutorials/getting-started/server-config.yaml (instance getting-started-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
-# No plugin yet: drasi.standard/script-file-bootstrap
+# No plugin yet: drasi.bootstrap-provider/script-file
 
 version: 1
 instance:
@@ -11,12 +11,12 @@ defaults:
     continuousModels: indexes
 storage:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/getting-started-server/index
 sources:
   my-postgres:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
     bootstrap:
       provider: my-postgres-bootstrap
@@ -34,7 +34,7 @@ sources:
         keyColumns: [MessageId]
       coordinatedSnapshot: true
   location-tracker:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     id: 9b42f663-9f3d-4655-9843-47120021c01d
     bootstrap:
       provider: location-tracker-bootstrap
@@ -43,14 +43,14 @@ sources:
       port: ${env:HTTP_PORT:-8182}
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
   location-tracker-bootstrap:
-    kind: drasi.standard/script-file-bootstrap
+    kind: drasi.bootstrap-provider/script-file
     config:
       filePaths: [../../locations.jsonl]
 continuousModels:
   all-messages:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 67ff1d64-e938-4a9b-b80e-074666bdef95
     inputs: [my-postgres]
     config:
@@ -61,7 +61,7 @@ continuousModels:
       result:
         label: Message
   hello-world-senders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 420bc6f5-d87a-4f99-9c79-7f88a7f0a88e
     inputs: [all-messages]
     config:
@@ -69,7 +69,7 @@ continuousModels:
       result:
         label: HelloWorldSender
   message-counts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: ac1a10bb-59c8-4572-9bf7-c610f166c19d
     inputs: [all-messages]
     config:
@@ -77,7 +77,7 @@ continuousModels:
       result:
         label: MessageCount
   inactive-senders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 193fae0b-7cc9-4cfc-bc87-1672662fa02c
     inputs: [my-postgres]
     config:
@@ -91,7 +91,7 @@ continuousModels:
       result:
         label: InactiveSender
   messages-with-location:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 1261cc70-9cbe-47b9-8ab3-eada717ac2b3
     inputs: [all-messages, location-tracker]
     storage: memory
@@ -111,6 +111,6 @@ continuousModels:
         label: LocatedMessage
 reactions:
   log-reaction:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     id: 92e8fa7a-bd91-46a3-95ff-8c364677f077
     inputs: [all-messages, hello-world-senders]

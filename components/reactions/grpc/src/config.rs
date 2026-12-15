@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/grpc-reaction` and
-//! `drasi.network/grpc-delivery`.
+//! Configuration for `drasi.reaction/grpc` and
+//! `drasi.reaction/grpc-delivery`.
 //!
 //! Every field, its default, range, secrecy and update boundary is listed in
 //! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] and
@@ -36,7 +36,7 @@ pub const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 /// Largest HTTP/2 keepalive interval or timeout, in milliseconds.
 pub const MAX_KEEPALIVE_MS: u64 = 3_600_000;
-/// The host-batching settings, which `drasi.network/grpc-delivery` does not
+/// The host-batching settings, which `drasi.reaction/grpc-delivery` does not
 /// take: its host delivery runner hands it one operation at a time.
 pub const BATCHING_FIELDS: [&str; 4] = [
     "maxBatchSize",
@@ -470,7 +470,7 @@ impl GrpcReactionConfig {
     }
 }
 
-/// Settings of `drasi.network/grpc-delivery`: every setting of
+/// Settings of `drasi.reaction/grpc-delivery`: every setting of
 /// [`GrpcReactionConfig`] except the host-batching ones
 /// ([`BATCHING_FIELDS`]). Each request carries one change.
 #[derive(Clone, Debug, PartialEq)]
@@ -498,7 +498,7 @@ impl GrpcDeliveryConfig {
             return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
                 *field,
                 format!(
-                    "unknown field `{field}`: drasi.network/grpc-delivery sends one change per request"
+                    "unknown field `{field}`: drasi.reaction/grpc-delivery sends one change per request"
                 ),
             )
             .into());

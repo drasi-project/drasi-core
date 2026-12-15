@@ -145,7 +145,8 @@ struct ControlledFactory(Provider);
 impl sdk::IdentityProviderFactory for ControlledFactory {
     fn metadata(&self) -> sdk::ProviderFactoryMetadata {
         sdk::ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new("test/controlled-identity", "1").unwrap(),
+            ImplementationIdentity::try_new("test.identity-provider/controlled-identity", "1")
+                .unwrap(),
             sdk::ProviderCategory::Identity,
             1,
             &sdk::config::Schema::new([]),
@@ -987,7 +988,10 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     for (declaration, recipe) in [
         (&wrong_role, selector(TEST_IDENTITY, 1)),
         (&borrowed, selector(TEST_IDENTITY, 1)),
-        (&specification, selector("drasi.test/unknown", 1)),
+        (
+            &specification,
+            selector("drasi.identity-provider/test-unknown", 1),
+        ),
         (&specification, selector(TEST_IDENTITY, 2)),
         (&specification, selector(FILE_SECRET_STORE, 1)),
         (

@@ -3,18 +3,18 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: 5f929813a20871fd
+// Digest: d4120929c0170308
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
 //!
-//! - [`NetworkHttpSource`]: `drasi.network/http-source`, a source
+//! - [`HttpSource`]: `drasi.source/http`, a source
 
 use drasi_plugin_sdk::contracts::definition::Entry;
 use drasi_plugin_sdk::settings::serde::{Serialize, Serializer};
 use drasi_plugin_sdk::settings::Writer;
 
-/// The settings of a source of kind `drasi.network/http-source`, version 1, for
+/// The settings of a source of kind `drasi.source/http`, version 1, for
 /// DrasiLib's `with_source`.
 ///
 /// A field left at its default is not written, so the plugin's default applies.
@@ -22,7 +22,7 @@ use drasi_plugin_sdk::settings::Writer;
 /// `${param:name}` in a setting that is not text, the component's store, or
 /// whether it starts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSource {
+pub struct HttpSource {
     /// Bounded prefetch in volatile mode using throughput tiers; each event remains
     /// a separate graph envelope. Not allowed with durable admission. An object
     /// with minBatchSize (default 10), maxBatchSize (default 1000, at most
@@ -98,12 +98,12 @@ pub struct NetworkHttpSource {
     /// Custom webhook routes with authentication, JSON/XML/YAML/text parsing,
     /// conditions, mapping, timestamps and CORS. When present, replaces the
     /// standard event routes. See CONFIGURATION.md.
-    pub webhooks: Option<NetworkHttpSourceWebhooks>,
+    pub webhooks: Option<HttpSourceWebhooks>,
 }
 
-impl NetworkHttpSource {
+impl HttpSource {
     /// The kind these settings are of.
-    pub const KIND: &str = "drasi.network/http-source";
+    pub const KIND: &str = "drasi.source/http";
     /// The version of the kind this struct was generated from.
     pub const VERSION: &str = "1";
 
@@ -114,7 +114,7 @@ impl NetworkHttpSource {
     }
 }
 
-impl Default for NetworkHttpSource {
+impl Default for HttpSource {
     fn default() -> Self {
         Self {
             adaptive: None,
@@ -139,7 +139,7 @@ impl Default for NetworkHttpSource {
     }
 }
 
-impl Serialize for NetworkHttpSource {
+impl Serialize for HttpSource {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("adaptive", &self.adaptive)?;
@@ -164,55 +164,55 @@ impl Serialize for NetworkHttpSource {
     }
 }
 
-impl From<NetworkHttpSource> for Entry {
-    fn from(settings: NetworkHttpSource) -> Self {
+impl From<HttpSource> for Entry {
+    fn from(settings: HttpSource) -> Self {
         settings.entry()
     }
 }
 
-/// The `webhooks` setting of [`NetworkHttpSource`].
+/// The `webhooks` setting of [`HttpSource`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceWebhooks {
+pub struct HttpSourceWebhooks {
     /// CORS settings (see CONFIGURATION.md).
-    pub cors: Option<NetworkHttpSourceCors>,
+    pub cors: Option<HttpSourceCors>,
     /// What a mapping or routing problem does: acceptAndLog, acceptAndSkip or
     /// reject.
     ///
     /// Default: `"acceptAndLog"`.
-    pub error_behavior: NetworkHttpSourceErrorBehavior,
+    pub error_behavior: HttpSourceErrorBehavior,
     /// Webhook routes.
-    pub routes: Vec<NetworkHttpSourceRoutesItem>,
+    pub routes: Vec<HttpSourceRoutesItem>,
 }
 
-impl NetworkHttpSourceWebhooks {
+impl HttpSourceWebhooks {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
-    pub fn new(routes: Vec<NetworkHttpSourceRoutesItem>) -> Self {
+    pub fn new(routes: Vec<HttpSourceRoutesItem>) -> Self {
         Self {
             cors: None,
-            error_behavior: NetworkHttpSourceErrorBehavior::AcceptAndLog,
+            error_behavior: HttpSourceErrorBehavior::AcceptAndLog,
             routes,
         }
     }
 }
 
-impl Serialize for NetworkHttpSourceWebhooks {
+impl Serialize for HttpSourceWebhooks {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("cors", &self.cors)?;
         settings.unless(
             "errorBehavior",
             &self.error_behavior,
-            &NetworkHttpSourceErrorBehavior::AcceptAndLog,
+            &HttpSourceErrorBehavior::AcceptAndLog,
         )?;
         settings.required("routes", &self.routes)?;
         settings.end()
     }
 }
 
-/// The `cors` setting of [`NetworkHttpSourceWebhooks`].
+/// The `cors` setting of [`HttpSourceWebhooks`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceCors {
+pub struct HttpSourceCors {
     /// Whether credentials are allowed.
     ///
     /// Default: `false`.
@@ -243,7 +243,7 @@ pub struct NetworkHttpSourceCors {
     pub max_age_ms: u64,
 }
 
-impl Default for NetworkHttpSourceCors {
+impl Default for HttpSourceCors {
     fn default() -> Self {
         Self {
             allow_credentials: false,
@@ -257,7 +257,7 @@ impl Default for NetworkHttpSourceCors {
     }
 }
 
-impl Serialize for NetworkHttpSourceCors {
+impl Serialize for HttpSourceCors {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.unless("allowCredentials", &self.allow_credentials, &false)?;
@@ -276,7 +276,7 @@ impl Serialize for NetworkHttpSourceCors {
 /// The values of the `errorBehavior` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceErrorBehavior {
+pub enum HttpSourceErrorBehavior {
     /// `acceptAndLog`
     AcceptAndLog,
     /// `acceptAndSkip`
@@ -285,7 +285,7 @@ pub enum NetworkHttpSourceErrorBehavior {
     Reject,
 }
 
-impl NetworkHttpSourceErrorBehavior {
+impl HttpSourceErrorBehavior {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -296,21 +296,21 @@ impl NetworkHttpSourceErrorBehavior {
     }
 }
 
-impl Serialize for NetworkHttpSourceErrorBehavior {
+impl Serialize for HttpSourceErrorBehavior {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-/// An item of the `routes` setting of [`NetworkHttpSourceWebhooks`].
+/// An item of the `routes` setting of [`HttpSourceWebhooks`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceRoutesItem {
+pub struct HttpSourceRoutesItem {
     /// Authentication; when both are configured, both must pass.
-    pub auth: Option<NetworkHttpSourceAuth>,
+    pub auth: Option<HttpSourceAuth>,
     /// Overrides the routes' errorBehavior.
-    pub error_behavior: Option<NetworkHttpSourceRoutesItemErrorBehavior>,
+    pub error_behavior: Option<HttpSourceRoutesItemErrorBehavior>,
     /// Payload-to-graph mappings, tried in order (see CONFIGURATION.md).
-    pub mappings: Vec<NetworkHttpSourceMappingsItem>,
+    pub mappings: Vec<HttpSourceMappingsItem>,
     /// HTTP methods accepted (GET, POST, PUT, PATCH, DELETE).
     ///
     /// Default: `["POST"]`.
@@ -319,10 +319,10 @@ pub struct NetworkHttpSourceRoutesItem {
     pub path: String,
 }
 
-impl NetworkHttpSourceRoutesItem {
+impl HttpSourceRoutesItem {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
-    pub fn new(mappings: Vec<NetworkHttpSourceMappingsItem>, path: impl Into<String>) -> Self {
+    pub fn new(mappings: Vec<HttpSourceMappingsItem>, path: impl Into<String>) -> Self {
         Self {
             auth: None,
             error_behavior: None,
@@ -333,7 +333,7 @@ impl NetworkHttpSourceRoutesItem {
     }
 }
 
-impl Serialize for NetworkHttpSourceRoutesItem {
+impl Serialize for HttpSourceRoutesItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("auth", &self.auth)?;
@@ -345,16 +345,16 @@ impl Serialize for NetworkHttpSourceRoutesItem {
     }
 }
 
-/// The `auth` setting of [`NetworkHttpSourceRoutesItem`].
+/// The `auth` setting of [`HttpSourceRoutesItem`].
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct NetworkHttpSourceAuth {
+pub struct HttpSourceAuth {
     /// A bearer token in the Authorization header.
-    pub bearer: Option<NetworkHttpSourceBearer>,
+    pub bearer: Option<HttpSourceBearer>,
     /// An HMAC signature of the request body.
-    pub signature: Option<NetworkHttpSourceSignature>,
+    pub signature: Option<HttpSourceSignature>,
 }
 
-impl Serialize for NetworkHttpSourceAuth {
+impl Serialize for HttpSourceAuth {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("bearer", &self.bearer)?;
@@ -363,16 +363,16 @@ impl Serialize for NetworkHttpSourceAuth {
     }
 }
 
-/// The `bearer` setting of [`NetworkHttpSourceAuth`].
+/// The `bearer` setting of [`HttpSourceAuth`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceBearer {
+pub struct HttpSourceBearer {
     /// The expected bearer token (the scheme is case-insensitive).
     ///
     /// A secret: write a reference, such as `${secret:name}`.
     pub token: String,
 }
 
-impl NetworkHttpSourceBearer {
+impl HttpSourceBearer {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
     pub fn new(token: impl Into<String>) -> Self {
@@ -382,7 +382,7 @@ impl NetworkHttpSourceBearer {
     }
 }
 
-impl Serialize for NetworkHttpSourceBearer {
+impl Serialize for HttpSourceBearer {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.required("token", &self.token)?;
@@ -390,13 +390,13 @@ impl Serialize for NetworkHttpSourceBearer {
     }
 }
 
-/// The `signature` setting of [`NetworkHttpSourceAuth`].
+/// The `signature` setting of [`HttpSourceAuth`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceSignature {
+pub struct HttpSourceSignature {
     /// hex or base64.
     ///
     /// Default: `"hex"`.
-    pub encoding: NetworkHttpSourceEncoding,
+    pub encoding: HttpSourceEncoding,
     /// The request header that carries the signature.
     pub header: String,
     /// A prefix before the encoded signature, such as sha256=.
@@ -406,19 +406,19 @@ pub struct NetworkHttpSourceSignature {
     /// A secret: write a reference, such as `${secret:name}`.
     pub secret: String,
     /// hmacSha1 or hmacSha256.
-    pub r#type: NetworkHttpSourceType,
+    pub r#type: HttpSourceType,
 }
 
-impl NetworkHttpSourceSignature {
+impl HttpSourceSignature {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
     pub fn new(
         header: impl Into<String>,
         secret: impl Into<String>,
-        r#type: NetworkHttpSourceType,
+        r#type: HttpSourceType,
     ) -> Self {
         Self {
-            encoding: NetworkHttpSourceEncoding::Hex,
+            encoding: HttpSourceEncoding::Hex,
             header: header.into(),
             prefix: None,
             secret: secret.into(),
@@ -427,10 +427,10 @@ impl NetworkHttpSourceSignature {
     }
 }
 
-impl Serialize for NetworkHttpSourceSignature {
+impl Serialize for HttpSourceSignature {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
-        settings.unless("encoding", &self.encoding, &NetworkHttpSourceEncoding::Hex)?;
+        settings.unless("encoding", &self.encoding, &HttpSourceEncoding::Hex)?;
         settings.required("header", &self.header)?;
         settings.optional("prefix", &self.prefix)?;
         settings.required("secret", &self.secret)?;
@@ -442,14 +442,14 @@ impl Serialize for NetworkHttpSourceSignature {
 /// The values of the `encoding` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceEncoding {
+pub enum HttpSourceEncoding {
     /// `hex`
     Hex,
     /// `base64`
     Base64,
 }
 
-impl NetworkHttpSourceEncoding {
+impl HttpSourceEncoding {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -459,7 +459,7 @@ impl NetworkHttpSourceEncoding {
     }
 }
 
-impl Serialize for NetworkHttpSourceEncoding {
+impl Serialize for HttpSourceEncoding {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -468,14 +468,14 @@ impl Serialize for NetworkHttpSourceEncoding {
 /// The values of the `type` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceType {
+pub enum HttpSourceType {
     /// `hmacSha1`
     HmacSha1,
     /// `hmacSha256`
     HmacSha256,
 }
 
-impl NetworkHttpSourceType {
+impl HttpSourceType {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -485,7 +485,7 @@ impl NetworkHttpSourceType {
     }
 }
 
-impl Serialize for NetworkHttpSourceType {
+impl Serialize for HttpSourceType {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -494,7 +494,7 @@ impl Serialize for NetworkHttpSourceType {
 /// The values of the `errorBehavior` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceRoutesItemErrorBehavior {
+pub enum HttpSourceRoutesItemErrorBehavior {
     /// `acceptAndLog`
     AcceptAndLog,
     /// `acceptAndSkip`
@@ -503,7 +503,7 @@ pub enum NetworkHttpSourceRoutesItemErrorBehavior {
     Reject,
 }
 
-impl NetworkHttpSourceRoutesItemErrorBehavior {
+impl HttpSourceRoutesItemErrorBehavior {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -514,40 +514,36 @@ impl NetworkHttpSourceRoutesItemErrorBehavior {
     }
 }
 
-impl Serialize for NetworkHttpSourceRoutesItemErrorBehavior {
+impl Serialize for HttpSourceRoutesItemErrorBehavior {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-/// An item of the `mappings` setting of [`NetworkHttpSourceRoutesItem`].
+/// An item of the `mappings` setting of [`HttpSourceRoutesItem`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceMappingsItem {
+pub struct HttpSourceMappingsItem {
     /// The change time: a template string, or {value, format} with format iso8601,
     /// unixSeconds, unixMillis or unixNanos.
     pub effective_from: Option<drasi_plugin_sdk::settings::Value>,
     /// node or relation.
-    pub element_type: NetworkHttpSourceElementType,
+    pub element_type: HttpSourceElementType,
     /// The change operation: insert, update or delete.
-    pub operation: Option<NetworkHttpSourceOperation>,
+    pub operation: Option<HttpSourceOperation>,
     /// A payload path whose value selects the operation through operationMap.
     pub operation_from: Option<String>,
     /// Maps values found at operationFrom to insert, update or delete.
-    pub operation_map:
-        Option<std::collections::BTreeMap<String, NetworkHttpSourceOperationMapValue>>,
+    pub operation_map: Option<std::collections::BTreeMap<String, HttpSourceOperationMapValue>>,
     /// The element to produce.
-    pub template: NetworkHttpSourceTemplate,
+    pub template: HttpSourceTemplate,
     /// When this mapping applies.
-    pub when: Option<NetworkHttpSourceWhen>,
+    pub when: Option<HttpSourceWhen>,
 }
 
-impl NetworkHttpSourceMappingsItem {
+impl HttpSourceMappingsItem {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
-    pub fn new(
-        element_type: NetworkHttpSourceElementType,
-        template: NetworkHttpSourceTemplate,
-    ) -> Self {
+    pub fn new(element_type: HttpSourceElementType, template: HttpSourceTemplate) -> Self {
         Self {
             effective_from: None,
             element_type,
@@ -560,7 +556,7 @@ impl NetworkHttpSourceMappingsItem {
     }
 }
 
-impl Serialize for NetworkHttpSourceMappingsItem {
+impl Serialize for HttpSourceMappingsItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("effectiveFrom", &self.effective_from)?;
@@ -577,14 +573,14 @@ impl Serialize for NetworkHttpSourceMappingsItem {
 /// The values of the `elementType` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceElementType {
+pub enum HttpSourceElementType {
     /// `node`
     Node,
     /// `relation`
     Relation,
 }
 
-impl NetworkHttpSourceElementType {
+impl HttpSourceElementType {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -594,7 +590,7 @@ impl NetworkHttpSourceElementType {
     }
 }
 
-impl Serialize for NetworkHttpSourceElementType {
+impl Serialize for HttpSourceElementType {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -603,7 +599,7 @@ impl Serialize for NetworkHttpSourceElementType {
 /// The values of the `operation` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceOperation {
+pub enum HttpSourceOperation {
     /// `insert`
     Insert,
     /// `update`
@@ -612,7 +608,7 @@ pub enum NetworkHttpSourceOperation {
     Delete,
 }
 
-impl NetworkHttpSourceOperation {
+impl HttpSourceOperation {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -623,7 +619,7 @@ impl NetworkHttpSourceOperation {
     }
 }
 
-impl Serialize for NetworkHttpSourceOperation {
+impl Serialize for HttpSourceOperation {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -632,7 +628,7 @@ impl Serialize for NetworkHttpSourceOperation {
 /// The values of the `operationMap` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum NetworkHttpSourceOperationMapValue {
+pub enum HttpSourceOperationMapValue {
     /// `insert`
     Insert,
     /// `update`
@@ -641,7 +637,7 @@ pub enum NetworkHttpSourceOperationMapValue {
     Delete,
 }
 
-impl NetworkHttpSourceOperationMapValue {
+impl HttpSourceOperationMapValue {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -652,15 +648,15 @@ impl NetworkHttpSourceOperationMapValue {
     }
 }
 
-impl Serialize for NetworkHttpSourceOperationMapValue {
+impl Serialize for HttpSourceOperationMapValue {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-/// The `template` setting of [`NetworkHttpSourceMappingsItem`].
+/// The `template` setting of [`HttpSourceMappingsItem`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct NetworkHttpSourceTemplate {
+pub struct HttpSourceTemplate {
     /// Template of a relation's start node ID.
     pub from: Option<String>,
     /// Template of the element ID.
@@ -674,7 +670,7 @@ pub struct NetworkHttpSourceTemplate {
     pub to: Option<String>,
 }
 
-impl NetworkHttpSourceTemplate {
+impl HttpSourceTemplate {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
     pub fn new(id: impl Into<String>, labels: Vec<String>) -> Self {
@@ -688,7 +684,7 @@ impl NetworkHttpSourceTemplate {
     }
 }
 
-impl Serialize for NetworkHttpSourceTemplate {
+impl Serialize for HttpSourceTemplate {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("from", &self.from)?;
@@ -700,9 +696,9 @@ impl Serialize for NetworkHttpSourceTemplate {
     }
 }
 
-/// The `when` setting of [`NetworkHttpSourceMappingsItem`].
+/// The `when` setting of [`HttpSourceMappingsItem`].
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct NetworkHttpSourceWhen {
+pub struct HttpSourceWhen {
     /// The value must contain this.
     pub contains: Option<String>,
     /// The value must equal this.
@@ -715,7 +711,7 @@ pub struct NetworkHttpSourceWhen {
     pub regex: Option<String>,
 }
 
-impl Serialize for NetworkHttpSourceWhen {
+impl Serialize for HttpSourceWhen {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("contains", &self.contains)?;

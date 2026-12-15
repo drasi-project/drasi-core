@@ -383,7 +383,8 @@ async fn probe_binding<T: Any + Send + Sync>(
     role: ResourceRole,
     expected: Arc<T>,
 ) {
-    let implementation = ImplementationIdentity::try_new("fixture/binding-probe", "1").unwrap();
+    let implementation =
+        ImplementationIdentity::try_new("fixture.service/binding-probe", "1").unwrap();
     let factory = Arc::new(BindingProbe {
         descriptor: FactoryDescriptor {
             implementation: implementation.clone(),

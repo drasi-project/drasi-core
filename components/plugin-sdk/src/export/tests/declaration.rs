@@ -37,7 +37,7 @@ fn schema() -> Schema {
 
 impl Factory for Fixture {
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source("fixture/declare", &schema())
+        FactoryMetadata::source("fixture.source/declare", &schema())
             .with_kind_capabilities(self.lists.clone())
             .with_fingerprint_version(3)
     }
@@ -91,7 +91,7 @@ fn lists() -> KindCapabilities {
 
 fn definition(lists: KindCapabilities) -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
-        "fixture/declare",
+        "fixture-declare",
         "1",
         vec![Arc::new(Fixture { lists })],
         vec![GraphChangeCodec::schema()],
@@ -103,7 +103,7 @@ fn request(configuration: serde_json::Value, unresolved: &[&str]) -> DeclareRequ
     DeclareRequest {
         request: CreateRequest {
             id: ComponentId::try_new(ID).unwrap(),
-            implementation: crate::metadata::implementation("fixture/declare"),
+            implementation: crate::metadata::implementation("fixture.source/declare"),
             configuration_version: 1,
             configuration,
             scope: None,
@@ -175,7 +175,7 @@ fn lists_are_checked_and_published_with_their_laws_at_load() {
         let error = format!(
             "{:#}",
             PluginDefinition::new(
-                "fixture/declare",
+                "fixture.source/declare",
                 "1",
                 vec![Arc::new(Fixture {
                     lists: lists.clone()
@@ -209,7 +209,7 @@ fn the_invariant_is_enforced_at_declare() {
     // A claim outside the kind's lists is a defect, naming kind, site and
     // capability; never a refusal.
     let error = format!("{:#}", declared("secrets").unwrap_err());
-    assert!(error.contains("fixture/declare"), "{error}");
+    assert!(error.contains("fixture.source/declare"), "{error}");
     assert!(error.contains("`secrets` at the component"), "{error}");
     // So is a declaration inconsistent with itself.
     assert!(declared("inconsistent").is_err());
@@ -352,7 +352,7 @@ fn the_kind_lists_admit_every_declaration_of_their_helpers() {
             .admits(&declared.claims(), &sites)
             .unwrap_or_else(|defect| panic!("{declared:?} is outside {lists:?}: {defect}"));
     };
-    let source = || FactoryMetadata::source("fixture/source", &schema);
+    let source = || FactoryMetadata::source("fixture.source/plain", &schema);
     for bound in [&[][..], &[("admission", false)], &[("admission", true)]] {
         let request = at(source(), bound);
         admitted(
@@ -375,7 +375,7 @@ fn the_kind_lists_admit_every_declaration_of_their_helpers() {
         );
     }
     let request = at(
-        FactoryMetadata::continuous_model("fixture/model", &schema),
+        FactoryMetadata::continuous_model("fixture.continuous-model/plain", &schema),
         &[],
     );
     admitted(
@@ -385,7 +385,7 @@ fn the_kind_lists_admit_every_declaration_of_their_helpers() {
     );
     let request = at(
         FactoryMetadata::reaction(
-            "fixture/reaction",
+            "fixture.reaction/plain",
             &schema,
             crate::contracts::ReactionCompletion::Handled,
         ),
@@ -417,7 +417,7 @@ fn a_relayed_starting_state_must_be_a_declared_projection() {
         ComponentDescription::undeclared()
             .with_relayed_starting_state(PortId::output(), PortId::input()),
     );
-    let metadata = FactoryMetadata::continuous_model("fixture/relay", &schema());
+    let metadata = FactoryMetadata::continuous_model("fixture.continuous-model/relay", &schema());
     let error = metadata
         .relays_starting_state(&relaying)
         .expect_err("no projection is declared");

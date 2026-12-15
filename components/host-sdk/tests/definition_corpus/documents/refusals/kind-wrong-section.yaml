@@ -2,4 +2,4 @@
 # expect: continuousModels.audit.kind :: reaction
 version: 1
 continuousModels:
-  audit: {kind: drasi.standard/log}
+  audit: {kind: drasi.reaction/log}

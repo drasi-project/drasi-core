@@ -332,11 +332,11 @@ impl Fixture {
     fn new() -> Self {
         Self {
             producers: Arc::new(ProducerFactory(factory_descriptor(
-                "test/described-producer",
+                "test.source/described-producer",
                 ComponentRole::Source,
             ))),
             subscribers: Arc::new(SubscriberFactory(factory_descriptor(
-                "test/described-subscriber",
+                "test.reaction/described-subscriber",
                 ComponentRole::Reaction,
             ))),
         }

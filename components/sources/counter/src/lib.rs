@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Volatile counter source (`drasi.standard/counter`, factory
+//! Volatile counter source (`drasi.source/counter`, factory
 //! [`CounterSourceFactory`]).
 //!
 //! A finite example source: the Host pulls `count` inserts of `Counter`
@@ -39,7 +39,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_COUNTER: &str = "drasi.standard/counter";
+pub const STANDARD_COUNTER: &str = "drasi.source/counter";
 
 /// Creates [`STANDARD_COUNTER`] sources.
 pub struct CounterSourceFactory;

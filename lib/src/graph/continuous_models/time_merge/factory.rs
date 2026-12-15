@@ -4,7 +4,7 @@
 use super::*;
 
 /// The source time-merge model's kind.
-pub(in crate::graph) const LIB_SOURCE_TIME_MERGE: &str = "drasi.lib/source-time-merge";
+pub(in crate::graph) const LIB_SOURCE_TIME_MERGE: &str = "drasi.continuous-model/source-time-merge";
 
 /// What happens to an event older than the last one sent on `out`, as a
 /// definition writes it.

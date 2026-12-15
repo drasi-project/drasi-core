@@ -450,11 +450,11 @@ fn store_entry(
     use drasi_contracts::resources::{ProviderReference, ProviderSelector};
     if provider.section != crate::definition::ProviderSection::Storage
         || provider.temporary == Some(true)
-        || provider.kind == drasi_contracts::definition::MEMORY_STORE
+        || provider.kind == drasi_contracts::definition::MEMORY_STATE_STORE_KIND
     {
         return None;
     }
-    let reference = if provider.kind == drasi_contracts::definition::APPLICATION_KIND {
+    let reference = if drasi_contracts::definition::is_application_kind(&provider.kind) {
         ProviderReference::Instance(provider.name.clone())
     } else {
         let descriptor = registry.descriptors().into_iter().find(|descriptor| {

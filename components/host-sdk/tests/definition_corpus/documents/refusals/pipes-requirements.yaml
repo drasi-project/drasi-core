@@ -3,9 +3,9 @@
 version: 1
 defaults: {pipeRequirements: [backpressure]}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   watch:
-    kind: application
+    kind: drasi.reaction/application
     completion: accepted
     inputs: [{from: orders, pipe: {kind: broadcast, capacity: 8}}]

@@ -11,7 +11,7 @@ instance:
   id: iot-monitor
 sources:
   sensor-feed:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
@@ -19,11 +19,11 @@ sources:
       intervalMs: 5000
 continuousModels:
   high-temp-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensor-feed]
     config:
       query: MATCH (s:SensorReading) WHERE s.temperature > ${param:TEMP_THRESHOLD} RETURN elementId(s) AS SensorId, s.temperature, s.humidity
 reactions:
   temp-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [high-temp-alert]

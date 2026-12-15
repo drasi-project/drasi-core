@@ -44,8 +44,11 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/input-bindings", "1")
-                .expect("fixture identity"),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/input-bindings",
+                "1",
+            )
+            .expect("fixture identity"),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([(
@@ -123,9 +126,11 @@ impl sdk::Factory for TransactionalFactory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = Factory.metadata();
-        metadata.implementation =
-            ImplementationIdentity::try_new("fixture/input-binding-transactional", "1")
-                .expect("fixture identity");
+        metadata.implementation = ImplementationIdentity::try_new(
+            "fixture.continuous-model/input-binding-transactional",
+            "1",
+        )
+        .expect("fixture identity");
         metadata.capabilities.transactional = true;
         metadata
     }
@@ -285,7 +290,7 @@ impl sdk::Factory for SubscriberFactory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(
-                "fixture/input-binding-subscriber",
+                "fixture.reaction/input-binding-subscriber",
                 "1",
             )
             .expect("fixture identity"),

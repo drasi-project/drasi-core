@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Instances seeded from a graph definition whose queries are
-//! `drasi.query/indexed` continuous models, with application sources and
+//! `drasi.continuous-model/query` continuous models, with application sources and
 //! reactions the test feeds and reads.
 
 use std::{

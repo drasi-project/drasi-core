@@ -141,9 +141,12 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     assert!(kinds
         .iter()
         .any(|kind| kind.category == PluginCategory::BootstrapProvider
-            && kind.kind == "drasi.standard/mock-bootstrap"));
-    assert!(kinds.iter().any(
-        |kind| kind.category == PluginCategory::Component && kind.kind == "drasi.standard/mock"
-    ));
+            && kind.kind == "drasi.bootstrap-provider/mock"));
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| kind.category == PluginCategory::Component
+                && kind.kind == "drasi.source/mock")
+    );
     Ok(())
 }

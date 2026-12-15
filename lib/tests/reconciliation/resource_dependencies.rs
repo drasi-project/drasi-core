@@ -699,7 +699,7 @@ impl ComponentFactory for UserFactory {
 #[test]
 fn selected_snapshots_and_inspection_preserve_transitive_resource_dependencies() -> Result<()> {
     let mut desired = definition(0).topology;
-    let implementation = ImplementationIdentity::try_new("test/resource-user", "1")?;
+    let implementation = ImplementationIdentity::try_new("test.service/resource-user", "1")?;
     let factory = Arc::new(UserFactory(FactoryDescriptor {
         implementation: implementation.clone(),
         role: ComponentRole::Service,

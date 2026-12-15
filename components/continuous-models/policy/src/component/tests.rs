@@ -233,7 +233,10 @@ async fn drain(policy: &mut ContinuousPolicy) -> Result<Vec<SourceChange>> {
 fn plugin_exports_and_constructs_through_the_factory() -> Result<()> {
     ExportedPlugin::new(crate::plugin()?)?;
     let metadata = ContinuousPolicyFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, "drasi.standard/policy");
+    assert_eq!(
+        &*metadata.implementation.name,
+        "drasi.continuous-model/policy"
+    );
     drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
     assert!(metadata.capabilities.management && metadata.capabilities.continuations);
     let request = drasi_plugin_sdk::testing::create_request(

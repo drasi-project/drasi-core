@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The keyed total (`drasi.test/keyed-total`): a stateful continuous model on the
+//! The keyed total (`drasi.continuous-model/test-keyed-total`): a stateful continuous model on the
 //! SDK's runtime. It keeps the latest image of every input element and, per
 //! value of the `groupBy` property, the sum of the `sum` property times
 //! `scale` and the number of elements. It publishes one node per group whose
@@ -53,7 +53,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 
 /// The continuous model's factory kind.
-pub const TEST_KEYED_TOTAL: &str = "drasi.test/keyed-total";
+pub const TEST_KEYED_TOTAL: &str = "drasi.continuous-model/test-keyed-total";
 
 /// Each group's total and element count.
 const GROUPS: &str = "keyed-total/groups";

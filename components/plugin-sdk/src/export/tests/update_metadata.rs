@@ -195,8 +195,11 @@ impl Factory for QueryFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/reflected-query", "1")
-                .unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/reflected-query",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: self.configuration().published(),

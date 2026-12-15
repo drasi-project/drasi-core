@@ -436,7 +436,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
     external_ids(&mut config)?;
     config.definition.storage.insert(
         "persistent".into(),
-        serde_json::from_value(json!({"kind": "application"}))?,
+        serde_json::from_value(json!({"kind": "drasi.state-store/application"}))?,
     );
     bridge(
         &mut config,
@@ -459,7 +459,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         RoleSection::ContinuousModels,
         "arithmetic",
         json!({
-            "kind": "drasi.standard/arithmetic", "config": {"add": 10},
+            "kind": "drasi.continuous-model/arithmetic", "config": {"add": 10},
             "inputs": ["bridge-in"], "streams": {"out": "right/output"}
         }),
     )?;
@@ -468,7 +468,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         RoleSection::Reactions,
         "capture",
         json!({
-            "kind": "drasi.standard/capture", "config": {"path": format!("{root}/results")},
+            "kind": "drasi.reaction/capture", "config": {"path": format!("{root}/results")},
             "inputs": ["arithmetic"]
         }),
     )?;

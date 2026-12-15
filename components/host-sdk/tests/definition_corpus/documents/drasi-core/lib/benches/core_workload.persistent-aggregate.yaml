@@ -19,7 +19,7 @@ defaults:
   pipeCapacity: 32
 storage:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: true
     config:
       enableArchive: false
@@ -28,11 +28,11 @@ storage:
 sources:
   # The program builds input with {"capacity": 32}.
   input:
-    kind: application
+    kind: drasi.source/application
     streams: {out: input}
 continuousModels:
   query-0:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e8
     inputs: [input]
     bootstrap: none
@@ -41,7 +41,7 @@ continuousModels:
       query: MATCH (n:Bench) RETURN sum(n.value) AS value
       outboxCapacity: 32
   query-1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e9
     inputs: [input]
     bootstrap: none
@@ -51,10 +51,10 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   reaction-0:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-0]
     completion: accepted
   reaction-1:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [query-1]
     completion: accepted

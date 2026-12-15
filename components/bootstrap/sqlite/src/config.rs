@@ -42,7 +42,7 @@ fn default_shutdown_timeout_ms() -> NonZeroU64 {
     const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
 }
 
-/// The flat `drasi.sqlite/snapshot` configuration.
+/// The flat `drasi.bootstrap-provider/sqlite-snapshot` configuration.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Configuration {
@@ -82,7 +82,7 @@ impl Configuration {
     }
 }
 
-/// Returns the published `drasi.sqlite/snapshot` configuration.
+/// Returns the published `drasi.bootstrap-provider/sqlite-snapshot` configuration.
 pub fn definition() -> Schema {
     // The database file and selection decide what readers start from; the
     // bounds, buffering and deadlines only build the provider again.

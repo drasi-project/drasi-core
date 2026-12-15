@@ -12,7 +12,7 @@ fn generated(desired: &DesiredInstance, name: String) -> &DesiredComponent {
 #[test]
 fn a_request_allocates_the_scheduled_source_from_its_owner() {
     let definition = GraphDefinition::from_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/feed}\ncontinuousModels:\n  due: {kind: test.continuous-model/scheduled, inputs: [orders]}\n",
     )
     .unwrap();
     let factories = factories();
@@ -28,7 +28,7 @@ fn a_request_allocates_the_scheduled_source_from_its_owner() {
     // A recompile against the stored state keeps the generated ID, and
     // authored entries never match a generated component.
     let again = compile_against(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  due: {kind: test/scheduled, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/feed}\ncontinuousModels:\n  due: {kind: test.continuous-model/scheduled, inputs: [orders]}\n",
         Some(&desired),
         &[],
     )
@@ -51,9 +51,9 @@ fn a_component_that_asks_for_scheduled_work_gets_a_scheduled_source() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
-  due: {kind: test/scheduled, inputs: [orders]}
+  due: {kind: test.continuous-model/scheduled, inputs: [orders]}
 "#,
     )
     .unwrap();
@@ -105,7 +105,7 @@ continuousModels:
     };
     assert_eq!(
         specification.implementation.name.as_ref(),
-        "drasi.lib/query-scheduled-source"
+        "drasi.source/query-scheduled"
     );
     assert_eq!(
         specification.dependencies,
@@ -125,7 +125,7 @@ continuousModels:
 
     // The source starts with the component it serves.
     let desired = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  later: {kind: test/scheduled, inputs: [orders], autoStart: false}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/feed}\ncontinuousModels:\n  later: {kind: test.continuous-model/scheduled, inputs: [orders], autoStart: false}\n",
     )
     .unwrap();
     let later = id(&desired, "later");
@@ -139,7 +139,7 @@ continuousModels:
 #[test]
 fn a_definition_cannot_name_an_internal_kind() {
     let error =
-        compile_yaml("version: 1\nsources:\n  tick: {kind: drasi.lib/query-scheduled-source}\n")
+        compile_yaml("version: 1\nsources:\n  tick: {kind: drasi.source/query-scheduled}\n")
             .unwrap_err();
     assert!(refused_at(&error, "sources.tick.kind").contains("is internal"));
 }

@@ -25,7 +25,7 @@ use drasi_plugin_sdk::{
 use serde::Deserialize;
 
 /// Factory kind of the stateful Continuous Middleware.
-pub const STANDARD_STATEFUL_MIDDLEWARE: &str = "drasi.standard/stateful-middleware";
+pub const STANDARD_STATEFUL_MIDDLEWARE: &str = "drasi.continuous-model/stateful-middleware";
 
 /// The pipeline's own configuration; the runtime parses its shared options.
 #[derive(Deserialize)]

@@ -2,6 +2,6 @@
 # expect: continuousModels.relay.bootstrap.provider :: nobody
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
-  relay: {kind: application, inputs: [orders], bootstrap: {provider: nobody}}
+  relay: {kind: drasi.continuous-model/application, inputs: [orders], bootstrap: {provider: nobody}}

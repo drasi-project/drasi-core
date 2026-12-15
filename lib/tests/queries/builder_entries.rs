@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use drasi_continuous_query::settings::QueryIndexed;
+use drasi_continuous_query::settings::ContinuousQuery;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ResultDiff;
@@ -32,11 +32,11 @@ fn query_plugins() -> anyhow::Result<PluginRegistry> {
 }
 
 fn sensors() -> Entry {
-    Entry::kind("application")
+    Entry::kind("drasi.source/application")
 }
 
 fn hot() -> Entry {
-    Entry::kind("drasi.query/indexed")
+    Entry::kind("drasi.continuous-model/query")
         .input("sensors")
         .config(json!({"query": QUERY}))
 }
@@ -44,7 +44,7 @@ fn hot() -> Entry {
 /// An application reaction reading `hot`, written as a whole entry.
 fn alerts() -> ComponentEntry {
     ComponentEntry {
-        kind: "application".into(),
+        kind: "drasi.reaction/application".into(),
         completion: Some(Completion::Accepted),
         inputs: vec![drasi_lib::definition::InputEntry::Name("hot".into())],
         ..ComponentEntry::default()
@@ -134,7 +134,7 @@ async fn components_added_in_code_run_end_to_end() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_plugins_settings_struct_runs_end_to_end() -> anyhow::Result<()> {
-    let hot = QueryIndexed::new(QUERY).input("sensors");
+    let hot = ContinuousQuery::new(QUERY).input("sensors");
     tokio::time::timeout(Duration::from_secs(60), run_entries(hot))
         .await
         .context("the components did not produce their row in time")?
@@ -151,7 +151,7 @@ async fn a_setting_the_schema_refuses_fails_the_build_of_a_settings_struct() -> 
             .with_source("sensors", sensors())
             .with_continuous_model(
                 "hot",
-                QueryIndexed::new(QUERY)
+                ContinuousQuery::new(QUERY)
                     .input("sensors")
                     .setting("outboxCapacity", "many"),
             )
@@ -168,7 +168,7 @@ async fn entries_join_a_definition_given_before_or_after_them() -> anyhow::Resul
     const DEFINITION: &str = r#"
 version: 1
 sources:
-  sensors: {kind: application}
+  sensors: {kind: drasi.source/application}
 "#;
     let plugins = query_plugins()?;
     for order in ["before", "after"] {
@@ -210,12 +210,12 @@ async fn a_kind_no_registered_plugin_provides_fails_the_build() {
     let plugins = query_plugins().expect("the query plugin registers");
     let message = refusal(DrasiLib::builder().with_plugins(&plugins).with_source(
         "web",
-        Entry::kind("drasi.network/http-source").config(json!({"port": 9000})),
+        Entry::kind("drasi.source/http").config(json!({"port": 9000})),
     ))
     .await;
     assert!(
         message.contains("sources.web.kind")
-            && message.contains("kind `drasi.network/http-source` is not registered"),
+            && message.contains("kind `drasi.source/http` is not registered"),
         "{message}"
     );
 }
@@ -233,7 +233,7 @@ async fn a_query_without_the_query_plugin_fails_the_build() {
     .await;
     assert!(
         message.contains("continuousModels.hot.kind")
-            && message.contains("kind `drasi.query/indexed` is not registered"),
+            && message.contains("kind `drasi.continuous-model/query` is not registered"),
         "{message}"
     );
 }
@@ -244,7 +244,7 @@ async fn a_kind_of_another_role_is_refused_in_its_section() {
     let message = refusal(
         DrasiLib::builder()
             .with_plugins(&plugins)
-            .with_source("hot", Entry::kind("drasi.query/indexed")),
+            .with_source("hot", Entry::kind("drasi.continuous-model/query")),
     )
     .await;
     assert!(message.contains("sources.hot"), "{message}");
@@ -278,7 +278,9 @@ async fn an_input_naming_no_component_is_refused() {
 async fn a_name_the_definition_declares_is_refused() {
     let message = refusal(
         DrasiLib::builder()
-            .with_definition_yaml("version: 1\nsources:\n  sensors: {kind: application}\n")
+            .with_definition_yaml(
+                "version: 1\nsources:\n  sensors: {kind: drasi.source/application}\n",
+            )
             .with_reaction("sensors", alerts()),
     )
     .await;

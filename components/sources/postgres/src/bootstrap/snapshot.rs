@@ -185,7 +185,7 @@ impl PostgresCoordinatedBootstrap {
         with_activation(&self.config, self.activation.as_ref())
     }
 
-    /// Creates the coordinated snapshot of a `drasi.postgres/changes` `source`; see [`Self::new`].
+    /// Creates the coordinated snapshot of a `drasi.source/postgres-changes` `source`; see [`Self::new`].
     ///
     /// # Errors
     ///

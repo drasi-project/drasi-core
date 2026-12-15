@@ -411,7 +411,7 @@ struct ViewState {
     subscribers: Vec<tokio::sync::mpsc::UnboundedSender<ViewEvent>>,
 }
 
-/// The current results of one results view (`drasi.test/results-view`).
+/// The current results of one results view (`drasi.reaction/test-results-view`).
 pub struct ResultsView {
     state: Mutex<ViewState>,
     version: watch::Sender<u64>,

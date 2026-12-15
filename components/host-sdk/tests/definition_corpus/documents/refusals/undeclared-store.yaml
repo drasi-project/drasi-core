@@ -2,4 +2,4 @@
 # expect: sources.orders.storage :: nowhere
 version: 1
 sources:
-  orders: {kind: application, storage: nowhere}
+  orders: {kind: drasi.source/application, storage: nowhere}

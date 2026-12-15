@@ -235,7 +235,7 @@ mod position_policy_tests {
                                 .metadata()
                                 .implementation
                                 .name
-                                .starts_with("fixture/position-policy-")
+                                .ends_with("/position-policy")
                     })
                     .unwrap();
                 let id = ComponentId::try_new("cb2d99c8-7382-51f0-b4a1-a4391101b067")?;

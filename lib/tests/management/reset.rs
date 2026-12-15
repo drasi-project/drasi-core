@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 use crate::support::definition::{self, id, Application};
 
-const KIND: &str = "test/reset-counter";
+const KIND: &str = "test.continuous-model/reset-counter";
 
 /// A source the test feeds, a counter reading it and a reaction reading the
 /// counter. The counter's `state` setting is a state setting.
@@ -34,7 +34,7 @@ fn graph(state: u64) -> String {
         r#"
 version: 1
 sources:
-  feed: {{kind: application}}
+  feed: {{kind: drasi.source/application}}
 continuousModels:
   counter:
     kind: {KIND}
@@ -42,7 +42,7 @@ continuousModels:
     inputs: [feed]
     config: {{state: {state}}}
 reactions:
-  out: {{kind: application, completion: accepted, inputs: [counter]}}
+  out: {{kind: drasi.reaction/application, completion: accepted, inputs: [counter]}}
 "#
     )
 }

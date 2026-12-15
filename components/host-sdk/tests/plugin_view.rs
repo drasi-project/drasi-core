@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 const PACKAGE: &str = "drasi-continuous-view";
-const STANDARD_VIEW: &str = "drasi.standard/view";
+const STANDARD_VIEW: &str = "drasi.continuous-model/view";
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 
 fn load() -> Result<Arc<PluginLibrary>> {

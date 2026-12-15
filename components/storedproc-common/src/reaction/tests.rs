@@ -70,7 +70,7 @@ impl StoredProcBackend for Memory {
     type Connector = MemoryConnector;
 
     const NAME: &'static str = "memory reaction";
-    const IMPLEMENTATION: &'static str = "drasi.memory/storedproc";
+    const IMPLEMENTATION: &'static str = "drasi.reaction/memory-storedproc";
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
     fn definition() -> Schema {

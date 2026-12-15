@@ -6,7 +6,7 @@
 //! runtime: its retained inputs, the outputs each input produced and its output
 //! are durable, and it bootstraps, follows, replays and rebuilds like any other
 //! stateful continuous model. Factory: [`ContinuousViewFactory`]
-//! (`drasi.standard/view`). See the crate README for mapping semantics.
+//! (`drasi.continuous-model/view`). See the crate README for mapping semantics.
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -45,7 +45,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The view's factory kind.
-pub const STANDARD_VIEW: &str = "drasi.standard/view";
+pub const STANDARD_VIEW: &str = "drasi.continuous-model/view";
 
 /// Constructs stateful Continuous Views.
 pub struct ContinuousViewFactory;

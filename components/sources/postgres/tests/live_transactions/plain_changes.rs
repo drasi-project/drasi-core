@@ -1019,7 +1019,7 @@ async fn temporary_exported_snapshot_preserves_configured_slot_and_imported_read
     database.shutdown().await
 }
 
-/// A definition seeding a `drasi.postgres/changes` source that takes no
+/// A definition seeding a `drasi.source/postgres-changes` source that takes no
 /// coordinated snapshot and names no bootstrap provider, with a query that
 /// reads it: both start. The source starts only once its subscribers have,
 /// so the query's input does not wait for it to run (3.4).
@@ -1048,7 +1048,7 @@ async fn a_definition_starts_plain_changes_and_its_subscriber() -> Result<()> {
             },
         }},
         "continuousModels": {"names": {
-            "kind": "drasi.query/indexed",
+            "kind": "drasi.continuous-model/query",
             "inputs": ["people"],
             "config": {"query": "MATCH (n:person) RETURN n.id AS id, n.name AS name"},
         }},

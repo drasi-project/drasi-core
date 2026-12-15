@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/grpc-delivery`: the gRPC reaction with the host's delivery
+//! `drasi.reaction/grpc-delivery`: the gRPC reaction with the host's delivery
 //! tracking. The host `DeliveryRunner` hands it one operation at a time and
 //! records each completed operation in its ledger, so a replayed input
 //! repeats nothing that completed and only the operation in flight at a

@@ -31,7 +31,7 @@ use tokio::sync::Notify;
 use crate::graph::{continuous_models::middleware_recovery::TransformStore, *};
 
 /// The transaction model's kind.
-pub(in crate::graph) const LIB_TRANSACTION: &str = "drasi.lib/transaction";
+pub(in crate::graph) const LIB_TRANSACTION: &str = "drasi.continuous-model/transaction";
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
 /// Explicit opt-in to execution inside another component's transaction.

@@ -19,7 +19,7 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
             descriptor: ComponentDescriptor::try_new(id.clone(), Vec::new())?,
             role: ComponentRole::ContinuousModel,
             completion: None,
-            implementation: ImplementationIdentity::try_new("drasi.query/indexed", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.continuous-model/query", "1")?,
             configuration_version: 1,
             configuration: BTreeMap::from([(
                 "query".into(),

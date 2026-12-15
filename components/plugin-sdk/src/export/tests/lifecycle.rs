@@ -206,7 +206,14 @@ impl Factory for ProbeFactory {
             ComponentRole::Service | ComponentRole::BootstrapProvider => Vec::new(),
         };
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/lifecycle", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                format!(
+                    "fixture.{}/lifecycle",
+                    drasi_contracts::Role::from(self.options.role).kebab()
+                ),
+                "1",
+            )
+            .unwrap(),
             role: self.options.role,
             configuration_version: 1,
             configuration: value_configuration().published(),

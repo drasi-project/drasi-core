@@ -90,7 +90,7 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
     transforming = component_span("continuous_model.process", "http-transform") if continuous_model else None
     if transforming:
         require(text(transforming, "component_kind") == "continuousModel", "wrong continuous model semantic identity")
-        require(text(transforming, "implementation") == "drasi.standard/arithmetic", "wrong continuous model implementation")
+        require(text(transforming, "implementation") == "drasi.continuous-model/arithmetic", "wrong continuous model implementation")
         require(transforming.get("parentSpanId") == publication["spanId"], "wrong continuous model parent")
         count(transforming, "input_count", 1)
         count(transforming, "output_count", 1)

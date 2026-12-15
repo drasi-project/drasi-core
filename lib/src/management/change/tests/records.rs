@@ -27,13 +27,13 @@ parameters:
   DIR: {default: /data}
   PORT: {default: 5432}
 storage:
-  main: {kind: test/indexes, config: {path: "${param:DIR}/indexes"}}
+  main: {kind: test.state-store/indexes, config: {path: "${param:DIR}/indexes"}}
 sources:
-  orders: {kind: test/source, config: {port: "${param:PORT}"}}
-  feed: {kind: test/admitting, admission: {storage: main, capacity: "${param:CAP}"}}
+  orders: {kind: test.source/source, config: {port: "${param:PORT}"}}
+  feed: {kind: test.source/admitting, admission: {storage: main, capacity: "${param:CAP}"}}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}, feed]
 "#;
 

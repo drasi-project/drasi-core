@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration, validation and update planning for `drasi.network/sse-reaction`.
+//! Configuration, validation and update planning for `drasi.reaction/sse`.
 
 use crate::render::SseRenderer;
 use crate::routing::SseRoute;

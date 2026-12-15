@@ -127,7 +127,7 @@ impl sdk::Factory for Factory {
             ),
         };
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/snapshot-reaction", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.reaction/snapshot", "1").unwrap(),
             role,
             configuration_version: 1,
             configuration: PublishedSchema {

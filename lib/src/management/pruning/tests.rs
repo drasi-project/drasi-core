@@ -123,9 +123,9 @@ async fn instance(store: &Arc<Faulty>, yaml: &str, names: &[&str]) -> (DrasiLib,
 fn definition(names: &[&str]) -> String {
     let sources: String = names
         .iter()
-        .map(|name| format!("  {name}: {{kind: application}}\n"))
+        .map(|name| format!("  {name}: {{kind: drasi.source/application}}\n"))
         .collect();
-    format!("version: 1\nstorage:\n  data: {{kind: application}}\nsources:\n{sources}")
+    format!("version: 1\nstorage:\n  data: {{kind: drasi.state-store/application}}\nsources:\n{sources}")
 }
 
 fn id_of(core: &DrasiLib, name: &str) -> ComponentId {
@@ -245,7 +245,7 @@ async fn authored_ids_keep_every_partition_of_a_kept_component() {
     let store = Faulty::new(directory.path());
     let id = ComponentId::generate();
     let yaml = format!(
-        "version: 1\ninstance: {{allowExternalComponentIds: true}}\nstorage:\n  data: {{kind: application}}\nsources:\n  app: {{kind: application, id: {id}}}\n"
+        "version: 1\ninstance: {{allowExternalComponentIds: true}}\nstorage:\n  data: {{kind: drasi.state-store/application}}\nsources:\n  app: {{kind: drasi.source/application, id: {id}}}\n"
     );
     let (first, _handles) = start(&store, &yaml, &["app"]).await;
     assert_eq!(id_of(&first, "app"), id);
@@ -564,8 +564,11 @@ impl crate::graph::ComponentFactory for ExternalKind {
 fn external_kind(state: &ExternalState) -> Arc<dyn crate::graph::ComponentFactory> {
     Arc::new(ExternalKind {
         descriptor: crate::graph::FactoryDescriptor {
-            implementation: crate::graph::ImplementationIdentity::try_new("test/external", "1")
-                .unwrap(),
+            implementation: crate::graph::ImplementationIdentity::try_new(
+                "test.source/external",
+                "1",
+            )
+            .unwrap(),
             role: crate::graph::ComponentRole::Source,
             configuration_version: 1,
             configuration: Default::default(),
@@ -577,7 +580,7 @@ fn external_kind(state: &ExternalState) -> Arc<dyn crate::graph::ComponentFactor
 
 fn reach(state: &ExternalState, component: &ComponentId) -> Reach {
     Reach {
-        kind: "test/external".into(),
+        kind: "test.source/external".into(),
         reach: OwnedStateReach {
             instance_id: "pruned".into(),
             graph_id: GRAPH.into(),
@@ -673,10 +676,10 @@ async fn external_state_is_pruned_through_a_live_component_of_its_kind() {
     let (status, records) = run_once(
         vec![data_store(&store)],
         vec![reach(&state, &live), reach(&state, &live)],
-        &[(live.clone(), Some("test/external"))],
+        &[(live.clone(), Some("test.source/external"))],
         &[
-            (removed.clone(), Some("test/external")),
-            (elsewhere.clone(), Some("test/other")),
+            (removed.clone(), Some("test.source/external")),
+            (elsewhere.clone(), Some("test.source/other")),
         ],
     )
     .await;
@@ -703,7 +706,7 @@ async fn external_state_is_pruned_through_a_live_component_of_its_kind() {
     assert!(status.orphans.contains(&Orphan {
         owner: Some(elsewhere.clone()),
         location: OrphanLocation::External {
-            kind: "test/other".into(),
+            kind: "test.source/other".into(),
             key: String::new(),
             via: None,
         },
@@ -734,8 +737,11 @@ async fn external_state_no_live_component_can_reach_is_reported_unreachable() {
     let (status, records) = run_once(
         vec![data_store(&store)],
         vec![reach(&state, &live)],
-        &[(live.clone(), Some("test/external"))],
-        &[(removed.clone(), Some("test/gone")), (failing.clone(), Some("test/external"))],
+        &[(live.clone(), Some("test.source/external"))],
+        &[
+            (removed.clone(), Some("test/gone")),
+            (failing.clone(), Some("test.source/external")),
+        ],
     )
     .await;
     let unreachable: BTreeMap<_, _> = status
@@ -755,7 +761,7 @@ async fn external_state_no_live_component_can_reach_is_reported_unreachable() {
         unreachable,
         BTreeMap::from([
             (removed.clone(), "test/gone".to_owned()),
-            (failing.clone(), "test/external".to_owned()),
+            (failing.clone(), "test.source/external".to_owned()),
         ]),
         "a kind with no live component, or whose listing failed, cannot reach it"
     );

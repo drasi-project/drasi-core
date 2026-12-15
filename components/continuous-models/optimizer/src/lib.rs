@@ -5,7 +5,7 @@
 //! model over the current input dataset is re-solved in the background when
 //! inputs change; solution, status and scenario rows are emitted
 //! incrementally. Factory: [`ContinuousOptimizerFactory`]
-//! (`drasi.standard/optimization`). See the crate README for the model and
+//! (`drasi.continuous-model/optimization`). See the crate README for the model and
 //! its semantics.
 
 #![deny(unused, missing_docs)]
@@ -42,7 +42,7 @@ use crate::config::OptimizationConfig;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_OPTIMIZATION: &str = "drasi.standard/optimization";
+pub const STANDARD_OPTIMIZATION: &str = "drasi.continuous-model/optimization";
 
 /// Constructs independent, initially empty Continuous Optimizers.
 pub struct ContinuousOptimizerFactory;

@@ -356,7 +356,7 @@ impl SourceFactory {
     fn new(fixture: Arc<Fixture>, primaries: PortPrimaries) -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/two-output-source", "1")
+                implementation: ImplementationIdentity::try_new("test.source/two-output", "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,

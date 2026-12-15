@@ -22,17 +22,17 @@ const DEFINITIONS: &[&str] = &[
     r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 "#,
     r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
-  stock: {kind: test/feed, description: Stock}
+  orders: {kind: test.source/feed}
+  stock: {kind: test.source/feed, description: Stock}
 continuousModels:
-  late: {kind: test/model, inputs: [orders, stock]}
+  late: {kind: test.continuous-model/model, inputs: [orders, stock]}
 reactions:
-  alerts: {kind: test/plain-reaction, inputs: [late, orders], controlInputs: [stock]}
+  alerts: {kind: test.reaction/plain, inputs: [late, orders], controlInputs: [stock]}
 "#,
     r#"
 version: 1
@@ -41,40 +41,40 @@ parameters:
 defaults: {pipeCapacity: 16, autoStart: false}
 instance: {activationTimeoutMs: 500}
 sources:
-  orders: {kind: test/source, config: {host: "${env:DRASI_CHANGE_TESTS_HOST}", password: "${secret:PG}"}}
-  stock: {kind: test/feed, streams: {out: stock}}
+  orders: {kind: test.source/source, config: {host: "${env:DRASI_CHANGE_TESTS_HOST}", password: "${secret:PG}"}}
+  stock: {kind: test.source/feed, streams: {out: stock}}
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: stock, pipe: {capacity: "${param:CAP}"}, policy: {propagateFailure: true}}, orders]
     inputMerge: eventTime
     recovery: {guarantees: [replay]}
     config: {query: "MATCH (o) WHERE o.total > ${param:CAP} RETURN o"}
 reactions:
-  alerts: {kind: test/reaction, inputs: [{from: late, as: tardy}, orders]}
+  alerts: {kind: test.reaction/reaction, inputs: [{from: late, as: tardy}, orders]}
 "#,
     r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
-  spare: {kind: test/volatile-indexes}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
+  spare: {kind: test.state-store/volatile-indexes}
 identityProviders:
-  login: {kind: test/identity, context: {tenant: a}}
+  login: {kind: test.identity-provider/identity, context: {tenant: a}}
 defaults: {identity: login, snapshots: {maxReaders: 3}}
 sources:
-  orders: {kind: test/source}
-  feed: {kind: test/admitting, admission: {storage: main}, waitForSubscribers: true}
+  orders: {kind: test.source/source}
+  feed: {kind: test.source/admitting, admission: {storage: main}, waitForSubscribers: true}
 bootstrapProviders:
-  snap: {kind: test/provider}
+  snap: {kind: test.bootstrap-provider/provider}
 continuousModels:
-  totals: {kind: test/stateful, storage: main, publication: nonAtomic, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 10}}]}
-  plan: {kind: test/scheduled, inputs: [{from: orders, pipe: {kind: retained, storage: main, capacity: 100}}, {from: feed, pipe: {subscriber: planner}}]}
-  late: {kind: test/model, inputs: [orders], bootstrap: {provider: snap}}
+  totals: {kind: test.continuous-model/stateful, storage: main, publication: nonAtomic, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 10}}]}
+  plan: {kind: test.continuous-model/scheduled, inputs: [{from: orders, pipe: {kind: retained, storage: main, capacity: 100}}, {from: feed, pipe: {subscriber: planner}}]}
+  late: {kind: test.continuous-model/model, inputs: [orders], bootstrap: {provider: snap}}
 reactions:
   alerts:
-    kind: test/delivering
+    kind: test.reaction/delivering
     storage: main
     inputs: [totals]
     delivery: {maxStreams: 8, receiptsPerStream: 4}
@@ -82,22 +82,22 @@ reactions:
     r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /other}}
+  main: {kind: test.state-store/indexes, config: {path: /other}}
 defaults: {storage: main}
 sources:
-  orders: {kind: test/source}
-  feed: {kind: test/admitting, admission: {storage: main, capacity: 20}}
+  orders: {kind: test.source/source}
+  feed: {kind: test.source/admitting, admission: {storage: main, capacity: 20}}
 continuousModels:
-  totals: {kind: test/stateful, identity: none, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 20, start: latest}}]}
+  totals: {kind: test.continuous-model/stateful, identity: none, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 20, start: latest}}]}
 reactions:
-  audit: {kind: test/plain-reaction, inputs: [totals, orders]}
+  audit: {kind: test.reaction/plain, inputs: [totals, orders]}
 "#,
     r#"
 version: 1
 sources:
-  mine: {kind: application}
+  mine: {kind: drasi.source/application}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [mine]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [mine]}
 "#,
 ];
 
@@ -112,7 +112,7 @@ fn states() -> Vec<DesiredInstance> {
         if text.contains("parameters:") {
             run = run.parameter("CAP", json!(6));
         }
-        if text.contains("kind: application") {
+        if text.contains("/application}") {
             run = run.application("mine").application("audit");
         }
         let state = compile_in(text, states.last(), &run);
@@ -123,8 +123,8 @@ fn states() -> Vec<DesiredInstance> {
     for text in [
         scenarios::STORES.to_owned(),
         scenarios::STORES.replace(
-            "test/stateful, inputs: [orders]}",
-            "test/stateful, inputs: [orders], storage: main}",
+            "test.continuous-model/stateful, inputs: [orders]}",
+            "test.continuous-model/stateful, inputs: [orders], storage: main}",
         ),
         format!(
             "{}defaults: {{storage: main, pipeCapacity: 8}}\n",

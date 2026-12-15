@@ -3,6 +3,6 @@
 # expect: reactions.audit.inputs[0] :: takes no reference
 version: 1
 sources:
-  orders: {kind: application, storage: "${env:ORDERS_STORE}"}
+  orders: {kind: drasi.source/application, storage: "${env:ORDERS_STORE}"}
 reactions:
-  audit: {kind: application, completion: handled, inputs: ["${env:AUDIT_INPUT}"]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: ["${env:AUDIT_INPUT}"]}

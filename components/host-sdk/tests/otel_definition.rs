@@ -45,7 +45,7 @@ fn definition(port: u16, top: Value, extra: Value) -> Result<GraphDefinition> {
     // persistent store writes its `id` (M1.i).
     let mut source = json!({
         "id": "00000000-0000-4000-8000-0000000000c1",
-        "kind": "drasi.network/otel-source",
+        "kind": "drasi.source/otel",
         "config": {
             "host": "127.0.0.1",
             "protocols": ["grpc"],
@@ -64,7 +64,7 @@ fn definition(port: u16, top: Value, extra: Value) -> Result<GraphDefinition> {
         "continuousModels": {
             "services": {
                 "id": "00000000-0000-4000-8000-0000000000c2",
-                "kind": "drasi.query/indexed",
+                "kind": "drasi.continuous-model/query",
                 "inputs": ["otel"],
                 "config": {"query": "MATCH (s:Service) RETURN s.name AS name"},
             },
@@ -141,7 +141,7 @@ async fn exports_reach_the_query(top: Value, extra: Value) -> Result<()> {
 }
 
 fn durable_store() -> Value {
-    json!({"durable": {"kind": "drasi.rocksdb/indexes", "config": {"path": "durable"}}})
+    json!({"durable": {"kind": "drasi.state-store/rocksdb", "config": {"path": "durable"}}})
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

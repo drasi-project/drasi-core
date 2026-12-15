@@ -101,7 +101,7 @@ mod tests {
         let request = crate::wire::CreateRequest {
             inputs: Vec::new(),
             id: ComponentId::try_new("be265aa1-f390-4488-b8c1-f9145f17e406")?,
-            implementation: ImplementationIdentity::try_new("fixture/credentials", "1")?,
+            implementation: ImplementationIdentity::try_new("fixture.source/credentials", "1")?,
             configuration_version: 1,
             configuration: json!({"hostname":"host", "port":3306, "user":""}),
             scope: None,
@@ -156,7 +156,7 @@ mod tests {
         };
         let mut request = crate::wire::CreateRequest {
             id: ComponentId::try_new("be265aa1-f390-4488-b8c1-f9145f17e406")?,
-            implementation: ImplementationIdentity::try_new("fixture/credentials", "1")?,
+            implementation: ImplementationIdentity::try_new("fixture.source/credentials", "1")?,
             configuration_version: 1,
             configuration: json!({"hostname": "host", "port": 3306}),
             scope: None,

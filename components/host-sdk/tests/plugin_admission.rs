@@ -52,7 +52,7 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("probe/source", "1")
+            implementation: ImplementationIdentity::try_new("probe.source/source", "1")
                 .expect("test implementation"),
             role: ComponentRole::Source,
             configuration_version: 1,

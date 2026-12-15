@@ -2,4 +2,4 @@
 # expect: storage.main.temporary :: temporary
 version: 1
 storage:
-  main: {kind: application, temporary: true}
+  main: {kind: drasi.state-store/application, temporary: true}

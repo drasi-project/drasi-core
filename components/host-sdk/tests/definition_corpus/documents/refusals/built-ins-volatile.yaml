@@ -4,16 +4,16 @@
 # expect: continuousModels.cleaned.config.outboxCapacity :: durable store
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   normalize:
-    kind: drasi.lib/transaction
+    kind: drasi.continuous-model/transaction
     inputs: [orders]
     config:
       outboxCapacity: 16
       steps:
-      - {name: clean, kind: drasi.lib/middleware, config: {middleware: [], pipeline: []}}
+      - {name: clean, kind: drasi.continuous-model/transactional-middleware, config: {middleware: [], pipeline: []}}
   cleaned:
-    kind: drasi.lib/middleware
+    kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
     config: {middleware: [], pipeline: [], outboxCapacity: 16}

@@ -1,15 +1,15 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom-lifecycle, graph lifecycle)
-# App plugin: stockroom/lifecycle-probe
+# App plugin: stockroom.service/lifecycle-probe
 # Runtime-only (not in the seed): the guide's `cargo test --locked component_identity_and_lifecycle`
 #   creates `alerts` through the instance's ID allocator, starts the instance, renames the probe to
 #   notifications, creates a new `alerts` (a new UUID) and renames it to a UUID-shaped name, stops and
 #   starts the first probe through its handle, then shuts down; the probe records every lifecycle hook.
-# Note: stockroom/lifecycle-probe v1 is a test-defined factory for a port-less service with no settings.
+# Note: stockroom.service/lifecycle-probe v1 is a test-defined factory for a port-less service with no settings.
 
 version: 1
 instance:
   id: stockroom-lifecycle
 services:
   alerts:
-    kind: stockroom/lifecycle-probe
+    kind: stockroom.service/lifecycle-probe
     version: "1"

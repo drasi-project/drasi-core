@@ -2,11 +2,11 @@
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
-  orders: {kind: application}
-  shipments: {kind: application}
+  orders: {kind: drasi.source/application}
+  shipments: {kind: drasi.source/application}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - {from: orders, as: events}
     - {from: shipments, as: events}

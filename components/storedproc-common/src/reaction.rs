@@ -93,7 +93,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
 
     /// The reaction's name in messages, such as `PostgreSQL reaction`.
     const NAME: &'static str;
-    /// The implementation type, such as `drasi.postgres/storedproc`.
+    /// The implementation type, such as `drasi.reaction/postgres-storedproc`.
     const IMPLEMENTATION: &'static str;
     /// How rendered commands write bound values.
     const PLACEHOLDER: Placeholder;

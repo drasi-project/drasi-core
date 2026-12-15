@@ -47,7 +47,7 @@ impl sdk::Factory for Factory {
         };
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(
-                format!("fixture/position-policy-{:?}", self.0).to_lowercase(),
+                format!("fixture.{}/position-policy", Role::from(self.0).kebab()),
                 "1",
             )
             .expect("fixed position-policy fixture identity"),
@@ -320,8 +320,8 @@ impl sdk::Factory for ReactionFactory {
         let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Reaction));
         metadata.implementation = ImplementationIdentity::try_new(
             match self.0 {
-                ReactionCompletion::Handled => "fixture/input-progress-handled",
-                ReactionCompletion::Accepted => "fixture/input-progress-accepted",
+                ReactionCompletion::Handled => "fixture.reaction/input-progress-handled",
+                ReactionCompletion::Accepted => "fixture.reaction/input-progress-accepted",
             },
             "1",
         )

@@ -109,7 +109,7 @@ pub(crate) enum OnError {
     Fail,
 }
 
-/// The complete, normalized configuration of `drasi.standard/policy`.
+/// The complete, normalized configuration of `drasi.continuous-model/policy`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PolicyConfig {

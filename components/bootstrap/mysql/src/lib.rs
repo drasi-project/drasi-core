@@ -3,12 +3,12 @@
 
 //! MySQL bootstrap providers: query-owned initialization.
 //!
-//! - `drasi.mysql/coordinated-bootstrap` ([`coordinated_factory`]) pairs with a
-//!   `drasi.mysql/transactions` source configured with `startFrom: snapshot`
+//! - `drasi.bootstrap-provider/mysql-coordinated` ([`coordinated_factory`]) pairs with a
+//!   `drasi.source/mysql-transactions` source configured with `startFrom: snapshot`
 //!   through its declared coordination protocol. The source's coordinator
 //!   opens its provider from the source's own identity, stream, server id,
 //!   tables, keys and retention, so it takes no configuration.
-//! - `drasi.mysql/snapshot` ([`MySqlSnapshotFactory`]) is a standalone
+//! - `drasi.bootstrap-provider/mysql-snapshot` ([`MySqlSnapshotFactory`]) is a standalone
 //!   repeatable-read snapshot in the
 //!   namespace of the source it is connected to; it takes the same flat
 //!   settings as the source (see `config`) plus `labels`.
@@ -51,14 +51,14 @@ use std::sync::Arc;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind of the provider paired with a `drasi.mysql/transactions`
+/// Factory kind of the provider paired with a `drasi.source/mysql-transactions`
 /// source.
-pub const MYSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mysql/coordinated-bootstrap";
+pub const MYSQL_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/mysql-coordinated";
 /// Factory kind of the standalone snapshot.
-pub const MYSQL_SNAPSHOT: &str = "drasi.mysql/snapshot";
+pub const MYSQL_SNAPSHOT: &str = "drasi.bootstrap-provider/mysql-snapshot";
 
 /// Returns the [`MYSQL_COORDINATED_BOOTSTRAP`] factory, paired with
-/// `drasi.mysql/transactions` (`startFrom: snapshot`).
+/// `drasi.source/mysql-transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
         MYSQL_COORDINATED_BOOTSTRAP,

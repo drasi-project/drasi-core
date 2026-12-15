@@ -4,23 +4,23 @@
 # expect: continuousModels.normalize.config.steps[2].name :: clean
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   normalize:
-    kind: drasi.lib/transaction
+    kind: drasi.continuous-model/transaction
     inputs: [orders]
     storage: main
     config:
       outboxCapacity: 16
       steps:
       - name: query
-        kind: drasi.query/indexed
+        kind: drasi.continuous-model/query
         config: {query: "MATCH (o:Order) RETURN o.id AS id"}
       - name: clean
-        kind: drasi.lib/middleware
+        kind: drasi.continuous-model/transactional-middleware
         config: {middleware: [], pipeline: []}
       - name: clean
-        kind: drasi.lib/middleware
+        kind: drasi.continuous-model/transactional-middleware
         config: {middleware: [], pipeline: []}

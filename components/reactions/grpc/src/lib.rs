@@ -3,13 +3,13 @@
 
 //! gRPC reaction plugins.
 //!
-//! * `drasi.network/grpc-reaction` calls
+//! * `drasi.reaction/grpc` calls
 //!   `drasi.v1.ChangeService/ProcessChanges` with ordered, typed graph
 //!   changes. A request completes (`Handled`) only when the receiver answers
 //!   `success=true` with an exact `items_processed` count. Every request
 //!   carries a stable `x-drasi-delivery-id` for receiver-side deduplication
 //!   of retries and replays.
-//! * `drasi.network/grpc-delivery` is the same reaction with the host's
+//! * `drasi.reaction/grpc-delivery` is the same reaction with the host's
 //!   delivery tracking: the host `DeliveryRunner` hands it one operation at a
 //!   time and records each completed one, so a replay after a restart repeats
 //!   nothing that completed. Each request carries one change and the
@@ -57,11 +57,11 @@ pub use drasi_network_common::proto;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.network/grpc-reaction`.
-pub const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
+/// Factory kind `drasi.reaction/grpc`.
+pub const NETWORK_GRPC_REACTION: &str = "drasi.reaction/grpc";
 
-/// Factory kind `drasi.network/grpc-delivery`.
-pub const NETWORK_GRPC_DELIVERY: &str = "drasi.network/grpc-delivery";
+/// Factory kind `drasi.reaction/grpc-delivery`.
+pub const NETWORK_GRPC_DELIVERY: &str = "drasi.reaction/grpc-delivery";
 
 /// Creates [`NETWORK_GRPC_REACTION`] reactions.
 pub struct GrpcReactionFactory;

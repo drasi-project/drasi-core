@@ -37,9 +37,9 @@ impl ApplicationFactory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(
                     if role == ComponentRole::Source {
-                        "test/managed-plugin-source"
+                        "test.source/managed-plugin"
                     } else {
-                        "test/managed-plugin-reaction"
+                        "test.reaction/managed-plugin"
                     },
                     "1",
                 )

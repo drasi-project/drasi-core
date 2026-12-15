@@ -165,7 +165,7 @@ fn specification(uuid: &str) -> ComponentSpecification {
         descriptor: Fixture::new(uuid, ComponentSemanticKind::Service, None).descriptor,
         role: ComponentRole::Service,
         completion: None,
-        implementation: ImplementationIdentity::try_new("identity/service", "7")
+        implementation: ImplementationIdentity::try_new("identity.service/service", "7")
             .expect("component identity fixture"),
         configuration_version: 1,
         configuration: BTreeMap::new(),

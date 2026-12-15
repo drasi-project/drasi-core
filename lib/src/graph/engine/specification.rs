@@ -957,7 +957,7 @@ pub trait ComponentFactory: Send + Sync {
         Vec::new()
     }
     /// Whether this factory's kind can be a step of a
-    /// `drasi.lib/transaction`: the host's transactional
+    /// `drasi.continuous-model/transaction`: the host's transactional
     /// registry builds it inside the transaction's commit. The default is no.
     /// The kind's inventory of external state it owns, for orphan pruning;
     /// present only for a kind that erases external state on deletion.

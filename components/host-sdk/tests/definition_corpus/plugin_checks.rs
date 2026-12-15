@@ -18,37 +18,37 @@ use crate::host::host;
 /// fragment of the plugin's message.
 const CASES: [(&str, &str, &str); 7] = [
     (
-        "sources: {db: {kind: drasi.postgres/changes, config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true}}}",
+        "sources: {db: {kind: drasi.source/postgres-changes, config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true}}}",
         "sources.db.config.persistent",
         "requires persistent query storage",
     ),
     (
-        "sources: {db: {kind: drasi.postgres/transactions, config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true, startLsn: 0/16B6C50}}}",
+        "sources: {db: {kind: drasi.source/postgres-transactions, config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true, startLsn: 0/16B6C50}}}",
         "sources.db.config.startLsn",
         "remove startLsn",
     ),
     (
-        "sources: {db: {kind: drasi.mssql/changes, config: {database: shop, user: drasi, tables: [dbo.Items], barrierTable: dbo.Items}}}",
+        "sources: {db: {kind: drasi.source/mssql-changes, config: {database: shop, user: drasi, tables: [dbo.Items], barrierTable: dbo.Items}}}",
         "sources.db.config.barrierTable",
         "barrierTable cannot also be a selected table",
     ),
     (
-        "sources: {db: {kind: drasi.sqlite/changes, config: {tables: [items]}}}",
+        "sources: {db: {kind: drasi.source/sqlite-changes, config: {tables: [items]}}}",
         "sources.db.config.initSql",
         "needs initSql or sqlApi",
     ),
     (
-        "sources: {hook: {kind: drasi.network/http-source, config: {host: 127.0.0.1, port: 9000, webhooks: {routes: [{path: /health, mappings: []}]}}}}",
+        "sources: {hook: {kind: drasi.source/http, config: {host: 127.0.0.1, port: 9000, webhooks: {routes: [{path: /health, mappings: []}]}}}}",
         "sources.hook.config.webhooks.routes[0].mappings",
         "mappings cannot be empty",
     ),
     (
-        "sources: {feed: {kind: drasi.network/grpc-source, config: {host: not-an-address, port: 9000}}}",
+        "sources: {feed: {kind: drasi.source/grpc, config: {host: not-an-address, port: 9000}}}",
         "sources.feed.config.host",
         "host must be a literal IP address",
     ),
     (
-        "sources: {feed: {kind: drasi.network/grpc-source, config: {host: 127.0.0.1, port: 9000}}}\nreactions: {events: {kind: drasi.network/sse-reaction, inputs: [feed], config: {host: 127.0.0.1, port: 8081, ssePath: /snapshot}}}",
+        "sources: {feed: {kind: drasi.source/grpc, config: {host: 127.0.0.1, port: 9000}}}\nreactions: {events: {kind: drasi.reaction/sse, inputs: [feed], config: {host: 127.0.0.1, port: 8081, ssePath: /snapshot}}}",
         "reactions.events.config.ssePath",
         "ssePath must be an absolute HTTP path",
     ),

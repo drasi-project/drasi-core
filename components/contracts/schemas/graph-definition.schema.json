@@ -260,7 +260,7 @@
     },
     "ComponentEntry": {
       "additionalProperties": false,
-      "description": "One component: a plugin, or a component the program supplies\n(`kind: application`).",
+      "description": "One component: a plugin, or a component the program supplies (a kind\n`drasi.<role>/application`).",
       "properties": {
         "admission": {
           "description": "The durable journal for writes a source accepts from outside the graph.",
@@ -370,7 +370,7 @@
           ]
         },
         "kind": {
-          "description": "The registered factory kind, or `application`.",
+          "description": "The kind, `<publisher>.<role>/<name>`: a registered factory's, or\n`drasi.<role>/application` for a component the program supplies.",
           "type": "string"
         },
         "publication": {

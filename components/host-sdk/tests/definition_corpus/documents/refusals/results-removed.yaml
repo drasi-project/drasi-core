@@ -3,10 +3,10 @@
 # expect: continuousModels.totals.results :: unknown key
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     results: true
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

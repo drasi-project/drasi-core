@@ -6,14 +6,14 @@ instance:
   id: log-templates-demo
 sources:
   events:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2000
 continuousModels:
   alerts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [events]
     config:
       query: |
@@ -21,7 +21,7 @@ continuousModels:
         WHERE g.value < 0
         RETURN g.value AS AlertValue, g.message AS Message, g.timestamp AS Timestamp
   metrics:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [events]
     config:
       query: |
@@ -29,7 +29,7 @@ continuousModels:
         WHERE g.value >= 0
         RETURN g.value AS MetricValue, g.timestamp AS Timestamp
   all-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [events]
     config:
       query: |
@@ -37,7 +37,7 @@ continuousModels:
         RETURN g.value AS Value, g.message AS Message, g.timestamp AS Timestamp
 reactions:
   formatted-output:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [alerts, metrics, all-events]
     config:
       defaultTemplate:

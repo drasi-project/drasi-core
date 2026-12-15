@@ -6,21 +6,21 @@ instance:
   id: query-demo-server
 sources:
   sensor-data:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
       intervalMs: 2000
 continuousModels:
   all-data:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensor-data]
     config:
       query: |
         MATCH (n)
         RETURN n
   high-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensor-data]
     config:
       query: |
@@ -28,7 +28,7 @@ continuousModels:
         WHERE s.temperature > 25
         RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.timestamp AS Timestamp
   value-summary:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensor-data]
     config:
       query: |
@@ -36,7 +36,7 @@ continuousModels:
         RETURN count(s) AS TotalSensors, avg(s.temperature) AS AverageTemperature
 reactions:
   query-results-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-data, high-values, value-summary]
     config:
       routes:

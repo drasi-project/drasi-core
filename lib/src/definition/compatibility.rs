@@ -35,7 +35,7 @@ pub use host::HostFacts;
 use super::compile::{for_check, CheckedValues};
 use super::error::Location;
 use super::registry::ProviderRegistry;
-use super::{DefinitionError, DefinitionIssue, ProviderSection, RoleSection, APPLICATION_KIND};
+use super::{is_application_kind, DefinitionError, DefinitionIssue, ProviderSection, RoleSection};
 use crate::graph::{self as g, DeclareContext, FactoryRegistry};
 use crate::management::DesiredInstance;
 
@@ -421,10 +421,10 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 ProviderSection::Storage if provider.temporary == Some(true) => Some(
                     InstanceClaims::new().requiring(Claim::component(Capability::TemporaryStorage)),
                 ),
-                ProviderSection::Storage if provider.kind == super::MEMORY_STORE => {
+                ProviderSection::Storage if provider.kind == super::MEMORY_STATE_STORE_KIND => {
                     Some(InstanceClaims::new())
                 }
-                ProviderSection::Storage if provider.kind == APPLICATION_KIND => self
+                ProviderSection::Storage if is_application_kind(&provider.kind) => self
                     .context
                     .host
                     .application_stores
@@ -510,7 +510,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                             provider.owner.is_none() || provider.owner.as_ref() == Some(owner)
                         }
                         Scope::Group(_) => {
-                            provider.owner.is_none() && provider.kind != APPLICATION_KIND
+                            provider.owner.is_none() && !is_application_kind(&provider.kind)
                         }
                     };
                     visible

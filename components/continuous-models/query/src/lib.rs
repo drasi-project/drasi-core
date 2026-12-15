@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Continuous Query (`drasi.query/indexed`, factory
+//! Continuous Query (`drasi.continuous-model/query`, factory
 //! [`IndexedQueryFactory`]).
 //!
 //! Runs a Cypher (default) or GQL continuous query with the Drasi Core
@@ -58,7 +58,7 @@ use drasi_query_common::{
 
 /// The query factory's kind. Declared queries (`QueryConfig`) and their graph
 /// resources, including the result catalog, are created under this kind.
-pub const QUERY_INDEXED: &str = "drasi.query/indexed";
+pub const QUERY_INDEXED: &str = "drasi.continuous-model/query";
 
 /// Returns the plugin definition with the default middleware registry,
 /// linked statically or exported by the dynamic library.
@@ -230,7 +230,7 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
 const DEFAULT_OUTBOX_CAPACITY: NonZeroUsize =
     const { NonZeroUsize::new(1000).expect("nonzero constant") };
 
-/// Creates `drasi.query/indexed` continuous queries.
+/// Creates `drasi.continuous-model/query` continuous queries.
 pub struct IndexedQueryFactory {
     middleware: Arc<MiddlewareTypeRegistry>,
 }

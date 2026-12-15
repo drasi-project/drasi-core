@@ -2,4 +2,4 @@
 # expect: sources.orders.kind :: is not registered
 version: 1
 sources:
-  orders: {kind: drasi.test/nothing}
+  orders: {kind: drasi.source/test-nothing}

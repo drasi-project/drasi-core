@@ -130,7 +130,7 @@ pub enum QueryLanguage {
 /// #     factories: FactoryRegistry,
 /// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
 /// // `resources` resolves the query's store, for example both through the
 /// // Host SDK.
 /// let core = DrasiLib::builder()
@@ -146,10 +146,10 @@ pub enum QueryLanguage {
 ///         r#"
 /// version: 1
 /// sources:
-///   my-source: {kind: application}
+///   my-source: {kind: drasi.source/application}
 /// continuousModels:
 ///   my-query:
-///     kind: drasi.query/indexed
+///     kind: drasi.continuous-model/query
 ///     inputs: [my-source]
 ///     config: {query: "MATCH (n) RETURN n"}
 /// "#,

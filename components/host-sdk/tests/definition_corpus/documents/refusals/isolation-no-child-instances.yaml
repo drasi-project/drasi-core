@@ -5,9 +5,9 @@ version: 1
 isolation:
   gpu: {description: GPU-bound work}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     isolation: gpu
     inputs: [orders]

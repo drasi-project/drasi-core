@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Mock source (`drasi.standard/mock`) and its bootstrap provider
-//! (`drasi.standard/mock-bootstrap`).
+//! Mock source (`drasi.source/mock`) and its bootstrap provider
+//! (`drasi.bootstrap-provider/mock`).
 //!
 //! The source generates synthetic graph changes on a timer until it is
 //! stopped: `counter` nodes, `generic` nodes with random values, or
@@ -61,7 +61,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_MOCK: &str = "drasi.standard/mock";
+pub const STANDARD_MOCK: &str = "drasi.source/mock";
 /// The source's output port.
 pub const OUT_PORT: &str = "out";
 

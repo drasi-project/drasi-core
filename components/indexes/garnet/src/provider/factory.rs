@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The in-process `drasi.garnet/indexes` provider factory.
+//! The in-process `drasi.state-store/garnet` provider factory.
 
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ use serde_json::Value;
 use super::GarnetGraphIndexProvider;
 
 /// The provider kind.
-pub const GARNET_INDEXES: &str = "drasi.garnet/indexes";
+pub const GARNET_INDEXES: &str = "drasi.state-store/garnet";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 

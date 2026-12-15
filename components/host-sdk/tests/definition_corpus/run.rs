@@ -25,7 +25,9 @@ use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationContext, ApplicationReaction, ApplicationSource,
     ApplicationSourceHandle, PropertyMapBuilder,
 };
-use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt, RoleSection, APPLICATION_KIND};
+use drasi_lib::definition::{
+    is_application_kind, GraphDefinition, GraphDefinitionExt, RoleSection,
+};
 use drasi_lib::graph::*;
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
 use tokio::sync::mpsc;
@@ -135,7 +137,7 @@ impl Run {
         )?
         .with_storage_root(self.directory.path().join("storage"));
         for (name, store) in &self.definition.storage {
-            if store.kind == APPLICATION_KIND {
+            if is_application_kind(&store.kind) {
                 resources = resources.with_application_provider(
                     name,
                     ApplicationProvider::Indexes(Arc::new(drasi_index_rocksdb::testing::provider(
@@ -145,7 +147,7 @@ impl Run {
             }
         }
         for (name, store) in &self.definition.secret_stores {
-            if store.kind == APPLICATION_KIND {
+            if is_application_kind(&store.kind) {
                 resources = resources.with_application_provider(
                     name,
                     ApplicationProvider::SecretStore(Arc::new(Secrets(self.secrets.clone()))),
@@ -170,7 +172,7 @@ impl Run {
         builder = builder.with_definition_file(&self.path);
         for section in RoleSection::ALL {
             for (name, entry) in self.definition.section(section) {
-                if entry.kind == APPLICATION_KIND {
+                if is_application_kind(&entry.kind) {
                     builder = self.application(builder, section, name);
                 }
             }
@@ -527,7 +529,8 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
                 schema["definitions"]["ComponentEntry"]["allOf"]
                     .as_array()
                     .is_some_and(|branches| branches.iter().any(|branch| {
-                        branch["if"]["properties"]["kind"]["const"] == "drasi.query/indexed"
+                        branch["if"]["properties"]["kind"]["const"]
+                            == "drasi.continuous-model/query"
                     })),
                 "{document}: the schema has no branch for the query kind"
             );
@@ -635,7 +638,7 @@ async fn a_configuration_changes_source_publishes_the_configuration() -> anyhow:
         let rows = results(&core, "reactions-in-use", 1).await?;
         assert_eq!(
             rows,
-            vec![serde_json::json!({"name": "audit", "kind": "drasi.lib/application-reaction"})]
+            vec![serde_json::json!({"name": "audit", "kind": "drasi.reaction/application"})]
         );
         core.shutdown().await?;
         Ok(())

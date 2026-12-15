@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! File secret store (`drasi.file/secret-store`, factory
+//! File secret store (`drasi.secret-store/file`, factory
 //! [`FileSecretStoreFactory`]): a JSON object mapping secret names to string
 //! values, read once when the store opens and kept in memory. See `README.md`
 //! in this crate.
@@ -33,7 +33,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The provider's factory kind.
-pub const FILE_SECRET_STORE: &str = "drasi.file/secret-store";
+pub const FILE_SECRET_STORE: &str = "drasi.secret-store/file";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 

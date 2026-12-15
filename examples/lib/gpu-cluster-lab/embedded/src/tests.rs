@@ -195,7 +195,7 @@ fn definition(endpoint: &str) -> Result<Value> {
     object.remove("bootstrapProviders");
     object.insert(
         "sources".into(),
-        json!({"postgres": {"kind": "application"}}),
+        json!({"postgres": {"kind": "drasi.source/application"}}),
     );
     definition["continuousModels"]["tables"]
         .as_object_mut()
@@ -548,7 +548,7 @@ async fn the_graph_starts_from_rows_the_relay_already_holds() -> Result<()> {
             models.insert(
                 "committed-stamps".into(),
                 json!({
-                    "kind": "drasi.query/indexed",
+                    "kind": "drasi.continuous-model/query",
                     "inputs": ["tables"],
                     "config": {"query": "MATCH (f:fleet_state) RETURN f.fleet_id AS fleet_id"},
                 }),

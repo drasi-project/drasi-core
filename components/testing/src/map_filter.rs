@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The map-filter (`drasi.test/map-filter`): a stateless continuous model. It
+//! The map-filter (`drasi.continuous-model/test-map-filter`): a stateless continuous model. It
 //! passes the changes of the elements whose ID is `k<n>` with
 //! `n mod modulus = remainder`, relabels them with `label` and multiplies
 //! their `value` property by `scale`. Elements keep their identity. It keeps
@@ -38,7 +38,7 @@ use std::sync::Arc;
 use crate::script;
 
 /// The continuous model's factory kind.
-pub const TEST_MAP_FILTER: &str = "drasi.test/map-filter";
+pub const TEST_MAP_FILTER: &str = "drasi.continuous-model/test-map-filter";
 
 pub(crate) fn definition() -> Schema {
     use ValueType::*;

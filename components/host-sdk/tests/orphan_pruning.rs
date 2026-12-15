@@ -27,13 +27,13 @@ fn graph(with_query: bool) -> String {
 version: 1
 instance: {{id: pruning-e2e, allowExternalComponentIds: true}}
 storage:
-  main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
+  main: {{kind: drasi.state-store/rocksdb, config: {{path: main}}}}
 defaults:
   storage: {{continuousModels: main}}
 sources:
   rows:
     id: {ROWS}
-    kind: drasi.test/sequence
+    kind: drasi.source/test-sequence
     admission: {{storage: main, capacity: 1000}}
     config: {{seed: 7, keys: 4, groups: 2, label: Row}}
 "#
@@ -44,13 +44,13 @@ sources:
 continuousModels:
   current:
     id: {CURRENT}
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [rows]
     config: {{query: "MATCH (n:Row) RETURN n.key AS key, n.value AS value"}}
 reactions:
   printed:
     id: {PRINTED}
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [current]
     config: {{output: log, format: compact, includeHeader: true}}
 "#
@@ -169,17 +169,17 @@ fn predictable_graph(query: &str) -> String {
 version: 1
 instance: {{id: pruning-predictable}}
 storage:
-  main: {{kind: drasi.rocksdb/indexes, config: {{path: main}}}}
+  main: {{kind: drasi.state-store/rocksdb, config: {{path: main}}}}
 defaults:
   storage: {{continuousModels: main}}
 sources:
   rows:
-    kind: drasi.test/sequence
+    kind: drasi.source/test-sequence
     admission: {{storage: main, capacity: 1000}}
     config: {{seed: 7, keys: 4, groups: 2, label: Row}}
 continuousModels:
   current:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [rows]
     config: {{query: "{query}"}}
 "#

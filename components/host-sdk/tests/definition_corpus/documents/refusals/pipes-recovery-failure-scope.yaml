@@ -3,12 +3,12 @@
 # expect: reactions.watch.inputs[0].pipe.recovery.failureScope :: unknown key
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   watch:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs:
     - from: orders

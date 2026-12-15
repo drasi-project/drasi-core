@@ -38,7 +38,7 @@ struct SourceFactory {
 }
 
 fn implementation() -> ImplementationIdentity {
-    ImplementationIdentity::try_new("test/source", "1").expect("implementation")
+    ImplementationIdentity::try_new("test.source/source", "1").expect("implementation")
 }
 
 fn specification(id: &drasi_core_types::ComponentId) -> ComponentSpecification {
@@ -176,7 +176,8 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
             }
             "factory" => {
                 spec.implementation =
-                    ImplementationIdentity::try_new("missing", "1").expect("identity")
+                    ImplementationIdentity::try_new("test.state-store/missing", "1")
+                        .expect("identity")
             }
             "plugin" => {
                 spec.implementation.plugin = Some(PluginIdentity {
@@ -195,7 +196,7 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
                     );
                 spec.dependencies.insert(
                     Arc::from("state"),
-                    vec![ResourceId::try_new("missing").expect("resource id")],
+                    vec![ResourceId::try_new("test.state-store/missing").expect("resource id")],
                 );
             }
             "secret-literal" => {
@@ -222,7 +223,7 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
         }
         let mut builder = graph_builder(spec, factory);
         if matches!(fault, "resource-role" | "resource-type") {
-            let id = ResourceId::try_new("missing").expect("resource id");
+            let id = ResourceId::try_new("test.state-store/missing").expect("resource id");
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: id.clone(),

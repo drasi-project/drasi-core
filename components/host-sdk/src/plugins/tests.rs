@@ -382,7 +382,7 @@ impl sdk::Factory for RereadingFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/rereading", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.source/rereading", "1").unwrap(),
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration: PublishedSchema {
@@ -488,37 +488,37 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
         vec![
             Arc::new(TestFactory {
                 role: ComponentRole::Source,
-                name: "test/source",
+                name: "test.source/source",
                 controlled: false,
                 transactional: false,
             }),
             Arc::new(TestFactory {
                 role: ComponentRole::ContinuousModel,
-                name: "test/model",
+                name: "test.continuous-model/model",
                 controlled: false,
                 transactional: false,
             }),
             Arc::new(TestFactory {
                 role: ComponentRole::Reaction,
-                name: "test/reaction",
+                name: "test.reaction/reaction",
                 controlled: false,
                 transactional: false,
             }),
             Arc::new(TestFactory {
                 role: ComponentRole::Service,
-                name: "test/service",
+                name: "test.service/service",
                 controlled: false,
                 transactional: false,
             }),
             Arc::new(TestFactory {
                 role: ComponentRole::Source,
-                name: "test/controlled",
+                name: "test.source/controlled",
                 controlled: true,
                 transactional: false,
             }),
             Arc::new(TestFactory {
                 role: ComponentRole::ContinuousModel,
-                name: "test/transaction",
+                name: "test.continuous-model/transaction",
                 controlled: false,
                 transactional: true,
             }),

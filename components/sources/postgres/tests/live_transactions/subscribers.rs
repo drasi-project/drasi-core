@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! One coordinated row source (`drasi.postgres/changes`) serving several
+//! One coordinated row source (`drasi.source/postgres-changes`) serving several
 //! subscribers, wired as a graph pairs them: the paired provider node on the
 //! source's bootstrap input, durable queries (RocksDB indexes and committed
 //! progress) and memory queries, each with a capture of every delivered

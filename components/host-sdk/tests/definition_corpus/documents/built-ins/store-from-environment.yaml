@@ -7,14 +7,14 @@
 version: 1
 storage:
   main:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ${env:DRASI_CORPUS_STORE_DIR}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   cleaned:
-    kind: drasi.lib/middleware
+    kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
     storage: main
     config:
@@ -23,6 +23,6 @@ continuousModels:
       outboxCapacity: 16
 reactions:
   audit:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 16}}]

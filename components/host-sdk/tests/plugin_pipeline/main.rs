@@ -39,10 +39,10 @@ use std::{
 };
 use tokio::sync::Notify;
 
-const STANDARD_COUNTER: &str = "drasi.standard/counter";
-const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
-const STANDARD_CAPTURE: &str = "drasi.standard/capture";
-const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
+const STANDARD_COUNTER: &str = "drasi.source/counter";
+const STANDARD_MIDDLEWARE: &str = "drasi.continuous-model/middleware";
+const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
+const STANDARD_ARITHMETIC: &str = "drasi.continuous-model/arithmetic";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 mod input_bindings;
@@ -498,7 +498,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     let values = Arc::new(Mutex::new(Vec::new()));
     let reaction = Arc::new(ReactionFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/query-reaction", "1")?,
+            implementation: ImplementationIdentity::try_new("test.reaction/query", "1")?,
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),

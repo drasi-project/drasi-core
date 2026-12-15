@@ -1231,8 +1231,11 @@ mod tests {
                 descriptor: crate::graph::ComponentDescriptor::try_new(id, Vec::new()).unwrap(),
                 role: crate::graph::ComponentRole::Service,
                 completion: None,
-                implementation: crate::graph::ImplementationIdentity::try_new("test/service", "1")
-                    .unwrap(),
+                implementation: crate::graph::ImplementationIdentity::try_new(
+                    "test.service/service",
+                    "1",
+                )
+                .unwrap(),
                 configuration_version: 1,
                 configuration: BTreeMap::new(),
                 dependencies: BTreeMap::new(),
@@ -1302,7 +1305,7 @@ mod tests {
             DesiredProvider {
                 name: "db-login".into(),
                 section: ProviderSection::IdentityProviders,
-                kind: "drasi.test/identity".into(),
+                kind: "drasi.identity-provider/test".into(),
                 version: None,
                 description: None,
                 temporary: None,
@@ -1313,7 +1316,7 @@ mod tests {
             DesiredProvider {
                 name: "main".into(),
                 section: ProviderSection::Storage,
-                kind: "drasi.rocksdb/indexes".into(),
+                kind: "drasi.state-store/rocksdb".into(),
                 version: Some("1.2.0".into()),
                 description: Some("Durable indexes.".into()),
                 temporary: Some(false),

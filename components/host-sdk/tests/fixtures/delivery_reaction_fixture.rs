@@ -58,9 +58,9 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(
                 match self.0 {
-                    sdk::DeliveryReactionMode::External => "fixture/delivery-reaction-external",
+                    sdk::DeliveryReactionMode::External => "fixture.reaction/delivery-external",
                     sdk::DeliveryReactionMode::Transactional => {
-                        "fixture/delivery-reaction-transactional"
+                        "fixture.reaction/delivery-transactional"
                     }
                 },
                 "1",

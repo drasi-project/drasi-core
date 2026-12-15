@@ -27,7 +27,7 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     version: "1"
     id: 00000000-0000-0000-0000-0000000002f6
     config:
@@ -37,7 +37,7 @@ sources:
       maxMessageBytes: 65536
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -49,12 +49,12 @@ continuousModels:
 reactions:
   # The program builds alerts with {"label": "low-stock"}.
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled
   notifications:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     version: "1"
     inputs: [low-stock]
     config:

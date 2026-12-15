@@ -52,7 +52,7 @@ fn factory(plugin: &PluginLibrary, role: ComponentRole) -> Arc<PluginComponentFa
                     .metadata()
                     .implementation
                     .name
-                    .starts_with("fixture/position-policy-")
+                    .ends_with("/position-policy")
         })
         .unwrap()
         .clone()
@@ -71,7 +71,7 @@ fn reaction_factory(
                     .metadata()
                     .implementation
                     .name
-                    .starts_with("fixture/input-progress-")
+                    .starts_with("fixture.reaction/input-progress-")
         })
         .expect("reaction fixture")
         .clone()

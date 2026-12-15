@@ -369,7 +369,7 @@ async fn add_reaction_with(
         })
         .collect();
     let definition = crate::definition::GraphDefinition::from_yaml(&format!(
-        "version: 1\nreactions:\n  {name}:\n    kind: application\n    completion: {completion}\n    inputs: [{}]\n",
+        "version: 1\nreactions:\n  {name}:\n    kind: drasi.reaction/application\n    completion: {completion}\n    inputs: [{}]\n",
         inputs.join(", ")
     ))?;
     core.apply_definition(

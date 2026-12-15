@@ -18,15 +18,15 @@ defaults:
 sources:
   # The program builds inventory with {"capacity": 8}.
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Emits the graph changes the program sends on its channel.
 continuousModels:
   audit:
-    kind: application
+    kind: drasi.continuous-model/application
     description: Re-emits each change with the annotation checked-by=stockroom.
     inputs: [inventory]
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [audit]
     bootstrap: none
     config:
@@ -38,7 +38,7 @@ continuousModels:
 reactions:
   # The program builds alerts with {"capacity": 8}.
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Forwards each result to the program's channel.
     inputs: [low-stock]
     completion: accepted

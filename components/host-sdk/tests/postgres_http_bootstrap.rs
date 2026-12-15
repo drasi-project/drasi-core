@@ -541,7 +541,7 @@ async fn wait_rows(core: &DrasiLib, label: &str, expected: Value) -> Result<()> 
     .with_context(|| format!("{label} did not reach {expected}: {actual:?}"))
 }
 
-/// A memory query joining a coordinated `drasi.postgres/changes` source with
+/// A memory query joining a coordinated `drasi.source/postgres-changes` source with
 /// an HTTP source initializes from both paired providers: its PostgreSQL
 /// snapshot comes from a temporary slot while the source streams for a
 /// durable sibling, and includes a write committed while its HTTP snapshot

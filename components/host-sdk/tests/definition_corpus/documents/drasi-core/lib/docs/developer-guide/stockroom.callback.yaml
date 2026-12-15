@@ -19,11 +19,11 @@ defaults:
 sources:
   # The program builds inventory with {"path": "inventory.json"}.
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -34,7 +34,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Callback that applies each change to the program's view and prints its rows.
     inputs: [low-stock]
     completion: handled

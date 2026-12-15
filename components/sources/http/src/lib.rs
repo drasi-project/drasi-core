@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! HTTP source plugin (`drasi.network/http-source`).
+//! HTTP source plugin (`drasi.source/http`).
 //!
 //! Accepts graph changes over HTTP: standard single-event and batch routes,
 //! or configured webhook routes that map arbitrary payloads. Without an
@@ -50,8 +50,8 @@ pub use config::HttpSourceConfig;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.network/http-source`.
-pub const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
+/// Factory kind `drasi.source/http`.
+pub const NETWORK_HTTP_SOURCE: &str = "drasi.source/http";
 
 /// Creates [`NETWORK_HTTP_SOURCE`] sources.
 pub struct HttpSourceFactory;

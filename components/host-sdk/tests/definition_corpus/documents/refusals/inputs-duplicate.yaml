@@ -2,6 +2,6 @@
 # expect: reactions.audit.inputs[1] :: inputs[0]
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [orders, orders.out]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [orders, orders.out]}

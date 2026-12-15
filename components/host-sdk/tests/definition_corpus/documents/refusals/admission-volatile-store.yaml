@@ -2,4 +2,4 @@
 # expect: sources.orders.admission.storage :: [M1.h]
 version: 1
 sources:
-  orders: {kind: application, admission: {storage: memory}}
+  orders: {kind: drasi.source/application, admission: {storage: memory}}

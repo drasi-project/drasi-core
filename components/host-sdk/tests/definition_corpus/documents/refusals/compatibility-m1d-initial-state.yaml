@@ -3,8 +3,8 @@
 # expect: reactions.audit.inputs[0].initialState :: [M1.d]
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [{from: orders, initialState: true}]

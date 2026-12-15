@@ -69,7 +69,7 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/telemetry", "1")
+            implementation: ImplementationIdentity::try_new("test.service/telemetry", "1")
                 .expect("literal identity"),
             role: ComponentRole::Service,
             configuration_version: 1,
@@ -251,7 +251,12 @@ impl sdk::PluginService for Probe {
 }
 
 fn definition() -> anyhow::Result<sdk::PluginDefinition> {
-    sdk::PluginDefinition::new("test/telemetry", "1", vec![Arc::new(Factory)], vec![])
+    sdk::PluginDefinition::new(
+        "test.service/telemetry",
+        "1",
+        vec![Arc::new(Factory)],
+        vec![],
+    )
 }
 sdk::export_plugin!(definition());
 

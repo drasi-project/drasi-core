@@ -28,7 +28,7 @@ fn plugin() -> &'static Arc<PluginLibrary> {
     })
 }
 
-/// The query plugin's factory (`drasi.query/indexed`), which accepts
+/// The query plugin's factory (`drasi.continuous-model/query`), which accepts
 /// `QueryConfig` declarations.
 pub fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();

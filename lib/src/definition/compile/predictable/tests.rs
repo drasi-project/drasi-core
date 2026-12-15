@@ -14,18 +14,18 @@ use crate::management::DesiredInstance;
 const BASE: &str = r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data/main}}
-  scratch: {kind: test/indexes, config: {path: /data/scratch}}
+  main: {kind: test.state-store/indexes, config: {path: /data/main}}
+  scratch: {kind: test.state-store/indexes, config: {path: /data/scratch}}
 sources:
-  feed: {kind: test/restartable}
-  other: {kind: test/restartable}
+  feed: {kind: test.source/restartable}
+  other: {kind: test.source/restartable}
 continuousModels:
   upper:
-    kind: test/fingerprinted
+    kind: test.continuous-model/fingerprinted
     inputs: [feed]
     config: {state: 1, runtime: 1, live: 1}
   lower:
-    kind: test/fingerprinted
+    kind: test.continuous-model/fingerprinted
     inputs: [upper]
     storage: main
     config: {state: 1, runtime: 1, live: 1}
@@ -108,8 +108,8 @@ fn a_predictable_id_changes_with_what_makes_the_component_the_same() {
     // Its kind.
     let kind = ids(&compiled(
         &BASE.replacen(
-            "  upper:\n    kind: test/fingerprinted\n    inputs: [feed]\n    config: {state: 1, runtime: 1, live: 1}\n",
-            "  upper:\n    kind: test/passthrough\n    inputs: [feed]\n",
+            "  upper:\n    kind: test.continuous-model/fingerprinted\n    inputs: [feed]\n    config: {state: 1, runtime: 1, live: 1}\n",
+            "  upper:\n    kind: test.continuous-model/passthrough\n    inputs: [feed]\n",
             1,
         ),
         &host(true),
@@ -139,7 +139,7 @@ fn a_predictable_id_stays_through_runtime_and_live_changes() {
 fn an_authored_id_equal_to_a_predictable_one_is_refused() {
     let base = ids(&compiled(BASE, &host(true)));
     let text = format!(
-        "instance:\n  allowExternalComponentIds: true\n{}  extra:\n    kind: test/fingerprinted\n    id: {}\n    inputs: [other]\n    config: {{state: 9, runtime: 1, live: 1}}\n",
+        "instance:\n  allowExternalComponentIds: true\n{}  extra:\n    kind: test.continuous-model/fingerprinted\n    id: {}\n    inputs: [other]\n    config: {{state: 9, runtime: 1, live: 1}}\n",
         BASE.trim_start_matches('\n'),
         base["upper"]
     );
@@ -162,8 +162,9 @@ fn an_authored_id_equal_to_a_predictable_one_is_refused() {
 /// inner connections are left out).
 #[test]
 fn a_control_connection_does_not_enter_a_predictable_id() {
-    let base =
-        format!("{BASE}reactions:\n  notify:\n    kind: test/reaction\n    inputs: [lower]\n");
+    let base = format!(
+        "{BASE}reactions:\n  notify:\n    kind: test.reaction/reaction\n    inputs: [lower]\n"
+    );
     let controlled = base.replace(
         "    inputs: [lower]\n",
         "    inputs: [lower]\n    controlInputs: [other]\n",

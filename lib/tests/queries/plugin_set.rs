@@ -22,15 +22,15 @@ use crate::support::definition::Application;
 const GRAPH: &str = r#"
 version: 1
 sources:
-  sensors: {kind: application}
+  sensors: {kind: drasi.source/application}
 continuousModels:
   hot:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [sensors]
     config: {query: "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id AS id"}
 reactions:
-  alerts: {kind: application, completion: accepted, inputs: [hot]}
+  alerts: {kind: drasi.reaction/application, completion: accepted, inputs: [hot]}
 "#;
 
 /// A registry with the query plugin, linked statically.
@@ -201,7 +201,7 @@ async fn with_plugins_installs_no_query_factory_the_registry_lacks() -> anyhow::
 #[tokio::test]
 async fn own_methods_take_precedence_over_with_plugins_in_either_order() -> anyhow::Result<()> {
     let plugins = query_plugins()?;
-    // The standard registry has no `drasi.query/indexed` kind, and the query
+    // The standard registry has no `drasi.continuous-model/query` kind, and the query
     // factory comes only with the plugins' factories, so the definition
     // builds only if `with_plugins` replaced the registry.
     let before = DrasiLib::builder()
@@ -221,7 +221,7 @@ async fn own_methods_take_precedence_over_with_plugins_in_either_order() -> anyh
             .err()
             .with_context(|| format!("with_plugins replaced factories set {order} it"))?;
         assert!(
-            error.to_string().contains("drasi.query/indexed"),
+            error.to_string().contains("drasi.continuous-model/query"),
             "{order}: {error}"
         );
     }

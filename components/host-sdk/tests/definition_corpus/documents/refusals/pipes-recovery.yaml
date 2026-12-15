@@ -2,10 +2,10 @@
 # expect: continuousModels.totals.recovery :: committedProcessing
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     recovery: {failureScope: processRestart, guarantees: [replay, committedProcessing]}
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

@@ -468,7 +468,15 @@ impl sdk::Factory for Factory {
             _ => vec![],
         };
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/output-reads", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                if self.continuous_model() {
+                    "test.continuous-model/output-reads"
+                } else {
+                    "test.source/output-reads"
+                },
+                "1",
+            )
+            .unwrap(),
             role: if self.continuous_model() {
                 ComponentRole::ContinuousModel
             } else {

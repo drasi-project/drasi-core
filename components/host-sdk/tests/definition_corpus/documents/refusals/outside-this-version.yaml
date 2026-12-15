@@ -5,9 +5,9 @@
 # expect: reactions.audit.inputs[0].select :: unknown key
 version: 1
 sources:
-  orders: {kind: application, enabled: false}
+  orders: {kind: drasi.source/application, enabled: false}
 reactions:
   audit:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [{select: "*"}]

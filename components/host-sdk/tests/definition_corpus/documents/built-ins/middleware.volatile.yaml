@@ -1,15 +1,15 @@
-# `drasi.lib/middleware` (4.5) in memory: no outbox, and a
+# `drasi.continuous-model/transactional-middleware` (4.5) in memory: no outbox, and a
 # bounded pipe to its reader.
 
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   cleaned:
-    kind: drasi.lib/middleware
+    kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
     config:
       middleware: []
       pipeline: []
 reactions:
-  audit: {kind: application, completion: handled, inputs: [cleaned]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [cleaned]}

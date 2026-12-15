@@ -6,18 +6,18 @@ instance:
   id: simple-pipeline
 sources:
   test-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 1000
 continuousModels:
   all-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [test-source]
     config:
       query: MATCH (g) RETURN elementId(g)
 reactions:
   event-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-events]

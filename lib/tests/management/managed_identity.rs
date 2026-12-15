@@ -356,7 +356,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
 async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let factory = Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("identity/plugin-service", "1")?,
+        implementation: ImplementationIdentity::try_new("identity.service/plugin", "1")?,
         role: ComponentRole::Service,
         configuration_version: 1,
         configuration: ConfigurationSchema {

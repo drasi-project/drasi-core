@@ -3,12 +3,12 @@
 
 //! HTTP reaction plugins.
 //!
-//! * `drasi.network/http-reaction` sends each graph change (or, with adaptive
+//! * `drasi.reaction/http` sends each graph change (or, with adaptive
 //!   batching, each run of changes) as an HTTP request rendered from
 //!   optional Handlebars templates. Completion is `Handled`: the destination
 //!   answered a configured success status. Every request carries a stable
 //!   `x-drasi-delivery-id` for deduplication.
-//! * `drasi.network/http-delivery` is an external delivery reaction: the
+//! * `drasi.reaction/http-delivery` is an external delivery reaction: the
 //!   host `DeliveryRunner` hands it each input batch, which it sends once to
 //!   a confirming endpoint, completing only on an exact `200` echoing the
 //!   batch identity.
@@ -53,10 +53,10 @@ pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.network/http-reaction`.
-pub const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
-/// Factory kind `drasi.network/http-delivery`.
-pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
+/// Factory kind `drasi.reaction/http`.
+pub const NETWORK_HTTP_REACTION: &str = "drasi.reaction/http";
+/// Factory kind `drasi.reaction/http-delivery`.
+pub const NETWORK_HTTP_DELIVERY: &str = "drasi.reaction/http-delivery";
 
 /// Creates [`NETWORK_HTTP_REACTION`] reactions.
 pub struct HttpReactionFactory;

@@ -113,7 +113,7 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
         1
     );
     assert_eq!(
-        metrics.histogram("drasi.plugin.test-telemetry.decode.duration", &[]),
+        metrics.histogram("drasi.plugin.test-service-telemetry.decode.duration", &[]),
         vec![0.25, 0.25]
     );
     component.stop(&hooks::stop()).await?;
@@ -213,11 +213,11 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
     assert_eq!(collector.losses().full, 4);
     assert_eq!(bound.diagnostics().snapshot().capture, 0);
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         5
     );
     assert_eq!(
-        metrics.histogram("drasi.plugin.test-telemetry.decode.duration", &[]),
+        metrics.histogram("drasi.plugin.test-service-telemetry.decode.duration", &[]),
         vec![0.25; 8]
     );
     assert_eq!(processor.roots.load(std::sync::atomic::Ordering::SeqCst), 8);

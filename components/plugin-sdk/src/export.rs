@@ -96,8 +96,11 @@ mod definition_tests {
     impl crate::BootstrapFactory for SnapshotFactory {
         fn metadata(&self) -> crate::BootstrapFactoryMetadata {
             crate::BootstrapFactoryMetadata {
-                implementation: ImplementationIdentity::try_new("test/snapshot", "1")
-                    .expect("constant identity"),
+                implementation: ImplementationIdentity::try_new(
+                    "test.bootstrap-provider/snapshot",
+                    "1",
+                )
+                .expect("constant identity"),
                 configuration_version: 1,
                 configuration: crate::config::PublishedSchema::default(),
                 source_progress: false,

@@ -26,7 +26,7 @@ instance:
   id: stockroom-plugin-persistent
 storage:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./stockroom-plugin-persistent
       enableArchive: false
@@ -34,7 +34,7 @@ storage:
       memoryBudgetBytes: 134217728
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Publishes the input admitted into its durable journal.
     admission:
       storage: durable
@@ -44,7 +44,7 @@ sources:
       maxEntryBytes: 1048576
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: inventory
       pipe: {subscriber: low-stock, start: earliest}
@@ -55,7 +55,7 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Transactional delivery reaction that saves each alert and a handled count.
     inputs:
     - from: low-stock

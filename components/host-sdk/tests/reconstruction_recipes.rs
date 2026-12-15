@@ -52,7 +52,8 @@ struct MemorySecretsFactory(MemorySecrets);
 impl drasi_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
     fn metadata(&self) -> drasi_plugin_sdk::ProviderFactoryMetadata {
         drasi_plugin_sdk::ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new("test/memory-secrets", "1").expect("identity"),
+            ImplementationIdentity::try_new("test.secret-store/memory-secrets", "1")
+                .expect("identity"),
             drasi_plugin_sdk::ProviderCategory::SecretStore,
             1,
             &drasi_plugin_sdk::config::Schema::new([]),
@@ -102,7 +103,7 @@ async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResource
     )?
     .with_provider_instance(
         "secrets",
-        drasi_host_sdk::management::ProviderSelector::new("test/memory-secrets", 1),
+        drasi_host_sdk::management::ProviderSelector::new("test.secret-store/memory-secrets", 1),
     )
     .await
 }
@@ -163,9 +164,9 @@ impl Factory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(
                     if source {
-                        "test/recipe-source"
+                        "test.source/recipe"
                     } else {
-                        "test/recipe-reaction"
+                        "test.reaction/recipe"
                     },
                     "1",
                 )
@@ -419,7 +420,8 @@ fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn IndexProv
 }
 
 fn storage_identity() -> ImplementationIdentity {
-    ImplementationIdentity::try_new("test/rocksdb-provider", "1").expect("storage identity")
+    ImplementationIdentity::try_new("test.state-store/rocksdb-provider", "1")
+        .expect("storage identity")
 }
 
 #[tokio::test]
@@ -1183,7 +1185,7 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
             "indexes",
             "implementation",
             json!(ImplementationIdentity::try_new(
-                "test/rocksdb-provider",
+                "test.state-store/rocksdb-provider",
                 "2"
             )?),
         ),

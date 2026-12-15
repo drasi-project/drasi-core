@@ -130,7 +130,7 @@ fn default_target() -> String {
     DEFAULT_TARGET.into()
 }
 
-/// Configuration of `drasi.standard/log`. Unknown keys are rejected.
+/// Configuration of `drasi.reaction/log`. Unknown keys are rejected.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LogReactionConfig {

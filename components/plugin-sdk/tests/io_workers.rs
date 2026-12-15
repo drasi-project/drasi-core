@@ -19,7 +19,7 @@ struct Factory;
 impl SecretStoreFactory for Factory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new("test/io-workers", "1").expect("identity"),
+            ImplementationIdentity::try_new("test.secret-store/io-workers", "1").expect("identity"),
             ProviderCategory::SecretStore,
             1,
             &Schema::new([]),

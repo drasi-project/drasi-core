@@ -48,7 +48,7 @@ const node = (id: string) => {
 const owner = (component: string) => nodes.find(n => n.components.includes(component))?.id;
 // The field names a compact contract lists between its braces.
 const fields = (schema = '') => schema.slice(schema.indexOf('{') + 1, schema.lastIndexOf('}')).match(/[a-z_]{4,}/g) ?? [];
-const queries = sections.continuousModels.filter(name => kind(name) === 'drasi.query/indexed');
+const queries = sections.continuousModels.filter(name => kind(name) === 'drasi.continuous-model/query');
 
 describe('architecture inventory and contracts', () => {
   it('has distinct identities, meaningful details and resolvable connection endpoints', () => {
@@ -162,7 +162,7 @@ describe('architecture inventory and contracts', () => {
     expect([...declared].sort()).toEqual([...queries].sort());
     expect(node('views').queryIds).toEqual(queryIds);
     expect([...inputs('gpu-demo-ui')].sort()).toEqual([...queryIds].sort());
-    expect(kind('gpu-demo-ui')).toBe('drasi.network/sse-reaction');
+    expect(kind('gpu-demo-ui')).toBe('drasi.reaction/sse');
   });
 
   it('draws only connections the definition declares and leaves none of them out', () => {
@@ -197,13 +197,13 @@ describe('architecture inventory and contracts', () => {
   it('describes the plugins, the tables and the routes the definition names', () => {
     const own = components.filter(name => !kind(name).startsWith('drasi.'));
     expect(own).toEqual(['simulator']);
-    expect(kind('simulator')).toBe('gpu.lab/telemetry-simulator');
-    expect(node('simulator').implementation).toContain('gpu.lab/telemetry-simulator');
-    expect(kind('tables')).toBe('drasi.standard/stateful-middleware');
-    expect(kind('policy')).toBe('drasi.standard/policy');
-    expect(kind('solver')).toBe('drasi.standard/optimization');
-    expect(kind('capacity-check')).toBe('drasi.standard/optimization');
-    expect(kind('plan-proposals')).toBe('drasi.network/http-reaction');
+    expect(kind('simulator')).toBe('gpu-lab.continuous-model/telemetry-simulator');
+    expect(node('simulator').implementation).toContain('gpu-lab.continuous-model/telemetry-simulator');
+    expect(kind('tables')).toBe('drasi.continuous-model/stateful-middleware');
+    expect(kind('policy')).toBe('drasi.continuous-model/policy');
+    expect(kind('solver')).toBe('drasi.continuous-model/optimization');
+    expect(kind('capacity-check')).toBe('drasi.continuous-model/optimization');
+    expect(kind('plan-proposals')).toBe('drasi.reaction/http');
     for (const module of entry('policy').matchAll(/- name: (\S+\.rego)/g)) expect(node('policy').detail).toContain(module[1]);
     const published = entry('postgres').split('      tableKeys:')[0].split('      tables:\n')[1].match(/[a-z_]+/g);
     expect(databaseTables.map(([table]) => table)).toEqual(published);

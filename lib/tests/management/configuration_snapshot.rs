@@ -284,7 +284,7 @@ impl Factory {
     fn new(fail: bool) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/configuration", "1")
+                implementation: ImplementationIdentity::try_new("test.service/configuration", "1")
                     .expect("implementation"),
                 role: ComponentRole::Service,
                 configuration_version: 1,

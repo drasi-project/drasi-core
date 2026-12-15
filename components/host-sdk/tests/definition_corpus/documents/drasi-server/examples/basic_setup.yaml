@@ -12,11 +12,11 @@
 version: 1
 sources:
   vehicle-location-source:
-    kind: application
+    kind: drasi.source/application
     description: Supplied by the embedding program; basic_setup.rs references it but does not declare it.
 continuousModels:
   available-drivers-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |
@@ -26,7 +26,7 @@ continuousModels:
                d.latitude AS lat, d.longitude AS lng, d.status AS status
       outboxCapacity: 1000
   pending-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |

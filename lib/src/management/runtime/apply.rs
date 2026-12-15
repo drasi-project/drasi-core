@@ -123,7 +123,7 @@ impl Driver {
             .into_iter()
             .filter(|name| {
                 definition.components().any(|(_, each, entry)| {
-                    each == name && entry.kind == crate::definition::APPLICATION_KIND
+                    each == name && crate::definition::is_application_kind(&entry.kind)
                 })
             })
             .collect();

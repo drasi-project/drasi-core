@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/http-source`.
+//! Configuration for `drasi.source/http`.
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::RefusesSetting;

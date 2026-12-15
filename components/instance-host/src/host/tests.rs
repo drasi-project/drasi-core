@@ -57,7 +57,7 @@ fn other_manifest_versions_and_reserved_provider_names_are_refused() -> Result<(
     current.version = crate::config::MANIFEST_VERSION;
     current.providers.insert(
         drasi_host_sdk::management::ENVIRONMENT_RESOLVER.into(),
-        drasi_host_sdk::management::ProviderSelector::new("drasi.file/secret-store", 1),
+        drasi_host_sdk::management::ProviderSelector::new("drasi.secret-store/file", 1),
     );
     assert!(current.validate().is_err());
     Ok(())
@@ -76,12 +76,12 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         "stateDir": directory.path().join("state"), "definition": {"version": 1},
         "providers": {
             "local": {"kind": drasi_index_rocksdb::provider::ROCKSDB_INDEXES, "configurationVersion": 1},
-            "identity": {"kind": "drasi.test/identity", "configurationVersion": 1,
+            "identity": {"kind": "drasi.identity-provider/test", "configurationVersion": 1,
                 "configuration": {
                     "credentials": {"Literal": "token"},
                     "username": {"Reference": {"resource": "secrets", "key": "secret:user", "secret": true}}
                 }},
-            "secrets": {"kind": "drasi.file/secret-store", "configurationVersion": 1,
+            "secrets": {"kind": "drasi.secret-store/file", "configurationVersion": 1,
                 "configuration": {"path": {"Literal": secrets}}}
         }
     });
@@ -150,7 +150,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let mut unknown = HostConfig::empty("unknown", directory.path().join("unknown"));
     unknown.providers.insert(
         "missing".into(),
-        drasi_host_sdk::management::ProviderSelector::new("drasi.missing/provider", 1),
+        drasi_host_sdk::management::ProviderSelector::new("drasi.state-store/missing", 1),
     );
     assert!(provider_resources(
         &unknown,

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Placement eligibility decided by the Continuous Policy (`drasi.standard/policy`).
+//! Placement eligibility decided by the Continuous Policy (`drasi.continuous-model/policy`).
 //!
 //! The policy plugin emits one `PlacementEligibility` row per workload/cluster
 //! pair. Readers rebuild a complete, current [`Assessment`] from those rows
@@ -245,7 +245,7 @@ impl Assessment {
 
 pub const POLICY_QUERY: &str = "data.gpu.eligibility.result";
 
-/// The policy part of the `drasi.standard/policy` instance configuration:
+/// The policy part of the `drasi.continuous-model/policy` instance configuration:
 /// exactly the fields the Continuous Policy hashes into `policy_hash`.
 pub fn policy_bundle() -> serde_json::Value {
     serde_json::json!({

@@ -1,6 +1,6 @@
 # Seed for learning-drasi-server/tutorials/high-risk-containers/server-config.yaml (instance high-risk-containers-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# No plugin yet: drasi.kubernetes/changes, drasi.kubernetes/snapshot, drasi.network/dashboard
+# No plugin yet: drasi.source/kubernetes-changes, drasi.bootstrap-provider/kubernetes-snapshot, drasi.reaction/dashboard
 
 version: 1
 instance:
@@ -8,7 +8,7 @@ instance:
   allowExternalComponentIds: true
 sources:
   devops:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: 28df43fc-8635-46b0-8e0c-251857bd0567
     bootstrap:
       provider: devops-bootstrap
@@ -26,7 +26,7 @@ sources:
         keyColumns: [Id]
       coordinatedSnapshot: true
   k8s:
-    kind: drasi.kubernetes/changes
+    kind: drasi.source/kubernetes-changes
     id: cea0f028-8811-42a6-8b67-88e20a7b9a78
     bootstrap:
       provider: k8s-bootstrap
@@ -39,12 +39,12 @@ sources:
       kubeconfigPath: bin/kubeconfig.yaml
 bootstrapProviders:
   devops-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
   k8s-bootstrap:
-    kind: drasi.kubernetes/snapshot
+    kind: drasi.bootstrap-provider/kubernetes-snapshot
 continuousModels:
   pod-containers:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: e670943a-e9b5-45d4-9b88-c55ac28ce994
     inputs:
     - from: k8s
@@ -71,7 +71,7 @@ continuousModels:
             key: $.name
             relation: OWNS
   high-risk-containers:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 445f4635-64b3-48c4-9218-18c85c58b6f9
     inputs:
     - pod-containers
@@ -99,7 +99,7 @@ continuousModels:
         label: HighRiskContainer
 reactions:
   high-risk-containers-dashboard:
-    kind: drasi.network/dashboard
+    kind: drasi.reaction/dashboard
     id: 9eb5ad98-218d-4e02-8c2b-1e7e1bfc12ce
     inputs: [high-risk-containers]
     config:

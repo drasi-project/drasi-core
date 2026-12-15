@@ -21,7 +21,7 @@ use crate::ConfigurationValue;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProviderSelector {
     /// The provider kind (implementation name), such as
-    /// `drasi.file/secret-store`.
+    /// `drasi.secret-store/file`.
     pub kind: String,
     /// The implementation version; needed only when several are registered.
     #[serde(default, skip_serializing_if = "Option::is_none")]

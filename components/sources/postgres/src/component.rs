@@ -87,9 +87,9 @@ mod sealed {
 
 /// The two kinds, as type parameters of [`PostgresSource`].
 pub mod kinds {
-    /// `drasi.postgres/transactions`: whole commits.
+    /// `drasi.source/postgres-transactions`: whole commits.
     pub enum Transactions {}
-    /// `drasi.postgres/changes`: one envelope per row change.
+    /// `drasi.source/postgres-changes`: one envelope per row change.
     pub enum Changes {}
 }
 
@@ -101,9 +101,9 @@ impl PostgresKind for kinds::Changes {
     const MODE: Mode = Mode::Changes;
 }
 
-/// The `drasi.postgres/transactions` source: whole commits.
+/// The `drasi.source/postgres-transactions` source: whole commits.
 pub type PostgresTransactionsSource = PostgresSource<kinds::Transactions>;
-/// The `drasi.postgres/changes` source: one envelope per row change.
+/// The `drasi.source/postgres-changes` source: one envelope per row change.
 pub type PostgresChangesSource = PostgresSource<kinds::Changes>;
 
 /// Owns replication for one kind ([`PostgresTransactionsSource`] or
@@ -141,7 +141,7 @@ pub struct PostgresSource<K: PostgresKind> {
 }
 
 impl PostgresTransactionsSource {
-    /// Creates a whole-commit source (`drasi.postgres/transactions`) with
+    /// Creates a whole-commit source (`drasi.source/postgres-transactions`) with
     /// query-owned progress.
     pub fn new(
         id: ComponentId,
@@ -164,7 +164,7 @@ impl PostgresTransactionsSource {
 }
 
 impl PostgresChangesSource {
-    /// Creates a change source (`drasi.postgres/changes`): one envelope per
+    /// Creates a change source (`drasi.source/postgres-changes`): one envelope per
     /// row change.
     pub fn new(
         id: ComponentId,

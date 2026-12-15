@@ -353,7 +353,11 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
     for (declaration, recipe, dependencies) in [
         (&wrong_role, selector(FILE_SECRET_STORE, 1), BTreeMap::new()),
         (&borrowed, selector(FILE_SECRET_STORE, 1), BTreeMap::new()),
-        (&owned, selector("drasi.file/unknown", 1), BTreeMap::new()),
+        (
+            &owned,
+            selector("drasi.secret-store/file-unknown", 1),
+            BTreeMap::new(),
+        ),
         (&owned, selector(FILE_SECRET_STORE, 2), BTreeMap::new()),
         (&owned, selector(TEST_IDENTITY, 1), BTreeMap::new()),
         (&owned, selector(ROCKSDB_INDEXES, 1), BTreeMap::new()),
@@ -473,7 +477,8 @@ impl sdk::SecretStore for ScriptedStore {
 impl sdk::SecretStoreFactory for ScriptedStore {
     fn metadata(&self) -> sdk::ProviderFactoryMetadata {
         sdk::ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new("test/scripted-secrets", "1").expect("valid fixture"),
+            ImplementationIdentity::try_new("test.secret-store/scripted-secrets", "1")
+                .expect("valid fixture"),
             sdk::ProviderCategory::SecretStore,
             1,
             &sdk::config::Schema::new([]),
@@ -496,7 +501,7 @@ async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Resu
     let resolver = HostManagementResources::new(&registry, middleware())?;
     let store = specification("store", ResourceRole::SecretStore);
     let recipe = json!({"kind":"secretStore","provider":{
-        "kind":"test/scripted-secrets","configurationVersion":1}});
+        "kind":"test.secret-store/scripted-secrets","configurationVersion":1}});
     let handle = resolver
         .resolve("instance", "graph", &store, &entry(&recipe))
         .await?;
@@ -550,7 +555,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
     impl sdk::SecretStoreFactory for Versioned {
         fn metadata(&self) -> sdk::ProviderFactoryMetadata {
             sdk::ProviderFactoryMetadata::new(
-                ImplementationIdentity::try_new("test/versioned-secrets", self.0)
+                ImplementationIdentity::try_new("test.secret-store/versioned-secrets", self.0)
                     .expect("valid fixture"),
                 sdk::ProviderCategory::SecretStore,
                 1,
@@ -577,7 +582,8 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
     let store = specification("store", ResourceRole::SecretStore);
     let empty = DesiredInstance::default().topology;
     let recipe = |version: Option<&str>| {
-        let mut provider = json!({"kind":"test/versioned-secrets","configurationVersion":1});
+        let mut provider =
+            json!({"kind":"test.secret-store/versioned-secrets","configurationVersion":1});
         if let Some(version) = version {
             provider["version"] = json!(version);
         }

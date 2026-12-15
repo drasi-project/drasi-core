@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The results view: `drasi.test/results-view`, a reaction that holds the
+//! The results view: `drasi.reaction/test-results-view`, a reaction that holds the
 //! current results of each of its inputs, so a test can read them and
 //! subscribe to their later changes ([`crate::control::results_view`], by
 //! component ID).
@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use crate::control::{self, Image, ResultsView, ViewEvent};
 
 /// The results view's factory kind.
-pub const TEST_RESULTS_VIEW: &str = "drasi.test/results-view";
+pub const TEST_RESULTS_VIEW: &str = "drasi.reaction/test-results-view";
 
 fn definition() -> Schema {
     use ValueType::*;

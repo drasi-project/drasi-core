@@ -754,7 +754,7 @@ mod runtime_tests {
                 .expect("fixture UUID"),
             name: drasi_core_types::ComponentName::try_new("test_query")
                 .expect("fixture component name"),
-            model_type: "drasi.query/indexed".to_string(),
+            model_type: "drasi.continuous-model/query".to_string(),
             semantic_kind: drasi_contracts::ComponentSemanticKind::ContinuousQuery,
             status: ComponentStatus::Running,
             error_message: None,
@@ -781,7 +781,7 @@ mod runtime_tests {
         let json = r#"{
             "id": "00000000-0000-4000-8000-000000000001",
             "name": "test_query",
-            "model_type": "drasi.standard/view",
+            "model_type": "drasi.continuous-model/view",
             "semantic_kind": "continuousModel",
             "status": "Stopped",
             "inputs": [],
@@ -798,7 +798,7 @@ mod runtime_tests {
             runtime.semantic_kind,
             drasi_contracts::ComponentSemanticKind::ContinuousModel
         );
-        assert_eq!(runtime.model_type, "drasi.standard/view");
+        assert_eq!(runtime.model_type, "drasi.continuous-model/view");
         assert!(runtime.error_message.is_none());
     }
 

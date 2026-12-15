@@ -9,9 +9,9 @@
 //! SQLite's pre-update hook in the same transaction. Three factories select
 //! the output and recovery model:
 //!
-//! - `drasi.sqlite/changes`: one graph-change envelope per commit; volatile.
-//! - `drasi.sqlite/transactions`: complete source transactions; volatile.
-//! - `drasi.sqlite/replay-transactions`: complete transactions in a
+//! - `drasi.source/sqlite-changes`: one graph-change envelope per commit; volatile.
+//! - `drasi.source/sqlite-transactions`: complete source transactions; volatile.
+//! - `drasi.source/sqlite-replay-transactions`: complete transactions in a
 //!   source-owned journal in the database file, replayed from the query's
 //!   persistent cursor; optionally initialized by a coordinated snapshot.
 //!
@@ -63,11 +63,11 @@ pub use drasi_sqlite_common::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the volatile graph-change source.
-pub const SQLITE_CHANGES: &str = "drasi.sqlite/changes";
+pub const SQLITE_CHANGES: &str = "drasi.source/sqlite-changes";
 /// Factory kind of the volatile source-transaction source.
-pub const SQLITE_TRANSACTIONS: &str = "drasi.sqlite/transactions";
+pub const SQLITE_TRANSACTIONS: &str = "drasi.source/sqlite-transactions";
 /// Factory kind of the journal (replay) source.
-pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.sqlite/replay-transactions";
+pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.source/sqlite-replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 

@@ -15,17 +15,17 @@ const CAPACITY: &str = "DRASI_LIB_TEST_JOURNAL_CAPACITY";
 const DEFINITION: &str = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   hot:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [{from: orders, pipe: {capacity: "${env:DRASI_LIB_TEST_JOURNAL_CAPACITY}"}}]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 "#;
 
 fn service_factory() -> anyhow::Result<Arc<PluginComponentFactory>> {
     Ok(Arc::new(PluginComponentFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("journal/plugin-service", "1")?,
+        implementation: ImplementationIdentity::try_new("journal.service/plugin", "1")?,
         role: ComponentRole::Service,
         configuration_version: 1,
         configuration: ConfigurationSchema {

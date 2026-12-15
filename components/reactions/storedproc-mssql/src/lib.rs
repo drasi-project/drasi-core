@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SQL Server stored-procedure reaction (`drasi.mssql/storedproc`).
+//! SQL Server stored-procedure reaction (`drasi.reaction/mssql-storedproc`).
 //!
 //! An external delivery reaction: the host `DeliveryRunner` hands it each
 //! operation, which runs in
@@ -49,7 +49,7 @@ pub use drasi_storedproc_common::{owner, RenderError};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const MSSQL_STOREDPROC: &str = "drasi.mssql/storedproc";
+pub const MSSQL_STOREDPROC: &str = "drasi.reaction/mssql-storedproc";
 
 /// The factory type of [`MSSQL_STOREDPROC`].
 pub type MsSqlStoredProcFactory = StoredProcFactory<MsSql>;

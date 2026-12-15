@@ -184,8 +184,11 @@ mod tests {
         let side = crate::wire::CreateRequest {
             id: drasi_contracts::ComponentId::try_new("00000000-0000-0000-0000-000000000001")
                 .unwrap(),
-            implementation: drasi_contracts::ImplementationIdentity::try_new("test/update", "1")
-                .unwrap(),
+            implementation: drasi_contracts::ImplementationIdentity::try_new(
+                "test.source/update",
+                "1",
+            )
+            .unwrap(),
             configuration_version: 1,
             configuration: serde_json::json!({}),
             scope: None,

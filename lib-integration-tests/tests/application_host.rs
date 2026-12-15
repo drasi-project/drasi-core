@@ -1077,7 +1077,10 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         )?;
         let factory = Arc::new(PrimaryApplicationFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/primary-application", "1")?,
+                implementation: ImplementationIdentity::try_new(
+                    "test.source/primary-application",
+                    "1",
+                )?,
                 role: ComponentRole::Source,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {

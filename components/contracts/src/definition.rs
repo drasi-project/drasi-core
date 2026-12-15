@@ -167,6 +167,15 @@ pub enum ProviderSection {
 }
 
 impl ProviderSection {
+    /// The role the section's kinds implement.
+    pub fn role(self) -> crate::Role {
+        match self {
+            Self::Storage => crate::Role::StateStore,
+            Self::SecretStores => crate::Role::SecretStore,
+            Self::IdentityProviders => crate::Role::IdentityProvider,
+        }
+    }
+
     /// The section's key in a definition.
     pub fn key(self) -> &'static str {
         match self {
@@ -237,13 +246,14 @@ pub struct ParameterDefinition {
     pub env: Option<String>,
 }
 
-/// One component: a plugin, or a component the program supplies
-/// (`kind: application`).
+/// One component: a plugin, or a component the program supplies (a kind
+/// `drasi.<role>/application`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComponentEntry {
-    /// The registered factory kind, or `application`.
+    /// The kind, `<publisher>.<role>/<name>`: a registered factory's, or
+    /// `drasi.<role>/application` for a component the program supplies.
     pub kind: String,
     /// The factory's implementation version; required only when the host
     /// has more than one version of the kind.
@@ -327,11 +337,10 @@ pub struct IsolationGroup {
     pub description: Option<String>,
 }
 
-/// The kind word that declares a component, store or provider the program
-/// supplies.
-pub const APPLICATION_KIND: &str = "application";
+pub use crate::component::kind::{is_application_kind, MEMORY_STATE_STORE_KIND};
 
-/// The store that always exists.
+/// The name of the store that always exists. Its kind is
+/// [`MEMORY_STATE_STORE_KIND`].
 pub const MEMORY_STORE: &str = "memory";
 
 /// The value of `identity` that opts a component out of `defaults.identity`.

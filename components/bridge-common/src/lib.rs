@@ -50,5 +50,5 @@ pub use starting_state::{encode_contents, StartingState};
 pub use tls_recipe::{TlsRecipeKind, TlsResourceRecipe, TlsRole};
 pub use transport::TlsResource;
 
-pub const BRIDGE_SOURCE: &str = "drasi.bridge/source";
-pub const BRIDGE_REACTION: &str = "drasi.bridge/reaction";
+pub const BRIDGE_SOURCE: &str = "drasi.source/bridge";
+pub const BRIDGE_REACTION: &str = "drasi.reaction/bridge";

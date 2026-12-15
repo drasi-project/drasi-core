@@ -2,4 +2,4 @@
 # expect: reactions.audit.inputs[0] :: missing
 version: 1
 reactions:
-  audit: {kind: application, completion: handled, inputs: [missing]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [missing]}

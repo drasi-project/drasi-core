@@ -76,7 +76,7 @@ impl sdk::Factory for FormatFactory {
     fn metadata(&self) -> FactoryMetadata {
         let mut metadata = sdk::Factory::metadata(&TestFactory {
             role: ComponentRole::Source,
-            name: "test/port-formats",
+            name: "test.source/port-formats",
             controlled: false,
             transactional: false,
         });
@@ -119,7 +119,7 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
     EXPORT.get_or_init(|| {
         sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
-                "test/port-formats",
+                "test.source/port-formats",
                 "1",
                 vec![Arc::new(FormatFactory)],
                 vec![

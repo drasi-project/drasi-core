@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Garnet/Redis index provider for Drasi queries (`drasi.garnet/indexes`).
+//! Garnet/Redis index provider for Drasi queries (`drasi.state-store/garnet`).
 //!
 //! The crate stores a query's element, result and future indexes, its
 //! checkpoints, outbox and live result rows in a Garnet or Redis server. The

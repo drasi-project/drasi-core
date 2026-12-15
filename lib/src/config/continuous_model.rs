@@ -141,7 +141,7 @@ pub struct ContinuousModelRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// The implementation kind (for example `drasi.query/indexed`).
+    /// The implementation kind (for example `drasi.continuous-model/query`).
     pub model_type: String,
     /// The kind DrasiLib reports for it: `continuousQuery` for a Continuous
     /// Query, otherwise its declared kind or `continuousModel`.

@@ -121,7 +121,10 @@ fn definition(providers: Vec<ProviderFactory>) -> anyhow::Result<PluginDefinitio
 
 #[test]
 fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
-    let defined = definition(vec![store("test/store"), identity("test/identity")])?;
+    let defined = definition(vec![
+        store("test.secret-store/store"),
+        identity("test.identity-provider/identity"),
+    ])?;
     assert!(!defined.is_empty());
     assert!(defined.provider_metadata().iter().all(|metadata| metadata
         .implementation
@@ -129,9 +132,13 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
         .as_ref()
         == Some(&defined.metadata().plugin)));
     assert!(definition(Vec::new()).is_err());
-    assert!(definition(vec![store("test/store"), store("test/store")]).is_err());
+    assert!(definition(vec![
+        store("test.secret-store/store"),
+        store("test.secret-store/store")
+    ])
+    .is_err());
     let invalid = |change: fn(&mut ProviderFactoryMetadata)| {
-        let mut metadata = metadata("test/store", ProviderCategory::SecretStore);
+        let mut metadata = metadata("test.secret-store/store", ProviderCategory::SecretStore);
         change(&mut metadata);
         definition(vec![ProviderFactory::SecretStore(Arc::new(StoreFactory(
             metadata,
@@ -184,7 +191,7 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
         let details = metadata.details.fields.remove("prefix").unwrap();
         metadata.details.fields.insert("snake_case".into(), details);
     }));
-    ExportedPlugin::new(definition(vec![store("test/store")])?)?;
+    ExportedPlugin::new(definition(vec![store("test.secret-store/store")])?)?;
     Ok(())
 }
 
@@ -203,7 +210,7 @@ fn provider_fingerprints_follow_the_change_marks() {
         Field::new("password", ValueType::String, false, "A secret.").secret(),
     ]);
     let metadata = ProviderFactoryMetadata::new(
-        ImplementationIdentity::try_new("test/store", "1").unwrap(),
+        ImplementationIdentity::try_new("test.state-store/store", "1").unwrap(),
         ProviderCategory::Index,
         1,
         &schema,
@@ -257,13 +264,16 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
             Ok(Arc::new(drasi_core::graph::InMemoryIndexProvider))
         }
     }
-    let declaration = metadata("test/indexes", ProviderCategory::Index);
+    let declaration = metadata("test.state-store/indexes", ProviderCategory::Index);
     let indexes = || ProviderFactory::Indexes(Arc::new(Indexes(declaration.clone())));
-    let error = ExportedPlugin::new(definition(vec![indexes(), store("test/store")])?)
-        .err()
-        .expect("index providers cannot be exported");
+    let error = ExportedPlugin::new(definition(vec![
+        indexes(),
+        store("test.secret-store/store"),
+    ])?)
+    .err()
+    .expect("index providers cannot be exported");
     assert!(error.to_string().contains("static-only"));
-    let mut mixed = definition(vec![indexes(), store("test/store")])?;
+    let mut mixed = definition(vec![indexes(), store("test.secret-store/store")])?;
     let split = mixed.split_index_providers();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].0.category, ProviderCategory::Index);
@@ -343,15 +353,15 @@ const ID: &str = "3a1c51a4-5d9d-4f1b-93a0-7a1e22f5d4c1";
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn exported_providers_pass_conformance() -> anyhow::Result<()> {
     crate::testing::secret_store_conformance(
-        definition(vec![store("test/store")])?,
-        "test/store",
+        definition(vec![store("test.secret-store/store")])?,
+        "test.secret-store/store",
         serde_json::json!({"prefix": "value-"}),
         &[("db", Some("value-db")), ("missing", None)],
     )
     .await?;
     let credentials = crate::testing::identity_conformance(
-        definition(vec![identity("test/identity")])?,
-        "test/identity",
+        definition(vec![identity("test.identity-provider/identity")])?,
+        "test.identity-provider/identity",
         serde_json::json!({}),
         CredentialRequest::new().with("scope", "read"),
     )
@@ -366,13 +376,13 @@ async fn provider_failures_keep_their_reason_and_panics_damage_the_provider() ->
 {
     use crate::providers::ProviderErrorReason;
     let provider = crate::testing::ProviderUnderTest::create(
-        definition(vec![store("test/store")])?,
-        "test/store",
+        definition(vec![store("test.secret-store/store")])?,
+        "test.secret-store/store",
         serde_json::json!({}),
     )?;
     assert!(crate::testing::ProviderUnderTest::create(
-        definition(vec![store("test/store")])?,
-        "test/store",
+        definition(vec![store("test.secret-store/store")])?,
+        "test.secret-store/store",
         serde_json::json!({"unknown": true}),
     )
     .is_err());
@@ -398,8 +408,12 @@ async fn provider_failures_keep_their_reason_and_panics_damage_the_provider() ->
 async fn each_plugin_runs_its_operations_on_its_own_io_runtime() -> anyhow::Result<()> {
     let provider = |plugin: &str, workers: usize| -> anyhow::Result<_> {
         let definition = || {
-            PluginDefinition::new_with_providers(plugin, "1", vec![store("test/store")])?
-                .with_io_workers(std::num::NonZeroUsize::new(workers).unwrap())
+            PluginDefinition::new_with_providers(
+                plugin,
+                "1",
+                vec![store("test.secret-store/store")],
+            )?
+            .with_io_workers(std::num::NonZeroUsize::new(workers).unwrap())
         };
         assert_eq!(
             ExportedPlugin::new(definition()?)?.io_workers().get(),
@@ -407,7 +421,7 @@ async fn each_plugin_runs_its_operations_on_its_own_io_runtime() -> anyhow::Resu
         );
         crate::testing::ProviderUnderTest::create(
             definition()?,
-            "test/store",
+            "test.secret-store/store",
             serde_json::json!({}),
         )
     };
@@ -424,7 +438,7 @@ async fn each_plugin_runs_its_operations_on_its_own_io_runtime() -> anyhow::Resu
 
 #[test]
 fn io_worker_requests_are_bounded() -> anyhow::Result<()> {
-    let definition = || definition(vec![store("test/store")]);
+    let definition = || definition(vec![store("test.secret-store/store")]);
     let workers = |count| std::num::NonZeroUsize::new(count).unwrap();
     assert!(definition()?
         .with_io_workers(workers(crate::io_runtime::MAX_IO_WORKERS + 1))

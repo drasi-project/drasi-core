@@ -2,7 +2,7 @@
 # expect: reactions.second.inputs[0] :: reaction
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  first: {kind: application, completion: handled, inputs: [orders]}
-  second: {kind: application, completion: handled, inputs: [first]}
+  first: {kind: drasi.reaction/application, completion: handled, inputs: [orders]}
+  second: {kind: drasi.reaction/application, completion: handled, inputs: [first]}

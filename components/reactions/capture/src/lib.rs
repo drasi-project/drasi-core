@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! File capture reaction (`drasi.standard/capture`, factory
+//! File capture reaction (`drasi.reaction/capture`, factory
 //! [`CaptureReactionFactory`]).
 //!
 //! Writes each input envelope as one JSON frame per line to the file at
@@ -36,7 +36,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const STANDARD_CAPTURE: &str = "drasi.standard/capture";
+pub const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
 
 /// Creates [`STANDARD_CAPTURE`] reactions.
 pub struct CaptureReactionFactory;

@@ -232,7 +232,7 @@ impl Component for ApplicationSource {
 
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({
-            "kind": "application",
+            "kind": "drasi.source/application",
             "constructionScope": self.construction_scope,
             "graphId": self.graph_id,
             "stream": self.stream,

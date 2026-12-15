@@ -49,8 +49,8 @@ struct LifecycleProbe {
 // Factory-managed test components with deprovision/reconfigure support
 // ============================================================================
 
-const SOURCE_KIND: &str = "test/lifecycle-source";
-const REACTION_KIND: &str = "test/lifecycle-reaction";
+const SOURCE_KIND: &str = "test.source/lifecycle";
+const REACTION_KIND: &str = "test.reaction/lifecycle";
 
 /// A source or reaction that records its lifecycle in a probe and logs it.
 struct ProbeComponent {

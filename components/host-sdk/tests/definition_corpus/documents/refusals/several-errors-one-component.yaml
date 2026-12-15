@@ -6,16 +6,16 @@
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
-  orders: {kind: application}
-  shipments: {kind: application}
+  orders: {kind: drasi.source/application}
+  shipments: {kind: drasi.source/application}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [missing]
     config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     storage: nowhere
     inputs:
     - {from: shipments, as: events}

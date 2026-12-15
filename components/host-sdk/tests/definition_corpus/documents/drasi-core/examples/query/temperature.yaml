@@ -19,11 +19,11 @@ instance:
   id: temperature
 sources:
   components:
-    kind: application
+    kind: drasi.source/application
     description: The program pushes the initial components, limit and relations, then temperature updates.
 continuousModels:
   over-limit:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [components]
     bootstrap: none
     config:
@@ -37,7 +37,7 @@ continuousModels:
             l.max_temperature AS limit_temperature
 reactions:
   console:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [over-limit]
     config:
       output: stdout

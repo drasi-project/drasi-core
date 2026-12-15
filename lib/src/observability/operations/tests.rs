@@ -153,8 +153,10 @@ fn implementation_identity_is_owned_by_the_component_generation() {
     };
     let first = owner(1);
     assert!(first.implementation.get().is_none());
-    let arithmetic = ImplementationIdentity::try_new("drasi.standard/arithmetic", "1").unwrap();
-    let middleware = ImplementationIdentity::try_new("drasi.standard/middleware", "1").unwrap();
+    let arithmetic =
+        ImplementationIdentity::try_new("drasi.continuous-model/arithmetic", "1").unwrap();
+    let middleware =
+        ImplementationIdentity::try_new("drasi.continuous-model/middleware", "1").unwrap();
     first.bind_implementation(&arithmetic).unwrap();
     first.bind_implementation(&arithmetic).unwrap();
     assert_eq!(first.implementation.get(), Some(&arithmetic.name));

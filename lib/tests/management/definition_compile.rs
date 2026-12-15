@@ -38,9 +38,9 @@ struct Fixture {
 impl Fixture {
     fn new(role: ComponentRole) -> Arc<Self> {
         let name = if role == ComponentRole::Source {
-            "test/definition-source"
+            "test.source/definition"
         } else {
-            "test/definition-reaction"
+            "test.reaction/definition"
         };
         Self::reading(role, name, GraphChangeCodec::schema().descriptor().clone())
     }
@@ -218,10 +218,10 @@ async fn definition_flows() -> anyhow::Result<()> {
 version: 1
 sources:
   orders:
-    kind: test/definition-source
+    kind: test.source/definition
 reactions:
   watch:
-    kind: test/definition-reaction
+    kind: test.reaction/definition
     inputs: [{from: orders, as: placed}]
 "#,
     )?;
@@ -317,7 +317,7 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
     let source = Fixture::new(ComponentRole::Source);
     let reaction = Fixture::reading(
         ComponentRole::Reaction,
-        "test/definition-results",
+        "test.reaction/definition-results",
         QueryChangeCodec::schema().descriptor().clone(),
     );
     let mut factories = crate::support::query::registry();
@@ -344,19 +344,19 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
         r#"
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: test/definition-source}
+  orders: {kind: test.source/definition}
 continuousModels:
   big:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     # The source numbers its changes again in each process: the query
     # restarts from it through a persistent lossless channel (M1.a).
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 reactions:
-  watch: {kind: test/definition-results, inputs: [big]}
+  watch: {kind: test.reaction/definition-results, inputs: [big]}
 "#,
     )?;
     let compiled = Arc::new(Mutex::new(None));
@@ -428,17 +428,17 @@ async fn derived_query_settings() -> anyhow::Result<()> {
     const GRAPH: &str = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   big:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     publication: nonAtomic
     inputs: [{from: orders, config: {nodes: [Order]}}]
     config:
       query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"
       language: ${env:DRASI_DEFINITION_TEST_UNSET_LANGUAGE:-cypher}
 reactions:
-  watch: {kind: application, completion: accepted, inputs: [big]}
+  watch: {kind: drasi.reaction/application, completion: accepted, inputs: [big]}
 "#;
     // An author never writes a derived setting.
     let error = definition::builder(&GRAPH.replace(
@@ -555,13 +555,13 @@ version: 1
 instance:
   allowExternalComponentIds: true
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   big:
     id: 00000000-0000-4000-8000-0000000000b2
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}

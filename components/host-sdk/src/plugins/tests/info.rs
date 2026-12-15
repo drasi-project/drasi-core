@@ -3,7 +3,7 @@
 
 use super::*;
 
-const SOURCE: &str = "test/presented-source";
+const SOURCE: &str = "test.source/presented";
 
 fn exported() -> &'static sdk::__host::ExportedPlugin {
     static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();

@@ -24,7 +24,11 @@ impl Factory for TestFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/deletion", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.continuous-model/deletion",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
@@ -253,6 +257,7 @@ fn resource_deletion_is_not_restricted_to_continuous_model_state() {
     };
     metadata.implementation.plugin = Some(plugin.clone());
     metadata.role = ComponentRole::Source;
+    metadata.implementation.name = "fixture.source/deletion".into();
     metadata
         .ports
         .retain(|port| port.direction() == PortDirection::Output);

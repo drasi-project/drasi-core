@@ -7,8 +7,8 @@
 # Note: <directory> is the --state argument; the guide's ./state/stockroom is used.
 # Note: one RocksDB provider at <directory>/indexes (archive off, direct I/O off, 128 MiB budget) holds the query's
 #   indexes and source progress, the output journal and the alert subscriber's state: the `durable` store.
-# Note: `inventory` is drasi.sqlite/replay-transactions with coordinatedSnapshot, paired with
-#   drasi.sqlite/coordinated-bootstrap (which takes no settings); the program connects the provider to the source's
+# Note: `inventory` is drasi.source/sqlite-replay-transactions with coordinatedSnapshot, paired with
+#   drasi.bootstrap-provider/sqlite-coordinated (which takes no settings); the program connects the provider to the source's
 #   bootstrap port with a bounded pipe of 8. initSql is the program's PRODUCT_TABLE statement.
 # Note: restPort: the program binds 127.0.0.1:0 to pick a free port and passes it, so that it knows where to send
 #   SQL; `0` lets the source pick one.
@@ -33,7 +33,7 @@ defaults:
   bootstrapPipeCapacity: 8
 storage:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./state/stockroom/indexes
       enableArchive: false
@@ -41,10 +41,10 @@ storage:
       memoryBudgetBytes: 134217728
 secretStores:
   inventory-secrets:
-    kind: application
+    kind: drasi.secret-store/application
 sources:
   inventory:
-    kind: drasi.sqlite/replay-transactions
+    kind: drasi.source/sqlite-replay-transactions
     storage: durable
     bootstrap:
       provider: inventory-snapshot
@@ -73,10 +73,10 @@ sources:
       authToken: ${secret:inventory-token}
 bootstrapProviders:
   inventory-snapshot:
-    kind: drasi.sqlite/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/sqlite-coordinated
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     storage: durable
     config:
@@ -88,7 +88,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Transactional reorder subscriber; saves each reorder and a handled count.
     inputs:
     - from: low-stock

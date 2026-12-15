@@ -1,6 +1,6 @@
 # Seed for drasi-server/examples/configs/06-real-world-scenarios/order-exception-handling.yaml (instance order-exception-system)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, hotReloadDebounceMs, hotReloadPlugins, logLevel, persistConfig, pluginRegistry, port, verifyPlugins
-# Renamed kinds: drasi.postgres/shared-changes is now drasi.postgres/changes; drasi.postgres/shared-row-bootstrap is now drasi.postgres/coordinated-row-bootstrap; drasi.query/continuous is now drasi.query/indexed
+# Renamed kinds: drasi.postgres/shared-changes is now drasi.source/postgres-changes; drasi.postgres/shared-row-bootstrap is now drasi.postgres/coordinated-row-bootstrap; drasi.query/continuous is now drasi.continuous-model/query
 # Note: Dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), and its generated progress, index and catalog resources.
 
 version: 1
@@ -8,7 +8,7 @@ instance:
   id: order-exception-system
 sources:
   orders-db:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: orders-db-bootstrap
     config:
@@ -40,7 +40,7 @@ sources:
       user: ${env:DRASI_PG_ORDERS_DB_USER}
 bootstrapProviders:
   orders-db-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
     config:
       database: ${env:DRASI_PG_ORDERS_DB_DATABASE}
       host: ${env:DRASI_PG_ORDERS_DB_HOST}
@@ -60,7 +60,7 @@ bootstrapProviders:
       user: ${env:DRASI_PG_ORDERS_DB_USER}
 continuousModels:
   high-value-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -72,7 +72,7 @@ continuousModels:
                o.created_at AS CreatedAt,
                'HIGH_VALUE_REVIEW' AS ExceptionType
   stuck-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -83,7 +83,7 @@ continuousModels:
                o.created_at AS CreatedAt,
                'STUCK_ORDER' AS ExceptionType
   payment-failures:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -96,7 +96,7 @@ continuousModels:
                p.error_message AS ErrorMessage,
                'PAYMENT_FAILED' AS ExceptionType
   inventory-shortage:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -108,7 +108,7 @@ continuousModels:
                inv.stock_quantity AS AvailableStock,
                'INVENTORY_SHORTAGE' AS ExceptionType
   pending-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -119,7 +119,7 @@ continuousModels:
                o.total_amount AS Amount,
                o.created_at AS CreatedAt
   order-stats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -129,7 +129,7 @@ continuousModels:
                sum(o.total_amount) AS TotalAmount
 reactions:
   exception-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [high-value-orders, stuck-orders, payment-failures, inventory-shortage]
     config:
       routes:
@@ -146,7 +146,7 @@ reactions:
           added:
             template: '[EXCEPTION] STUCK ORDER: Order {{after.OrderId}} in {{after.Status}} since {{after.CreatedAt}} - {{after.ExceptionType}}'
   ops-dashboard:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs:
     - high-value-orders
     - stuck-orders
@@ -183,7 +183,7 @@ reactions:
             template: '{"event": "exception", "type": "{{after.ExceptionType}}", "orderId": "{{after.OrderId}}", "status": "{{after.Status}}", "createdAt": "{{after.CreatedAt}}"}'
       ssePath: /orders
   exception-alerts:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [payment-failures, inventory-shortage]
     config:
       baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}

@@ -1,6 +1,6 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode live)
 # Runtime-only (not in the seed): when destination.json's `webhook` becomes a URL, the program adds the
-#   reaction webhook (drasi.network/http-reaction v1 from the drasi_reaction_http library in the
+#   reaction webhook (drasi.reaction/http v1 from the drasi_reaction_http library in the
 #   <plugin-library-directory> argument; inputs [low-stock]; config outputs {low-stock: {component: <low-stock
 #   UUID>, port: out}}, url <that URL>, timeoutMs 5000, maxRetries 0, onPermanentFailure stall; library-assigned
 #   UUID), stopped and connected by a bounded pipe of 8, then starts it within 10 s; changing or removing the URL
@@ -23,11 +23,11 @@ defaults:
 sources:
   # The program builds inventory with {"path": "inventory.json"}.
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -39,7 +39,7 @@ continuousModels:
 reactions:
   # The program builds alerts with {"label": "low-stock"}.
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled

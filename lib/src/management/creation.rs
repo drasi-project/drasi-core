@@ -107,7 +107,7 @@ fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<Defin
     }
     for provider in &desired.providers {
         if provider.section == crate::definition::ProviderSection::Storage
-            && provider.kind == crate::definition::APPLICATION_KIND
+            && crate::definition::is_application_kind(&provider.kind)
             && !host.application_stores.contains_key(&provider.name)
         {
             problems.push(DefinitionIssue::new(

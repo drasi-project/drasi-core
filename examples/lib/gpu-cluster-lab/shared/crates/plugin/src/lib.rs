@@ -13,7 +13,7 @@
 //! envelope, as the database commits them in one transaction; the `adapter`
 //! module, which offers the plan to the simulation, says why.
 //! Factory: [`TelemetrySimulatorContinuousModelFactory`]
-//! (`gpu.lab/telemetry-simulator`).
+//! (`gpu-lab.continuous-model/telemetry-simulator`).
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -58,7 +58,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const TELEMETRY_SIMULATOR: &str = "gpu.lab/telemetry-simulator";
+pub const TELEMETRY_SIMULATOR: &str = "gpu-lab.continuous-model/telemetry-simulator";
 
 /// The current records `out` gives a new subscriber.
 fn starting_state() -> Claim {

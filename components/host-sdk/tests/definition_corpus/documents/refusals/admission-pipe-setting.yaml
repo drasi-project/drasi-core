@@ -3,11 +3,11 @@
 # expect: reactions.audit.inputs[0].pipe.capacity :: admission
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {storage: main}}
 reactions:
   audit:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [{from: orders, pipe: {capacity: 8}}]

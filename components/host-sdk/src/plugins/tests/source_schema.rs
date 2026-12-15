@@ -75,7 +75,7 @@ impl sdk::Factory for SchemaFactory {
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&TestFactory {
             role: ComponentRole::Source,
-            name: "test/source-schema",
+            name: "test.source/schema",
             controlled: false,
             transactional: false,
         })

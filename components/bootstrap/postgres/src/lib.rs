@@ -3,14 +3,14 @@
 
 //! PostgreSQL bootstrap providers.
 //!
-//! - `drasi.postgres/snapshot` ([`PostgresSnapshotFactory`]) is a
+//! - `drasi.bootstrap-provider/postgres-snapshot` ([`PostgresSnapshotFactory`]) is a
 //!   standalone, read-only snapshot. It serves
 //!   the source whose bootstrap input it is connected to (that source's
 //!   namespace and stream, from the graph relation) and declares a quiescent
 //!   completion.
-//! - The coordinated providers (`drasi.postgres/coordinated-bootstrap`,
+//! - The coordinated providers (`drasi.bootstrap-provider/postgres-coordinated`,
 //!   [`coordinated_factory`], for whole commits;
-//!   `drasi.postgres/coordinated-changes-bootstrap`, [`coordinated_changes_factory`],
+//!   `drasi.bootstrap-provider/postgres-coordinated-changes`, [`coordinated_changes_factory`],
 //!   for row changes) pair with the PostgreSQL source through its declared
 //!   coordination protocol. The source's
 //!   coordinator creates their providers from the source's own identity,
@@ -53,12 +53,12 @@ pub use snapshot::PostgresSnapshot;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the provider paired with a whole-commit source.
-pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
+pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/postgres-coordinated";
 /// Factory kind of the standalone read-only snapshot.
-pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
+pub const POSTGRES_SNAPSHOT: &str = "drasi.bootstrap-provider/postgres-snapshot";
 /// Factory kind of the provider paired with a row-change source.
 pub const POSTGRES_COORDINATED_CHANGES_BOOTSTRAP: &str =
-    "drasi.postgres/coordinated-changes-bootstrap";
+    "drasi.bootstrap-provider/postgres-coordinated-changes";
 
 /// Creates [`POSTGRES_SNAPSHOT`] providers.
 pub struct PostgresSnapshotFactory;
@@ -68,7 +68,7 @@ fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
 }
 
 /// Returns the [`POSTGRES_COORDINATED_BOOTSTRAP`] factory, paired with
-/// `drasi.postgres/transactions` configured with `coordinatedSnapshot: true`.
+/// `drasi.source/postgres-transactions` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     paired(
         POSTGRES_COORDINATED_BOOTSTRAP,
@@ -77,7 +77,7 @@ pub fn coordinated_factory() -> PairedBootstrapFactory {
 }
 
 /// Returns the [`POSTGRES_COORDINATED_CHANGES_BOOTSTRAP`] factory, paired with
-/// `drasi.postgres/changes` configured with `coordinatedSnapshot: true`.
+/// `drasi.source/postgres-changes` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_changes_factory() -> PairedBootstrapFactory {
     paired(
         POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,

@@ -20,7 +20,7 @@ use super::super::{
     error::Location, BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, Defaults,
     GraphDefinition, IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PipeEntry,
     PluginConfig, PolicyEntry, ProviderSection, RecordNamespace, SecretStoreEntry, StepEntry,
-    StoreEntry, APPLICATION_KIND, MEMORY_STORE,
+    StoreEntry, MEMORY_STATE_STORE_KIND,
 };
 use super::{Compiler, Member};
 use crate::graph::{self as g, ConfigurationSchema};
@@ -116,7 +116,7 @@ impl Compiler<'_, '_> {
         config: Option<&PluginConfig>,
     ) -> Option<PluginConfig> {
         let config = config?;
-        if kind == MEMORY_STORE || kind == APPLICATION_KIND {
+        if kind == MEMORY_STATE_STORE_KIND || super::super::is_application_kind(kind) {
             return Some(config.clone());
         }
         let version = self.provider_version(section, name);

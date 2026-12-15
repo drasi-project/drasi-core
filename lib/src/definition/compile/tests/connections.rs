@@ -17,20 +17,20 @@ defaults:
   pipeRequirements: [fifoPerStream]
 storage:
   main:
-    kind: test/indexes
+    kind: test.state-store/indexes
     description: Durable indexes.
     config: {path: /data}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     description: Order changes.
     streams: {out: orders-stream}
     config: {host: db, port: 5432}
   shipments:
-    kind: test/feed
+    kind: test.source/feed
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     storage: main
     publication: nonAtomic
     inputMerge: eventTime
@@ -45,7 +45,7 @@ continuousModels:
     config: {query: MATCH (o) RETURN o}
 reactions:
   notify:
-    kind: test/reaction
+    kind: test.reaction/reaction
     autoStart: true
     controlInputs: [orders]
     inputs:
@@ -60,7 +60,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
     let error = compile_yaml(GRAPH).expect_err("orders.snapshot is a bootstrap port");
     assert_eq!(
         refused_at(&error, "reactions.notify.inputs[1]"),
-        "`orders` (kind `test/source`) has no data output port `snapshot`"
+        "`orders` (kind `test.source/source`) has no data output port `snapshot`"
     );
     let error = compile_yaml(&GRAPH.replace("orders.snapshot", "late"))
         .expect_err("two inputs read one port");
@@ -214,13 +214,13 @@ version: 1
 defaults: {bootstrapPipeCapacity: 8}
 sources:
   orders:
-    kind: test/feed
+    kind: test.source/feed
 bootstrapProviders:
   snapshot:
-    kind: test/provider
+    kind: test.bootstrap-provider/provider
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     bootstrap: {provider: snapshot}
     inputs: [orders]
 "#,
@@ -248,17 +248,17 @@ continuousModels:
         r#"
 version: 1
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 bootstrapProviders:
-  snapshot: {kind: test/provider}
+  snapshot: {kind: test.bootstrap-provider/provider}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     bootstrap: {provider: snapshot}
     inputs: [{from: orders, initialState: true}]
 reactions:
   notify:
-    kind: test/plain-reaction
+    kind: test.reaction/plain
     bootstrap: {provider: snapshot}
     inputs: [late]
 "#,
@@ -281,16 +281,16 @@ fn an_input_from_a_source_with_a_paired_provider_does_not_wait_for_it() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/coordinated-source, bootstrap: {provider: orders-snapshot}}
-  returns: {kind: test/coordinated-source, bootstrap: {provider: returns-snapshot}}
+  orders: {kind: test.source/coordinated, bootstrap: {provider: orders-snapshot}}
+  returns: {kind: test.source/coordinated, bootstrap: {provider: returns-snapshot}}
 bootstrapProviders:
-  orders-snapshot: {kind: test/paired-provider}
-  returns-snapshot: {kind: test/provider}
+  orders-snapshot: {kind: test.bootstrap-provider/paired-provider}
+  returns-snapshot: {kind: test.bootstrap-provider/provider}
 continuousModels:
-  paired: {kind: test/model, inputs: [orders]}
-  unpaired: {kind: test/model, inputs: [returns]}
+  paired: {kind: test.continuous-model/model, inputs: [orders]}
+  unpaired: {kind: test.continuous-model/model, inputs: [returns]}
   authored:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, policy: {activation: requiresRunning}}]
 "#,
     )
@@ -315,13 +315,13 @@ fn an_input_from_a_source_that_waits_for_its_subscribers_does_not_wait_for_it() 
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  volatile: {kind: test/progress-source}
-  kept: {kind: test/progress-source, storage: main}
+  volatile: {kind: test.source/progress}
+  kept: {kind: test.source/progress, storage: main}
 continuousModels:
-  first: {kind: test/model, inputs: [volatile]}
-  second: {kind: test/model, inputs: [kept]}
+  first: {kind: test.continuous-model/model, inputs: [volatile]}
+  second: {kind: test.continuous-model/model, inputs: [kept]}
 "#,
     )
     .unwrap();
@@ -340,15 +340,15 @@ fn qos_pipes_share_one_channel_per_producer_port_and_store() {
     let text = r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
   a:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100}}]
   b:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 100, subscriber: b-reader, start: latest}}]
 "#;
     let desired = compile_yaml(text).unwrap();
@@ -406,11 +406,11 @@ fn inputs_resolve_names_ports_and_labels() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/source, config: {late: true}}
-  orders.late: {kind: test/feed}
+  orders: {kind: test.source/source, config: {late: true}}
+  orders.late: {kind: test.source/feed}
 reactions:
   notify:
-    kind: test/reaction
+    kind: test.reaction/reaction
     inputs:
       - orders.late
       - {from: orders, port: late, as: tardy}
@@ -431,17 +431,17 @@ reactions:
         r#"
 version: 1
 sources:
-  orders: {kind: test/source, config: {late: true}}
+  orders: {kind: test.source/source, config: {late: true}}
 reactions:
   notify:
-    kind: test/plain-reaction
+    kind: test.reaction/plain
     inputs: [orders, {from: orders, port: late, as: tardy, config: {nodes: [A]}}]
   audit:
-    kind: test/reaction
+    kind: test.reaction/reaction
     inputs: [notify, orders.missing, orders, {from: orders, port: late, as: orders}]
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, toPort: bootstrap}]
 "#,
     )
@@ -455,7 +455,7 @@ continuousModels:
     );
     assert_eq!(
         refused_at(&error, "reactions.audit.inputs[1]"),
-        "`orders` (kind `test/source`) has no data output port `missing`"
+        "`orders` (kind `test.source/source`) has no data output port `missing`"
     );
     assert_eq!(
         refused_at(&error, "reactions.audit.inputs[3].as"),
@@ -468,7 +468,7 @@ continuousModels:
 #[test]
 fn an_application_continuous_model_has_an_input_and_an_output_port() {
     let desired = compile_against(
-        "version: 1\nsources:\n  orders: {kind: test/source}\ncontinuousModels:\n  mine: {kind: application, inputs: [orders]}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/source}\ncontinuousModels:\n  mine: {kind: drasi.continuous-model/application, inputs: [orders]}\n",
         None,
         &["mine"],
     )
@@ -502,10 +502,10 @@ fn control_inputs_and_application_components() {
     let text = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   audit:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     controlInputs: [orders]
     inputs: [orders]
@@ -517,7 +517,7 @@ reactions:
     };
     assert_eq!(
         specification.implementation.name.as_ref(),
-        "drasi.lib/application-reaction"
+        "drasi.reaction/application"
     );
     assert!(
         !specification.configuration.contains_key("name"),

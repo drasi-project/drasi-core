@@ -3,12 +3,12 @@
 # expect: reactions.notify.delivery.failureScope :: unknown key
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: /var/lib/drasi/indexes}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: /var/lib/drasi/indexes}}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   notify:
-    kind: drasi.network/http-delivery
+    kind: drasi.reaction/http-delivery
     inputs: [orders]
     storage: durable
     delivery: {failureScope: processRestart, maxStreams: 1, receiptsPerStream: 8}

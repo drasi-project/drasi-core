@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! PostgreSQL stored-procedure reaction (`drasi.postgres/storedproc`).
+//! PostgreSQL stored-procedure reaction (`drasi.reaction/postgres-storedproc`).
 //!
 //! An external delivery reaction: the host `DeliveryRunner` hands it each
 //! operation, whose procedure call commits in one PostgreSQL transaction
@@ -48,7 +48,7 @@ pub use drasi_storedproc_common::{owner, RenderError};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const POSTGRES_STOREDPROC: &str = "drasi.postgres/storedproc";
+pub const POSTGRES_STOREDPROC: &str = "drasi.reaction/postgres-storedproc";
 
 /// The factory type of [`POSTGRES_STOREDPROC`].
 pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;

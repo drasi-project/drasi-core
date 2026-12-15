@@ -88,8 +88,11 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/activation-credentials", "1")
-                .expect("valid activation fixture implementation"),
+            implementation: ImplementationIdentity::try_new(
+                "fixture.reaction/activation-credentials",
+                "1",
+            )
+            .expect("valid activation fixture implementation"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {

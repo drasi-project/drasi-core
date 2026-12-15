@@ -30,7 +30,7 @@ use std::{
 use tokio::sync::watch;
 
 /// The kind of the graph topology's own inspection node.
-const LIB_TOPOLOGY: &str = "drasi.lib/topology";
+const LIB_TOPOLOGY: &str = "drasi.source/topology";
 
 /// One coherent controller publication of a graph's desired and observed state.
 ///

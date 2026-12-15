@@ -21,7 +21,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         id: id(LATE),
         name: name.into(),
         role: ComponentRole::ContinuousModel,
-        kind: Some("drasi.query/indexed".into()),
+        kind: Some("drasi.continuous-model/query".into()),
         version: Some("1".into()),
         plugin: None,
         configuration_version: Some(1),
@@ -180,7 +180,7 @@ fn a_change_round_trips_in_its_published_form() {
     );
     let after = &operations[2]["after"];
     assert_eq!(after["record"], json!("component"));
-    assert_eq!(after["kind"], json!("drasi.query/indexed"));
+    assert_eq!(after["kind"], json!("drasi.continuous-model/query"));
     assert_eq!(after["autoStart"], json!(false));
     assert_eq!(after["inputMerge"], json!("arrival"));
     assert_eq!(

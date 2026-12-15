@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Continuous Arithmetic (`drasi.standard/arithmetic`, factory
+//! Continuous Arithmetic (`drasi.continuous-model/arithmetic`, factory
 //! [`ContinuousArithmeticFactory`]).
 //!
 //! Computes `(value + add) * multiply` on a configured integer property of
@@ -37,7 +37,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
+pub const STANDARD_ARITHMETIC: &str = "drasi.continuous-model/arithmetic";
 
 /// Creates [`STANDARD_ARITHMETIC`] continuous models.
 pub struct ContinuousArithmeticFactory;

@@ -1,6 +1,6 @@
 # Seed for learning-drasi-server/tutorials/curbside-pickup/server-config.yaml (instance curbside-pickup-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, port
-# No plugin yet: drasi.network/dashboard
+# No plugin yet: drasi.reaction/dashboard
 
 version: 1
 instance:
@@ -11,12 +11,12 @@ defaults:
     continuousModels: indexes
 storage:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/curbside-pickup-server/index
 sources:
   retail-ops:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: 8ec619dc-7515-4721-929a-be905090ded2
     bootstrap:
       provider: retail-ops-bootstrap
@@ -34,7 +34,7 @@ sources:
         keyColumns: [id]
       coordinatedSnapshot: true
   physical-ops:
-    kind: drasi.mysql/changes
+    kind: drasi.source/mysql-changes
     id: a0eeaced-9965-47f4-b6c4-20080fb188a9
     bootstrap:
       provider: physical-ops-bootstrap
@@ -51,9 +51,9 @@ sources:
         keyColumns: [plate]
 bootstrapProviders:
   retail-ops-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
   physical-ops-bootstrap:
-    kind: drasi.mysql/snapshot
+    kind: drasi.bootstrap-provider/mysql-snapshot
     config:
       host: ${env:MYSQL_HOST:-localhost}
       port: ${env:MYSQL_PORT:-3309}
@@ -66,7 +66,7 @@ bootstrapProviders:
         keyColumns: [plate]
 continuousModels:
   orders-preparing:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 06d6824e-99a3-4c61-9961-78d59d6da38a
     inputs:
     - from: retail-ops
@@ -85,7 +85,7 @@ continuousModels:
           o.plate AS plate,
           o.status AS status
   orders-ready:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 56a7465f-c326-4827-a270-8411277a8012
     inputs:
     - from: retail-ops
@@ -104,7 +104,7 @@ continuousModels:
           o.plate AS plate,
           o.status AS status
   vehicles-parking:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: ad563c5b-aa09-440d-8900-ed99bebd5ab5
     inputs:
     - from: physical-ops
@@ -123,7 +123,7 @@ continuousModels:
           v.color AS color,
           v.location AS location
   vehicles-curbside:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 33aec50d-09b2-49e0-9738-496ce44e6406
     inputs:
     - from: physical-ops
@@ -142,7 +142,7 @@ continuousModels:
           v.color AS color,
           v.location AS location
   pickup-state:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 5bc81ea8-a74d-426a-a148-b0817a4dd0f4
     inputs:
     - from: physical-ops
@@ -178,7 +178,7 @@ continuousModels:
       result:
         label: Pickup
   delivery:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: e0061b93-c241-40f8-8610-dba59d35461a
     inputs: [pickup-state]
     config:
@@ -197,7 +197,7 @@ continuousModels:
           p.vehicleLocation AS vehicleLocation,
           p.readyTimestamp AS readyTimestamp
   delay:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 4f1542af-b5af-42a6-9766-f51bf484810e
     inputs: [pickup-state]
     config:
@@ -212,7 +212,7 @@ continuousModels:
           p.waitingSinceTimestamp AS waitingSinceTimestamp
 reactions:
   curbside-dashboard:
-    kind: drasi.network/dashboard
+    kind: drasi.reaction/dashboard
     id: 680cbd42-cb8f-4570-8417-e02823e55753
     inputs:
     - orders-preparing

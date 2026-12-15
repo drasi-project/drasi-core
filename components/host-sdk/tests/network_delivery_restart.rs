@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A durable graph delivers each result once through a crash and restart of
-//! its process, through `drasi.network/grpc-delivery` (the gRPC reaction
+//! its process, through `drasi.reaction/grpc-delivery` (the gRPC reaction
 //! with the host's delivery tracking).
 //!
 //! A worker process (`grpc_delivery_crash_worker`, ignored by default and
@@ -54,11 +54,11 @@ fn definition(port: u16) -> Result<GraphDefinition> {
     let document = serde_json::json!({
         "version": 1,
         "instance": {"id": "delivery-restart", "allowExternalComponentIds": true},
-        "storage": {"durable": {"kind": "drasi.rocksdb/indexes", "config": {"path": "durable"}}},
+        "storage": {"durable": {"kind": "drasi.state-store/rocksdb", "config": {"path": "durable"}}},
         "defaults": {"storage": "durable"},
         "sources": {
             "rows": {
-                "kind": "drasi.test/sequence",
+                "kind": "drasi.source/test-sequence",
                 "id": SOURCE_ID,
                 "admission": {"storage": "durable", "capacity": 10000},
                 "config": {"seed": SETTINGS.seed, "keys": SETTINGS.keys, "groups": SETTINGS.groups, "label": "Row"},
@@ -66,7 +66,7 @@ fn definition(port: u16) -> Result<GraphDefinition> {
         },
         "continuousModels": {
             "items": {
-                "kind": "drasi.query/indexed",
+                "kind": "drasi.continuous-model/query",
                 "id": QUERY_ID,
                 "bootstrap": "none",
                 "inputs": ["rows"],
@@ -75,7 +75,7 @@ fn definition(port: u16) -> Result<GraphDefinition> {
         },
         "reactions": {
             "items-out": {
-                "kind": "drasi.network/grpc-delivery",
+                "kind": "drasi.reaction/grpc-delivery",
                 "id": REACTION_ID,
                 "inputs": ["items"],
                 "delivery": {"maxStreams": 4, "receiptsPerStream": 8},

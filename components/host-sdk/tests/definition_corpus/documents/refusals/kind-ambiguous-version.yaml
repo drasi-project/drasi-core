@@ -2,4 +2,4 @@
 # expect: sources.feed.kind :: several registered versions
 version: 1
 sources:
-  feed: {kind: corpus.test/versioned}
+  feed: {kind: corpus-test.source/versioned}

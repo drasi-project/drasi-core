@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Update planning for `drasi.mysql/storedproc`.
+//! Update planning for `drasi.reaction/mysql-storedproc`.
 //!
 //! * Pause (in place): everything read per operation or per connect —
 //!   `routes`, `defaultTemplate`, `commandTimeoutMs`, `connectTimeoutMs`,

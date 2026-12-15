@@ -80,7 +80,7 @@ impl Factory {
     fn new(creates: Arc<AtomicUsize>, starts: Arc<AtomicUsize>) -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/wait-for-state", "1")
+                implementation: ImplementationIdentity::try_new("test.service/wait-for-state", "1")
                     .expect("implementation"),
                 role: ComponentRole::Service,
                 configuration_version: 1,

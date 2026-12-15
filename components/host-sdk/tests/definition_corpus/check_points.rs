@@ -33,13 +33,13 @@ use crate::host::{host, host_facts, temporary_directory};
 const DELIVERY: &str = r#"
 version: 1
 storage:
-  main: {kind: application}
-  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+  main: {kind: drasi.state-store/application}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {storage: durable}}
 reactions:
   notify:
-    kind: drasi.network/http-delivery
+    kind: drasi.reaction/http-delivery
     inputs: [orders]
     storage: main
     delivery: {maxStreams: 1, receiptsPerStream: 64}
@@ -262,7 +262,7 @@ async fn realize(
 #[tokio::test(flavor = "current_thread")]
 async fn the_graph_binds_delivery_tracking_only_on_a_persistent_store() -> anyhow::Result<()> {
     let directory = temporary_directory();
-    let notify = factory("drasi.network/http-delivery");
+    let notify = factory("drasi.reaction/http-delivery");
     for persistent in [false, true] {
         let store: Arc<dyn IndexProvider> = if persistent {
             Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
@@ -425,7 +425,7 @@ async fn identity() -> anyhow::Result<ResourceHandle> {
 #[tokio::test(flavor = "current_thread")]
 async fn a_construction_time_declaration_sees_the_bound_identity() -> anyhow::Result<()> {
     let directory = temporary_directory();
-    let procedures = factory("drasi.mysql/storedproc");
+    let procedures = factory("drasi.reaction/mysql-storedproc");
     for bound in [true, false] {
         let declared = Arc::new(Mutex::new(None));
         let recording = Arc::new(Recording {

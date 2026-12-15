@@ -17,15 +17,15 @@ defaults:
   bootstrapPipeCapacity: 32
   snapshots: {maxReaders: 16, timeoutMs: 300000}
 secretStores:
-  vault: {kind: drasi.file/secret-store, config: {path: ./secrets.json}}
+  vault: {kind: drasi.secret-store/file, config: {path: ./secrets.json}}
 storage:
   main:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     temporary: false
     config: {path: ./state/normal-form/indexes}
 sources:
   orders:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     autoStart: true
     waitForSubscribers: false
     config:
@@ -36,7 +36,7 @@ sources:
       tables: [orders]
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: memory
     publication: atomic
     inputMerge: arrival
@@ -50,7 +50,7 @@ continuousModels:
       query: MATCH (o:orders) WHERE o.status = 'late' RETURN o.id AS id
 reactions:
   log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     identity: none
     inputs:
     - {from: late-orders, as: late-orders}

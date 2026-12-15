@@ -27,7 +27,7 @@ use std::time::Duration;
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000c1";
 const REACTION_ID: &str = "00000000-0000-4000-8000-0000000000c2";
 use drasi_source_http::NETWORK_HTTP_SOURCE;
-const STANDARD_CAPTURE: &str = "drasi.standard/capture";
+const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

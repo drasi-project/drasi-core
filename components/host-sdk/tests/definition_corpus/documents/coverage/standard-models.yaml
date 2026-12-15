@@ -1,18 +1,18 @@
-# The Continuous Policy (`drasi.standard/policy`) and the Continuous Optimizer
-# (`drasi.standard/optimization`) behind a query that holds rows before they
+# The Continuous Policy (`drasi.continuous-model/policy`) and the Continuous Optimizer
+# (`drasi.continuous-model/optimization`) behind a query that holds rows before they
 # start. Each takes its inputs' current state at every start (`bootstrap:
 # inputs`, the default), so the decisions and the solution for those rows
 # exist without a change arriving.
 
 version: 1
 sources:
-  items: {kind: application}
+  items: {kind: drasi.source/application}
 bootstrapProviders:
   # The program serves the items the source held before this instance started.
-  items-held: {kind: application}
+  items-held: {kind: drasi.bootstrap-provider/application}
 continuousModels:
   stocked:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [items]
     bootstrap:
       provider: items-held
@@ -22,7 +22,7 @@ continuousModels:
         RETURN i.name AS name, i.weight AS weight, i.value AS value
       result: {label: Stocked}
   weighed:
-    kind: drasi.standard/policy
+    kind: drasi.continuous-model/policy
     inputs: [stocked]
     config:
       modules:
@@ -39,7 +39,7 @@ continuousModels:
         light: $decision
       provenance: false
   packed:
-    kind: drasi.standard/optimization
+    kind: drasi.continuous-model/optimization
     inputs: [stocked]
     config:
       debounceMs: 5
@@ -63,7 +63,7 @@ continuousModels:
         terms:
         - {variable: take, coefficient: {property: value}}
   light-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [weighed]
     config:
       query: |
@@ -71,7 +71,7 @@ continuousModels:
         WHERE w.light = true
         RETURN w.name AS name
   taken-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [packed]
     config:
       query: |

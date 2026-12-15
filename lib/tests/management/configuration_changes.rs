@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The `drasi.lib/configuration-changes` source (7.6): a query over it
+//! The `drasi.source/configuration-changes` source (7.6): a query over it
 //! starts from the current configuration and sees one change set per
 //! revision, in order, so its results follow the configuration.
 
@@ -27,27 +27,27 @@ const FIRST: &str = r#"
 version: 1
 sources:
   configuration:
-    kind: drasi.lib/configuration-changes
+    kind: drasi.source/configuration-changes
 continuousModels:
   reactions-in-use:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [configuration]
     config:
       query: MATCH (c:Component) WHERE c.role = 'reaction' RETURN c.name AS name, c.kind AS kind
   revisions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [configuration]
     config:
       query: MATCH (c:ConfigurationChange) RETURN c.revision AS revision, c.requestId AS request
 reactions:
-  alerts: {kind: application, completion: accepted, inputs: [reactions-in-use]}
-  changes: {kind: application, completion: accepted, inputs: [configuration]}
+  alerts: {kind: drasi.reaction/application, completion: accepted, inputs: [reactions-in-use]}
+  changes: {kind: drasi.reaction/application, completion: accepted, inputs: [configuration]}
 "#;
 
 /// [`FIRST`] with one more reaction.
 fn second() -> String {
     format!(
-        "{FIRST}  pager: {{kind: application, completion: accepted, inputs: [reactions-in-use]}}\n"
+        "{FIRST}  pager: {{kind: drasi.reaction/application, completion: accepted, inputs: [reactions-in-use]}}\n"
     )
 }
 

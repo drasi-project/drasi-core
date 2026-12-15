@@ -3,9 +3,9 @@
 
 //! Continuous Middleware: the `drasi-middleware-common` pipeline of
 //! middleware kinds (`decoder`, `map`, `parse_json`, `promote`, `relabel`)
-//! as a stateless continuous model (`drasi.standard/middleware`,
+//! as a stateless continuous model (`drasi.continuous-model/middleware`,
 //! [`ContinuousMiddlewareFactory`]) and as a stateful one that maintains
-//! the transformed current state (`drasi.standard/stateful-middleware`,
+//! the transformed current state (`drasi.continuous-model/stateful-middleware`,
 //! [`StatefulContinuousMiddlewareFactory`]). See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -38,7 +38,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the stateless Continuous Middleware.
-pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
+pub const STANDARD_MIDDLEWARE: &str = "drasi.continuous-model/middleware";
 
 /// The current state a continuous model's `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {

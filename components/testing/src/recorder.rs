@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The recorders: `drasi.test/recorder`, a reaction that completes each input
-//! once it has recorded it (`handled`), and `drasi.test/delivery-recorder`,
+//! The recorders: `drasi.reaction/test-recorder`, a reaction that completes each input
+//! once it has recorded it (`handled`), and `drasi.reaction/test-delivery-recorder`,
 //! a reaction whose deliveries the host's delivery runner tracks (it needs
 //! `delivery`). Both record every change they receive, in order, with its
 //! before and after image, the envelope's stream and sequence and, for the
@@ -41,9 +41,9 @@ use serde::{Deserialize, Serialize};
 use crate::control::{self, Operation, Received, Recording};
 
 /// The recorder's factory kind.
-pub const TEST_RECORDER: &str = "drasi.test/recorder";
+pub const TEST_RECORDER: &str = "drasi.reaction/test-recorder";
 /// The delivery recorder's factory kind.
-pub const TEST_DELIVERY_RECORDER: &str = "drasi.test/delivery-recorder";
+pub const TEST_DELIVERY_RECORDER: &str = "drasi.reaction/test-delivery-recorder";
 
 pub(crate) fn definition() -> Schema {
     use ValueType::*;

@@ -40,8 +40,11 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/handled-branch", "1")
-                .expect("literal"),
+            implementation: ImplementationIdentity::try_new(
+                "test.continuous-model/handled-branch",
+                "1",
+            )
+            .expect("literal"),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {

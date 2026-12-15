@@ -19,10 +19,10 @@ defaults:
 sources:
   # The program builds orders with {"capacity": 16}.
   orders:
-    kind: application
+    kind: drasi.source/application
 continuousModels:
   orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     bootstrap: none
     config:
@@ -31,6 +31,6 @@ continuousModels:
 reactions:
   # The program builds output with {"capacity": 16}.
   output:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [orders-query]
     completion: accepted

@@ -16,11 +16,11 @@ instance:
   id: vehicles
 sources:
   fleet:
-    kind: application
+    kind: drasi.source/application
     description: The program pushes the vehicles, the zone and the relation changes.
 continuousModels:
   parking-lot:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [fleet]
     bootstrap: none
     config:
@@ -32,7 +32,7 @@ continuousModels:
             v.plate AS plate
 reactions:
   console:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [parking-lot]
     config:
       output: stdout

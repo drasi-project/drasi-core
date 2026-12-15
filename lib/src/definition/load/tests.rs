@@ -25,10 +25,10 @@ parameters:
     env: SENSOR_CAPACITY
 sources:
   sensors:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
 continuousModels:
   hot:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
       - from: sensors
         pipe: {capacity: "${param:CAPACITY}"}
@@ -153,7 +153,7 @@ fn a_definition_written_as_yaml_reads_back_unchanged() {
     built.sources.insert(
         "orders".into(),
         ComponentEntry {
-            kind: "drasi.standard/mock".into(),
+            kind: "drasi.source/mock".into(),
             ..ComponentEntry::default()
         },
     );

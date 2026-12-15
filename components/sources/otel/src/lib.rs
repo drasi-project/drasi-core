@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! OpenTelemetry source plugin (`drasi.network/otel-source`).
+//! OpenTelemetry source plugin (`drasi.source/otel`).
 //!
 //! Receives OpenTelemetry Protocol (OTLP) exports over gRPC and/or HTTP
 //! (binary protobuf) and projects an allowlisted subset into a live service
@@ -59,8 +59,8 @@ pub use projection::{SOURCE_ORIGIN_ATTRIBUTE, SOURCE_ORIGIN_DERIVED};
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.network/otel-source`.
-pub const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
+/// Factory kind `drasi.source/otel`.
+pub const NETWORK_OTEL_SOURCE: &str = "drasi.source/otel";
 
 /// Creates [`NETWORK_OTEL_SOURCE`] sources.
 pub struct OtelSourceFactory;

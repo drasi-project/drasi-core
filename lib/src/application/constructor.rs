@@ -32,17 +32,17 @@ use crate::graph::{
 
 /// The factory kinds of application components, by role.
 const KINDS: [(ComponentRole, &str); 5] = [
-    (ComponentRole::Source, "drasi.lib/application-source"),
+    (ComponentRole::Source, "drasi.source/application"),
     (
         ComponentRole::ContinuousModel,
-        "drasi.lib/application-continuous-model",
+        "drasi.continuous-model/application",
     ),
-    (ComponentRole::Reaction, "drasi.lib/application-reaction"),
+    (ComponentRole::Reaction, "drasi.reaction/application"),
     (
         ComponentRole::BootstrapProvider,
-        "drasi.lib/application-bootstrap-provider",
+        "drasi.bootstrap-provider/application",
     ),
-    (ComponentRole::Service, "drasi.lib/application-service"),
+    (ComponentRole::Service, "drasi.service/application"),
 ];
 const VERSION: &str = "1";
 /// The configuration field that maps each output port to its stream.

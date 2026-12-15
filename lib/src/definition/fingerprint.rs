@@ -42,16 +42,18 @@ mod tests {
 
     #[test]
     fn description_auto_start_id_and_wiring_do_not_change_the_fallback() {
-        let base = fallback_fingerprints(&entry("kind: drasi.lib/time-merge\nconfig: {a: 1}\n"));
+        let base = fallback_fingerprints(&entry(
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\n",
+        ));
         assert_eq!(base.state, base.runtime);
         assert_eq!(base.version, FALLBACK_FINGERPRINT_VERSION);
         for same in [
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\ndescription: other\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\nautoStart: false\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\nid: 92178c18-6de1-4403-8db3-9c9940289011\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\ninputs: [s]\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\ncontrolInputs: [c]\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\nbootstrap: {provider: p}\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\ndescription: other\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nautoStart: false\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nid: 92178c18-6de1-4403-8db3-9c9940289011\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\ninputs: [s]\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\ncontrolInputs: [c]\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nbootstrap: {provider: p}\n",
         ] {
             assert_eq!(fallback_fingerprints(&entry(same)), base, "{same}");
         }
@@ -59,11 +61,13 @@ mod tests {
 
     #[test]
     fn every_other_change_is_a_state_change() {
-        let base = fallback_fingerprints(&entry("kind: drasi.lib/time-merge\nconfig: {a: 1}\n"));
+        let base = fallback_fingerprints(&entry(
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\n",
+        ));
         for changed in [
-            "kind: drasi.lib/time-merge\nconfig: {a: 2}\n",
-            "kind: drasi.lib/other\nconfig: {a: 1}\n",
-            "kind: drasi.lib/time-merge\nconfig: {a: 1}\nstorage: main\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 2}\n",
+            "kind: drasi.continuous-model/other\nconfig: {a: 1}\n",
+            "kind: drasi.continuous-model/time-merge\nconfig: {a: 1}\nstorage: main\n",
         ] {
             assert_eq!(
                 fallback_fingerprints(&entry(changed)).change_from(&base),

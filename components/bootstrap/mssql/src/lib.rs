@@ -3,13 +3,13 @@
 
 //! SQL Server bootstrap providers.
 //!
-//! - `drasi.mssql/coordinated-bootstrap` ([`coordinated_factory`]) pairs
-//!   with a `drasi.mssql/changes` source that owns a `barrierTable`, through
+//! - `drasi.bootstrap-provider/mssql-coordinated` ([`coordinated_factory`]) pairs
+//!   with a `drasi.source/mssql-changes` source that owns a `barrierTable`, through
 //!   its declared coordination protocol. The
 //!   source's coordinator opens each provider from the source's own settings,
 //!   tables, keys and barrier table, so the provider takes no configuration
 //!   and its markers are the ones the source erases.
-//! - `drasi.mssql/snapshot` ([`MsSqlSnapshotFactory`]) is a read-only
+//! - `drasi.bootstrap-provider/mssql-snapshot` ([`MsSqlSnapshotFactory`]) is a read-only
 //!   snapshot in the namespace of the
 //!   source it is connected to, with the same flat settings as the source
 //!   (no `barrierTable`) plus `labels` and `stopTimeoutMs`.
@@ -48,10 +48,10 @@ pub use snapshot::MsSqlSnapshot;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind of the provider paired with a `drasi.mssql/changes` source.
-pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mssql/coordinated-bootstrap";
+/// Factory kind of the provider paired with a `drasi.source/mssql-changes` source.
+pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/mssql-coordinated";
 /// Factory kind of the read-only snapshot.
-pub const MSSQL_SNAPSHOT: &str = "drasi.mssql/snapshot";
+pub const MSSQL_SNAPSHOT: &str = "drasi.bootstrap-provider/mssql-snapshot";
 /// Creates [`MSSQL_SNAPSHOT`] providers.
 pub struct MsSqlSnapshotFactory;
 
@@ -60,7 +60,7 @@ fn snapshot_metadata() -> BootstrapFactoryMetadata {
 }
 
 /// Returns the [`MSSQL_COORDINATED_BOOTSTRAP`] factory, paired with a
-/// `drasi.mssql/changes` source that owns a `barrierTable`.
+/// `drasi.source/mssql-changes` source that owns a `barrierTable`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(MSSQL_COORDINATED_BOOTSTRAP, coordination::protocol())
 }

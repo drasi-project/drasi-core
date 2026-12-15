@@ -27,15 +27,15 @@ const VIEW: &str = "drasi-server.view";
 const FIRST: &str = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   late:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
@@ -53,7 +53,7 @@ async fn instance() -> anyhow::Result<DrasiLib> {
     Ok(core)
 }
 
-const VIEWER: &str = "test/viewer";
+const VIEWER: &str = "test.reaction/viewer";
 
 /// A reaction like Drasi Server's live view: it reads query results and
 /// binds its own inputs, so a change of its inputs recreates it (CW-94).
@@ -389,7 +389,7 @@ async fn an_authors_apply_merge_and_preview_never_touch_a_hosts_components() -> 
 version: 1
 continuousModels:
   extra:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
@@ -437,7 +437,7 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     // `late` is removed: the view no longer reads it, in the same change,
     // and is recreated with its new inputs (CW-94).
     let without_late = FIRST.replace(
-        "  late:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) WHERE o.late RETURN o.id AS id\"}\n",
+        "  late:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) WHERE o.late RETURN o.id AS id\"}\n",
         "",
     );
     let preview = core
@@ -538,7 +538,7 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
     let merge = core
         .apply_definition(
             &definition(&format!(
-                "version: 1\ncontinuousModels:\n  extra:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [{VIEW}]\n    config: {{query: \"MATCH (o) RETURN o.id AS id\"}}\n"
+                "version: 1\ncontinuousModels:\n  extra:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [{VIEW}]\n    config: {{query: \"MATCH (o) RETURN o.id AS id\"}}\n"
             )),
             ApplyOptions {
                 mode: ApplyMode::Merge,
@@ -694,7 +694,7 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
     let mut change = put(vec![view(VIEW, &["late"])]);
     change.put.secret_stores.insert(
         SECRETS.into(),
-        serde_json::from_value(serde_json::json!({"kind": "application"}))?,
+        serde_json::from_value(serde_json::json!({"kind": "drasi.secret-store/application"}))?,
     );
     change
         .put
@@ -767,7 +767,7 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
     };
     assert_eq!(
         refused(format!(
-            "{FIRST}secretStores:\n  {SECRETS}: {{kind: application}}\n"
+            "{FIRST}secretStores:\n  {SECRETS}: {{kind: drasi.secret-store/application}}\n"
         ))
         .await,
         [format!("secretStores.{SECRETS}")]
@@ -811,19 +811,19 @@ version: 1
 instance:
   allowExternalComponentIds: true
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   late:
     id: 00000000-0000-4000-8000-0000000000a2
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
     id: 00000000-0000-4000-8000-0000000000a3
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}

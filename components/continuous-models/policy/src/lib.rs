@@ -4,7 +4,7 @@
 //! A Continuous Policy. Every input element is evaluated against
 //! configured Rego modules and data, and its decision is maintained as an
 //! output element. Factory: [`ContinuousPolicyFactory`]
-//! (`drasi.standard/policy`). See the crate README for configuration and
+//! (`drasi.continuous-model/policy`). See the crate README for configuration and
 //! semantics.
 
 #![deny(unused, missing_docs)]
@@ -42,7 +42,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_POLICY: &str = "drasi.standard/policy";
+pub const STANDARD_POLICY: &str = "drasi.continuous-model/policy";
 
 /// The current decisions `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {

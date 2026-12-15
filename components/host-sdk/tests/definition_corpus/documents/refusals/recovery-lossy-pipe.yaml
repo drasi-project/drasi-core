@@ -4,10 +4,10 @@
 # expect: reactions.watch.recovery.guarantees[1] :: externalEffects
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   watch:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     recovery: {guarantees: [replay, externalEffects]}
     inputs: [{from: orders, pipe: {kind: broadcast, capacity: 8}}]

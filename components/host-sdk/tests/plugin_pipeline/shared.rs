@@ -281,7 +281,10 @@ async fn separately_loaded_continuous_model_removes_only_its_owned_state_case() 
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "fixture/stateful-model")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == "fixture.continuous-model/stateful-model"
+        })
         .context("missing stateful continuous model in recovery fixture")?;
     let directory = directory()?;
     let state_file = directory.path().join("component-state");

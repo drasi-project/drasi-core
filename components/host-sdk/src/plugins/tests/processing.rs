@@ -925,7 +925,8 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "fixture/indexed-processing"
+            factory.metadata().implementation.name.as_ref()
+                == "fixture.continuous-model/indexed-processing"
         })
         .expect("processing fixture");
     let directory = tempfile::tempdir()?;
@@ -1115,7 +1116,8 @@ async fn graph_case() -> anyhow::Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "fixture/indexed-processing"
+            factory.metadata().implementation.name.as_ref()
+                == "fixture.continuous-model/indexed-processing"
         })
         .expect("processing fixture")
         .clone();

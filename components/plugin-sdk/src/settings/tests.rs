@@ -9,8 +9,8 @@ use super::generate::{self, Kind};
 use crate::config::{Field, Schema, ValueType::*};
 use drasi_contracts::definition::{Entry, InputEntry};
 use sample::{
-    ExamplePrinter, ExamplePrinterLevel, ExampleTicker, ExampleTickerFormat,
-    ExampleTickerMethodsItem, ExampleTickerMode, ExampleTickerRoutesItem, ExampleTickerTls,
+    PrinterReaction, PrinterReactionLevel, TickerSource, TickerSourceFormat,
+    TickerSourceMethodsItem, TickerSourceMode, TickerSourceRoutesItem, TickerSourceTls,
 };
 use serde_json::Value;
 
@@ -117,9 +117,19 @@ fn sample_source() -> std::string::String {
         (name, version, role, schema.published(), schema.details())
     };
     let kinds = [
-        kind("example/ticker", "1", ComponentRole::Source, &ticker),
-        kind("example/printer", "2", ComponentRole::Reaction, &printer),
-        kind("example/helper", "1", ComponentRole::Service, &service),
+        kind("example.source/ticker", "1", ComponentRole::Source, &ticker),
+        kind(
+            "example.reaction/printer",
+            "2",
+            ComponentRole::Reaction,
+            &printer,
+        ),
+        kind(
+            "example.service/helper",
+            "1",
+            ComponentRole::Service,
+            &service,
+        ),
     ];
     let kinds: Vec<_> = kinds
         .iter()
@@ -154,23 +164,23 @@ fn written(entry: impl Into<Entry>) -> Value {
 
 #[test]
 fn a_struct_writes_its_kind_and_the_version_it_was_generated_from() {
-    let entry = ExampleTicker::default()
+    let entry = TickerSource::default()
         .entry()
         .into_component_entry()
         .expect("an entry");
-    assert_eq!(entry.kind, "example/ticker");
+    assert_eq!(entry.kind, "example.source/ticker");
     assert_eq!(entry.version.as_deref(), Some("1"));
-    assert_eq!(ExamplePrinter::VERSION, "2");
+    assert_eq!(PrinterReaction::VERSION, "2");
 }
 
 #[test]
 fn a_field_left_at_its_default_is_not_written() {
-    assert_eq!(written(ExampleTicker::default()), json!({}));
+    assert_eq!(written(TickerSource::default()), json!({}));
     assert_eq!(
-        written(ExampleTicker {
+        written(TickerSource {
             interval_ms: 1000,
             label: "Tick".into(),
-            format: ExampleTickerFormat::Json,
+            format: TickerSourceFormat::Json,
             ..Default::default()
         }),
         json!({})
@@ -179,25 +189,25 @@ fn a_field_left_at_its_default_is_not_written() {
 
 #[test]
 fn the_defaults_are_the_schema_defaults() {
-    let ticker = ExampleTicker::default();
+    let ticker = TickerSource::default();
     assert_eq!(ticker.interval_ms, 1000);
     assert_eq!(ticker.port, 8080);
     assert_eq!(ticker.label, "Tick");
-    assert_eq!(ticker.format, ExampleTickerFormat::Json);
+    assert_eq!(ticker.format, TickerSourceFormat::Json);
     assert!(!ticker.paused);
     assert_eq!(ticker.mode, None);
 }
 
 #[test]
 fn a_changed_field_is_written_under_the_schema_key() {
-    let ticker = ExampleTicker {
+    let ticker = TickerSource {
         interval_ms: 250,
         port: 9000,
         offset: -5,
         label: "Beat".into(),
         paused: true,
-        format: ExampleTickerFormat::Compact,
-        mode: Some(ExampleTickerMode::AtLeastOnce),
+        format: TickerSourceFormat::Compact,
+        mode: Some(TickerSourceMode::AtLeastOnce),
         pattern: Some("*".into()),
         token: Some("${secret:ticker}".into()),
         tags: vec!["a".into()],
@@ -205,13 +215,13 @@ fn a_changed_field_is_written_under_the_schema_key() {
         extra: Some(json!({"any": [1, 2]})),
         r#type: Some("fast".into()),
         max_http_size: Some(4096),
-        tls: Some(ExampleTickerTls {
+        tls: Some(TickerSourceTls {
             verify: false,
-            ..ExampleTickerTls::new("PEM")
+            ..TickerSourceTls::new("PEM")
         }),
-        routes: Some(vec![ExampleTickerRoutesItem {
-            methods: Some(vec![ExampleTickerMethodsItem::Post]),
-            ..ExampleTickerRoutesItem::new("/ticks")
+        routes: Some(vec![TickerSourceRoutesItem {
+            methods: Some(vec![TickerSourceMethodsItem::Post]),
+            ..TickerSourceRoutesItem::new("/ticks")
         }]),
     };
     assert_eq!(
@@ -239,8 +249,8 @@ fn a_changed_field_is_written_under_the_schema_key() {
 
 #[test]
 fn a_nested_struct_leaves_out_its_defaults_too() {
-    let ticker = ExampleTicker {
-        tls: Some(ExampleTickerTls::new("PEM")),
+    let ticker = TickerSource {
+        tls: Some(TickerSourceTls::new("PEM")),
         ..Default::default()
     };
     assert_eq!(written(ticker), json!({"tls": {"certificatePem": "PEM"}}));
@@ -248,15 +258,15 @@ fn a_nested_struct_leaves_out_its_defaults_too() {
 
 #[test]
 fn required_settings_are_the_arguments_of_new() {
-    let entry = ExamplePrinter {
-        level: ExamplePrinterLevel::Warn,
-        ..ExamplePrinter::new("{{value}}")
+    let entry = PrinterReaction {
+        level: PrinterReactionLevel::Warn,
+        ..PrinterReaction::new("{{value}}")
     }
     .input("ticks")
     .input("other.out")
     .into_component_entry()
     .expect("an entry");
-    assert_eq!(entry.kind, "example/printer");
+    assert_eq!(entry.kind, "example.reaction/printer");
     assert_eq!(entry.version.as_deref(), Some("2"));
     assert_eq!(
         entry.inputs,
@@ -273,7 +283,7 @@ fn required_settings_are_the_arguments_of_new() {
 
 #[test]
 fn the_entry_takes_what_a_struct_has_no_field_for() {
-    let entry = ExampleTicker {
+    let entry = TickerSource {
         label: "Beat".into(),
         ..Default::default()
     }
@@ -298,13 +308,13 @@ fn a_derived_setting_and_another_role_get_nothing() {
         !source.contains("stream"),
         "the derived setting has a field"
     );
-    assert!(!source.contains("ExampleHelper"), "a service has a struct");
+    assert!(!source.contains("HelperService"), "a service has a struct");
 }
 
 #[test]
 fn allowed_values_that_name_no_variant_stay_text() {
     // `*` is no identifier, so `pattern` is text and not an enum.
-    assert!(!sample_source().contains("ExampleTickerPattern"));
+    assert!(!sample_source().contains("TickerSourcePattern"));
 }
 
 fn generate(name: &str, schema: &Schema) -> anyhow::Result<std::string::String> {
@@ -324,14 +334,17 @@ fn two_settings_with_one_field_name_are_refused() {
         Field::new("maxSize", Integer, false, "One."),
         Field::new("max_size", Integer, false, "Another."),
     ]);
-    let error = generate("example/twice", &schema).expect_err("one name");
+    let error = generate("example.source/twice", &schema).expect_err("one name");
     assert!(error.to_string().contains("max_size"), "{error}");
 }
 
 #[test]
 fn a_kind_without_settings_is_an_empty_struct() {
-    let source = generate("drasi.example/plain", &Schema::new([])).expect("a struct");
-    assert!(source.contains("pub struct ExamplePlain {"), "{source}");
+    let source = generate("drasi.source/example-plain", &Schema::new([])).expect("a struct");
+    assert!(
+        source.contains("pub struct ExamplePlainSource {"),
+        "{source}"
+    );
     assert!(source.contains("PartialEq, Default)]"), "{source}");
 }
 
@@ -340,15 +353,21 @@ fn two_versions_of_a_kind_are_named_by_version() {
     let schema = Schema::new([]);
     let (published, details) = (schema.published(), schema.details());
     let kind = |version| Kind {
-        name: "drasi.example/twice",
+        name: "drasi.reaction/example-twice",
         version,
         role: ComponentRole::Reaction,
         schema: &published,
         details: &details,
     };
     let source = generate::source(&[kind("1"), kind("2")]).expect("two structs");
-    assert!(source.contains("pub struct ExampleTwiceV1 {"), "{source}");
-    assert!(source.contains("pub struct ExampleTwiceV2 {"), "{source}");
+    assert!(
+        source.contains("pub struct ExampleTwiceReactionV1 {"),
+        "{source}"
+    );
+    assert!(
+        source.contains("pub struct ExampleTwiceReactionV2 {"),
+        "{source}"
+    );
 }
 
 /// A fresh directory for one test's files.
@@ -365,7 +384,7 @@ fn a_stale_file_is_rewritten_once_and_keeps_its_header() {
     let directory = directory("stale");
     let path = directory.join("settings.rs");
     std::fs::write(&path, "// A license header.\n").expect("a file");
-    let source = generate("example/one", &ticker()).expect("a source");
+    let source = generate("example.source/one", &ticker()).expect("a source");
 
     let error = generate::keep_current(&source, &path).expect_err("a stale file");
     assert!(error.to_string().contains("has been rewritten"), "{error}");
@@ -374,13 +393,13 @@ fn a_stale_file_is_rewritten_once_and_keeps_its_header() {
         text.starts_with("// A license header.\n\n// @generated"),
         "{text}"
     );
-    assert!(text.contains("pub struct ExampleOne {"), "{text}");
+    assert!(text.contains("pub struct OneSource {"), "{text}");
 
     generate::keep_current(&source, &path).expect("a current file");
     assert_eq!(std::fs::read_to_string(&path).expect("the file"), text);
 
     // Another schema makes it stale again.
-    let other = generate("example/one", &printer()).expect("a source");
+    let other = generate("example.source/one", &printer()).expect("a source");
     generate::keep_current(&other, &path).expect_err("a stale file");
     let text = std::fs::read_to_string(&path).expect("the file");
     assert!(
@@ -396,7 +415,7 @@ fn a_file_that_was_not_generated_is_left_alone() {
     let directory = directory("foreign");
     let path = directory.join("settings.rs");
     std::fs::write(&path, "pub fn mine() {}\n").expect("a file");
-    let source = generate("example/one", &printer()).expect("a source");
+    let source = generate("example.source/one", &printer()).expect("a source");
     let error = generate::keep_current(&source, &path).expect_err("not generated");
     assert!(
         error.to_string().contains("not a generated settings file"),

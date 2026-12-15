@@ -50,7 +50,7 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
                 "1",
                 vec![Arc::new(ConfigurationFactory(TestFactory {
                     role: ComponentRole::Source,
-                    name: "test/described-source",
+                    name: "test.source/described",
                     controlled: false,
                     transactional: false,
                 }))],

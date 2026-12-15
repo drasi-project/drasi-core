@@ -5,6 +5,6 @@
 # expect: <document> :: refunds
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [orders]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [orders]}

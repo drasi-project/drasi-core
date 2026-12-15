@@ -19,11 +19,11 @@ version: 1
 isolation:
   gpu: {description: GPU-bound work}
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 continuousModels:
-  heavy: {kind: test/passthrough, isolation: gpu, inputs: [orders]}
+  heavy: {kind: test.continuous-model/passthrough, isolation: gpu, inputs: [orders]}
 reactions:
-  alerts: {kind: test/reaction, inputs: [heavy]}
+  alerts: {kind: test.reaction/reaction, inputs: [heavy]}
 "#;
 
 /// A host that runs child instances and gives a temporary directory.
@@ -474,7 +474,7 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
         )
         .replace(
             "sources:",
-            "storage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:",
+            "storage:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:",
         );
     assert!(refused(&qos, "continuousModels.heavy.inputs[0].pipe.kind").contains("volatile bridge"));
     let control = ISOLATED.replace(
@@ -486,7 +486,7 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
     let application = r#"
 version: 1
 reactions:
-  saved: {kind: application, isolation: gpu}
+  saved: {kind: drasi.reaction/application, isolation: gpu}
 "#;
     let definition = GraphDefinition::from_yaml(application).unwrap();
     let (factories, providers) = (factories(), providers());
@@ -505,12 +505,12 @@ reactions:
 #[test]
 fn a_hosts_component_reading_an_isolated_one_runs_in_the_instance_through_a_bridge() {
     let authored = compile_isolated(
-        "version: 1\nsources:\n  orders: {kind: test/source, isolation: gpu}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/source, isolation: gpu}\n",
         None,
     )
     .unwrap();
     let view = GraphDefinition::from_yaml(
-        "version: 1\nreactions:\n  drasi-server.view: {kind: test/reaction, inputs: [orders]}\n",
+        "version: 1\nreactions:\n  drasi-server.view: {kind: test.reaction/reaction, inputs: [orders]}\n",
     )
     .unwrap();
     let (factories, providers) = (factories(), providers());
@@ -560,7 +560,7 @@ fn a_hosts_component_reading_an_isolated_one_runs_in_the_instance_through_a_brid
 #[test]
 fn an_authored_name_with_a_reserved_prefix_is_refused_at_the_name() {
     let definition = GraphDefinition::from_yaml(
-        "version: 1\nsources:\n  drasi-server.orders: {kind: test/source}\n",
+        "version: 1\nsources:\n  drasi-server.orders: {kind: test.source/source}\n",
     )
     .unwrap();
     let (factories, providers) = (factories(), providers());

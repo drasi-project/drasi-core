@@ -22,18 +22,18 @@ const DEFINITION: &str = r#"
 version: 1
 sources:
   numbers:
-    kind: drasi.standard/counter
+    kind: drasi.source/counter
     config: {count: 10, start: 1, intervalMs: 500}
 continuousModels:
   evens:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [numbers]
     config:
       query: "MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value"
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [evens]
     config: {format: compact, output: stdout}
 "#;
@@ -165,13 +165,13 @@ async fn regenerate_the_yaml_pipeline_seed() -> anyhow::Result<()> {
 /// The pipeline of [`DEFINITION`] written with the plugins' settings
 /// structs, as `examples/settings_structs.rs` writes it.
 fn with_settings_structs(builder: drasi_lib::DrasiLibBuilder) -> drasi_lib::DrasiLibBuilder {
-    use drasi_continuous_query::settings::QueryIndexed;
-    use drasi_reaction_log::settings::{StandardLog, StandardLogFormat, StandardLogOutput};
-    use drasi_source_counter::settings::StandardCounter;
+    use drasi_continuous_query::settings::ContinuousQuery;
+    use drasi_reaction_log::settings::{LogReaction, LogReactionFormat, LogReactionOutput};
+    use drasi_source_counter::settings::CounterSource;
     builder
         .with_source(
             "numbers",
-            StandardCounter {
+            CounterSource {
                 count: 10,
                 start: 1,
                 interval_ms: 500,
@@ -180,14 +180,14 @@ fn with_settings_structs(builder: drasi_lib::DrasiLibBuilder) -> drasi_lib::Dras
         )
         .with_continuous_model(
             "evens",
-            QueryIndexed::new("MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value")
+            ContinuousQuery::new("MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value")
                 .input("numbers"),
         )
         .with_reaction(
             "printer",
-            StandardLog {
-                format: StandardLogFormat::Compact,
-                output: StandardLogOutput::Stdout,
+            LogReaction {
+                format: LogReactionFormat::Compact,
+                output: LogReactionOutput::Stdout,
                 ..Default::default()
             }
             .input("evens"),

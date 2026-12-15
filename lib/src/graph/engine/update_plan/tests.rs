@@ -26,7 +26,7 @@ impl Probe {
     fn new(reconstructs: bool, binds: bool) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/probe", "1")
+                implementation: ImplementationIdentity::try_new("test.continuous-model/probe", "1")
                     .expect("identity"),
                 role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
@@ -72,7 +72,8 @@ fn specification(store: &str) -> ComponentSpecification {
             .expect("descriptor"),
         role: ComponentRole::ContinuousModel,
         completion: None,
-        implementation: ImplementationIdentity::try_new("test/probe", "1").expect("identity"),
+        implementation: ImplementationIdentity::try_new("test.continuous-model/probe", "1")
+            .expect("identity"),
         configuration_version: 1,
         configuration: BTreeMap::new(),
         dependencies: BTreeMap::from([(

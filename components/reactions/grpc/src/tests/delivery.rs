@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/grpc-delivery`, handed operations as the host
+//! `drasi.reaction/grpc-delivery`, handed operations as the host
 //! `DeliveryRunner` hands them.
 
 use super::*;

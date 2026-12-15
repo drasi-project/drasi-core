@@ -14,35 +14,35 @@ use crate::management::diff_in_run;
 pub(super) const BASE: &str = r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
-  stock: {kind: test/feed}
+  orders: {kind: test.source/feed}
+  stock: {kind: test.source/feed}
 continuousModels:
-  late: {kind: test/model, inputs: [orders]}
+  late: {kind: test.continuous-model/model, inputs: [orders]}
 reactions:
-  alerts: {kind: test/plain-reaction, inputs: [late]}
+  alerts: {kind: test.reaction/plain, inputs: [late]}
 "#;
 
 /// A definition with stores, providers, slots and generated entries.
 pub(super) const STORES: &str = r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /secrets, key: "${env:DRASI_CHANGE_TESTS_KEY}"}}
 identityProviders:
-  login: {kind: test/identity}
+  login: {kind: test.identity-provider/identity}
 sources:
-  orders: {kind: test/source, config: {password: "${secret:PG}"}}
-  feed: {kind: test/admitting}
+  orders: {kind: test.source/source, config: {password: "${secret:PG}"}}
+  feed: {kind: test.source/admitting}
 continuousModels:
-  totals: {kind: test/stateful, inputs: [orders]}
-  plan: {kind: test/scheduled, inputs: [orders]}
+  totals: {kind: test.continuous-model/stateful, inputs: [orders]}
+  plan: {kind: test.continuous-model/scheduled, inputs: [orders]}
 reactions:
   alerts:
-    kind: test/delivering
+    kind: test.reaction/delivering
     inputs: [totals]
     delivery: {maxStreams: 8, receiptsPerStream: 4}
-  audit: {kind: test/plain-reaction, inputs: [orders, totals]}
+  audit: {kind: test.reaction/plain, inputs: [orders, totals]}
 "#;
 
 fn stores() -> DesiredInstance {
@@ -80,7 +80,7 @@ fn store_in_use(key: RecordKey) -> Expected {
             json!({"kind": "indexes", "provider": {
                 "configuration": {"path": {"Literal": "/data"}},
                 "configurationVersion": 1,
-                "kind": "test/indexes",
+                "kind": "test.state-store/indexes",
                 "version": "1"
             }}),
         )
@@ -113,16 +113,16 @@ fn a_definition_in_an_equivalent_form_is_an_empty_change() {
 version: 1
 reactions:
   alerts:
-    kind: test/plain-reaction
+    kind: test.reaction/plain
     version: "1"
     inputs: [{from: late, port: out, toPort: in}]
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, port: out}]
 sources:
-  stock: {kind: test/feed, config: {}}
-  orders: {kind: test/feed, controlInputs: []}
+  stock: {kind: test.source/feed, config: {}}
+  orders: {kind: test.source/feed, controlInputs: []}
 "#;
     assert_change(&base, &apply(&base, longhand), vec![]);
 }
@@ -136,17 +136,17 @@ fn a_structural_field_written_equal_to_its_default_changes_only_the_record() {
 version: 1
 defaults: {autoStart: true}
 reactions:
-  alerts: {kind: test/plain-reaction, inputs: [late]}
+  alerts: {kind: test.reaction/plain, inputs: [late]}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {kind: bounded, capacity: 32}}]
     inputMerge: arrival
     autoStart: true
     bootstrap: inputs
 sources:
-  stock: {kind: test/feed, waitForSubscribers: false}
-  orders: {kind: test/feed}
+  stock: {kind: test.source/feed, waitForSubscribers: false}
+  orders: {kind: test.source/feed}
 "#;
     assert_change(
         &base,
@@ -177,7 +177,7 @@ fn a_new_entry_is_added_with_its_connections() {
     let base = seed(BASE);
     let next = apply(
         &base,
-        &format!("{BASE}  extra: {{kind: test/plain-reaction, inputs: [stock]}}\n"),
+        &format!("{BASE}  extra: {{kind: test.reaction/plain, inputs: [stock]}}\n"),
     );
     assert_change(
         &base,
@@ -185,7 +185,7 @@ fn a_new_entry_is_added_with_its_connections() {
         vec![
             added(component(&next, "extra"))
                 .with("/name", json!("extra"))
-                .with("/kind", json!("test/plain-reaction"))
+                .with("/kind", json!("test.reaction/plain"))
                 .with("/role", json!("reaction"))
                 .with("/autoStart", json!(true)),
             added(connection(&next, "stock", "out", "extra", "in"))
@@ -202,7 +202,7 @@ fn an_omitted_entry_is_deleted_with_its_connections() {
         &base,
         &edit(
             BASE,
-            "reactions:\n  alerts: {kind: test/plain-reaction, inputs: [late]}\n",
+            "reactions:\n  alerts: {kind: test.reaction/plain, inputs: [late]}\n",
             "",
         ),
     );
@@ -224,8 +224,8 @@ fn a_rename_with_id_updates_only_the_name() {
         &base,
         &edit(
             BASE,
-            "stock: {kind: test/feed}",
-            &format!("inventory: {{kind: test/feed, id: {stock}}}"),
+            "stock: {kind: test.source/feed}",
+            &format!("inventory: {{kind: test.source/feed, id: {stock}}}"),
         ),
     );
     assert_eq!(id(&next, "inventory"), stock);
@@ -249,16 +249,16 @@ parameters:
   CAP: {default: 8}
   PORT: {default: 5432}
 sources:
-  orders: {kind: test/source, config: {port: "${param:PORT}"}}
-  stock: {kind: test/feed}
+  orders: {kind: test.source/source, config: {port: "${param:PORT}"}}
+  stock: {kind: test.source/feed}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}]
     config: {target: orders}
-  totals: {kind: test/stateful, inputs: [orders], snapshots: {outputs: [orders, stock.out]}}
+  totals: {kind: test.continuous-model/stateful, inputs: [orders], snapshots: {outputs: [orders, stock.out]}}
 reactions:
-  audit: {kind: test/plain-reaction, inputs: [orders, totals], controlInputs: [orders]}
+  audit: {kind: test.reaction/plain, inputs: [orders, totals], controlInputs: [orders]}
 "#;
 
 #[test]
@@ -267,8 +267,8 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
     let orders = id(&base, "orders");
     let renamed = NAMED
         .replace(
-            "  orders: {kind: test/source,",
-            &format!("  purchases: {{id: {orders}, kind: test/source,"),
+            "  orders: {kind: test.source/source,",
+            &format!("  purchases: {{id: {orders}, kind: test.source/source,"),
         )
         .replace("from: orders", "from: purchases")
         .replace("target: orders", "target: purchases")
@@ -328,9 +328,9 @@ fn an_application_component_is_renamed_in_place_with_id() {
     let text = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [orders]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [orders]}
 "#;
     let run = Run::default().application("orders").application("audit");
     let base = compile_in(text, None, &run);
@@ -377,12 +377,12 @@ fn an_entry_kept_by_name_keeps_its_id_wherever_it_is_written() {
     let moved = r#"
 version: 1
 reactions:
-  alerts: {kind: test/plain-reaction, inputs: [late]}
+  alerts: {kind: test.reaction/plain, inputs: [late]}
 continuousModels:
-  late: {kind: test/model, inputs: [orders]}
+  late: {kind: test.continuous-model/model, inputs: [orders]}
 sources:
-  stock: {kind: test/feed, autoStart: false}
-  orders: {kind: test/feed}
+  stock: {kind: test.source/feed, autoStart: false}
+  orders: {kind: test.source/feed}
 "#;
     let next = apply(&base, moved);
     for name in ["orders", "stock", "late", "alerts"] {
@@ -404,8 +404,8 @@ fn a_kind_change_without_id_is_a_deletion_and_an_addition() {
         &base,
         &edit(
             BASE,
-            "orders: {kind: test/feed}",
-            "orders: {kind: test/source}",
+            "orders: {kind: test.source/feed}",
+            "orders: {kind: test.source/source}",
         ),
     );
     assert_ne!(id(&next, "orders"), id(&base, "orders"));
@@ -415,8 +415,8 @@ fn a_kind_change_without_id_is_a_deletion_and_an_addition() {
         &base,
         &next,
         vec![
-            deleted(component(&base, "orders")).with("/kind", json!("test/feed")),
-            added(component(&next, "orders")).with("/kind", json!("test/source")),
+            deleted(component(&base, "orders")).with("/kind", json!("test.source/feed")),
+            added(component(&next, "orders")).with("/kind", json!("test.source/source")),
             updated(component(&base, "late"))
                 .field("/config/bootstrap/Literal", json!(false), json!(true))
                 .field(
@@ -484,8 +484,8 @@ fn a_description_alone_is_an_update_without_a_plan() {
         &base,
         &edit(
             BASE,
-            "stock: {kind: test/feed}",
-            "stock: {kind: test/feed, description: Stock levels}",
+            "stock: {kind: test.source/feed}",
+            "stock: {kind: test.source/feed, description: Stock levels}",
         ),
     );
     // `assert_change` also checks that a diff attaches no plan: a new name
@@ -509,8 +509,8 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
     let cases: Vec<(&str, &str, Expected)> =
         vec![
         (
-            "stock: {kind: test/feed}",
-            "stock: {kind: test/feed, streams: {out: stock-stream}}",
+            "stock: {kind: test.source/feed}",
+            "stock: {kind: test.source/feed, streams: {out: stock-stream}}",
             updated(stock.clone())
                 .field("/streams/out", out(&base, "stock"), json!("stock-stream"))
                 .field("/config/stream/Literal", out(&base, "stock"), json!("stock-stream"))
@@ -521,8 +521,8 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
                 ),
         ),
         (
-            "stock: {kind: test/feed}",
-            "stock: {kind: test/feed, autoStart: false}",
+            "stock: {kind: test.source/feed}",
+            "stock: {kind: test.source/feed, autoStart: false}",
             updated(stock.clone())
                 .field("/autoStart", json!(true), json!(false))
                 .field("/authoredFields", Value::Null, json!(["autoStart"])),
@@ -548,15 +548,15 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
             ),
         ),
         (
-            "stock: {kind: test/feed}",
-            "stock: {kind: test/feed, waitForSubscribers: true}",
+            "stock: {kind: test.source/feed}",
+            "stock: {kind: test.source/feed, waitForSubscribers: true}",
             updated(stock.clone())
                 .field("/waitForSubscribers", Value::Null, json!(true))
                 .field("/authoredFields", Value::Null, json!(["waitForSubscribers"])),
         ),
         (
-            "alerts: {kind: test/plain-reaction, inputs: [late]}",
-            "alerts: {kind: test/plain-reaction, inputs: [late], controlInputs: [orders, stock]}",
+            "alerts: {kind: test.reaction/plain, inputs: [late]}",
+            "alerts: {kind: test.reaction/plain, inputs: [late], controlInputs: [orders, stock]}",
             // Control connections are stored as a set, in the order of
             // their IDs.
             updated(component(&base, "alerts")).field("/controlInputs", Value::Null, {
@@ -604,8 +604,8 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
 fn control_inputs_change_with_their_producers() {
     let text = edit(
         BASE,
-        "alerts: {kind: test/plain-reaction, inputs: [late]}",
-        "alerts: {kind: test/plain-reaction, inputs: [late], controlInputs: [orders]}",
+        "alerts: {kind: test.reaction/plain, inputs: [late]}",
+        "alerts: {kind: test.reaction/plain, inputs: [late], controlInputs: [orders]}",
     );
     let base = seed(&text);
     let next = apply(
@@ -642,8 +642,8 @@ fn a_changed_reference_in_config_is_an_update_and_an_unchanged_one_is_not() {
     std::env::set_var("DRASI_CHANGE_TESTS_HOST2", "db");
     let text = edit(
         BASE,
-        "orders: {kind: test/feed}",
-        "orders: {kind: test/source, config: {host: \"${env:DRASI_CHANGE_TESTS_HOST}\"}}",
+        "orders: {kind: test.source/feed}",
+        "orders: {kind: test.source/source, config: {host: \"${env:DRASI_CHANGE_TESTS_HOST}\"}}",
     );
     let base = seed(&text);
     assert_change(&base, &apply(&base, &text), vec![]);
@@ -660,7 +660,7 @@ fn a_changed_reference_in_config_is_an_update_and_an_unchanged_one_is_not() {
     // The first environment reference in a `config` adds the entry that
     // resolves it; the last one removes it.
     let plain = seed(BASE);
-    let first = apply(&plain, &edit(BASE, "orders: {kind: test/feed}", "orders: {kind: test/feed, config: {}}\n  db: {kind: test/source, config: {host: \"${env:DRASI_CHANGE_TESTS_HOST}\"}}"));
+    let first = apply(&plain, &edit(BASE, "orders: {kind: test.source/feed}", "orders: {kind: test.source/feed, config: {}}\n  db: {kind: test.source/source, config: {host: \"${env:DRASI_CHANGE_TESTS_HOST}\"}}"));
     assert_change(
         &plain,
         &first,
@@ -871,8 +871,8 @@ fn a_component_s_store_moves_its_slot_entries() {
         &base,
         &edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], storage: main}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
         ),
     );
     let moved = |key: RecordKey| {
@@ -914,8 +914,8 @@ fn an_identity_binds_the_identity_slot() {
         &base,
         &edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], identity: login}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], identity: login}",
         ),
     );
     assert_change(
@@ -952,8 +952,8 @@ fn an_identity_binds_the_identity_slot() {
         &with_default,
         &edit(
             &defaulted,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], identity: none}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], identity: none}",
         ),
     );
     assert_change(
@@ -994,8 +994,8 @@ fn delivery_snapshots_and_publication_update_the_component_and_its_entry() {
         &base,
         &edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], snapshots: {maxReaders: 3}}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], snapshots: {maxReaders: 3}}",
         ),
     );
     assert_change(
@@ -1018,8 +1018,8 @@ fn delivery_snapshots_and_publication_update_the_component_and_its_entry() {
         &base,
         &edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], publication: nonAtomic}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], publication: nonAtomic}",
         ),
     );
     assert_change(
@@ -1053,8 +1053,8 @@ fn admission_generates_a_journal_in_its_store() {
         &base,
         &edit(
             STORES,
-            "feed: {kind: test/admitting}",
-            "feed: {kind: test/admitting, admission: {storage: main, capacity: 50}}",
+            "feed: {kind: test.source/admitting}",
+            "feed: {kind: test.source/admitting, admission: {storage: main, capacity: 50}}",
         ),
     );
     let feed = id(&base, "feed").to_string();
@@ -1092,8 +1092,8 @@ fn admission_generates_a_journal_in_its_store() {
         &next,
         &edit(
             STORES,
-            "feed: {kind: test/admitting}",
-            "feed: {kind: test/admitting, admission: {storage: main, capacity: 60}}",
+            "feed: {kind: test.source/admitting}",
+            "feed: {kind: test.source/admitting, admission: {storage: main, capacity: 60}}",
         ),
     );
     assert_change(
@@ -1216,8 +1216,8 @@ fn inputs_added_removed_and_reordered() {
 fn an_input_label_is_a_derived_setting_of_its_subscriber() {
     let text = edit(
         BASE,
-        "alerts: {kind: test/plain-reaction, inputs: [late]}",
-        "alerts: {kind: test/reaction, inputs: [{from: late, as: lateOrders}]}",
+        "alerts: {kind: test.reaction/plain, inputs: [late]}",
+        "alerts: {kind: test.reaction/reaction, inputs: [{from: late, as: lateOrders}]}",
     );
     let base = seed(&text);
     let next = apply(&base, &edit(&text, "as: lateOrders", "as: tardy"));
@@ -1310,8 +1310,8 @@ fn qos_and_retained_pipes_bring_their_entries() {
     let with = |pipe: &str| {
         edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            &format!("totals: {{kind: test/stateful, inputs: [{{from: orders, pipe: {pipe}}}]}}"),
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            &format!("totals: {{kind: test.continuous-model/stateful, inputs: [{{from: orders, pipe: {pipe}}}]}}"),
         )
     };
     let qos = apply(&base, &with("{kind: qos, storage: main, capacity: 10}"));
@@ -1491,12 +1491,12 @@ fn a_bootstrap_provider_change_moves_its_connection() {
     let text = r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 bootstrapProviders:
-  first: {kind: test/provider}
-  second: {kind: test/provider}
+  first: {kind: test.bootstrap-provider/provider}
+  second: {kind: test.bootstrap-provider/provider}
 continuousModels:
-  late: {kind: test/model, inputs: [orders], bootstrap: {provider: first}}
+  late: {kind: test.continuous-model/model, inputs: [orders], bootstrap: {provider: first}}
 "#;
     let base = seed(text);
     let next = apply(&base, &edit(text, "provider: first", "provider: second"));
@@ -1532,15 +1532,16 @@ continuousModels:
 #[test]
 fn a_declared_store_is_a_resource_before_anything_uses_it() {
     let base = seed(BASE);
-    let declared =
-        format!("{BASE}storage:\n  main: {{kind: test/indexes, config: {{path: /data}}}}\n");
+    let declared = format!(
+        "{BASE}storage:\n  main: {{kind: test.state-store/indexes, config: {{path: /data}}}}\n"
+    );
     let added_store = apply(&base, &declared);
     assert_change(
         &base,
         &added_store,
         vec![added(resource("storage/main")).with(
             "/declaration",
-            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test/indexes", "name": "main", "section": "storage", "version": "1"}),
+            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test.state-store/indexes", "name": "main", "section": "storage", "version": "1"}),
         )],
     );
     let moved = apply(
@@ -1560,8 +1561,8 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
         &added_store,
         &edit(
             &declared,
-            "kind: test/indexes,",
-            "kind: test/indexes, description: Disk,",
+            "kind: test.state-store/indexes,",
+            "kind: test.state-store/indexes, description: Disk,",
         ),
     );
     assert_change(
@@ -1587,8 +1588,8 @@ fn a_store_in_use_changes_its_entry_and_declaration_together() {
         &base,
         &edit(
             STORES,
-            "totals: {kind: test/stateful, inputs: [orders]}",
-            "totals: {kind: test/stateful, inputs: [orders], storage: main}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+            "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
         ),
     );
     let moved = apply(
@@ -1596,8 +1597,8 @@ fn a_store_in_use_changes_its_entry_and_declaration_together() {
         &edit(
             &edit(
                 STORES,
-                "totals: {kind: test/stateful, inputs: [orders]}",
-                "totals: {kind: test/stateful, inputs: [orders], storage: main}",
+                "totals: {kind: test.continuous-model/stateful, inputs: [orders]}",
+                "totals: {kind: test.continuous-model/stateful, inputs: [orders], storage: main}",
             ),
             "path: /data",
             "path: /other",
@@ -1644,8 +1645,8 @@ fn secret_stores_and_identity_providers_change_their_entries() {
         &base,
         &edit(
             STORES,
-            "login: {kind: test/identity}",
-            "login: {kind: test/identity, context: {tenant: a}}",
+            "login: {kind: test.identity-provider/identity}",
+            "login: {kind: test.identity-provider/identity, context: {tenant: a}}",
         ),
     );
     assert_change(
@@ -1659,8 +1660,8 @@ fn secret_stores_and_identity_providers_change_their_entries() {
         &base,
         &edit(
             STORES,
-            "login: {kind: test/identity}",
-            "login: {kind: test/identity}\n  backup: {kind: test/identity}",
+            "login: {kind: test.identity-provider/identity}",
+            "login: {kind: test.identity-provider/identity}\n  backup: {kind: test.identity-provider/identity}",
         ),
     );
     assert_change(
@@ -1684,7 +1685,7 @@ fn secret_stores_and_identity_providers_change_their_entries() {
         &edit(
             &edit(STORES, "${secret:PG}", "${secret:vault/PG}"),
             "identityProviders:",
-            "  spare: {kind: test/secret-store, config: {path: /spare, key: \"${env:DRASI_CHANGE_TESTS_KEY}\"}}\nidentityProviders:",
+            "  spare: {kind: test.secret-store/secrets, config: {path: /spare, key: \"${env:DRASI_CHANGE_TESTS_KEY}\"}}\nidentityProviders:",
         ),
     );
     assert_change(
@@ -1752,8 +1753,8 @@ fn defaults_update_the_graph_and_every_value_they_fill() {
             "{}defaults: {{autoStart: false}}\n",
             edit(
                 BASE,
-                "stock: {kind: test/feed}",
-                "stock: {kind: test/feed, autoStart: true}"
+                "stock: {kind: test.source/feed}",
+                "stock: {kind: test.source/feed, autoStart: true}"
             )
         ),
     );
@@ -1772,7 +1773,7 @@ fn defaults_update_the_graph_and_every_value_they_fill() {
             updated(component(&base, "alerts")).field("/autoStart", json!(true), json!(false)),
         ],
     );
-    let bootstrap = "version: 1\nsources:\n  orders: {kind: test/feed}\nbootstrapProviders:\n  first: {kind: test/provider}\ncontinuousModels:\n  late: {kind: test/model, inputs: [orders], bootstrap: {provider: first}}\n";
+    let bootstrap = "version: 1\nsources:\n  orders: {kind: test.source/feed}\nbootstrapProviders:\n  first: {kind: test.bootstrap-provider/provider}\ncontinuousModels:\n  late: {kind: test.continuous-model/model, inputs: [orders], bootstrap: {provider: first}}\n";
     let provided = seed(bootstrap);
     let smaller = apply(
         &provided,
@@ -1958,7 +1959,7 @@ fn a_scheduled_source_goes_with_the_component_it_serves() {
         &base,
         &edit(
             STORES,
-            "  plan: {kind: test/scheduled, inputs: [orders]}\n",
+            "  plan: {kind: test.continuous-model/scheduled, inputs: [orders]}\n",
             "",
         ),
     );
@@ -1982,7 +1983,7 @@ fn a_scheduled_source_goes_with_the_component_it_serves() {
             deleted(generated(&base, "scheduling", "plan"))
                 .with("/entry/kind", json!("scheduling")),
             deleted(component(&base, &scheduled))
-                .with("/kind", json!("drasi.lib/query-scheduled-source"))
+                .with("/kind", json!("drasi.source/query-scheduled"))
                 .with(
                     "/origin",
                     json!({"component": plan.to_string(), "field": "scheduling"}),
@@ -2002,7 +2003,7 @@ fn a_new_stateful_component_brings_its_slot_entries() {
         &edit(
             STORES,
             "  plan:",
-            "  more: {kind: test/stateful, inputs: [orders]}\n  plan:",
+            "  more: {kind: test.continuous-model/stateful, inputs: [orders]}\n  plan:",
         ),
     );
     assert_change(
@@ -2016,7 +2017,7 @@ fn a_new_stateful_component_brings_its_slot_entries() {
                 .with("/dependencies", json!({"storage/memory": "IndexBackend"})),
             added(generated(&next, "source-progress", "more"))
                 .with("/origin/slot/slot", json!("input_progress")),
-            added(component(&next, "more")).with("/kind", json!("test/stateful")),
+            added(component(&next, "more")).with("/kind", json!("test.continuous-model/stateful")),
             added(connection(&next, "orders", "out", "more", "in")),
         ],
     );

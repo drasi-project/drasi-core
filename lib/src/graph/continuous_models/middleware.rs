@@ -47,7 +47,7 @@ use crate::graph::{
 };
 
 /// The middleware model's kind.
-pub const LIB_MIDDLEWARE: &str = "drasi.lib/middleware";
+pub const LIB_MIDDLEWARE: &str = "drasi.continuous-model/transactional-middleware";
 
 pub(in crate::graph) use drasi_query_common::validate_middleware_configs;
 

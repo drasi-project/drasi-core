@@ -2,12 +2,12 @@
 # provides `persistence`, which its `delivery` requires (5.5).
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: application, admission: {storage: durable}}
+  orders: {kind: drasi.source/application, admission: {storage: durable}}
 reactions:
   notify:
-    kind: drasi.network/http-delivery
+    kind: drasi.reaction/http-delivery
     inputs: [orders]
     storage: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}

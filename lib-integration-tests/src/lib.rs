@@ -36,7 +36,7 @@ fn test_components() -> &'static Arc<drasi_host_sdk::plugins::PluginLibrary> {
 }
 
 /// The standard kinds plus the query plugin's kinds and the test
-/// components' kinds (among them `drasi.test/results-view`).
+/// components' kinds (among them `drasi.reaction/test-results-view`).
 pub fn query_registry() -> FactoryRegistry {
     let mut registry = FactoryRegistry::standard();
     for plugin in [query_plugin(), test_components()] {
@@ -61,7 +61,7 @@ pub fn host_resources() -> Arc<drasi_host_sdk::management::HostManagementResourc
 /// How long a results view may take to reach what a test waits for.
 pub const RESULTS: Duration = Duration::from_secs(10);
 
-/// The results view (`drasi.test/results-view`) named `name` in `core`.
+/// The results view (`drasi.reaction/test-results-view`) named `name` in `core`.
 pub fn results_view(core: &DrasiLib, name: &str) -> anyhow::Result<Arc<ResultsView>> {
     let id = component_id(core, name)?;
     drasi_test_components::control::results_view(id.as_str())
@@ -130,7 +130,7 @@ pub async fn query_rows(core: &DrasiLib, query: &str) -> anyhow::Result<Vec<serd
 }
 
 /// A builder for an instance seeded from the graph definition `yaml`, whose
-/// queries are `drasi.query/indexed` continuous models; the host's resolver
+/// queries are `drasi.continuous-model/query` continuous models; the host's resolver
 /// resolves the definition's resource entries.
 pub fn definition_builder(yaml: &str) -> drasi_lib::DrasiLibBuilder {
     drasi_lib::DrasiLib::builder()
@@ -149,7 +149,7 @@ pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
         .with_component_factories(query_registry())
 }
 
-/// A RocksDB index provider at `path`: the provider the `drasi.rocksdb/indexes`
+/// A RocksDB index provider at `path`: the provider the `drasi.state-store/rocksdb`
 /// plugin factory creates.
 pub fn rocksdb_indexes(
     path: impl Into<std::path::PathBuf>,
@@ -163,7 +163,7 @@ pub fn rocksdb_indexes(
 }
 
 /// A RocksDB index provider under `root`, constructed as a host does: from
-/// the `drasi.rocksdb/indexes` provider plugin, through the Host SDK.
+/// the `drasi.state-store/rocksdb` provider plugin, through the Host SDK.
 pub async fn rocksdb_provider_instance(
     root: impl Into<std::path::PathBuf>,
 ) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {

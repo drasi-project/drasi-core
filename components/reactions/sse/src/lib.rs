@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SSE reaction plugin (`drasi.network/sse-reaction`, factory
+//! SSE reaction plugin (`drasi.reaction/sse`, factory
 //! [`SseReactionFactory`]).
 //!
 //! Serves volatile graph-change notifications to browsers over Server-Sent
@@ -45,7 +45,7 @@ pub use routing::{SseExtension, SseRoute};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";
+pub const NETWORK_SSE_REACTION: &str = "drasi.reaction/sse";
 
 /// Creates [`NETWORK_SSE_REACTION`] reactions.
 pub struct SseReactionFactory;

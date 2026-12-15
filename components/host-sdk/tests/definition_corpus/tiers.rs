@@ -134,9 +134,9 @@ fn a_kinds_config_schema_is_the_one_its_plugin_publishes() {
     let config = schema["definitions"]["ComponentEntry"]["allOf"]
         .as_array()
         .and_then(|branches| {
-            branches.iter().find(|branch| {
-                branch["if"]["properties"]["kind"]["const"] == "drasi.network/sse-reaction"
-            })
+            branches
+                .iter()
+                .find(|branch| branch["if"]["properties"]["kind"]["const"] == "drasi.reaction/sse")
         })
         .map(|branch| &branch["then"]["properties"]["config"])
         .expect("the SSE reaction has a branch");

@@ -227,7 +227,7 @@ struct ServiceFactory(FactoryDescriptor);
 impl ServiceFactory {
     fn new() -> Arc<Self> {
         Arc::new(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("fixture/identity-service", "1")
+            implementation: ImplementationIdentity::try_new("fixture.service/identity", "1")
                 .expect("component creation identity fixture"),
             role: ComponentRole::Service,
             configuration_version: 1,
@@ -636,10 +636,10 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
                     r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   view:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     autoStart: false
     inputs: [orders]
     config: {query: "MATCH (n) RETURN n"}
@@ -1017,7 +1017,7 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
     let store = Arc::new(Store::default());
     let factory = Arc::new(Factory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("identity/service", "1")?,
+            implementation: ImplementationIdentity::try_new("identity.service/service", "1")?,
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {

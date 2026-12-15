@@ -68,12 +68,12 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 /// Which of the three factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `drasi.sqlite/changes`: one graph-change envelope per committed
+    /// `drasi.source/sqlite-changes`: one graph-change envelope per committed
     /// transaction; no journal.
     Changes,
-    /// `drasi.sqlite/transactions`: complete source transactions; no journal.
+    /// `drasi.source/sqlite-transactions`: complete source transactions; no journal.
     Transactions,
-    /// `drasi.sqlite/replay-transactions`: complete transactions recorded in a
+    /// `drasi.source/sqlite-replay-transactions`: complete transactions recorded in a
     /// source-owned journal, replayed from the query's committed cursor.
     Replay,
 }

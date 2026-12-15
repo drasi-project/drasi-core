@@ -38,11 +38,11 @@ parameters:
   LABEL: {{default: first, env: {prefix}_LABEL}}
 sources:
   orders:
-    kind: test/run-values-source
+    kind: test.source/run-values
     config: {{label: "${{param:LABEL}}"}}
 continuousModels:
   hot:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [{{from: orders, pipe: {{capacity: "${{env:{prefix}_CAPACITY}}"}}}}]
     config: {{query: "MATCH (o:Order) WHERE o.total > ${{param:THRESHOLD}} RETURN o.total AS total"}}
 "#
@@ -68,7 +68,7 @@ impl TestSourceFactory {
         };
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/run-values-source", "1")
+                implementation: ImplementationIdentity::try_new("test.source/run-values", "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,

@@ -66,7 +66,7 @@
 //!
 //! DrasiLib has no built-in query evaluator. A graph definition
 //! ([`DrasiLibBuilder::with_definition_yaml`]) declares a query as a
-//! continuous model of the query plugin's kind, `drasi.query/indexed`, which must
+//! continuous model of the query plugin's kind, `drasi.continuous-model/query`, which must
 //! be registered with [`DrasiLibBuilder::with_component_factories`] (for
 //! example through the Host SDK's `PluginLibrary::register_factories`).
 //! Queries declared with [`DrasiLibBuilder::with_query`] or
@@ -91,7 +91,7 @@
 //! #     factories: FactoryRegistry,
 //! #     resources: Arc<dyn ManagementResourceResolver>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
-//! // `factories` registers the query plugin's `drasi.query/indexed` kind and
+//! // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
 //! // `resources` resolves the query's store, for example both through the
 //! // Host SDK.
 //! let core = DrasiLib::builder()
@@ -107,10 +107,10 @@
 //!         r#"
 //! version: 1
 //! sources:
-//!   events: {kind: application}
+//!   events: {kind: drasi.source/application}
 //! continuousModels:
 //!   my-query:
-//!     kind: drasi.query/indexed
+//!     kind: drasi.continuous-model/query
 //!     inputs: [events]
 //!     config: {query: "MATCH (n:Person) RETURN n.name"}
 //! "#,

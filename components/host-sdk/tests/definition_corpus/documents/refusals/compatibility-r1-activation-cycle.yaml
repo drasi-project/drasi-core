@@ -4,17 +4,17 @@
 # expect: continuousModels.orders.inputs[0].policy.activation :: [R1]
 version: 1
 storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+  main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   wal:
-    kind: drasi.postgres/transactions
+    kind: drasi.source/postgres-transactions
     storage: main
     bootstrap: {provider: wal-snapshot}
     config: {database: shop, user: drasi, publication: orders_pub, coordinatedSnapshot: true}
 bootstrapProviders:
-  wal-snapshot: {kind: drasi.postgres/coordinated-bootstrap}
+  wal-snapshot: {kind: drasi.bootstrap-provider/postgres-coordinated}
 continuousModels:
   orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [{from: wal, policy: {activation: requiresRunning}}]
     config: {query: "MATCH (o:orders) RETURN o.id AS id"}

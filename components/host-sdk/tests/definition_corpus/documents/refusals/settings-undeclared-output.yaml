@@ -3,14 +3,14 @@
 # expect: reactions.dashboard.snapshots.outputs[0] :: nobody
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   late:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
 reactions:
   dashboard:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [late]
     snapshots: {outputs: [nobody]}

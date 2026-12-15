@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! MySQL stored-procedure reaction (`drasi.mysql/storedproc`, factory
+//! MySQL stored-procedure reaction (`drasi.reaction/mysql-storedproc`, factory
 //! [`MySqlStoredProcFactory`](type@MySqlStoredProcFactory)).
 //!
 //! An external delivery reaction: the host `DeliveryRunner` hands it each
@@ -47,7 +47,7 @@ pub use drasi_storedproc_common::{owner, RenderError};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const MYSQL_STOREDPROC: &str = "drasi.mysql/storedproc";
+pub const MYSQL_STOREDPROC: &str = "drasi.reaction/mysql-storedproc";
 
 /// The factory type of [`MYSQL_STOREDPROC`].
 pub type MySqlStoredProcFactory = StoredProcFactory<MySql>;

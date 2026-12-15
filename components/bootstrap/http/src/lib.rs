@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! HTTP bootstrap provider (`drasi.network/http-bootstrap`, factory
+//! HTTP bootstrap provider (`drasi.bootstrap-provider/http`, factory
 //! [`HttpBootstrapFactory`]).
 //!
 //! Reads a REST API's paged JSON (or XML, YAML or text) responses and maps
@@ -46,7 +46,7 @@ pub use snapshot::HttpBootstrapProvider;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The provider's factory kind.
-pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.network/http-bootstrap";
+pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.bootstrap-provider/http";
 
 /// Creates [`NETWORK_HTTP_BOOTSTRAP`] providers.
 pub struct HttpBootstrapFactory;

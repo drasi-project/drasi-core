@@ -240,13 +240,17 @@ fn relabel() -> serde_json::Value {
 fn middleware() -> (&'static str, &'static str, serde_json::Value) {
     (
         "drasi_continuous_middleware",
-        "drasi.standard/stateful-middleware",
+        "drasi.continuous-model/stateful-middleware",
         relabel(),
     )
 }
 
 fn view() -> (&'static str, &'static str, serde_json::Value) {
-    ("drasi_continuous_view", "drasi.standard/view", relabel())
+    (
+        "drasi_continuous_view",
+        "drasi.continuous-model/view",
+        relabel(),
+    )
 }
 
 /// Each item is a point in two sets that intersects only itself, so it has
@@ -255,7 +259,7 @@ fn geometry() -> (&'static str, &'static str, serde_json::Value) {
     let point = json!({"type":"point","x":"amount","y":"id"});
     (
         "drasi_continuous_geometry",
-        "drasi.standard/geometry",
+        "drasi.continuous-model/geometry",
         json!({
             "sets":[{"name":"left","label":"items","geometry":point},
                     {"name":"right","label":"items","geometry":point}],

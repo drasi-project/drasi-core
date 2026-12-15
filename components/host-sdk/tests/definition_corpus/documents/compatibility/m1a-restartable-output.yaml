@@ -2,9 +2,9 @@
 # it keeps must survive a restart (5.5).
 version: 1
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+  ticks: {kind: drasi.source/counter, config: {count: 4}}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [ticks]
     config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

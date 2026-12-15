@@ -3,18 +3,18 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: 7e900651d027d909
+// Digest: 24fdd7c59243d6a3
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
 //!
-//! - [`StandardCounter`]: `drasi.standard/counter`, a source
+//! - [`CounterSource`]: `drasi.source/counter`, a source
 
 use drasi_plugin_sdk::contracts::definition::Entry;
 use drasi_plugin_sdk::settings::serde::{Serialize, Serializer};
 use drasi_plugin_sdk::settings::Writer;
 
-/// The settings of a source of kind `drasi.standard/counter`, version 1, for
+/// The settings of a source of kind `drasi.source/counter`, version 1, for
 /// DrasiLib's `with_source`.
 ///
 /// A field left at its default is not written, so the plugin's default applies.
@@ -22,7 +22,7 @@ use drasi_plugin_sdk::settings::Writer;
 /// `${param:name}` in a setting that is not text, the component's store, or
 /// whether it starts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct StandardCounter {
+pub struct CounterSource {
     /// Number of events; zero produces no events. The complete start/step range
     /// must fit signed 64-bit integers.
     ///
@@ -47,9 +47,9 @@ pub struct StandardCounter {
     pub step: i64,
 }
 
-impl StandardCounter {
+impl CounterSource {
     /// The kind these settings are of.
-    pub const KIND: &str = "drasi.standard/counter";
+    pub const KIND: &str = "drasi.source/counter";
     /// The version of the kind this struct was generated from.
     pub const VERSION: &str = "1";
 
@@ -60,7 +60,7 @@ impl StandardCounter {
     }
 }
 
-impl Default for StandardCounter {
+impl Default for CounterSource {
     fn default() -> Self {
         Self {
             count: 10,
@@ -72,7 +72,7 @@ impl Default for StandardCounter {
     }
 }
 
-impl Serialize for StandardCounter {
+impl Serialize for CounterSource {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.unless("count", &self.count, &10)?;
@@ -84,8 +84,8 @@ impl Serialize for StandardCounter {
     }
 }
 
-impl From<StandardCounter> for Entry {
-    fn from(settings: StandardCounter) -> Self {
+impl From<CounterSource> for Entry {
+    fn from(settings: CounterSource) -> Self {
         settings.entry()
     }
 }

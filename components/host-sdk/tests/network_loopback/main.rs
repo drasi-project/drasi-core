@@ -104,7 +104,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
         NETWORK_HTTP_REACTION => "drasi-reaction-http",
         NETWORK_GRPC_REACTION => "drasi-reaction-grpc",
         drasi_reaction_sse::NETWORK_SSE_REACTION => "drasi-reaction-sse",
-        "drasi.standard/log" => "drasi-reaction-log",
+        "drasi.reaction/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown component {kind}"),
     };
     static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<PluginLibrary>>>> = OnceLock::new();

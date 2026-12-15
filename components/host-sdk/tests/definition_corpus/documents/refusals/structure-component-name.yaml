@@ -2,4 +2,4 @@
 # expect: sources.new orders :: whitespace
 version: 1
 sources:
-  new orders: {kind: application}
+  new orders: {kind: drasi.source/application}

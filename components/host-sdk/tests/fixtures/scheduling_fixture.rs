@@ -20,7 +20,7 @@ use drasi_core_types::{
 };
 use drasi_plugin_sdk as sdk;
 
-pub const IMPLEMENTATION: &str = "fixture/scheduled-delay";
+pub const IMPLEMENTATION: &str = "fixture.continuous-model/scheduled-delay";
 pub const COMPLETED: &str = "delay/completed";
 pub const PRODUCER: &str = "delay/producer";
 const EMISSION: &str = "delay/emission";

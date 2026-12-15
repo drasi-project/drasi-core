@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration of `drasi.mssql/storedproc`: fields, published defaults and
+//! Configuration of `drasi.reaction/mssql-storedproc`: fields, published defaults and
 //! every check that does not need the graph's incoming edges.
 //!
 //! The reaction owns this struct; it does not reuse the source's settings

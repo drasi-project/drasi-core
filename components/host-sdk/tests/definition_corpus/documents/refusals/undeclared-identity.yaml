@@ -3,6 +3,6 @@
 version: 1
 sources:
   orders:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     identity: nobody
     config: {database: shop, user: drasi, publication: orders_pub}

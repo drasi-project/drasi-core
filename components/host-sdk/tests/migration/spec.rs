@@ -240,7 +240,7 @@ impl Spec {
         if self.durable() {
             document.insert(
                 "storage".into(),
-                json!({"main": {"kind": "drasi.rocksdb/indexes", "config": {"path": "main"}}}),
+                json!({"main": {"kind": "drasi.state-store/rocksdb", "config": {"path": "main"}}}),
             );
             document.insert("defaults".into(), json!({"storage": "main"}));
         }
@@ -248,7 +248,7 @@ impl Spec {
         let mut providers = Map::new();
         for (name, source) in &self.sources {
             let mut entry = entry(
-                "drasi.test/sequence",
+                "drasi.source/test-sequence",
                 &source.id,
                 json!({
                     "seed": source.seed,
@@ -266,7 +266,7 @@ impl Spec {
                 let provider = format!("{name}-rows");
                 providers.insert(
                     provider.clone(),
-                    json!({"kind": "drasi.test/sequence-bootstrap"}),
+                    json!({"kind": "drasi.bootstrap-provider/test-sequence"}),
                 );
                 entry.insert("bootstrap".into(), json!({"provider": provider}));
             }
@@ -287,7 +287,7 @@ impl Spec {
             if !total.tag.is_empty() {
                 config["tag"] = json!(total.tag);
             }
-            let mut entry = entry("drasi.test/keyed-total", &total.id, config);
+            let mut entry = entry("drasi.continuous-model/test-keyed-total", &total.id, config);
             entry.insert("inputs".into(), input(&total.input, total.pipe));
             if total.no_bootstrap {
                 entry.insert("bootstrap".into(), json!("none"));
@@ -296,7 +296,7 @@ impl Spec {
         }
         for (name, filter) in &self.filters {
             let mut entry = entry(
-                "drasi.test/map-filter",
+                "drasi.continuous-model/test-map-filter",
                 &filter.id,
                 json!({
                     "modulus": filter.modulus,
@@ -321,9 +321,9 @@ impl Spec {
                 config["journal"] = json!(journal);
             }
             let kind = if recorder.delivery {
-                "drasi.test/delivery-recorder"
+                "drasi.reaction/test-delivery-recorder"
             } else {
-                "drasi.test/recorder"
+                "drasi.reaction/test-recorder"
             };
             let mut entry = entry(kind, &recorder.id, config);
             entry.insert("inputs".into(), input(&recorder.input, recorder.pipe));
@@ -340,7 +340,7 @@ impl Spec {
             if !view.note.is_empty() {
                 config["note"] = json!(view.note);
             }
-            let mut entry = entry("drasi.test/results-view", &view.id, config);
+            let mut entry = entry("drasi.reaction/test-results-view", &view.id, config);
             entry.insert("inputs".into(), input(&view.input, None));
             if view.no_bootstrap {
                 entry.insert("bootstrap".into(), json!("none"));

@@ -204,7 +204,7 @@ struct ItemLogSourceFactory(FactoryDescriptor);
 impl ItemLogSourceFactory {
     fn new() -> Result<Self> {
         Ok(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/item-log-source", "1")?,
+            implementation: ImplementationIdentity::try_new("test.source/item-log", "1")?,
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration: ConfigurationSchema {
@@ -418,7 +418,7 @@ struct ReactionFactory(FactoryDescriptor);
 impl ReactionFactory {
     fn new() -> Result<Self> {
         Ok(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/recording-reaction", "1")?,
+            implementation: ImplementationIdentity::try_new("test.reaction/recording", "1")?,
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema {

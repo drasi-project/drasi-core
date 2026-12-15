@@ -23,7 +23,11 @@ impl Factory for QueryFactory {
     fn metadata(&self) -> FactoryMetadata {
         let schema = GraphChangeCodec::schema();
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("query/capability", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "query.continuous-model/capability",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),

@@ -126,11 +126,14 @@ impl BootstrapFactoryMetadata {
     ///
     /// # Errors
     ///
-    /// Returns an error for an invalid or foreign identity, a zero configuration
-    /// version, an invalid schema, a pairing without source progress, or
-    /// independent state combined with progress or pairing.
+    /// Returns an error for an invalid or foreign identity, a kind that is not
+    /// a bootstrap provider kind, a zero configuration version, an invalid
+    /// schema, a pairing without source progress, or independent state
+    /// combined with progress or pairing.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
+        self.implementation
+            .kind_as(drasi_contracts::Role::BootstrapProvider)?;
         anyhow::ensure!(
             self.implementation.plugin.as_ref() == Some(plugin),
             "bootstrap factory plugin provenance mismatch"
@@ -1369,7 +1372,8 @@ mod tests {
     #[test]
     fn description_must_match_declared_pairing_and_completion() -> anyhow::Result<()> {
         let protocol = BootstrapProtocol::new("drasi.protocol.test.coordinated", 1);
-        let factory = PairedBootstrapFactory::new("drasi.test/paired", protocol.clone());
+        let factory =
+            PairedBootstrapFactory::new("drasi.bootstrap-provider/test-paired", protocol.clone());
         let metadata = factory.metadata();
         let description = factory.describe(&serde_json::json!({}))?;
         metadata.validate_description(&description)?;

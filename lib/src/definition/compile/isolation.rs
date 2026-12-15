@@ -24,9 +24,9 @@ use super::{values, Compiler, Mode};
 use crate::graph::{self as g, ConfigurationValue};
 
 /// The kind of the bridge source (4.6).
-pub(crate) const BRIDGE_SOURCE: &str = "drasi.bridge/source";
+pub(crate) const BRIDGE_SOURCE: &str = "drasi.source/bridge";
 /// The kind of the bridge reaction (4.6).
-pub(crate) const BRIDGE_REACTION: &str = "drasi.bridge/reaction";
+pub(crate) const BRIDGE_REACTION: &str = "drasi.reaction/bridge";
 /// The field of the subscriber a bridge pair is generated for.
 pub(crate) const BRIDGE_FIELD: &str = "inputs";
 

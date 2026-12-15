@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/otel-source`.
+//! Configuration for `drasi.source/otel`.
 //!
 //! The configuration has two parts: listener settings (address, protocols,
 //! limits, access control and TLS), shared with the other network

@@ -3,33 +3,33 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: bdc4a33bd58c9b32
+// Digest: e82933b2f77ea953
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
 //!
-//! - [`ExampleTicker`]: `example/ticker`, a source
-//! - [`ExamplePrinter`]: `example/printer`, a reaction
+//! - [`TickerSource`]: `example.source/ticker`, a source
+//! - [`PrinterReaction`]: `example.reaction/printer`, a reaction
 
 use drasi_plugin_sdk::contracts::definition::Entry;
 use drasi_plugin_sdk::settings::serde::{Serialize, Serializer};
 use drasi_plugin_sdk::settings::Writer;
 
-/// The settings of a source of kind `example/ticker`, version 1, for DrasiLib's
-/// `with_source`.
+/// The settings of a source of kind `example.source/ticker`, version 1, for
+/// DrasiLib's `with_source`.
 ///
 /// A field left at its default is not written, so the plugin's default applies.
 /// `entry()` gives the entry, for what has no field here: a reference such as
 /// `${param:name}` in a setting that is not text, the component's store, or
 /// whether it starts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExampleTicker {
+pub struct TickerSource {
     /// Anything else.
     pub extra: Option<drasi_plugin_sdk::settings::Value>,
     /// How a tick is written.
     ///
     /// Default: `"json"`.
-    pub format: ExampleTickerFormat,
+    pub format: TickerSourceFormat,
     /// Headers to send.
     pub headers: Option<std::collections::BTreeMap<String, String>>,
     /// Delay between ticks, such as \[1, 2\] or \<none\>.
@@ -43,7 +43,7 @@ pub struct ExampleTicker {
     /// The largest request.
     pub max_http_size: Option<u64>,
     /// The delivery mode.
-    pub mode: Option<ExampleTickerMode>,
+    pub mode: Option<TickerSourceMode>,
     /// The first value.
     ///
     /// Default: `0`.
@@ -59,13 +59,13 @@ pub struct ExampleTicker {
     /// Default: `8080`.
     pub port: u16,
     /// The routes to serve.
-    pub routes: Option<Vec<ExampleTickerRoutesItem>>,
+    pub routes: Option<Vec<TickerSourceRoutesItem>>,
     /// Tags on every tick.
     ///
     /// Default: `[]`.
     pub tags: Vec<String>,
     /// TLS settings.
-    pub tls: Option<ExampleTickerTls>,
+    pub tls: Option<TickerSourceTls>,
     /// The token callers present.
     ///
     /// A secret: write a reference, such as `${secret:name}`.
@@ -74,9 +74,9 @@ pub struct ExampleTicker {
     pub r#type: Option<String>,
 }
 
-impl ExampleTicker {
+impl TickerSource {
     /// The kind these settings are of.
-    pub const KIND: &str = "example/ticker";
+    pub const KIND: &str = "example.source/ticker";
     /// The version of the kind this struct was generated from.
     pub const VERSION: &str = "1";
 
@@ -87,11 +87,11 @@ impl ExampleTicker {
     }
 }
 
-impl Default for ExampleTicker {
+impl Default for TickerSource {
     fn default() -> Self {
         Self {
             extra: None,
-            format: ExampleTickerFormat::Json,
+            format: TickerSourceFormat::Json,
             headers: None,
             interval_ms: 1000,
             label: String::from("Tick"),
@@ -110,11 +110,11 @@ impl Default for ExampleTicker {
     }
 }
 
-impl Serialize for ExampleTicker {
+impl Serialize for TickerSource {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("extra", &self.extra)?;
-        settings.unless("format", &self.format, &ExampleTickerFormat::Json)?;
+        settings.unless("format", &self.format, &TickerSourceFormat::Json)?;
         settings.optional("headers", &self.headers)?;
         settings.unless("intervalMs", &self.interval_ms, &1000)?;
         settings.unless("label", self.label.as_str(), "Tick")?;
@@ -135,8 +135,8 @@ impl Serialize for ExampleTicker {
     }
 }
 
-impl From<ExampleTicker> for Entry {
-    fn from(settings: ExampleTicker) -> Self {
+impl From<TickerSource> for Entry {
+    fn from(settings: TickerSource) -> Self {
         settings.entry()
     }
 }
@@ -144,14 +144,14 @@ impl From<ExampleTicker> for Entry {
 /// The values of the `format` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum ExampleTickerFormat {
+pub enum TickerSourceFormat {
     /// `json`
     Json,
     /// `compact`
     Compact,
 }
 
-impl ExampleTickerFormat {
+impl TickerSourceFormat {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -161,7 +161,7 @@ impl ExampleTickerFormat {
     }
 }
 
-impl Serialize for ExampleTickerFormat {
+impl Serialize for TickerSourceFormat {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -170,14 +170,14 @@ impl Serialize for ExampleTickerFormat {
 /// The values of the `mode` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum ExampleTickerMode {
+pub enum TickerSourceMode {
     /// `at-least-once`
     AtLeastOnce,
     /// `exactly-once`
     ExactlyOnce,
 }
 
-impl ExampleTickerMode {
+impl TickerSourceMode {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -187,22 +187,22 @@ impl ExampleTickerMode {
     }
 }
 
-impl Serialize for ExampleTickerMode {
+impl Serialize for TickerSourceMode {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-/// An item of the `routes` setting of [`ExampleTicker`].
+/// An item of the `routes` setting of [`TickerSource`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExampleTickerRoutesItem {
+pub struct TickerSourceRoutesItem {
     /// The methods the route takes.
-    pub methods: Option<Vec<ExampleTickerMethodsItem>>,
+    pub methods: Option<Vec<TickerSourceMethodsItem>>,
     /// The route's path.
     pub path: String,
 }
 
-impl ExampleTickerRoutesItem {
+impl TickerSourceRoutesItem {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
     pub fn new(path: impl Into<String>) -> Self {
@@ -213,7 +213,7 @@ impl ExampleTickerRoutesItem {
     }
 }
 
-impl Serialize for ExampleTickerRoutesItem {
+impl Serialize for TickerSourceRoutesItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.optional("methods", &self.methods)?;
@@ -225,14 +225,14 @@ impl Serialize for ExampleTickerRoutesItem {
 /// The values of the `methods` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum ExampleTickerMethodsItem {
+pub enum TickerSourceMethodsItem {
     /// `get`
     Get,
     /// `post`
     Post,
 }
 
-impl ExampleTickerMethodsItem {
+impl TickerSourceMethodsItem {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -242,15 +242,15 @@ impl ExampleTickerMethodsItem {
     }
 }
 
-impl Serialize for ExampleTickerMethodsItem {
+impl Serialize for TickerSourceMethodsItem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-/// The `tls` setting of [`ExampleTicker`].
+/// The `tls` setting of [`TickerSource`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExampleTickerTls {
+pub struct TickerSourceTls {
     /// The certificate.
     pub certificate_pem: String,
     /// Whether peers are verified.
@@ -259,7 +259,7 @@ pub struct ExampleTickerTls {
     pub verify: bool,
 }
 
-impl ExampleTickerTls {
+impl TickerSourceTls {
     /// Returns the settings with the required ones as given and the others at
     /// their defaults.
     pub fn new(certificate_pem: impl Into<String>) -> Self {
@@ -270,7 +270,7 @@ impl ExampleTickerTls {
     }
 }
 
-impl Serialize for ExampleTickerTls {
+impl Serialize for TickerSourceTls {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
         settings.required("certificatePem", &self.certificate_pem)?;
@@ -279,19 +279,19 @@ impl Serialize for ExampleTickerTls {
     }
 }
 
-/// The settings of a reaction of kind `example/printer`, version 2, for
-/// DrasiLib's `with_reaction`.
+/// The settings of a reaction of kind `example.reaction/printer`, version 2,
+/// for DrasiLib's `with_reaction`.
 ///
 /// A field left at its default is not written, so the plugin's default applies.
 /// `entry()` gives the entry, for what has no field here: a reference such as
 /// `${param:name}` in a setting that is not text, the component's store, or
 /// whether it starts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExamplePrinter {
+pub struct PrinterReaction {
     /// The level to print at.
     ///
     /// Default: `"info"`.
-    pub level: ExamplePrinterLevel,
+    pub level: PrinterReactionLevel,
     /// Attempts after the first.
     ///
     /// Default: `3`.
@@ -300,9 +300,9 @@ pub struct ExamplePrinter {
     pub template: String,
 }
 
-impl ExamplePrinter {
+impl PrinterReaction {
     /// The kind these settings are of.
-    pub const KIND: &str = "example/printer";
+    pub const KIND: &str = "example.reaction/printer";
     /// The version of the kind this struct was generated from.
     pub const VERSION: &str = "2";
 
@@ -310,7 +310,7 @@ impl ExamplePrinter {
     /// their defaults.
     pub fn new(template: impl Into<String>) -> Self {
         Self {
-            level: ExamplePrinterLevel::Info,
+            level: PrinterReactionLevel::Info,
             retries: 3,
             template: template.into(),
         }
@@ -329,18 +329,18 @@ impl ExamplePrinter {
     }
 }
 
-impl Serialize for ExamplePrinter {
+impl Serialize for PrinterReaction {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
-        settings.unless("level", &self.level, &ExamplePrinterLevel::Info)?;
+        settings.unless("level", &self.level, &PrinterReactionLevel::Info)?;
         settings.unless("retries", &self.retries, &3)?;
         settings.required("template", &self.template)?;
         settings.end()
     }
 }
 
-impl From<ExamplePrinter> for Entry {
-    fn from(settings: ExamplePrinter) -> Self {
+impl From<PrinterReaction> for Entry {
+    fn from(settings: PrinterReaction) -> Self {
         settings.entry()
     }
 }
@@ -348,7 +348,7 @@ impl From<ExamplePrinter> for Entry {
 /// The values of the `level` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
-pub enum ExamplePrinterLevel {
+pub enum PrinterReactionLevel {
     /// `error`
     Error,
     /// `warn`
@@ -357,7 +357,7 @@ pub enum ExamplePrinterLevel {
     Info,
 }
 
-impl ExamplePrinterLevel {
+impl PrinterReactionLevel {
     /// Returns the value as the setting spells it.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -368,7 +368,7 @@ impl ExamplePrinterLevel {
     }
 }
 
-impl Serialize for ExamplePrinterLevel {
+impl Serialize for PrinterReactionLevel {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }

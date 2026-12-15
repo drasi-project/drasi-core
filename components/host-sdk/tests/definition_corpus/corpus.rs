@@ -28,27 +28,27 @@ const RUN_VALUES: &str = "run-values.yaml";
 pub const TIER_ONE: &[(&str, &str)] = &[
     (
         "drasi-server/dev-tools/react/examples/config/server.yaml",
-        "drasi.standard/script-file-bootstrap has no plugin",
+        "drasi.bootstrap-provider/script-file has no plugin",
     ),
     (
         "learning-drasi-server/tutorials/building-comfort/server-config.yaml",
-        "drasi.network/dashboard has no plugin",
+        "drasi.reaction/dashboard has no plugin",
     ),
     (
         "learning-drasi-server/tutorials/curbside-pickup/server-config.yaml",
-        "drasi.network/dashboard has no plugin",
+        "drasi.reaction/dashboard has no plugin",
     ),
     (
         "learning-drasi-server/tutorials/getting-started/server-config.yaml",
-        "drasi.standard/script-file-bootstrap has no plugin",
+        "drasi.bootstrap-provider/script-file has no plugin",
     ),
     (
         "learning-drasi-server/tutorials/high-risk-containers/server-config.yaml",
-        "drasi.kubernetes/changes, drasi.kubernetes/snapshot and drasi.network/dashboard have no plugin",
+        "drasi.source/kubernetes-changes, drasi.bootstrap-provider/kubernetes-snapshot and drasi.reaction/dashboard have no plugin",
     ),
     (
         "learning-drasi-server/tutorials/otel-observability/server-config.yaml",
-        "drasi.kubernetes/changes, drasi.kubernetes/snapshot and drasi.network/dashboard have no plugin",
+        "drasi.source/kubernetes-changes, drasi.bootstrap-provider/kubernetes-snapshot and drasi.reaction/dashboard have no plugin",
     ),
 ];
 

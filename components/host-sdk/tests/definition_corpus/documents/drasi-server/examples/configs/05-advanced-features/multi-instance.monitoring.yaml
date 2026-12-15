@@ -6,21 +6,21 @@ instance:
   id: monitoring
 sources:
   health-checks:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
       intervalMs: 500
 continuousModels:
   health-status:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [health-checks]
     config:
       query: |
         MATCH (h:Health)
         RETURN h.service AS Service, h.status AS Status
   unhealthy-services:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [health-checks]
     config:
       query: |
@@ -29,7 +29,7 @@ continuousModels:
         RETURN h.service AS Service, h.status AS Status, h.message AS Message
 reactions:
   monitoring-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [health-status, unhealthy-services]
     config:
       routes:

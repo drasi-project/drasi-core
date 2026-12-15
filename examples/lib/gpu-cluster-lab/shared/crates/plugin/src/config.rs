@@ -10,7 +10,7 @@ use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The complete configuration of `gpu.lab/telemetry-simulator`. A graph
+/// The complete configuration of `gpu-lab.continuous-model/telemetry-simulator`. A graph
 /// definition writes none of it: DrasiLib derives both settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

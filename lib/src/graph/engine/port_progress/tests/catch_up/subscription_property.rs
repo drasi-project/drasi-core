@@ -479,8 +479,11 @@ impl MemberFactory {
     fn new(record: &Arc<Record>) -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/subscription-member", "1")
-                    .expect("implementation"),
+                implementation: ImplementationIdentity::try_new(
+                    "test.reaction/subscription-member",
+                    "1",
+                )
+                .expect("implementation"),
                 role: crate::graph::ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),

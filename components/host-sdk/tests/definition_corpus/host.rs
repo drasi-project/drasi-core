@@ -12,8 +12,8 @@ use std::{
 
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::definition::{
-    compile, CompileContext, DefinitionError, GraphDefinition, HostFacts, ProviderRegistry,
-    RoleSection, APPLICATION_KIND,
+    compile, is_application_kind, CompileContext, DefinitionError, GraphDefinition, HostFacts,
+    ProviderRegistry, RoleSection,
 };
 use drasi_lib::graph::FactoryRegistry;
 use drasi_lib::management::DesiredInstance;
@@ -97,7 +97,7 @@ pub fn application_components(definition: &GraphDefinition) -> BTreeSet<String> 
     RoleSection::ALL
         .into_iter()
         .flat_map(|section| definition.section(section))
-        .filter(|(_, entry)| entry.kind == APPLICATION_KIND)
+        .filter(|(_, entry)| is_application_kind(&entry.kind))
         .map(|(name, _)| name.clone())
         .collect()
 }

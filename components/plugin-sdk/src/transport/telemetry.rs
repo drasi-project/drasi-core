@@ -572,7 +572,8 @@ mod tests {
             diagnostics: Default::default(),
         }));
         let mut factory = crate::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/step", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.continuous-model/step", "1")
+                .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),

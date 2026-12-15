@@ -5,18 +5,18 @@
 
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
   history:
-    kind: memory
+    kind: drasi.state-store/memory
     config: {enableArchive: true}
 sources:
-  orders: {kind: application}
-  shipments: {kind: application}
+  orders: {kind: drasi.source/application}
+  shipments: {kind: drasi.source/application}
 bootstrapProviders:
-  orders-snapshot: {kind: application}
+  orders-snapshot: {kind: drasi.bootstrap-provider/application}
 continuousModels:
   ordered:
-    kind: drasi.lib/source-time-merge
+    kind: drasi.continuous-model/source-time-merge
     inputs:
     - orders
     - from: shipments
@@ -40,7 +40,7 @@ continuousModels:
       maxBufferedBytes: 1048576
       latePolicy: route
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap:
       provider: orders-snapshot
       pipe: {capacity: 8}
@@ -54,7 +54,7 @@ continuousModels:
   # query's middleware pipeline for what `shipments` sends. `controlInputs`
   # names the components whose control notifications the query receives.
   shipped:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     controlInputs: [ordered]
     inputs:
     - from: shipments
@@ -67,20 +67,20 @@ continuousModels:
         config: {labelMappings: {shipments: Shipment}}
 reactions:
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: totals
       as: order-totals
       pipe: {kind: retained, storage: history, capacity: 100, retention: pruneOldest, gapPolicy: skipWithNotification}
   watch:
-    kind: application
+    kind: drasi.reaction/application
     completion: accepted
     inputs:
     - from: shipments
       pipe: {kind: broadcast, capacity: 16, lagPolicy: skipWithNotification}
     - ordered.late
   archive:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: ordered
       pipe: {kind: qos, storage: main, capacity: 16, start: {after: 5}}

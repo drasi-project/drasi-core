@@ -2,6 +2,6 @@
 # expect: reactions.audit.config.colour :: colour
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  audit: {kind: drasi.standard/log, inputs: [orders], config: {colour: red}}
+  audit: {kind: drasi.reaction/log, inputs: [orders], config: {colour: red}}

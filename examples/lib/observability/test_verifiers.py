@@ -111,7 +111,7 @@ class TraceProfileTests(unittest.TestCase):
             span("reaction.handle", 3, 2, component_id="http-output", component_kind="reaction", completion="handled", input_count=1, change_count=1),
         ]
         if continuous_model:
-            spans.append(span("continuous_model.process", 4, 1, component_id="http-transform", component_kind="continuousModel", implementation="drasi.standard/arithmetic", input_count=1, output_count=1))
+            spans.append(span("continuous_model.process", 4, 1, component_id="http-transform", component_kind="continuousModel", implementation="drasi.continuous-model/arithmetic", input_count=1, output_count=1))
         if debug:
             spans.extend([
                 span("query.evaluate", 5, 2, change_count=1, result_change_count=1),

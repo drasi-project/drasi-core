@@ -135,7 +135,8 @@ struct ArithmeticFactory {
 
 impl TransactionalContinuousModelFactory for ArithmeticFactory {
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new("test/crash-arithmetic", "1").expect("implementation")
+        ImplementationIdentity::try_new("test.continuous-model/crash-arithmetic", "1")
+            .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {
         1

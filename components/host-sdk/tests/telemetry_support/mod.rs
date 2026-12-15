@@ -68,7 +68,7 @@ pub fn binding(
             ComponentSemanticKind::Service,
         ),
         generation,
-        "test-telemetry",
+        "test-service-telemetry",
         Some(logging),
     )?)
 }
@@ -136,7 +136,7 @@ pub async fn metrics_contract() -> Result<()> {
     a.start(&hooks::start()).await?;
     run(&mut a, Default::default()).await?;
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         100
     );
     a.stop(&hooks::stop()).await?;
@@ -152,16 +152,16 @@ pub async fn metrics_contract() -> Result<()> {
     update("plugin-metrics", 2, true, 20)?;
     update("plugin-metrics", 1, true, 120)?;
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         120
     );
     assert_eq!(old.diagnostics().snapshot().metric, 1);
     assert_eq!(
-        metrics.histogram("drasi.plugin.test-telemetry.decode.duration", &[]),
+        metrics.histogram("drasi.plugin.test-service-telemetry.decode.duration", &[]),
         vec![0.25, 0.25]
     );
     assert!(metrics
-        .gauge_samples("drasi.plugin.test-telemetry.queued_frames", &[])
+        .gauge_samples("drasi.plugin.test-service-telemetry.queued_frames", &[])
         .windows(2)
         .any(|values| values == [7.0, 0.0]));
     std::thread::scope(|threads| {
@@ -181,7 +181,7 @@ pub async fn metrics_contract() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })?;
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         220
     );
     logging.flush().await?;
@@ -200,13 +200,13 @@ pub async fn metrics_contract() -> Result<()> {
     drop(b);
     assert_eq!(
         metrics
-            .gauge_samples("drasi.plugin.test-telemetry.queued_frames", &[])
+            .gauge_samples("drasi.plugin.test-service-telemetry.queued_frames", &[])
             .last(),
         Some(&0.0)
     );
     update("plugin-metrics", 2, false, 1)?;
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         220
     );
     clear()?;
@@ -216,7 +216,7 @@ pub async fn metrics_contract() -> Result<()> {
     restarted.start(&hooks::start()).await?;
     run(&mut restarted, Default::default()).await?;
     assert_eq!(
-        metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
+        metrics.count("drasi.plugin.test-service-telemetry.frames_received", &[]),
         223
     );
     restarted.stop(&hooks::stop()).await?;

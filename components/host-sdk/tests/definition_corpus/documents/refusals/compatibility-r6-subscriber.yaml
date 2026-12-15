@@ -3,22 +3,22 @@
 # expect: continuousModels.second.inputs[0].pipe.subscriber :: [R6]
 version: 1
 storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+  main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
   first:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [{from: totals, pipe: {kind: qos, storage: main, capacity: 8, subscriber: shared}}]
     config: {query: "MATCH (o) RETURN o.id AS id"}
   second:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     inputs: [{from: totals, pipe: {kind: qos, storage: main, capacity: 8, subscriber: shared}}]
     config: {query: "MATCH (o) RETURN o.id AS id"}

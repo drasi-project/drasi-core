@@ -2,4 +2,4 @@
 # expect: sources.orders.enabled :: unknown key
 version: 1
 sources:
-  orders: {kind: application, enabled: "${env:ORDERS_ENABLED}"}
+  orders: {kind: drasi.source/application, enabled: "${env:ORDERS_ENABLED}"}

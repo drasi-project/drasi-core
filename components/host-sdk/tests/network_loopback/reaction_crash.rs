@@ -366,7 +366,7 @@ fn http_and_grpc_reactions_redeliver_exactly_unacknowledged_input_after_process_
 /// acceptance-only and retains nothing for a stopped reaction).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> {
-    for kind in [NETWORK_HTTP_REACTION, "drasi.standard/log"] {
+    for kind in [NETWORK_HTTP_REACTION, "drasi.reaction/log"] {
         let directory = tempfile::tempdir()?;
         let address = destination(false, Effects::new(directory.path().join("effects"))).await?;
         let mut definition = crash_definition();

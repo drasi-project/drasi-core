@@ -75,11 +75,15 @@ mod tests {
         let merged = merge(
             None,
             added([
-                (RoleSection::Sources, "events", Entry::kind("application")),
+                (
+                    RoleSection::Sources,
+                    "events",
+                    Entry::kind("drasi.source/application"),
+                ),
                 (
                     RoleSection::Reactions,
                     "log",
-                    Entry::kind("drasi.standard/log")
+                    Entry::kind("drasi.reaction/log")
                         .input("events")
                         .config(json!({"format": "compact"}))
                         .storage("memory")
@@ -90,7 +94,7 @@ mod tests {
         .expect("merges")
         .expect("a definition");
         assert_eq!(merged.version, crate::definition::GRAPH_DEFINITION_VERSION);
-        assert_eq!(merged.sources["events"].kind, "application");
+        assert_eq!(merged.sources["events"].kind, "drasi.source/application");
         let log = &merged.reactions["log"];
         assert_eq!(log.inputs, vec![InputEntry::Name("events".into())]);
         assert_eq!(
@@ -117,7 +121,7 @@ mod tests {
             added([(
                 RoleSection::Reactions,
                 "log",
-                Entry::kind("drasi.standard/log"),
+                Entry::kind("drasi.reaction/log"),
             )]),
         )
         .expect("merges")
@@ -134,7 +138,11 @@ mod tests {
             .insert("shared".into(), ComponentEntry::default());
         let error = merge(
             Some(definition),
-            added([(RoleSection::Sources, "shared", Entry::kind("application"))]),
+            added([(
+                RoleSection::Sources,
+                "shared",
+                Entry::kind("drasi.source/application"),
+            )]),
         )
         .expect_err("a clash");
         let text = error.to_string();
@@ -147,8 +155,16 @@ mod tests {
         let error = merge(
             None,
             added([
-                (RoleSection::Sources, "events", Entry::kind("application")),
-                (RoleSection::Reactions, "events", Entry::kind("application")),
+                (
+                    RoleSection::Sources,
+                    "events",
+                    Entry::kind("drasi.source/application"),
+                ),
+                (
+                    RoleSection::Reactions,
+                    "events",
+                    Entry::kind("drasi.reaction/application"),
+                ),
             ]),
         )
         .expect_err("a clash");
@@ -164,7 +180,7 @@ mod tests {
             added([(
                 RoleSection::Sources,
                 "events",
-                Entry::kind("drasi.network/http-source").config(json!([9000])),
+                Entry::kind("drasi.source/http").config(json!([9000])),
             )]),
         )
         .expect_err("not a map");

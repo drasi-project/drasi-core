@@ -17,19 +17,19 @@ defaults:
 
 storage:
   main:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/indexes
 
 secretStores:
   vault:
-    kind: drasi.file/secret-store
+    kind: drasi.secret-store/file
     config:
       path: /run/secrets
 
 sources:
   orders:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     description: Order tables from the shop database.
     bootstrap:
       provider: orders-snapshot
@@ -41,11 +41,11 @@ sources:
 
 bootstrapProviders:
   orders-snapshot:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config:
       query: >-
@@ -53,7 +53,7 @@ continuousModels:
         RETURN o.id AS id, o.customer AS customer
 
   late-by-customer:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: memory
     inputs:
       - from: late-orders
@@ -63,7 +63,7 @@ continuousModels:
 
 reactions:
   notify:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs:
       - late-orders
       - {from: late-by-customer, as: totals}
@@ -73,7 +73,7 @@ reactions:
       timeoutMs: 5000
 
   audit:
-    kind: application
+    kind: drasi.reaction/application
     completion: handled
     inputs: [late-orders]
 "#;
@@ -308,7 +308,7 @@ fn component_and_namespace_positions_carry_their_markers() {
     assert!(namespace.accepts(&json!("orders.out")));
     let steps = crate::ConfigurationConstraint::nested_steps();
     assert_eq!(steps.schema()[NESTED_KEYWORD], json!("steps"));
-    assert!(steps.accepts(&json!([{"name": "clean", "kind": "drasi.standard/arithmetic"}])));
+    assert!(steps.accepts(&json!([{"name": "clean", "kind": "drasi.continuous-model/arithmetic"}])));
     assert!(!steps.accepts(&json!([{"name": "clean"}])));
 }
 

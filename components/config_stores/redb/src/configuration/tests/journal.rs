@@ -18,7 +18,8 @@ fn instance(components: &[(&ComponentId, &str)], backpressure: bool) -> DesiredI
             descriptor: ComponentDescriptor::try_new((*id).clone(), Vec::new()).unwrap(),
             role: ComponentRole::Service,
             completion: None,
-            implementation: ImplementationIdentity::try_new("test.redb/journal", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test-redb.service/journal", "1")
+                .unwrap(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
             dependencies: BTreeMap::new(),

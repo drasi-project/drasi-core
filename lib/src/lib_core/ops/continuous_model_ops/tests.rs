@@ -383,7 +383,7 @@ fn middleware_entry(description: &str) -> crate::config::ContinuousModelEntry {
     crate::config::ContinuousModelEntry {
         name: name("cleaned"),
         entry: serde_json::from_value(serde_json::json!({
-            "kind": "drasi.lib/middleware",
+            "kind": "drasi.continuous-model/transactional-middleware",
             "description": description,
             "inputs": ["test-source"],
             "config": {"middleware": [], "pipeline": []}
@@ -437,7 +437,10 @@ async fn every_kind_of_continuous_model_shares_one_collection() {
         model.semantic_kind,
         crate::ComponentSemanticKind::ContinuousModel
     );
-    assert_eq!(model.model_type, "drasi.lib/middleware");
+    assert_eq!(
+        model.model_type,
+        "drasi.continuous-model/transactional-middleware"
+    );
     assert_eq!(
         model.inputs,
         vec![crate::config::ComponentReference::by_id(source.id().clone())]
@@ -457,7 +460,10 @@ async fn every_kind_of_continuous_model_shares_one_collection() {
         panic!("a definition entry reports its entry");
     };
     assert_eq!(&id, handle.id());
-    assert_eq!(entry.kind, "drasi.lib/middleware");
+    assert_eq!(
+        entry.kind,
+        "drasi.continuous-model/transactional-middleware"
+    );
 
     let config = core.current_config().await.unwrap();
     assert!(config

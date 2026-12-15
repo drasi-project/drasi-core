@@ -348,8 +348,8 @@ pub fn with_activation(
 pub mod coordination {
     use drasi_contracts::BootstrapProtocol;
 
-    /// `drasi.mysql/transactions` with `startFrom: snapshot` and
-    /// `drasi.mysql/coordinated-bootstrap`.
+    /// `drasi.source/mysql-transactions` with `startFrom: snapshot` and
+    /// `drasi.bootstrap-provider/mysql-coordinated`.
     pub const PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS: &str =
         "drasi.protocol.mysql.coordinated-transactions";
     /// Version of every MySQL coordination protocol.

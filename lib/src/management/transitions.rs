@@ -739,7 +739,8 @@ mod tests {
                     descriptor,
                     role: ComponentRole::Service,
                     completion: None,
-                    implementation: ImplementationIdentity::try_new("fixture", "1").unwrap(),
+                    implementation: ImplementationIdentity::try_new("test.service/fixture", "1")
+                        .unwrap(),
                     configuration_version: 1,
                     configuration: BTreeMap::new(),
                     dependencies: if name == "owner" {

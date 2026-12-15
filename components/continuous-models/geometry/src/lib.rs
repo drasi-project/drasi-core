@@ -8,7 +8,7 @@
 //! memberships and records are durable, and it bootstraps, follows, replays
 //! and rebuilds like any other stateful continuous model. See the crate README for
 //! configuration and semantics. Factory: [`ContinuousGeometryFactory`]
-//! (`drasi.standard/geometry`).
+//! (`drasi.continuous-model/geometry`).
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -46,7 +46,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_GEOMETRY: &str = "drasi.standard/geometry";
+pub const STANDARD_GEOMETRY: &str = "drasi.continuous-model/geometry";
 
 /// Constructs Continuous Geometry components.
 pub struct ContinuousGeometryFactory;

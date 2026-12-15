@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Hermetic identity provider for tests (`drasi.test/identity`, factory
+//! Hermetic identity provider for tests (`drasi.identity-provider/test`, factory
 //! [`TestIdentityFactory`]): fixed credentials of a configured kind,
 //! optional failures and an echo of the request context. See `README.md` in
 //! this crate.
@@ -36,7 +36,7 @@ use std::sync::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The provider's factory kind.
-pub const TEST_IDENTITY: &str = "drasi.test/identity";
+pub const TEST_IDENTITY: &str = "drasi.identity-provider/test";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 /// The default `username` of returned credentials.

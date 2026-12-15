@@ -487,7 +487,7 @@ async fn seeded_instance(
     directory: &std::path::Path,
 ) -> anyhow::Result<drasi_lib::DrasiLib> {
     use drasi_host_sdk::management::{ApplicationProvider, HostManagementResources};
-    use drasi_lib::definition::APPLICATION_KIND;
+    use drasi_lib::definition::is_application_kind;
     let host = host();
     let mut resources = HostManagementResources::new(
         &host.plugins,
@@ -495,7 +495,7 @@ async fn seeded_instance(
     )?
     .with_storage_root(directory.join("storage"));
     for (name, store) in &definition.storage {
-        if store.kind == APPLICATION_KIND {
+        if is_application_kind(&store.kind) {
             resources = resources.with_application_provider(
                 name,
                 ApplicationProvider::Indexes(std::sync::Arc::new(
@@ -505,7 +505,7 @@ async fn seeded_instance(
         }
     }
     for (name, store) in &definition.secret_stores {
-        if store.kind == APPLICATION_KIND {
+        if is_application_kind(&store.kind) {
             resources = resources.with_application_provider(
                 name,
                 ApplicationProvider::SecretStore(std::sync::Arc::new(NoSecrets)),
@@ -664,20 +664,20 @@ async fn new_inputs_of_a_built_reaction_need_replace() -> anyhow::Result<()> {
 version: 1
 sources:
   feed:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
 continuousModels:
   first:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [feed]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
   second:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [feed]
     config: {query: "MATCH (n) RETURN count(n) AS n"}
 reactions:
   logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [first]
 "#;
     let directory = temporary_directory();
@@ -754,11 +754,11 @@ async fn a_source_without_a_provider_gives_an_empty_starting_state() -> anyhow::
 version: 1
 sources:
   feed:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config: {intervalMs: 100, dataType: {type: generic}}
 continuousModels:
   everything:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [feed]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 "#;
@@ -802,7 +802,7 @@ continuousModels:
     ) + r#"
 bootstrapProviders:
   broken:
-    kind: drasi.network/http-bootstrap
+    kind: drasi.bootstrap-provider/http
     config:
       settings:
         endpoints:

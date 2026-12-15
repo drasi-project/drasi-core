@@ -11,32 +11,32 @@ fn kinds_versions_and_role_sections() {
         r#"
 version: 1
 sources:
-  a: {kind: test/missing}
-  b: {kind: test/versioned}
-  c: {kind: test/versioned, version: "3"}
-  d: {kind: test/reaction}
-  e: {kind: drasi.lib/query-scheduled-source}
-  f: {kind: test/versioned, version: "2"}
+  a: {kind: test.source/missing}
+  b: {kind: test.source/versioned}
+  c: {kind: test.source/versioned, version: "3"}
+  d: {kind: test.reaction/reaction}
+  e: {kind: drasi.source/query-scheduled}
+  f: {kind: test.source/versioned, version: "2"}
 continuousModels:
-  g: {kind: test/slotted}
+  g: {kind: test.continuous-model/slotted}
 "#,
     )
     .unwrap_err();
     assert_eq!(
         refused_at(&error, "sources.a.kind"),
-        "kind `test/missing` is not registered"
+        "kind `test.source/missing` is not registered"
     );
     assert_eq!(
         refused_at(&error, "sources.b.kind"),
-        "kind `test/versioned` has several registered versions (1, 2); write `version`"
+        "kind `test.source/versioned` has several registered versions (1, 2); write `version`"
     );
     assert_eq!(
         refused_at(&error, "sources.c.version"),
-        "kind `test/versioned` has no registered version `3`; registered: 1, 2"
+        "kind `test.source/versioned` has no registered version `3`; registered: 1, 2"
     );
     assert_eq!(
         refused_at(&error, "sources.d.kind"),
-        "kind `test/reaction` is a Reaction component; declare it under reactions"
+        "kind `test.reaction/reaction` is a reaction kind; declare it under `reactions`"
     );
     assert!(refused_at(&error, "sources.e.kind").contains("is internal"));
     assert!(error.at("sources.f").is_none() && error.at("sources.f.kind").is_none());
@@ -52,16 +52,16 @@ fn names_of_components_stores_and_providers() {
         r#"
 version: 1
 storage:
-  memory: {kind: memory}
-  vault: {kind: test/indexes, config: {path: /x}}
+  memory: {kind: drasi.state-store/memory}
+  vault: {kind: test.state-store/indexes, config: {path: /x}}
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /y}}
+  vault: {kind: test.secret-store/secrets, config: {path: /y}}
 identityProviders:
-  a/b: {kind: test/identity}
+  a/b: {kind: test.identity-provider/identity}
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
-  orders: {kind: test/model}
+  orders: {kind: test.continuous-model/model}
 "#,
     )
     .unwrap_err();
@@ -80,7 +80,7 @@ instance: {id: elsewhere}
 defaults: {storage: {reactions: nowhere}, identity: nobody}
 sources:
   orders:
-    kind: test/feed
+    kind: test.source/feed
     inputs: [orders]
     streams: {late: x}
     bootstrap: none
@@ -88,17 +88,17 @@ sources:
     completion: handled
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     storage: missing
     identity: someone
     controlInputs: [ghost]
     inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 4}}]
   tail:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {kind: bounded, storage: memory, capacity: 0}}]
 reactions:
   log:
-    kind: test/plain-reaction
+    kind: test.reaction/plain
     publication: atomic
     delivery: {maxStreams: 1, receiptsPerStream: 1}
     inputs: [{from: orders, pipe: {kind: qos, capacity: 4}}]
@@ -147,7 +147,7 @@ reactions:
     }
     assert_eq!(
         refused_at(&error, "reactions.log.delivery"),
-        "kind `test/plain-reaction` has no delivery tracking"
+        "kind `test.reaction/plain` has no delivery tracking"
     );
 }
 
@@ -157,18 +157,18 @@ fn providers_are_checked_against_the_host_s_provider_factories() {
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {}}
-  other: {kind: test/unknown}
-  ram: {kind: memory, config: {size: 4}}
+  main: {kind: test.state-store/indexes, config: {}}
+  other: {kind: test.state-store/unknown}
+  ram: {kind: drasi.state-store/memory, config: {size: 4}}
 secretStores:
-  vault: {kind: test/secret-store, version: "9", config: {path: /x}}
+  vault: {kind: test.secret-store/secrets, version: "9", config: {path: /x}}
 "#,
     )
     .unwrap_err();
     assert!(refused_at(&error, "storage.main.config").contains("missing configuration field path"));
     assert_eq!(
         refused_at(&error, "storage.other.kind"),
-        "kind `test/unknown` is not a registered index provider"
+        "kind `test.state-store/unknown` is not a registered index provider"
     );
     assert!(refused_at(&error, "storage.ram.config.size").contains("`enableArchive`"));
     assert!(refused_at(&error, "secretStores.vault.version").contains("no registered version `9`"));
@@ -177,7 +177,7 @@ secretStores:
 #[test]
 fn application_components_take_no_version_and_need_a_constructor() {
     let error = compile_against(
-        "version: 1\ncontinuousModels:\n  mine: {kind: application, version: \"1\"}\n",
+        "version: 1\ncontinuousModels:\n  mine: {kind: drasi.continuous-model/application, version: \"1\"}\n",
         None,
         &["mine"],
     )
@@ -185,7 +185,7 @@ fn application_components_take_no_version_and_need_a_constructor() {
     assert!(refused_at(&error, "continuousModels.mine.version").contains("takes no `version`"));
 
     let error = compile_against(
-        "version: 1\nsources:\n  feed: {kind: application}\n",
+        "version: 1\nsources:\n  feed: {kind: drasi.source/application}\n",
         None,
         &["other"],
     )
@@ -196,7 +196,7 @@ fn application_components_take_no_version_and_need_a_constructor() {
     );
 
     let error = compile_against(
-        "version: 1\nreactions:\n  mine: {kind: application}\n",
+        "version: 1\nreactions:\n  mine: {kind: drasi.reaction/application}\n",
         None,
         &["mine"],
     )
@@ -213,11 +213,11 @@ fn keys_that_select_no_input() {
     const GRAPH: &str = r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
-  returns: {kind: test/feed}
+  orders: {kind: test.source/feed}
+  returns: {kind: test.source/feed}
 reactions:
   notify:
-    kind: test/reaction
+    kind: test.reaction/reaction
     inputs: [orders, {from: returns, as: east.returns}]
     config:
       routes: {orders: {}, returns: {}, east.returns: {}}
@@ -237,12 +237,12 @@ fn committed_processing_with_non_atomic_publication() {
     let text = r#"
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     storage: main
     publication: nonAtomic
     recovery: {guarantees: [committedProcessing]}

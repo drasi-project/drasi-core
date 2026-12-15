@@ -35,27 +35,27 @@ use crate::support::definition;
 const BASE: &str = r#"
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application}
-  returns: {kind: application}
+  orders: {kind: drasi.source/application}
+  returns: {kind: drasi.source/application}
 continuousModels:
   late:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN count(o) AS total"}
 reactions:
-  alerts: {kind: application, completion: accepted, inputs: [late]}
+  alerts: {kind: drasi.reaction/application, completion: accepted, inputs: [late]}
 services:
   probe:
-    kind: test/probe
+    kind: test.service/probe
     config: {live: 1, runtime: 1, state: 1}
   keeper:
-    kind: test/probe
+    kind: test.service/probe
     storage: main
     config: {live: 1, runtime: 1, state: 1}
 "#;
@@ -122,9 +122,10 @@ fn edit(from: &str, to: &str) -> String {
     BASE.replacen(from, to, 1)
 }
 
-const PROBE: &str = "  probe:\n    kind: test/probe\n    config: {live: 1, runtime: 1, state: 1}\n";
-const KEEPER: &str = "  keeper:\n    kind: test/probe\n    storage: main\n    config: {live: 1, runtime: 1, state: 1}\n";
-const TOTALS: &str = "  totals:\n    kind: drasi.query/indexed\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
+const PROBE: &str =
+    "  probe:\n    kind: test.service/probe\n    config: {live: 1, runtime: 1, state: 1}\n";
+const KEEPER: &str = "  keeper:\n    kind: test.service/probe\n    storage: main\n    config: {live: 1, runtime: 1, state: 1}\n";
+const TOTALS: &str = "  totals:\n    kind: drasi.continuous-model/query\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) RETURN count(o) AS total\"}\n";
 
 /// The probe changed so that its fingerprints and its live object give the
 /// plan named `plan` (inPlace, restart or recreate) with the data policy
@@ -139,7 +140,7 @@ fn probe(plan: &str, data: &str) -> String {
     };
     edit(
         PROBE,
-        &format!("  probe:\n    kind: test/probe\n    config: {config}\n"),
+        &format!("  probe:\n    kind: test.service/probe\n    config: {config}\n"),
     )
 }
 
@@ -169,7 +170,7 @@ fn catalogue() -> Vec<Case> {
         // Components added, deleted, renamed and updated.
         Case::new(
             "add a component",
-            edit("reactions:\n", "  big:\n    kind: drasi.query/indexed\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
+            edit("reactions:\n", "  big:\n    kind: drasi.continuous-model/query\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
             &["bind returns->big", "put big", "putResource processing/big"],
         )
         .back(Vec::new(), &["remove big erasing", "removeResource processing/big", "unbind returns->big"]),
@@ -225,7 +226,10 @@ fn catalogue() -> Vec<Case> {
         ),
         Case::new(
             "waitForSubscribers",
-            edit("  orders: {kind: application}", "  orders: {kind: application, waitForSubscribers: true}"),
+            edit(
+                "  orders: {kind: drasi.source/application}",
+                "  orders: {kind: drasi.source/application, waitForSubscribers: true}",
+            ),
             &["rename orders"],
         ),
         // Connections.
@@ -254,13 +258,13 @@ fn catalogue() -> Vec<Case> {
         // Resources.
         Case::new(
             "a declared store nothing uses",
-            edit("storage:\n", "storage:\n  spare: {kind: memory}\n"),
+            edit("storage:\n", "storage:\n  spare: {kind: drasi.state-store/memory}\n"),
             &[],
         ),
         Case::new(
             "a component's store",
             edit(KEEPER, &KEEPER.replace("storage: main", "storage: scratch"))
-                .replacen("storage:\n", "storage:\n  scratch: {kind: memory}\n", 1),
+                .replacen("storage:\n", "storage:\n  scratch: {kind: drasi.state-store/memory}\n", 1),
             &["putResource storage/scratch", "removeResource storage/main", "replace keeper"],
         ),
         // Plans.
@@ -283,13 +287,13 @@ fn catalogue() -> Vec<Case> {
         // Merges.
         Case::new(
             "a merge that adds",
-            "version: 1\nservices:\n  extra:\n    kind: test/probe\n    config: {live: 1, runtime: 1, state: 1}\n",
+            "version: 1\nservices:\n  extra:\n    kind: test.service/probe\n    config: {live: 1, runtime: 1, state: 1}\n",
             &["put extra"],
         )
-        .merge(format!("{BASE}  extra:\n    kind: test/probe\n    config: {{live: 1, runtime: 1, state: 1}}\n")),
+        .merge(format!("{BASE}  extra:\n    kind: test.service/probe\n    config: {{live: 1, runtime: 1, state: 1}}\n")),
         Case::new(
             "a merge that updates",
-            "version: 1\nservices:\n  probe:\n    kind: test/probe\n    config: {live: 1, runtime: 5, state: 1}\n",
+            "version: 1\nservices:\n  probe:\n    kind: test.service/probe\n    config: {live: 1, runtime: 5, state: 1}\n",
             &["replace probe"],
         )
         .merge(BASE.replace("runtime: 1, state: 1}\n  keeper", "runtime: 5, state: 1}\n  keeper")),
@@ -313,7 +317,8 @@ fn probe_factory() -> Arc<ProbeFactory> {
     };
     Arc::new(ProbeFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/probe", "1").expect("probe"),
+            implementation: ImplementationIdentity::try_new("test.service/probe", "1")
+                .expect("probe"),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {
@@ -613,7 +618,7 @@ async fn instance_with(
         .with_definition_yaml(yaml);
     let declared = GraphDefinition::from_yaml(yaml)?
         .components()
-        .filter(|(_, _, entry)| entry.kind == "application")
+        .filter(|(_, _, entry)| drasi_lib::definition::is_application_kind(&entry.kind))
         .map(|(_, name, _)| name.clone())
         .collect();
     let core = endpoints.supply(builder, &declared).build().await?;
@@ -913,31 +918,31 @@ async fn a_chain_is_built_and_removed_in_data_order() -> anyhow::Result<()> {
 version: 1
 instance: {allowExternalComponentIds: true}
 sources:
-  orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}
-  returns: {kind: application, id: 60000000-0000-4000-8000-000000000000}
+  orders: {kind: drasi.source/application, id: 30000000-0000-4000-8000-000000000000}
+  returns: {kind: drasi.source/application, id: 60000000-0000-4000-8000-000000000000}
 continuousModels:
   late:
     id: 20000000-0000-4000-8000-000000000000
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   later:
     id: 10000000-0000-4000-8000-000000000000
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [late]
     config: {query: "MATCH (o) RETURN o.id AS id"}
   refunds:
     id: 50000000-0000-4000-8000-000000000000
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [returns]
     config: {query: "MATCH (r:Return) RETURN r.id AS id"}
   refunded:
     id: 40000000-0000-4000-8000-000000000000
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [refunds]
     config: {query: "MATCH (r) RETURN r.id AS id"}
 "#;
-    const EMPTY: &str = "version: 1\ninstance: {allowExternalComponentIds: true}\nsources:\n  orders: {kind: application, id: 30000000-0000-4000-8000-000000000000}\n";
+    const EMPTY: &str = "version: 1\ninstance: {allowExternalComponentIds: true}\nsources:\n  orders: {kind: drasi.source/application, id: 30000000-0000-4000-8000-000000000000}\n";
     // Seeded with the chains, so the program supplies `returns`.
     let instance = instance("data-order", CHAIN, true).await?;
     let mut recorded = Vec::new();
@@ -1067,10 +1072,10 @@ continuousModels:
 const ORDERS_AND_LATE: &str = r#"
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   late:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
 "#;
@@ -1168,12 +1173,12 @@ async fn a_reader_added_with_a_producer_that_does_not_start_waits_at_once() -> a
 version: 1
 continuousModels:
   open:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     autoStart: false
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
   listed:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [open]
     config: {query: "MATCH (o) RETURN o.id AS id"}
 "#;
@@ -1233,15 +1238,15 @@ async fn a_producer_added_with_two_readers_starts_at_once() -> anyhow::Result<()
 version: 1
 continuousModels:
   open:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
   counted:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [open]
     config: {query: "MATCH (o) RETURN count(o) AS total"}
   listed:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [open]
     config: {query: "MATCH (o) RETURN o.id AS id"}
 "#;

@@ -34,9 +34,9 @@ impl sdk::BootstrapFactory for Factory {
         sdk::BootstrapFactoryMetadata {
             implementation: ImplementationIdentity::try_new(
                 if self.progress {
-                    "fixture/bootstrap-progress"
+                    "fixture.bootstrap-provider/progress"
                 } else {
-                    "fixture/bootstrap"
+                    "fixture.bootstrap-provider/plain"
                 },
                 "1",
             )

@@ -25,13 +25,13 @@ defaults:
   pipeCapacity: 32
 sources:
   http:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:HTTP_PORT:-19090}
 continuousModels:
   http-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [http]
     bootstrap: none
     config:
@@ -40,14 +40,14 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   http-fast:
-    kind: application
+    kind: drasi.reaction/application
     description: Callback that records each handled envelope and logs its result-change counts.
     inputs:
     - from: http-query
       pipe: {capacity: 2}
     completion: handled
   http-slow:
-    kind: application
+    kind: drasi.reaction/application
     description: The same callback, after waiting at a pause gate and then 300 ms.
     inputs:
     - from: http-query

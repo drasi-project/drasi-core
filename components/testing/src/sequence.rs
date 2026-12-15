@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The sequence source (`drasi.test/sequence`) and its bootstrap provider
-//! (`drasi.test/sequence-bootstrap`).
+//! The sequence source (`drasi.source/test-sequence`) and its bootstrap provider
+//! (`drasi.bootstrap-provider/test-sequence`).
 //!
 //! The source emits the steps of its script ([`crate::script`]) one at a
 //! time, only when a test asks for them ([`crate::control::SourceControl`]),
@@ -53,9 +53,9 @@ use crate::control::{self, SourceControl};
 use crate::script::{self, Row, Rows, ScriptSettings, Step};
 
 /// The source's factory kind.
-pub const TEST_SEQUENCE: &str = "drasi.test/sequence";
+pub const TEST_SEQUENCE: &str = "drasi.source/test-sequence";
 /// The bootstrap provider's factory kind.
-pub const TEST_SEQUENCE_BOOTSTRAP: &str = "drasi.test/sequence-bootstrap";
+pub const TEST_SEQUENCE_BOOTSTRAP: &str = "drasi.bootstrap-provider/test-sequence";
 
 const POSITION: &str = "position";
 const ROW: &str = "row/";

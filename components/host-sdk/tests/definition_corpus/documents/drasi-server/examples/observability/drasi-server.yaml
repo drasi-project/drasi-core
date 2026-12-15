@@ -11,25 +11,25 @@ instance:
     profile: ${env:DRASI_DEMO_PROFILE:-persistence}
 sources:
   observations:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:DRASI_DEMO_SOURCE_PORT:-18090}
       timeoutMs: 10000
 continuousModels:
   observed-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [observations]
     bootstrap: none
     config:
       query: MATCH (n:Reading) RETURN n.value AS value
   high-readings:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [observations]
     bootstrap: none
     config:
       query: MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value
 reactions:
   observed-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [observed-values, high-readings]

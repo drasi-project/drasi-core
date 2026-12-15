@@ -11,8 +11,8 @@
 //! ```ignore
 //! DrasiLib::builder()
 //!     .with_plugins(&plugins)
-//!     .with_source("numbers", StandardCounter { count: 10, ..Default::default() })
-//!     .with_reaction("printer", StandardLog::default().input("numbers"))
+//!     .with_source("numbers", CounterSource { count: 10, ..Default::default() })
+//!     .with_reaction("printer", LogReaction::default().input("numbers"))
 //! ```
 //!
 //! # What a plugin does
@@ -37,9 +37,10 @@
 //! # What is generated
 //!
 //! One struct for each source, continuous model and reaction kind, named
-//! after the kind (`drasi.standard/counter` is `StandardCounter`), with one
-//! public field for each setting an author writes (a derived setting has
-//! none):
+//! after the kind's name and role (`drasi.source/counter` is `CounterSource`,
+//! `drasi.reaction/log` is `LogReaction` and `drasi.continuous-model/query`
+//! is `ContinuousQuery`), with one public field for each setting an author
+//! writes (a derived setting has none):
 //!
 //! - A setting with a default has that default, and a struct without
 //!   required settings implements `Default`. A struct with required

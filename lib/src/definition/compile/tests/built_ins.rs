@@ -9,8 +9,8 @@ use super::*;
 
 const STORE: &str = "
 storage:
-  main: {kind: test/indexes, config: {path: data}}
-  scratch: {kind: test/volatile-indexes}
+  main: {kind: test.state-store/indexes, config: {path: data}}
+  scratch: {kind: test.state-store/volatile-indexes}
 ";
 
 /// The fixture factories, DrasiLib's built-in kinds and more fixtures: a
@@ -23,7 +23,7 @@ fn registry() -> FactoryRegistry {
         registry.register(factory.clone()).unwrap();
     }
     let mut step = Fixture::new(
-        "test/step",
+        "test.continuous-model/step",
         "1",
         ComponentRole::ContinuousModel,
         vec![data("in", Input), data("out", Output)],
@@ -34,7 +34,7 @@ fn registry() -> FactoryRegistry {
     .field("add", field(ConfigurationType::Integer, None));
     step.transactional = true;
     let mut rows = Fixture::new(
-        "test/rows-step",
+        "test.continuous-model/rows-step",
         "1",
         ComponentRole::ContinuousModel,
         vec![
@@ -72,7 +72,7 @@ fn compile_built_ins(
     let host = crate::definition::HostFacts::new().with_application_components(
         definition
             .components()
-            .filter(|(_, _, entry)| entry.kind == crate::definition::APPLICATION_KIND)
+            .filter(|(_, _, entry)| crate::definition::is_application_kind(&entry.kind))
             .map(|(_, name, _)| name.clone()),
     );
     let mut context = CompileContext::new(&factories, INSTANCE)
@@ -113,11 +113,11 @@ fn setting(desired: &DesiredInstance, name: &str, key: &str) -> Value {
 fn every_built_in_kind_publishes_a_described_schema() {
     let standard = FactoryRegistry::standard();
     for kind in [
-        "drasi.lib/configuration-changes",
-        "drasi.lib/topology",
-        "drasi.lib/source-time-merge",
-        "drasi.lib/middleware",
-        "drasi.lib/transaction",
+        "drasi.source/configuration-changes",
+        "drasi.source/topology",
+        "drasi.continuous-model/source-time-merge",
+        "drasi.continuous-model/transactional-middleware",
+        "drasi.continuous-model/transaction",
     ] {
         let (_, factory) = standard
             .implementations()
@@ -147,17 +147,17 @@ fn every_built_in_kind_publishes_a_described_schema() {
         factory.descriptor().configuration.json_schema()["properties"][name]["x-drasi-derived"]
             .clone()
     };
-    assert_eq!(derived("drasi.lib/topology", "stream"), json!("stream"));
+    assert_eq!(derived("drasi.source/topology", "stream"), json!("stream"));
     assert_eq!(
-        derived("drasi.lib/configuration-changes", "stream"),
+        derived("drasi.source/configuration-changes", "stream"),
         json!("stream")
     );
     assert_eq!(
-        derived("drasi.lib/source-time-merge", "inputStreams"),
+        derived("drasi.continuous-model/source-time-merge", "inputStreams"),
         json!("inputStreams")
     );
     assert_eq!(
-        derived("drasi.lib/transaction", "componentId"),
+        derived("drasi.continuous-model/transaction", "componentId"),
         json!("componentId")
     );
 }
@@ -169,9 +169,9 @@ fn configuration_changes_read_drasi_libs_own_journal() {
 version: 1
 sources:
   configuration:
-    kind: drasi.lib/configuration-changes
+    kind: drasi.source/configuration-changes
 reactions:
-  audit: {kind: test/plain-reaction, inputs: [configuration]}
+  audit: {kind: test.reaction/plain, inputs: [configuration]}
 ",
         None,
     )
@@ -195,9 +195,9 @@ fn topology_publishes_the_graph_through_drasi_libs_own_inspector() {
 version: 1
 sources:
   graph:
-    kind: drasi.lib/topology
+    kind: drasi.source/topology
 reactions:
-  watch: {kind: test/plain-reaction, inputs: [graph]}
+  watch: {kind: test.reaction/plain, inputs: [graph]}
 ",
         None,
     )
@@ -216,11 +216,11 @@ reactions:
 
 const TIME_MERGE: &str = "
 sources:
-  orders: {kind: test/feed}
-  shipments: {kind: test/feed}
+  orders: {kind: test.source/feed}
+  shipments: {kind: test.source/feed}
 continuousModels:
   ordered:
-    kind: drasi.lib/source-time-merge
+    kind: drasi.continuous-model/source-time-merge
     inputs: [orders, shipments]
     storage: main
     config:
@@ -231,8 +231,8 @@ continuousModels:
       maxBufferedBytes: 268435456
       latePolicy: route
 reactions:
-  sorted: {kind: application, completion: handled, inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 64}}]}
-  stragglers: {kind: application, completion: handled, inputs: [{from: ordered, port: late, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  sorted: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  stragglers: {kind: drasi.reaction/application, completion: handled, inputs: [{from: ordered, port: late, pipe: {kind: qos, storage: main, capacity: 64}}]}
 ";
 
 #[test]
@@ -317,10 +317,10 @@ fn time_merge_refusals_are_located() {
 
 const MIDDLEWARE: &str = "
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
   cleaned:
-    kind: drasi.lib/middleware
+    kind: drasi.continuous-model/transactional-middleware
     inputs: [orders]
     storage: main
     config:
@@ -329,7 +329,7 @@ continuousModels:
       pipeline: [rename-order]
       outboxCapacity: 1024
 reactions:
-  audit: {kind: application, completion: handled, inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 64}}]}
 ";
 
 #[test]
@@ -384,23 +384,23 @@ fn a_middleware_model_is_durable_exactly_with_a_durable_store() {
 
 const TRANSACTION: &str = "
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
   normalize:
-    kind: drasi.lib/transaction
+    kind: drasi.continuous-model/transaction
     inputs: [orders]
     storage: main
     config:
       outboxCapacity: 1024
       steps:
         - name: clean
-          kind: drasi.lib/middleware
+          kind: drasi.continuous-model/transactional-middleware
           config: {middleware: [], pipeline: []}
         - name: totals
-          kind: test/step
+          kind: test.continuous-model/step
           config: {add: 2}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [{from: normalize, pipe: {kind: qos, storage: main, capacity: 64}}]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [{from: normalize, pipe: {kind: qos, storage: main, capacity: 64}}]}
 ";
 
 /// The stored steps of `name`.
@@ -419,7 +419,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     assert_eq!(clean["name"], json!("clean"));
     assert_eq!(
         clean["implementation"]["name"],
-        json!("drasi.lib/middleware")
+        json!("drasi.continuous-model/transactional-middleware")
     );
     assert_eq!(totals["name"], json!("totals"));
     // A step's derived settings: its own ID and stream, nothing of a store.
@@ -448,16 +448,16 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     // A step keeps its ID while its name stays in the list, wherever it is.
     let reordered = TRANSACTION.replace(
         "        - name: clean
-          kind: drasi.lib/middleware
+          kind: drasi.continuous-model/transactional-middleware
           config: {middleware: [], pipeline: []}
         - name: totals
-          kind: test/step
+          kind: test.continuous-model/step
           config: {add: 2}",
         "        - name: totals
-          kind: test/step
+          kind: test.continuous-model/step
           config: {add: 3}
         - name: renamed
-          kind: drasi.lib/middleware
+          kind: drasi.continuous-model/transactional-middleware
           config: {middleware: [], pipeline: []}",
     );
     let next =
@@ -479,7 +479,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     // ID, so it does not get its old data back.
     let removed = TRANSACTION.replace(
         "        - name: totals
-          kind: test/step
+          kind: test.continuous-model/step
           config: {add: 2}\n",
         "",
     );
@@ -505,7 +505,10 @@ fn transaction_refusals_are_located() {
     assert!(message.contains("unique"), "{message}");
     // A step whose kind cannot take part in a transaction.
     let message = refused(
-        &text(TRANSACTION.replace("kind: test/step", "kind: test/model")),
+        &text(TRANSACTION.replace(
+            "kind: test.continuous-model/step",
+            "kind: test.continuous-model/model",
+        )),
         "continuousModels.normalize.config.steps[1].kind",
     );
     assert!(
@@ -515,12 +518,12 @@ fn transaction_refusals_are_located() {
     // A step that does not take what the step before gives.
     let mismatched = TRANSACTION.replace(
         "        - name: clean
-          kind: drasi.lib/middleware",
+          kind: drasi.continuous-model/transactional-middleware",
         "        - name: rows
-          kind: test/rows-step
+          kind: test.continuous-model/rows-step
           config: {}
         - name: clean
-          kind: drasi.lib/middleware",
+          kind: drasi.continuous-model/transactional-middleware",
     );
     let message = refused(
         &text(mismatched),

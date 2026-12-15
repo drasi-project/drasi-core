@@ -43,7 +43,7 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/durable-source", "1")
+            implementation: ImplementationIdentity::try_new("fixture.source/durable", "1")
                 .expect("fixture identity"),
             role: ComponentRole::Source,
             configuration_version: 1,

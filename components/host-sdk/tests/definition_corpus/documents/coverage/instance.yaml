@@ -50,26 +50,26 @@ defaults:
   snapshots: {maxReaders: 8, timeoutMs: 10000}
 storage:
   main:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     version: "1"
     description: Durable indexes.
     config: {path: ./state/coverage/indexes}
 secretStores:
   vault:
-    kind: drasi.file/secret-store
+    kind: drasi.secret-store/file
     version: "1"
     description: Secrets read from a file.
     config: {path: ./secrets.json}
 identityProviders:
   db-login:
-    kind: drasi.test/identity
+    kind: drasi.identity-provider/test
     version: "1"
     description: Fixed test credentials.
     config: {username: drasi}
     context: {tenant: shop}
 sources:
   orders:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     config:
       database: shop
       user: drasi
@@ -77,13 +77,13 @@ sources:
       tables: [orders]
 continuousModels:
   large-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
     config:
       query: MATCH (o:orders) WHERE o.total > ${param:THRESHOLD} RETURN o.id AS id, o.total AS total
 reactions:
   notify:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [large-orders]
     config:
       baseUrl: https://hooks.example.com

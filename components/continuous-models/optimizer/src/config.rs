@@ -19,7 +19,7 @@ pub(crate) const NAMESPACE_PROPERTY: &str = "$namespace";
 /// Output element ids owned by the status and scenario elements.
 const RESERVED_IDS: [&str; 2] = ["status", "scenario"];
 
-/// Configuration of `drasi.standard/optimization`. Unknown keys are rejected.
+/// Configuration of `drasi.continuous-model/optimization`. Unknown keys are rejected.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct OptimizationConfig {

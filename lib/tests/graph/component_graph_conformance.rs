@@ -35,10 +35,10 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
                     r#"
 version: 1
 sources:
-  source: {kind: application}
+  source: {kind: drasi.source/application}
 continuousModels:
   query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [source]
     config: {query: "MATCH (n:Item) RETURN n.name AS name"}
@@ -234,21 +234,21 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
             r#"
 version: 1
 sources:
-  source-1: {kind: application}
-  source-2: {kind: application}
+  source-1: {kind: drasi.source/application}
+  source-2: {kind: drasi.source/application}
 continuousModels:
   query-1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [source-1, source-2]
     config: {query: "MATCH (n:Item) RETURN n.name AS name"}
   query-2:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [source-1]
     config: {query: "MATCH (n:Item) RETURN n"}
 reactions:
-  reaction-1: {kind: application, completion: accepted, inputs: [query-1, query-2]}
+  reaction-1: {kind: drasi.reaction/application, completion: accepted, inputs: [query-1, query-2]}
 "#,
         )
         .with_id("test-instance");

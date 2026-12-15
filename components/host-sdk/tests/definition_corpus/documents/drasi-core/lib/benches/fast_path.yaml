@@ -14,10 +14,10 @@ instance:
 sources:
   # The program builds input with {"capacity": 64}.
   input:
-    kind: application
+    kind: drasi.source/application
 continuousModels:
   projection:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [input]
     bootstrap: none
     config:
@@ -25,7 +25,7 @@ continuousModels:
 reactions:
   # The program builds output with {"capacity": 64}.
   output:
-    kind: application
+    kind: drasi.reaction/application
     inputs:
     - from: projection
       pipe: {capacity: 64}

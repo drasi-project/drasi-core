@@ -43,7 +43,7 @@ pub use work::Work;
 pub mod coordination {
     use drasi_contracts::BootstrapProtocol;
 
-    /// `drasi.mssql/changes` with `barrierTable` and `drasi.mssql/coordinated-bootstrap`.
+    /// `drasi.source/mssql-changes` with `barrierTable` and `drasi.bootstrap-provider/mssql-coordinated`.
     pub const PROTOCOL_MSSQL_COORDINATED_CHANGES: &str = "drasi.protocol.mssql.coordinated-changes";
     /// Version of the protocol.
     pub const VERSION: u32 = 1;

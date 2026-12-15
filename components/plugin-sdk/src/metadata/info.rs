@@ -400,7 +400,7 @@ mod tests {
                     .with_icon("data:image/svg+xml;base64,PHN2Zy8+"),
             ),
             factories: vec![FactoryPresentation {
-                implementation: identity("test/source"),
+                implementation: identity("test.source/source"),
                 presentation: Presentation::new().with_display_name("Test source"),
             }],
             ..PluginInfo::default()
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(decoded, info);
         assert_eq!(
             decoded
-                .factory_presentation(&identity("test/source"))
+                .factory_presentation(&identity("test.source/source"))
                 .and_then(|presentation| presentation.display_name.as_deref()),
             Some("Test source")
         );
@@ -456,13 +456,18 @@ mod tests {
 
     #[test]
     fn info_refuses_unknown_and_duplicate_factories() {
-        let declared = [identity("test/source"), identity("test/bootstrap")];
+        let declared = [
+            identity("test.source/source"),
+            identity("test.bootstrap-provider/bootstrap"),
+        ];
         let info = info();
         info.validate_factories(&declared).unwrap();
         let error = info
             .validate_factories(&declared[1..])
             .expect_err("undeclared factory");
-        assert!(error.to_string().contains("undeclared factory test/source"));
+        assert!(error
+            .to_string()
+            .contains("undeclared factory test.source/source"));
 
         let mut duplicate = info.clone();
         duplicate.factories.push(duplicate.factories[0].clone());
@@ -479,27 +484,31 @@ mod tests {
 
     #[test]
     fn factory_references_resolve_names_and_identities() {
-        let declared = [identity("test/source"), identity("test/bootstrap")];
+        let declared = [
+            identity("test.source/source"),
+            identity("test.bootstrap-provider/bootstrap"),
+        ];
         assert_eq!(
-            FactoryReference::from("test/source")
+            FactoryReference::from("test.source/source")
                 .resolve(&declared)
                 .unwrap(),
             declared[0]
         );
-        let bare = ImplementationIdentity::try_new("test/bootstrap", "1").unwrap();
+        let bare =
+            ImplementationIdentity::try_new("test.bootstrap-provider/bootstrap", "1").unwrap();
         assert_eq!(
             FactoryReference::from(bare).resolve(&declared).unwrap(),
             declared[1]
         );
-        assert!(FactoryReference::from("test/missing")
+        assert!(FactoryReference::from("test.source/missing")
             .resolve(&declared)
             .is_err());
         let mut versions = declared.to_vec();
         versions.push(ImplementationIdentity {
             version: "2".into(),
-            ..identity("test/source")
+            ..identity("test.source/source")
         });
-        assert!(FactoryReference::from("test/source")
+        assert!(FactoryReference::from("test.source/source")
             .resolve(&versions)
             .is_err());
     }

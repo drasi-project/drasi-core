@@ -16,7 +16,7 @@
 //! #     configuration: serde_json::Value,
 //! #     probe: &dyn SourceProbe,
 //! # ) -> anyhow::Result<()> {
-//! let target = LoadedTarget::load(library_path, "drasi.network/http-source")?;
+//! let target = LoadedTarget::load(library_path, "drasi.source/http")?;
 //! SourceConformance::with_target(target, "orders")?
 //!     .lifecycle(configuration, probe)
 //!     .await?;

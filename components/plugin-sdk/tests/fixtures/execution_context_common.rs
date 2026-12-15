@@ -137,9 +137,9 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let name = match self.0 {
-            ComponentRole::Source => "test/context-source",
-            ComponentRole::ContinuousModel => "test/context-model",
-            _ => "test/context-reaction",
+            ComponentRole::Source => "test.source/context",
+            ComponentRole::ContinuousModel => "test.continuous-model/context",
+            _ => "test.reaction/context",
         };
         let directions = match self.0 {
             ComponentRole::Source => vec![PortDirection::Output],

@@ -6,14 +6,14 @@ instance:
   id: filter-projection-demo
 sources:
   data-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2000
 continuousModels:
   positive-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [data-source]
     config:
       query: |
@@ -21,7 +21,7 @@ continuousModels:
         WHERE g.value > 0
         RETURN g.value AS Value, g.message AS Message, g.timestamp AS Timestamp
   negative-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [data-source]
     config:
       query: |
@@ -29,7 +29,7 @@ continuousModels:
         WHERE g.value < 0
         RETURN g.value AS Value, g.timestamp AS Timestamp
   message-pattern:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [data-source]
     config:
       query: |
@@ -37,7 +37,7 @@ continuousModels:
         WHERE g.message CONTAINS 'mock'
         RETURN g.value AS Value, g.message AS Message
   all-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [data-source]
     config:
       query: |
@@ -45,7 +45,7 @@ continuousModels:
         RETURN g.value AS Value, g.message AS Message
 reactions:
   query-results:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [positive-values, negative-values, message-pattern, all-values]
     config:
       routes:

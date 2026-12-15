@@ -4,12 +4,12 @@
 //! MySQL binlog sources.
 //!
 //! Four factories stream MySQL row-based binary logs: untracked row changes
-//! ([`MySqlChangesFactory`], `drasi.mysql/changes`) and transactions
+//! ([`MySqlChangesFactory`], `drasi.source/mysql-changes`) and transactions
 //! ([`MySqlUntrackedTransactionsFactory`],
-//! `drasi.mysql/untracked-transactions`), whole transactions with
+//! `drasi.source/mysql-untracked-transactions`), whole transactions with
 //! query-owned progress ([`MySqlTransactionsFactory`],
-//! `drasi.mysql/transactions`), and positional (`@N`) rows
-//! ([`MySqlPositionalChangesFactory`], `drasi.mysql/positional-changes`).
+//! `drasi.source/mysql-transactions`), and positional (`@N`) rows
+//! ([`MySqlPositionalChangesFactory`], `drasi.source/mysql-positional-changes`).
 //! Every factory takes one flat camelCase configuration (shared with the
 //! MySQL bootstrap providers in `drasi-bootstrap-mysql`), pauses at
 //! transaction boundaries, reconnects after transport failures, supports
@@ -59,13 +59,13 @@ pub use drasi_mysql_common::capture::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the untracked row-change source.
-pub const MYSQL_CHANGES: &str = "drasi.mysql/changes";
+pub const MYSQL_CHANGES: &str = "drasi.source/mysql-changes";
 /// Factory kind of the untracked whole-transaction source.
-pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.mysql/untracked-transactions";
+pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.source/mysql-untracked-transactions";
 /// Factory kind of the whole-transaction source with query-owned progress.
-pub const MYSQL_TRANSACTIONS: &str = "drasi.mysql/transactions";
+pub const MYSQL_TRANSACTIONS: &str = "drasi.source/mysql-transactions";
 /// Factory kind of the untracked positional (`@N`) row source.
-pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.mysql/positional-changes";
+pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.source/mysql-positional-changes";
 
 /// Creates [`MYSQL_CHANGES`] sources.
 pub struct MySqlChangesFactory;

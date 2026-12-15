@@ -3,12 +3,12 @@
 # expect: continuousModels.totals.inputs[0].initialState :: provider
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 bootstrapProviders:
-  snapshot: {kind: application}
+  snapshot: {kind: drasi.bootstrap-provider/application}
 continuousModels:
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: {provider: snapshot}
     inputs: [{from: orders, initialState: true}]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}

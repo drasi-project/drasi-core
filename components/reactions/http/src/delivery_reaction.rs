@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/http-delivery`: an external delivery reaction that sends each input
+//! `drasi.reaction/http-delivery`: an external delivery reaction that sends each input
 //! batch once to a confirming endpoint through the host `DeliveryRunner`.
 //! An operation completes only when the endpoint answers exactly `200` with
 //! the batch's own `DeliveryBatchIdentity`.

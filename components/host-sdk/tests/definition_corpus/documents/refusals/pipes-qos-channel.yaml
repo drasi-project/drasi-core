@@ -2,9 +2,9 @@
 # expect: reactions.second.inputs[0].pipe :: first
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
-  first: {kind: application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 16}}]}
-  second: {kind: application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 32}}]}
+  first: {kind: drasi.reaction/application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 16}}]}
+  second: {kind: drasi.reaction/application, completion: handled, inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 32}}]}

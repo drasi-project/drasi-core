@@ -1,9 +1,9 @@
-# `drasi.lib/topology` (4.5): a source that publishes the running graph as
+# `drasi.source/topology` (4.5): a source that publishes the running graph as
 # graph data, read by an application reaction.
 
 version: 1
 sources:
   graph:
-    kind: drasi.lib/topology
+    kind: drasi.source/topology
 reactions:
-  watch: {kind: application, completion: handled, inputs: [graph]}
+  watch: {kind: drasi.reaction/application, completion: handled, inputs: [graph]}

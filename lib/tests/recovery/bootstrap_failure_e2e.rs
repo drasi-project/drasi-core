@@ -433,10 +433,10 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
                 r#"
 version: 1
 sources:
-  test-source: {kind: application}
+  test-source: {kind: drasi.source/application}
 continuousModels:
   restart-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     autoStart: false
     bootstrap: none
     inputs: [test-source]

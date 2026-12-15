@@ -72,11 +72,16 @@ fn load() -> Result<Arc<PluginLibrary>> {
 }
 
 fn factory(plugin: &PluginLibrary, kind: &str) -> Arc<PluginComponentFactory> {
+    let role = if kind == "model" {
+        "continuous-model"
+    } else {
+        kind
+    };
     plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == format!("test/context-{kind}")
+            factory.metadata().implementation.name.as_ref() == format!("test.{role}/context")
         })
         .expect("fixture factory")
         .clone()

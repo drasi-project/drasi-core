@@ -1271,7 +1271,7 @@ pub(super) fn test_binding() -> Arc<ReadBinding> {
     )
     .unwrap();
     let metadata = FactoryMetadata {
-        implementation: ImplementationIdentity::try_new("test/binding", "1").unwrap(),
+        implementation: ImplementationIdentity::try_new("test.source/binding", "1").unwrap(),
         role: ComponentRole::Source,
         configuration_version: 1,
         configuration: Default::default(),

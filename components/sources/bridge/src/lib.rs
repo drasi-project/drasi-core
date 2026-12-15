@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bridge source plugin (`drasi.bridge/source`, factory
+//! Bridge source plugin (`drasi.source/bridge`, factory
 //! [`BridgeSourceFactory`]): the receiving endpoint of an inter-instance
 //! bridge link. A volatile link admits frames into a bounded queue drained
 //! through `next`; a durable link admits them through the Host's source

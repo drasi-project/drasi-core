@@ -2,10 +2,10 @@
 # it, coordinated with its binlog position (5.5).
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
   binlog:
-    kind: drasi.mysql/transactions
+    kind: drasi.source/mysql-transactions
     storage: durable
     bootstrap: {provider: binlog-snapshot}
     config:
@@ -17,9 +17,9 @@ sources:
       tables: [items]
       startFrom: snapshot
 bootstrapProviders:
-  binlog-snapshot: {kind: drasi.mysql/coordinated-bootstrap}
+  binlog-snapshot: {kind: drasi.bootstrap-provider/mysql-coordinated}
 continuousModels:
   all-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [binlog]
     config: {query: "MATCH (n:items) RETURN n.id AS id"}

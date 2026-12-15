@@ -143,7 +143,7 @@ fn explicit_properties_are_metadata_without_serializing_the_application_binding(
         let reaction = reaction.with_properties(properties.clone());
         assert_eq!(
             reaction.configuration().unwrap(),
-            serde_json::json!({"kind":"application","properties":{"owner":"test-host"}}),
+            serde_json::json!({"kind":"drasi.reaction/application","properties":{"owner":"test-host"}}),
         );
         assert_eq!(reaction.recovery_contract(), ComponentRecovery::default());
     }

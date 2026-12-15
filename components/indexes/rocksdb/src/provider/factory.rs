@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The in-process `drasi.rocksdb/indexes` provider factory.
+//! The in-process `drasi.state-store/rocksdb` provider factory.
 
 use std::{
     path::{Component, Path, PathBuf},
@@ -34,7 +34,7 @@ use super::RocksDbGraphIndexProvider;
 use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 
 /// The provider kind.
-pub const ROCKSDB_INDEXES: &str = "drasi.rocksdb/indexes";
+pub const ROCKSDB_INDEXES: &str = "drasi.state-store/rocksdb";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 

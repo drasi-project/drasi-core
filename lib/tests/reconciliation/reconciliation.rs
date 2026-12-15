@@ -1374,7 +1374,7 @@ impl Factory {
     fn new(calls: Arc<Calls>, received: mpsc::Sender<(String, u64)>) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test-reaction", "1")
+                implementation: ImplementationIdentity::try_new("test.reaction/test", "1")
                     .expect("implementation"),
                 role: ComponentRole::Reaction,
                 configuration_version: 1,
@@ -1416,7 +1416,7 @@ impl Factory {
         factory.component_id = component_id;
         factory.component_name = component_name;
         factory.descriptor.implementation = ImplementationIdentity::try_new(
-            format!("test-reaction/{}", factory.component_id),
+            format!("test.reaction/r-{}", factory.component_id),
             version,
         )
         .expect("fixture implementation");
@@ -3244,7 +3244,7 @@ impl ProducerFactory {
     fn new(recipes: impl IntoIterator<Item = (&'static str, ProducerRecipe)>) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/recreating-source", "1")
+                implementation: ImplementationIdentity::try_new("test.source/recreating", "1")
                     .unwrap(),
                 role: ComponentRole::Source,
                 configuration_version: 1,
@@ -3932,7 +3932,7 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
     let construction = Arc::new(Gate::default());
     let factory = Arc::new(GatedFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("gated-reaction", "1")
+            implementation: ImplementationIdentity::try_new("test.reaction/gated", "1")
                 .expect("implementation"),
             role: ComponentRole::Reaction,
             configuration_version: 1,

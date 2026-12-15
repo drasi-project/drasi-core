@@ -4,4 +4,4 @@
 # expect: storage.scratch.temporary :: [M1.m]
 version: 1
 storage:
-  scratch: {kind: drasi.rocksdb/indexes, temporary: true}
+  scratch: {kind: drasi.state-store/rocksdb, temporary: true}

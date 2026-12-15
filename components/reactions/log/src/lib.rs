@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Log reaction plugin (`drasi.standard/log`).
+//! Log reaction plugin (`drasi.reaction/log`).
 //!
 //! Renders each standard graph change with a per-output Handlebars template
 //! (or as JSON or a compact one-line form) and emits it to the host's logger
@@ -47,8 +47,8 @@ pub use config::LogReactionConfig;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Factory kind `drasi.standard/log`.
-pub const STANDARD_LOG: &str = "drasi.standard/log";
+/// Factory kind `drasi.reaction/log`.
+pub const STANDARD_LOG: &str = "drasi.reaction/log";
 
 /// Creates [`STANDARD_LOG`] reactions.
 pub struct LogReactionFactory;

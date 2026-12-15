@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SQL Server CDC source (`drasi.mssql/changes`).
+//! SQL Server CDC source (`drasi.source/mssql-changes`).
 //!
 //! One worker per activation polls the selected tables' CDC change tables
 //! over one reused connection, in bounded pages, and emits one envelope per
@@ -54,7 +54,7 @@ pub use drasi_mssql_common::capture::CdcSettings;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const MSSQL_CHANGES: &str = "drasi.mssql/changes";
+pub const MSSQL_CHANGES: &str = "drasi.source/mssql-changes";
 
 /// Creates [`MSSQL_CHANGES`] sources.
 pub struct MsSqlChangesFactory;

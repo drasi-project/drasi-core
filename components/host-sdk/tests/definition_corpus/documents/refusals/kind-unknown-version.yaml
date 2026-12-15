@@ -2,4 +2,4 @@
 # expect: sources.orders.version :: 9
 version: 1
 sources:
-  orders: {kind: drasi.standard/mock, version: "9"}
+  orders: {kind: drasi.source/mock, version: "9"}

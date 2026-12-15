@@ -2,9 +2,9 @@
 # expect: reactions.notify :: needs `delivery`
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   notify:
-    kind: drasi.network/http-delivery
+    kind: drasi.reaction/http-delivery
     inputs: [orders]
     config: {url: "https://hooks.example.com/orders"}

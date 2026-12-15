@@ -8,7 +8,7 @@ instance:
   id: github-webhooks-server
 sources:
   github-webhooks:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 0.0.0.0
       port: ${env:WEBHOOK_PORT:-9000}
@@ -78,7 +78,7 @@ sources:
                 url: '{{payload.issue.html_url}}'
 continuousModels:
   recent-pushes:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [github-webhooks]
     config:
       query: |
@@ -87,7 +87,7 @@ continuousModels:
                p.branch AS Branch, p.pusher AS Pusher,
                p.message AS CommitMessage
   open-pull-requests:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [github-webhooks]
     config:
       query: |
@@ -98,7 +98,7 @@ continuousModels:
                pr.author AS Author, pr.head_branch AS HeadBranch,
                pr.base_branch AS BaseBranch
   issues-opened:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [github-webhooks]
     config:
       query: |
@@ -109,7 +109,7 @@ continuousModels:
                i.author AS Author, i.url AS URL
 reactions:
   log-github-activity:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [recent-pushes, open-pull-requests, issues-opened]
     config:
       defaultTemplate:
@@ -130,7 +130,7 @@ reactions:
           added:
             template: '[ISSUE] #{{after.IssueNumber}} opened by {{after.Author}} in {{after.Repository}}: {{after.Title}}'
   sse-github-events:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [recent-pushes, open-pull-requests, issues-opened]
     config:
       host: ${env:SSE_HOST:-127.0.0.1}

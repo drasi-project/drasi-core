@@ -457,12 +457,12 @@ const readers = Object.entries({ ...definition.continuousModels, ...definition.r
   .filter(([, entry]) => producers(entry).includes('postgres')).map(([name]) => name);
 // The relay republishes each committed transaction whole; a second reader of the source would see it in parts.
 assert.deepEqual(readers, ['tables'], 'Only the tables relay may read the PostgreSQL source');
-assert.equal(definition.sources.postgres.kind, 'drasi.postgres/transactions');
-assert.equal(definition.continuousModels.tables.kind, 'drasi.standard/stateful-middleware');
+assert.equal(definition.sources.postgres.kind, 'drasi.source/postgres-transactions');
+assert.equal(definition.continuousModels.tables.kind, 'drasi.continuous-model/stateful-middleware');
 assert.deepEqual(producers(definition.reactions['plan-proposals']), ['placement-proposal'],
   'Only the solver\'s proposal may be posted to the control service');
-assert.equal(definition.reactions['plan-proposals'].kind, 'drasi.network/http-reaction');
-assert.equal(definition.reactions['gpu-demo-ui'].kind, 'drasi.network/sse-reaction');
+assert.equal(definition.reactions['plan-proposals'].kind, 'drasi.reaction/http');
+assert.equal(definition.reactions['gpu-demo-ui'].kind, 'drasi.reaction/sse');
 // The ID the definition gives the component an SSE frame names; only the exact export carries IDs.
 const { data: exact } = await json(drasi, '/api/v1/instances/gpu-demo/definition?exact=true');
 const graphId = alias => exact.continuousModels[alias]?.id;

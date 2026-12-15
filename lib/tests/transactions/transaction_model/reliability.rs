@@ -20,8 +20,10 @@ impl IdenticalRecipeFactory {
     fn new(mut initial: ComponentSpecification) -> TestResult<Self> {
         let inner = TransactionModelFactory::default();
         let mut descriptor = inner.descriptor().clone();
-        descriptor.implementation =
-            ImplementationIdentity::try_new("test/identical-transaction-reconstruction", "1")?;
+        descriptor.implementation = ImplementationIdentity::try_new(
+            "test.continuous-model/identical-transaction-reconstruction",
+            "1",
+        )?;
         initial.implementation = descriptor.implementation.clone();
         inner.validate(&initial)?;
         Ok(Self {

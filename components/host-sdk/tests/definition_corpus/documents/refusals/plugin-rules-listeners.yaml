@@ -5,15 +5,15 @@
 version: 1
 sources:
   hook:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config: {host: 0.0.0.0, port: 9000}
 continuousModels:
   all:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [hook]
     config: {query: "MATCH (n:Item) RETURN n.id AS id"}
 reactions:
   events:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [all]
     config: {host: 0.0.0.0, port: 8081}

@@ -384,7 +384,7 @@ topology:
       role: reaction
       completion: Handled
       implementation:
-        name: drasi.standard/log
+        name: drasi.reaction/log
         version: '1'
         plugin:
           id: drasi-reaction-log
@@ -1810,7 +1810,7 @@ topology:
       role: continuousModel
       completion: null
       implementation:
-        name: drasi.query/indexed
+        name: drasi.continuous-model/query
         version: '1'
         plugin:
           id: drasi-continuous-query
@@ -2888,7 +2888,7 @@ topology:
       role: source
       completion: null
       implementation:
-        name: drasi.standard/counter
+        name: drasi.source/counter
         version: '1'
         plugin:
           id: drasi-source-counter

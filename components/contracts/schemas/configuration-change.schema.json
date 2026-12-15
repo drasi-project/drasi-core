@@ -1374,10 +1374,10 @@
       ]
     },
     "ImplementationIdentity": {
-      "description": "The implementation a component runs: its factory kind, version and plugin.",
+      "description": "The implementation a component runs: its kind, version and plugin.",
       "properties": {
         "name": {
-          "description": "The factory kind, such as `drasi.postgres/transactions`.",
+          "description": "The kind, such as `drasi.source/postgres-transactions`.",
           "type": "string"
         },
         "plugin": {
@@ -1986,7 +1986,7 @@
           "type": "integer"
         },
         "kind": {
-          "description": "The provider kind (implementation name), such as\n`drasi.file/secret-store`.",
+          "description": "The provider kind (implementation name), such as\n`drasi.secret-store/file`.",
           "type": "string"
         },
         "version": {

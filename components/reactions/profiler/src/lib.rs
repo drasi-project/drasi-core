@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Profiler reaction (`drasi.standard/profiler`, factory
+//! Profiler reaction (`drasi.reaction/profiler`, factory
 //! [`ProfilerReactionFactory`]).
 //!
 //! Reads the profiling metadata of query output envelopes, keeps a bounded
@@ -40,7 +40,7 @@ pub use config::ProfilerReactionConfig;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const STANDARD_PROFILER: &str = "drasi.standard/profiler";
+pub const STANDARD_PROFILER: &str = "drasi.reaction/profiler";
 
 /// Creates [`STANDARD_PROFILER`] reactions.
 pub struct ProfilerReactionFactory;

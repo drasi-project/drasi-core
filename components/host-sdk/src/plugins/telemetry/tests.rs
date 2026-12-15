@@ -565,7 +565,11 @@ impl sdk::Factory for QueryFactory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         let schema = GraphChangeCodec::schema();
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("query-probe", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new(
+                "test.continuous-model/query-probe",
+                "1",
+            )
+            .unwrap(),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: Default::default(),
@@ -611,7 +615,7 @@ impl sdk::Factory for QueryFactory {
 fn query_binding_does_not_claim_factory_instrumentation() -> anyhow::Result<()> {
     for instrumented in [false, true] {
         let plugin = crate::plugins::PluginLibrary::from_definition(sdk::PluginDefinition::new(
-            "query-probe",
+            "test.continuous-model/query-probe",
             "1",
             vec![Arc::new(QueryFactory(instrumented))],
             vec![GraphChangeCodec::schema()],

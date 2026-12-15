@@ -582,7 +582,7 @@ async fn open_listeners(
     store: Option<Arc<RedbConfigurationStore>>,
 ) -> Result<(DrasiLib, Arc<Listeners>)> {
     let resolver = Arc::new(Listeners::default());
-    let implementation = ImplementationIdentity::try_new("test/listener-user", "1")?;
+    let implementation = ImplementationIdentity::try_new("test.service/listener-user", "1")?;
     let mut factories = FactoryRegistry::standard();
     factories.register(Arc::new(ListenerFactory {
         descriptor: FactoryDescriptor {
@@ -608,7 +608,7 @@ async fn open_listeners(
 }
 
 fn listener_desired() -> Result<DesiredInstance> {
-    let implementation = ImplementationIdentity::try_new("test/listener-user", "1")?;
+    let implementation = ImplementationIdentity::try_new("test.service/listener-user", "1")?;
     let mut target = Graph::empty("listeners")?
         .snapshot()
         .select(GraphSelection::All)?;
@@ -1446,9 +1446,9 @@ fn traffic_factory(
         descriptor: FactoryDescriptor {
             implementation: ImplementationIdentity::try_new(
                 if role == ComponentRole::Source {
-                    "test/traffic-source"
+                    "test.source/traffic"
                 } else {
-                    "test/traffic-reaction"
+                    "test.reaction/traffic"
                 },
                 "1",
             )?,
@@ -1531,9 +1531,9 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
                 completion: (!source).then_some(ReactionCompletion::Handled),
                 implementation: ImplementationIdentity::try_new(
                     if source {
-                        "test/traffic-source"
+                        "test.source/traffic"
                     } else {
-                        "test/traffic-reaction"
+                        "test.reaction/traffic"
                     },
                     "1",
                 )?,

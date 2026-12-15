@@ -56,7 +56,7 @@ fn persistent_source(kind: &str, start_from: &str) -> anyhow::Result<GraphDefini
 version: 1
 instance: {{allowExternalComponentIds: true}}
 storage:
-  main: {{kind: application}}
+  main: {{kind: drasi.state-store/application}}
 sources:
   orders:
     id: 00000000-0000-4000-8000-0000000000d1

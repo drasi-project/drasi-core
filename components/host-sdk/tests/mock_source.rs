@@ -32,8 +32,8 @@ fn start(scope: OperationScope) -> StartContext {
 use std::time::Duration;
 
 const PACKAGE: &str = "drasi-source-mock";
-const STANDARD_MOCK: &str = "drasi.standard/mock";
-const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.standard/mock-bootstrap";
+const STANDARD_MOCK: &str = "drasi.source/mock";
+const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.bootstrap-provider/mock";
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000d1";
 const QUERY_ID: &str = "00000000-0000-4000-8000-0000000000d2";
 

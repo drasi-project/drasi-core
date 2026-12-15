@@ -313,10 +313,10 @@ async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
                     r#"
 version: 1
 sources:
-  test-source: {kind: application}
+  test-source: {kind: drasi.source/application}
 continuousModels:
   q1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [test-source]
     config: {query: "MATCH (p:Person) RETURN p.name AS name"}

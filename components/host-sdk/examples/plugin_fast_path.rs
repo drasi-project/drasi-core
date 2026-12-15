@@ -184,7 +184,7 @@ async fn main() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.standard/arithmetic"
+            factory.metadata().implementation.name.as_ref() == "drasi.continuous-model/arithmetic"
         })
         .context("missing arithmetic factory")?
         .clone();

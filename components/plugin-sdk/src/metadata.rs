@@ -384,6 +384,15 @@ impl ProviderCategory {
         }
     }
 
+    /// Returns the role the category's kinds implement.
+    pub fn role(self) -> drasi_contracts::Role {
+        match self {
+            Self::SecretStore => drasi_contracts::Role::SecretStore,
+            Self::Identity => drasi_contracts::Role::IdentityProvider,
+            Self::Index => drasi_contracts::Role::StateStore,
+        }
+    }
+
     /// Returns the category's name.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -511,6 +520,7 @@ impl ProviderFactoryMetadata {
     /// Returns an error describing the first violation.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
+        self.implementation.kind_as(self.category.role())?;
         anyhow::ensure!(
             self.implementation.plugin.as_ref() == Some(plugin),
             "provider factory plugin provenance mismatch"
@@ -946,6 +956,7 @@ impl FactoryMetadata {
         schemas: &[SchemaDescriptor],
     ) -> anyhow::Result<()> {
         self.implementation.validate()?;
+        self.implementation.kind_as(self.role)?;
         anyhow::ensure!(
             self.implementation.plugin.as_ref() == Some(plugin),
             "factory plugin provenance does not match its manifest"
@@ -1328,7 +1339,10 @@ mod tests {
             version: "1".into(),
         };
         let mut metadata = FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/served-view", "1")?,
+            implementation: ImplementationIdentity::try_new(
+                "test.continuous-model/served-view",
+                "1",
+            )?,
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::from_fields([]),
@@ -1371,7 +1385,10 @@ mod tests {
             version: "1".into(),
         };
         let mut metadata = FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/recovered", "1")?,
+            implementation: ImplementationIdentity::try_new(
+                "test.continuous-model/recovered",
+                "1",
+            )?,
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: PublishedSchema::from_fields([]),

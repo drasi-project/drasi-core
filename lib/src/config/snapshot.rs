@@ -120,7 +120,7 @@ pub struct ContinuousModelSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// Implementation kind (e.g., "drasi.query/indexed", "drasi.standard/view")
+    /// Implementation kind (e.g., "drasi.continuous-model/query", "drasi.continuous-model/view")
     pub model_type: String,
     /// The kind DrasiLib reports for it (`continuousQuery` for a Continuous
     /// Query)
@@ -182,7 +182,7 @@ mod tests {
         let expected = serde_json::json!({
             "id": config.id,
             "name": config.name,
-            "model_type": "drasi.query/indexed",
+            "model_type": "drasi.continuous-model/query",
             "semantic_kind": "continuousQuery",
             "status": "Stopped",
             "auto_start": true,
@@ -194,7 +194,7 @@ mod tests {
         let view = serde_json::json!({
             "id": crate::test_fixtures::component_id(2),
             "name": "view",
-            "model_type": "drasi.standard/view",
+            "model_type": "drasi.continuous-model/view",
             "semantic_kind": "continuousModel",
             "status": "Running",
             "auto_start": false,

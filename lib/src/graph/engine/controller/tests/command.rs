@@ -363,7 +363,7 @@ async fn protection_during_held_reconciliation(initialized: bool) {
     let lifecycle = Arc::new(ProtectionLifecycle::default());
     let factory = Arc::new(ProtectionFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/protection-service", "1")
+            implementation: ImplementationIdentity::try_new("test.service/protection", "1")
                 .unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,

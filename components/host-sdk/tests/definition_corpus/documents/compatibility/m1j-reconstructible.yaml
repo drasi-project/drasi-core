@@ -4,11 +4,11 @@
 # at each creation (5.5).
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   big:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 reactions:
-  watch: {kind: application, completion: accepted, inputs: [big]}
+  watch: {kind: drasi.reaction/application, completion: accepted, inputs: [big]}

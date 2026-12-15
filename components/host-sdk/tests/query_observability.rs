@@ -691,7 +691,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
     let (sender, receiver) = tokio::sync::mpsc::channel(8);
     let source_factory = Arc::new(ChannelSourceFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/sequential-input", "1")?,
+            implementation: ImplementationIdentity::try_new("test.source/sequential-input", "1")?,
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),

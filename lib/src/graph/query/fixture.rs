@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The in-process continuous query evaluator used by DrasiLib's own unit tests.
-//! Hosts run queries through the query plugin (`drasi.query/indexed`).
+//! Hosts run queries through the query plugin (`drasi.continuous-model/query`).
 
 use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
@@ -2030,7 +2030,7 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
 }
 
 /// The implementation identity of [`test_query_factory`].
-pub(crate) const TEST_QUERY: &str = "drasi.test/query";
+pub(crate) const TEST_QUERY: &str = "drasi.continuous-model/test-query";
 
 /// A query factory for DrasiLib's unit tests, evaluating in process.
 pub(crate) fn test_query_factory() -> Arc<dyn ComponentFactory> {

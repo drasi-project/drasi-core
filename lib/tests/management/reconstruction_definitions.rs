@@ -80,7 +80,7 @@ fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> R
             descriptor,
             role: ComponentRole::Service,
             completion: None,
-            implementation: ImplementationIdentity::try_new("unavailable/source", "17")?,
+            implementation: ImplementationIdentity::try_new("unavailable.service/source", "17")?,
             configuration_version: 4,
             configuration: BTreeMap::from([(
                 Arc::from("password"),

@@ -1,6 +1,6 @@
 # Seed for learning-drasi-server/tutorials/otel-observability/server-config.yaml (instance otel-observability-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, pluginRegistry, port, telemetry (except its profile), verifyPlugins
-# No plugin yet: drasi.kubernetes/changes, drasi.kubernetes/snapshot, drasi.network/dashboard
+# No plugin yet: drasi.source/kubernetes-changes, drasi.bootstrap-provider/kubernetes-snapshot, drasi.reaction/dashboard
 # Note: Only the telemetry profile is DrasiLib's; exporters, inspection and sampling stay with the host.
 # Note: otel's grpcBind and httpBind (OTEL_GRPC_BIND, OTEL_HTTP_BIND, default 0.0.0.0:14317 and 0.0.0.0:14318) are the
 #   plugin's host, protocols, grpcPort and httpPort; an address and port in one variable has no setting, so the defaults
@@ -14,7 +14,7 @@ instance:
     profile: basic
 sources:
   slo:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: d0b24e57-1f5e-4855-98e8-fcf797dc34e5
     bootstrap:
       provider: slo-bootstrap
@@ -32,7 +32,7 @@ sources:
         keyColumns: [service_name, metric_name]
       coordinatedSnapshot: true
   k8s:
-    kind: drasi.kubernetes/changes
+    kind: drasi.source/kubernetes-changes
     id: 36a47b94-1435-4e1c-87cd-2a1270883f52
     bootstrap:
       provider: k8s-bootstrap
@@ -44,7 +44,7 @@ sources:
       authMode: kubeconfig
       kubeconfigPath: ${env:KUBECONFIG_PATH}
   otel:
-    kind: drasi.network/otel-source
+    kind: drasi.source/otel
     id: 7de527cf-aed8-478b-93a3-c4008991ade1
     config:
       host: 0.0.0.0
@@ -58,12 +58,12 @@ sources:
       dependencyTtlMs: 60000
 bootstrapProviders:
   slo-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
   k8s-bootstrap:
-    kind: drasi.kubernetes/snapshot
+    kind: drasi.bootstrap-provider/kubernetes-snapshot
 continuousModels:
   current-health:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 97471d43-3175-45e4-a663-0cbf726b2739
     inputs:
     - from: k8s
@@ -102,7 +102,7 @@ continuousModels:
             targetName: version
           onError: skip
   checkout-health:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 0569fc47-5ba8-470d-87d1-eb007dadeb5e
     inputs: [current-health]
     config:
@@ -116,7 +116,7 @@ continuousModels:
       result:
         label: CheckoutHealth
   slo-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 7b55919e-aefa-4510-8f9e-4fe4b05fbf33
     inputs:
     - current-health
@@ -146,7 +146,7 @@ continuousModels:
       result:
         label: SloAlert
   slo-alert-notices:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 3f0c1a52-7d0e-4c55-9a51-2b8f1f3e6a10
     inputs: [slo-alert]
     config:
@@ -157,7 +157,7 @@ continuousModels:
           a.deployVersion AS deployVersion,
           a.thresholdMs AS thresholdMs
   service-dependencies:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: d37d4c90-e044-4e98-a66b-6b7a6c2b7f21
     inputs:
     - from: otel
@@ -171,7 +171,7 @@ continuousModels:
       result:
         label: ServiceDependency
   checkout-heartbeat:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: a7024e87-9e2a-4d9e-b65f-99df9c471a26
     inputs:
     - from: otel
@@ -190,7 +190,7 @@ continuousModels:
       result:
         label: CheckoutHeartbeat
   missing-heartbeat:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: fd251a01-8e67-453b-ac4a-50d6ffb1b6b3
     inputs: [checkout-heartbeat]
     config:
@@ -208,7 +208,7 @@ continuousModels:
         label: MissingHeartbeat
 reactions:
   otel-observability-dashboard:
-    kind: drasi.network/dashboard
+    kind: drasi.reaction/dashboard
     id: 94ac6021-1d21-4211-ae7a-bbac3158a8b7
     inputs:
     - current-health
@@ -347,7 +347,7 @@ reactions:
               ⏳ No heartbeat received yet.
               {{/if}}
   console-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     id: c51cd132-93fb-4a07-b4d9-7e14d120ae41
     inputs: [slo-alert, service-dependencies, missing-heartbeat]
     config:

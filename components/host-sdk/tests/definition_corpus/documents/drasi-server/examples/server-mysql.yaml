@@ -10,11 +10,11 @@
 # Note: DRASI_MYSQL_SINK_OUTPUTS maps output aliases to {component, port} for the procedure templates
 #   ({{param output.alias}}); qualify.py uses the input names (all-items, selected-items).
 # Note: the generator loads drasi.mysql/shared-changes and drasi.mysql/shared-row-bootstrap, which no longer exist. With
-#   qualify.py's startFrom: snapshot, the current equivalent is drasi.mysql/transactions paired with
-#   drasi.mysql/coordinated-bootstrap: drasi.mysql/changes refuses startFrom snapshot and pairs with no provider. The
+#   qualify.py's startFrom: snapshot, the current equivalent is drasi.source/mysql-transactions paired with
+#   drasi.bootstrap-provider/mysql-coordinated: drasi.source/mysql-changes refuses startFrom snapshot and pairs with no provider. The
 #   source now emits whole transactions, so each query sets sourceTransactions (the source's default transaction
 #   limits; the generator sets none).
-# Note: drasi.mysql/transactions requires durable progress, so the source keeps it in store `source-progress`, a
+# Note: drasi.source/mysql-transactions requires durable progress, so the source keeps it in store `source-progress`, a
 #   temporary RocksDB store (durable within a run, empty in the next, like the generator's memoryIndexes with
 #   persistent: false). The source has no `persistent` setting.
 # Note: complete source transactions (sourceTransactions) need atomic publication on a persistent store, which the
@@ -46,15 +46,15 @@ storage:
   # The source's progress survives a restart, so its store is not temporary
   # (5.5, M1.h).
   source-progress:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config: {path: source-progress}
   queries:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ${param:MYSQL_INDEX_DIR}
 sources:
   mysql-source:
-    kind: drasi.mysql/transactions
+    kind: drasi.source/mysql-transactions
     storage: source-progress
     bootstrap:
       provider: mysql-source-bootstrap
@@ -70,10 +70,10 @@ sources:
       startFrom: ${env-json:DRASI_MYSQL_START_FROM}
 bootstrapProviders:
   mysql-source-bootstrap:
-    kind: drasi.mysql/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/mysql-coordinated
 continuousModels:
   all-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     storage: queries
     config:
@@ -84,7 +84,7 @@ continuousModels:
         maxDurationMs: 300000
       outboxCapacity: 32
   selected-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     storage: queries
     config:
@@ -93,7 +93,7 @@ continuousModels:
       outboxCapacity: 32
 reactions:
   mysql-procedures:
-    kind: drasi.mysql/storedproc
+    kind: drasi.reaction/mysql-storedproc
     inputs: [all-items, selected-items]
     bootstrap: none
     # Delivery tracking requires `persistence` of its store (5.5, M1.h).

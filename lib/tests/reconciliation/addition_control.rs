@@ -219,7 +219,7 @@ async fn pending_construction_does_not_block_additions_and_can_be_stopped() {
     let run = graph.run().unwrap();
     let control = run.control();
     let entered = Arc::new(Notify::new());
-    let implementation = ImplementationIdentity::try_new("test/pending", "1").unwrap();
+    let implementation = ImplementationIdentity::try_new("test.service/pending", "1").unwrap();
     let factory = Arc::new(PendingFactory {
         descriptor: FactoryDescriptor {
             implementation: implementation.clone(),
@@ -1028,7 +1028,8 @@ async fn an_unresolved_factory_does_not_block_unrelated_changes() {
                     descriptor: descriptor("broken", false, false),
                     role: ComponentRole::Service,
                     completion: None,
-                    implementation: ImplementationIdentity::try_new("missing", "1").unwrap(),
+                    implementation: ImplementationIdentity::try_new("test.service/missing", "1")
+                        .unwrap(),
                     configuration_version: 1,
                     configuration: BTreeMap::new(),
                     dependencies: BTreeMap::new(),
@@ -1044,7 +1045,8 @@ async fn an_unresolved_factory_does_not_block_unrelated_changes() {
         assert_eq!(
             observed.waiting_for,
             vec![DependencyWait::Factory {
-                implementation: ImplementationIdentity::try_new("missing", "1").unwrap(),
+                implementation: ImplementationIdentity::try_new("test.service/missing", "1")
+                    .unwrap(),
             }]
         );
         let healthy = control

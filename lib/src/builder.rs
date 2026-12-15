@@ -48,7 +48,7 @@
 //! #     factories: FactoryRegistry,
 //! #     resources: Arc<dyn ManagementResourceResolver>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
-//! // `factories` registers the query plugin's `drasi.query/indexed` kind and
+//! // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
 //! // `resources` resolves the query's store, for example both through the
 //! // Host SDK.
 //! let core = DrasiLib::builder()
@@ -64,10 +64,10 @@
 //!         r#"
 //! version: 1
 //! sources:
-//!   events: {kind: application}
+//!   events: {kind: drasi.source/application}
 //! continuousModels:
 //!   my-query:
-//!     kind: drasi.query/indexed
+//!     kind: drasi.continuous-model/query
 //!     inputs: [events]
 //!     config: {query: "MATCH (n:Person) RETURN n"}
 //! "#,
@@ -163,7 +163,7 @@ pub use plugins::PluginSet;
 /// #     factories: FactoryRegistry,
 /// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `factories` registers the query plugin's `drasi.continuous-model/query` kind and
 /// // `resources` resolves the query's store, for example both through the
 /// // Host SDK.
 /// let core = DrasiLib::builder()
@@ -179,10 +179,10 @@ pub use plugins::PluginSet;
 ///         r#"
 /// version: 1
 /// sources:
-///   my-source: {kind: application}
+///   my-source: {kind: drasi.source/application}
 /// continuousModels:
 ///   my-query:
-///     kind: drasi.query/indexed
+///     kind: drasi.continuous-model/query
 ///     inputs: [my-source]
 ///     config: {query: "MATCH (n) RETURN n"}
 /// "#,
@@ -310,7 +310,7 @@ impl DrasiLibBuilder {
     ///
     /// `source` is a plugin's settings struct for its kind, generated from
     /// the kind's schema (such as the counter plugin's
-    /// `StandardCounter { count: 10, ..Default::default() }`), an [`Entry`]
+    /// `CounterSource { count: 10, ..Default::default() }`), an [`Entry`]
     /// for any kind, or a whole
     /// [`ComponentEntry`](crate::definition::ComponentEntry). The entry
     /// joins the definition given with [`Self::with_definition`]
@@ -334,15 +334,15 @@ impl DrasiLibBuilder {
     ///     .with_plugins(plugins)
     ///     .with_source(
     ///         "sensors",
-    ///         Entry::kind("drasi.network/http-source").config(json!({"port": 9000})),
+    ///         Entry::kind("drasi.source/http").config(json!({"port": 9000})),
     ///     )
     ///     .with_continuous_model(
     ///         "hot",
-    ///         Entry::kind("drasi.query/indexed")
+    ///         Entry::kind("drasi.continuous-model/query")
     ///             .input("sensors")
     ///             .config(json!({"query": "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id AS id"})),
     ///     )
-    ///     .with_reaction("log", Entry::kind("drasi.standard/log").input("hot"))
+    ///     .with_reaction("log", Entry::kind("drasi.reaction/log").input("hot"))
     ///     .build()
     ///     .await?;
     /// # Ok(())
@@ -353,7 +353,7 @@ impl DrasiLibBuilder {
     }
 
     /// Adds the continuous model `name` (a query is a continuous model of
-    /// the query plugin's kind, `drasi.query/indexed`) to the graph
+    /// the query plugin's kind, `drasi.continuous-model/query`) to the graph
     /// definition the instance is seeded from, as its `continuousModels`
     /// entry. Otherwise as [`Self::with_source`].
     pub fn with_continuous_model(self, name: impl Into<String>, model: impl Into<Entry>) -> Self {
@@ -483,10 +483,10 @@ impl DrasiLibBuilder {
     ///         r#"
     /// version: 1
     /// sources:
-    ///   events: {kind: application}
+    ///   events: {kind: drasi.source/application}
     /// continuousModels:
     ///   my-query:
-    ///     kind: drasi.query/indexed
+    ///     kind: drasi.continuous-model/query
     ///     inputs: [events]
     ///     config: {query: "MATCH (n:Person) RETURN n"}
     /// "#,

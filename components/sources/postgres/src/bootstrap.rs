@@ -5,7 +5,7 @@
 //! query from the source's own identity, stream and settings, so a provider
 //! can only create slots under this source's managed prefix and only read
 //! the publication this source streams. The bootstrap library's paired
-//! factories (`drasi.postgres/coordinated-bootstrap`, ...) take no
+//! factories (`drasi.bootstrap-provider/postgres-coordinated`, ...) take no
 //! configuration; the graph pairs them with this source through the
 //! declared coordination protocol.
 

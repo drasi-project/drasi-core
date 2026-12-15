@@ -83,7 +83,8 @@ impl Factory for TestFactory {
     fn metadata(&self) -> FactoryMetadata {
         let configuration = self.configuration().published();
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/parsed-counter", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("fixture.source/parsed-counter", "1")
+                .unwrap(),
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration,

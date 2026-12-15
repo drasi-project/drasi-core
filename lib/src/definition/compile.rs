@@ -45,7 +45,7 @@ use super::registry::{ProviderDescriptor, ProviderRegistry};
 use super::settings::Settings;
 use super::{
     ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition, RoleSection,
-    StorageDefault, APPLICATION_KIND, DERIVED_KEYWORD,
+    StorageDefault, DERIVED_KEYWORD,
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::references::{self, Run};
@@ -80,6 +80,34 @@ pub(super) use values::{for_check, CheckedValues, ResolvedReference};
 
 /// The kinds DrasiLib generates itself; a definition never names one.
 pub(super) const INTERNAL_KINDS: [&str; 1] = [g::LIB_QUERY_SCHEDULED_SOURCE];
+
+/// What is wrong with `kind` written in the section of `role`: it is not
+/// written `<publisher>.<role>/<name>`, or it names another role.
+pub(super) fn kind_problem(kind: &str, role: drasi_contracts::Role) -> Option<String> {
+    match drasi_contracts::Kind::parse(kind) {
+        Err(error) => Some(error.to_string()),
+        Ok(parsed) if parsed.role() != role => Some(format!(
+            "kind `{kind}` is a {} kind; declare it under `{}`",
+            parsed.role().words(),
+            section_key(parsed.role())
+        )),
+        Ok(_) => None,
+    }
+}
+
+/// The key of the definition section that holds `role`'s entries.
+pub(super) fn section_key(role: drasi_contracts::Role) -> &'static str {
+    match role.component() {
+        Some(component) => RoleSection::of(component).key(),
+        None => match role {
+            drasi_contracts::Role::SecretStore => super::ProviderSection::SecretStores.key(),
+            drasi_contracts::Role::IdentityProvider => {
+                super::ProviderSection::IdentityProviders.key()
+            }
+            _ => super::ProviderSection::Storage.key(),
+        },
+    }
+}
 
 /// The prefix that begins the name of every component host `owner` adds
 /// (4.7), and no authored name: `<owner>.`.
@@ -438,7 +466,12 @@ fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
                         Some(specification.implementation.version.to_string()),
                     )
                 }
-                _ => (APPLICATION_KIND.to_owned(), None),
+                _ => (
+                    drasi_contracts::Role::from(component.role)
+                        .application_kind()
+                        .to_owned(),
+                    None,
+                ),
             };
             let bootstrap = topology.relationships.iter().find_map(|edge| {
                 let provider = names.get(&edge.definition.from.component)?;
@@ -1038,7 +1071,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 entry,
                 location: location.clone(),
                 factory: None,
-                application: entry.kind == APPLICATION_KIND,
+                application: super::is_application_kind(&entry.kind),
                 valid: true,
                 config_refused: false,
                 id: None,
@@ -1059,6 +1092,16 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 authored_initial_state: BTreeSet::new(),
                 kept: false,
                 isolation: entry.isolation.clone(),
+            };
+            // A kind names its role, which is its section's (3.2).
+            let kind_named = match kind_problem(&entry.kind, section.role().into()) {
+                Some(problem) => {
+                    self.issue(&location.key("kind"), problem);
+                    member.valid = false;
+                    member.application = false;
+                    false
+                }
+                None => true,
             };
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
@@ -1109,16 +1152,20 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         ),
                     );
                 }
-            } else {
+            } else if kind_named {
                 match self.resolve_kind(&location, &entry.kind, entry.version.as_deref()) {
                     Some(factory) => {
+                        // A registered factory's kind names the factory's
+                        // role (`FactoryRegistry::register`); this holds for
+                        // a registry built another way.
                         let role = factory.descriptor().role;
                         if role != section.role() {
                             self.issue(
                                 &location.key("kind"),
                                 format!(
-                                    "kind `{}` is a {role:?} component; declare it under {}",
+                                    "kind `{}` is registered as a {}; declare it under `{}`",
                                     entry.kind,
+                                    drasi_contracts::Role::from(role).words(),
                                     RoleSection::of(role).key()
                                 ),
                             );
@@ -1357,7 +1404,9 @@ impl<'d, 'c> Compiler<'d, 'c> {
             {
                 specification.implementation.name.to_string()
             }
-            _ => APPLICATION_KIND.to_owned(),
+            _ => drasi_contracts::Role::from(component.role)
+                .application_kind()
+                .to_owned(),
         };
         // The instance that runs a current component: moving a component to
         // another one deletes it and creates it again there (4.6).
@@ -1555,7 +1604,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 entry: &kept.entry,
                 location: Location::root().key(kept.section.key()).key(&kept.name),
                 factory,
-                application: kept.entry.kind == APPLICATION_KIND,
+                application: super::is_application_kind(&kept.entry.kind),
                 valid: true,
                 config_refused: false,
                 id: Some(id.clone()),

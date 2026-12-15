@@ -12,11 +12,11 @@ use drasi_plugin_sdk::PairedBootstrapFactory;
 use drasi_sqlite_common::capture::coordination_protocol;
 
 /// Factory kind of the provider paired with a
-/// `drasi.sqlite/replay-transactions` source.
-pub const SQLITE_COORDINATED_BOOTSTRAP: &str = "drasi.sqlite/coordinated-bootstrap";
+/// `drasi.source/sqlite-replay-transactions` source.
+pub const SQLITE_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/sqlite-coordinated";
 
 /// Returns the [`SQLITE_COORDINATED_BOOTSTRAP`] factory, paired with a
-/// `drasi.sqlite/replay-transactions` source.
+/// `drasi.source/sqlite-replay-transactions` source.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(SQLITE_COORDINATED_BOOTSTRAP, coordination_protocol())
 }

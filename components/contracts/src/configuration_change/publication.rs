@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A configuration change as graph data (specification 7.6): the change set
-//! the `drasi.lib/configuration-changes` source publishes for it, and the
+//! the `drasi.source/configuration-changes` source publishes for it, and the
 //! graph elements of a whole configuration, which that source bootstraps
 //! with.
 //!

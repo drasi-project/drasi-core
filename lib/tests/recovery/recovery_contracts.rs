@@ -1124,7 +1124,7 @@ fn deferred_source(
     calls: Arc<Calls>,
 ) -> (ComponentSpecification, Arc<SourceFactory>) {
     let implementation =
-        ImplementationIdentity::try_new("test/recovery-source", "1").expect("implementation");
+        ImplementationIdentity::try_new("test.source/recovery", "1").expect("implementation");
     (
         ComponentSpecification {
             descriptor: descriptor(

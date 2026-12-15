@@ -3,17 +3,17 @@
 # the query keeps its state in memory (5.5).
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 continuousModels:
   big:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
 reactions:
   procedures:
-    kind: drasi.mysql/storedproc
+    kind: drasi.reaction/mysql-storedproc
     inputs: [big]
     storage: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}

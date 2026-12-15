@@ -127,11 +127,11 @@ fn rule_1_sections_follow_the_format_and_empty_ones_are_omitted() {
         r#"
 version: 1
 continuousModels:
-  late: {kind: test/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
+  late: {kind: test.continuous-model/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 storage:
-  main: {kind: test/indexes, config: {path: ./data}}
+  main: {kind: test.state-store/indexes, config: {path: ./data}}
 defaults: {storage: main}
 parameters:
   P: {default: 1}
@@ -174,12 +174,12 @@ fn rule_2_keys_are_sorted_and_lists_keep_their_order() {
         r#"
 version: 1
 sources:
-  c: {kind: test/feed}
-  a: {kind: test/feed}
-  b: {kind: test/feed}
+  c: {kind: test.source/feed}
+  a: {kind: test.source/feed}
+  b: {kind: test.source/feed}
 reactions:
   sink:
-    kind: test/plain-reaction
+    kind: test.reaction/plain
     inputs: [c, a, b]
     description: Reads three feeds.
 "#,
@@ -194,7 +194,7 @@ reactions:
             .unwrap_or_else(|| panic!("no {key} in\n{text}"))
     };
     assert!(at("description:") < at("inputs:"), "{text}");
-    assert!(at("inputs:") < at("kind: test/plain-reaction"), "{text}");
+    assert!(at("inputs:") < at("kind: test.reaction/plain"), "{text}");
 }
 
 #[test]
@@ -206,10 +206,10 @@ version: 1
 parameters:
   THRESHOLD: {default: 25}
 sources:
-  orders: {kind: test/source, config: {host: "${definition:dir}/orders"}}
+  orders: {kind: test.source/source, config: {host: "${definition:dir}/orders"}}
 continuousModels:
   hot:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [orders]
     config: {query: "MATCH (o) WHERE o.total > ${param:THRESHOLD} RETURN o"}
 "#,
@@ -239,8 +239,8 @@ fn rule_4_anchors_and_aliases_are_expanded() {
         r#"
 version: 1
 sources:
-  a: {kind: test/source, config: &settings {host: db, port: 5432}}
-  b: {kind: test/source, config: *settings}
+  a: {kind: test.source/source, config: &settings {host: db, port: 5432}}
+  b: {kind: test.source/source, config: *settings}
 "#,
     );
     let text = exported.to_yaml();
@@ -337,13 +337,13 @@ fn written(fields: &[(&str, &str, &str, Value)]) -> GraphDefinition {
     let mut document = json!({
         "version": 1,
         "instance": {"allowExternalComponentIds": true},
-        "storage": {"main": {"kind": "test/indexes", "config": {"path": "./data"}}},
-        "sources": {"orders": {"kind": "test/source"}},
+        "storage": {"main": {"kind": "test.state-store/indexes", "config": {"path": "./data"}}},
+        "sources": {"orders": {"kind": "test.source/source"}},
         "continuousModels": {
-            "late": {"kind": "test/stateful", "id": LATE, "inputs": ["orders"]},
-            "watch": {"kind": "test/stateful", "inputs": ["late"]},
+            "late": {"kind": "test.continuous-model/stateful", "id": LATE, "inputs": ["orders"]},
+            "watch": {"kind": "test.continuous-model/stateful", "inputs": ["late"]},
         },
-        "reactions": {"notify": {"kind": "test/reaction", "inputs": ["late"]}},
+        "reactions": {"notify": {"kind": "test.reaction/reaction", "inputs": ["late"]}},
     });
     for (section, name, field, value) in fields {
         let entry = if name.is_empty() {
@@ -423,12 +423,12 @@ fn rule_5_an_authored_store_and_capacity_equal_to_the_default_stay_when_defaults
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: ./data}}
+  main: {kind: test.state-store/indexes, config: {path: ./data}}
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 continuousModels:
-  late: {kind: test/stateful, storage: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
-  other: {kind: test/stateful, inputs: [orders]}
+  late: {kind: test.continuous-model/stateful, storage: memory, inputs: [{from: orders, pipe: {capacity: 32}}]}
+  other: {kind: test.continuous-model/stateful, inputs: [orders]}
 "#,
     );
     assert_eq!(
@@ -519,9 +519,9 @@ fn rule_6_config_holds_exactly_the_keys_the_author_gave() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/source, config: {}}
+  orders: {kind: test.source/source, config: {}}
 continuousModels:
-  late: {kind: test/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
+  late: {kind: test.continuous-model/model, inputs: [orders], config: {query: "MATCH (o) RETURN o"}}
 "#,
     );
     let written = value(&exported);
@@ -539,12 +539,12 @@ fn rule_7_an_input_takes_its_shortest_form() {
         r#"
 version: 1
 sources:
-  wide: {kind: test/wide-source}
-  feed: {kind: test/feed}
-  a.b: {kind: test/feed}
+  wide: {kind: test.source/wide}
+  feed: {kind: test.source/feed}
+  a.b: {kind: test.source/feed}
 reactions:
   notify:
-    kind: test/reaction
+    kind: test.reaction/reaction
     inputs:
     - {from: wide, port: out}
     - {from: wide, port: audit}
@@ -582,11 +582,11 @@ fn rule_8_bootstrap_none_or_initial_state_false_says_which_inputs_supply_none() 
         r#"
 version: 1
 sources:
-  a: {kind: test/source}
-  b: {kind: test/source}
+  a: {kind: test.source/source}
+  b: {kind: test.source/source}
 continuousModels:
   t:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs:
     - {from: a, initialState: false}
     - {from: b, initialState: false}
@@ -601,11 +601,11 @@ continuousModels:
         r#"
 version: 1
 sources:
-  a: {kind: test/source}
-  b: {kind: test/source}
+  a: {kind: test.source/source}
+  b: {kind: test.source/source}
 continuousModels:
   t:
-    kind: test/model
+    kind: test.continuous-model/model
     bootstrap: inputs
     inputs: [a, {from: b, initialState: false}]
 "#,
@@ -627,15 +627,15 @@ fn an_authored_initial_state_true_is_written_back_as_authored() {
     let text = r#"
 version: 1
 sources:
-  a: {kind: test/source}
-  b: {kind: test/source}
+  a: {kind: test.source/source}
+  b: {kind: test.source/source}
 continuousModels:
-  r: {kind: test/relay, inputs: [a]}
+  r: {kind: test.continuous-model/relay, inputs: [a]}
   t:
-    kind: test/model
+    kind: test.continuous-model/model
     bootstrap: none
     inputs: [{from: a, initialState: true}, {from: r, initialState: true}, b]
-  u: {kind: test/model, inputs: [r]}
+  u: {kind: test.continuous-model/model, inputs: [r]}
 "#;
     let exported = host.round(text);
     assert_eq!(
@@ -688,14 +688,14 @@ fn rule_9_every_component_store_and_provider_with_a_factory_carries_its_version(
         r#"
 version: 1
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
 storage:
-  main: {kind: test/indexes, config: {path: ./data}}
-  scratch: {kind: memory, config: {enableArchive: true}}
+  main: {kind: test.state-store/indexes, config: {path: ./data}}
+  scratch: {kind: drasi.state-store/memory, config: {enableArchive: true}}
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 reactions:
-  audit: {kind: application, completion: handled, inputs: [orders]}
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [orders]}
 "#,
     );
     let written = value(&exported);
@@ -718,9 +718,9 @@ fn rule_10_ids_are_written_only_for_exact_identity() {
 version: 1
 instance: {id: test-instance}
 sources:
-  orders: {kind: test/source}
+  orders: {kind: test.source/source}
 continuousModels:
-  late: {kind: test/model, inputs: [orders]}
+  late: {kind: test.continuous-model/model, inputs: [orders]}
 "#,
     )
     .unwrap();
@@ -774,9 +774,9 @@ fn an_export_of_authored_ids_writes_exactly_the_ids_the_author_wrote() {
 version: 1
 instance: {{allowExternalComponentIds: true}}
 sources:
-  orders: {{kind: test/source, id: {chosen}}}
+  orders: {{kind: test.source/source, id: {chosen}}}
 continuousModels:
-  late: {{kind: test/model, inputs: [orders]}}
+  late: {{kind: test.continuous-model/model, inputs: [orders]}}
 "#
     ))
     .unwrap();
@@ -832,7 +832,7 @@ continuousModels:
     // component that replaces it under another name gets an allocated ID.
     let unwritten = |source: &str| {
         GraphDefinition::from_yaml(&format!(
-            "version: 1\ninstance: {{allowExternalComponentIds: true}}\nsources:\n  {source}: {{kind: test/source}}\ncontinuousModels:\n  late: {{kind: test/model, inputs: [{source}]}}\n"
+            "version: 1\ninstance: {{allowExternalComponentIds: true}}\nsources:\n  {source}: {{kind: test.source/source}}\ncontinuousModels:\n  late: {{kind: test.continuous-model/model, inputs: [{source}]}}\n"
         ))
         .unwrap()
     };
@@ -857,14 +857,14 @@ fn rule_11_references_names_and_namespaces_are_spelled_as_authored() {
         r#"
 version: 1
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     config: {host: "${env:PGHOST:-localhost}", password: "${secret:vault/PG_PASSWORD}"}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [orders]
     config:
       target: orders
@@ -895,10 +895,10 @@ continuousModels:
         r#"
 version: 1
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
-  other: {kind: test/secret-store, config: {path: /run/other, key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+  other: {kind: test.secret-store/secrets, config: {path: /run/other, key: "${env:VAULT_KEY}"}}
 sources:
-  orders: {kind: test/source, config: {password: "${secret-json:vault/PG_PASSWORD}"}}
+  orders: {kind: test.source/source, config: {password: "${secret-json:vault/PG_PASSWORD}"}}
 "#,
     );
     assert_eq!(
@@ -914,9 +914,9 @@ fn rule_12_a_generated_component_never_appears() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
-  windowed: {kind: test/scheduled, inputs: [orders]}
+  windowed: {kind: test.continuous-model/scheduled, inputs: [orders]}
 "#,
     )
     .unwrap();
@@ -944,9 +944,9 @@ fn an_export_refuses_listing_every_item_the_format_cannot_say() {
             r#"
 version: 1
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 reactions:
-  log: {kind: test/plain-reaction, inputs: [orders]}
+  log: {kind: test.reaction/plain, inputs: [orders]}
 "#,
         )
         .unwrap(),
@@ -1005,16 +1005,16 @@ parameters:
   TOTAL: {}
 defaults: {pipeCapacity: "${env:DRASI_EXPORT_TEST_CAPACITY}"}
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:DRASI_EXPORT_TEST_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:DRASI_EXPORT_TEST_KEY}"}}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     config:
       host: "${env:DRASI_EXPORT_TEST_HOST}"
       password: "${env:DRASI_EXPORT_TEST_KEY}"
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     config:
       token: "${secret:API_TOKEN}"
       query: "MATCH (o) WHERE o.total > ${param:TOTAL} RETURN o"
@@ -1074,7 +1074,7 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
             .unwrap_or_else(|| panic!("{definition} has no branch for {kind}"))
             .clone()
     };
-    let model = branch("ComponentEntry", "test/model");
+    let model = branch("ComponentEntry", "test.continuous-model/model");
     let config = &model["then"]["properties"]["config"]["properties"];
     for derived in [
         "inputs",
@@ -1099,7 +1099,7 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
         "component"
     );
     assert_eq!(config["token"]["writeOnly"], true);
-    let versions = branch("ComponentEntry", "test/versioned");
+    let versions = branch("ComponentEntry", "test.source/versioned");
     assert_eq!(
         versions["then"]["properties"]["config"]["anyOf"]
             .as_array()
@@ -1107,9 +1107,9 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
         Some(2)
     );
     assert!(schema["definitions"]["StepEntry"]["properties"]["kind"].is_object());
-    branch("StoreEntry", "test/indexes");
-    branch("SecretStoreEntry", "test/secret-store");
-    branch("IdentityProviderEntry", "test/identity");
+    branch("StoreEntry", "test.state-store/indexes");
+    branch("SecretStoreEntry", "test.secret-store/secrets");
+    branch("IdentityProviderEntry", "test.identity-provider/identity");
 }
 
 /// A definition validates against the composed schema with a reference at
@@ -1132,16 +1132,16 @@ parameters: {P: {default: 1}}
 instance: {startupTimeoutMs: "${param:P}", telemetry: {traceDirectives: "info,${param:P}"}}
 defaults: {pipeCapacity: "${env:CAP:-32}"}
 secretStores:
-  vault: {kind: test/secret-store, config: {path: "${env:VAULT_PATH:-/run}", key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: "${env:VAULT_PATH:-/run}", key: "${env:VAULT_KEY}"}}
 storage:
-  disk: {kind: test/indexes, config: {path: "${definition:dir}/data-${param:P}"}}
+  disk: {kind: test.state-store/indexes, config: {path: "${definition:dir}/data-${param:P}"}}
 sources:
   s:
-    kind: test/source
+    kind: test.source/source
     config: {host: "db-${param:P}", port: "${env:PORT}", password: "${secret:vault/PW}"}
 continuousModels:
   t:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [s]
     config:
       query: "MATCH (n) WHERE n.v > ${param:P} RETURN n"

@@ -49,16 +49,16 @@ version: 1
 instance: {id: crash}
 sources:
   feed:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
 continuousModels:
   first:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [feed]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 reactions:
   logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [first]
 "#;
 
@@ -66,7 +66,7 @@ reactions:
 fn changed() -> String {
     SEED.replace(
         "reactions:",
-        "  second:\n    kind: drasi.query/indexed\n    inputs: [feed]\n    config: {query: \"MATCH (n) RETURN count(n) AS n\"}\nreactions:",
+        "  second:\n    kind: drasi.continuous-model/query\n    inputs: [feed]\n    config: {query: \"MATCH (n) RETURN count(n) AS n\"}\nreactions:",
     )
     .replace("RETURN elementId(n) AS id", "RETURN elementId(n) AS key")
 }
@@ -377,15 +377,15 @@ version: 1
 instance: {id: retire}
 storage:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config: {path: indexes}
 sources:
   feed:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config: {intervalMs: 60000, dataType: {type: generic}}
 continuousModels:
   kept:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: durable
     # The mock source numbers its changes again in each process: the query
     # restarts through a persistent lossless channel (5.5, M1.a).
@@ -393,7 +393,7 @@ continuousModels:
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 reactions:
   logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [kept]
 "#;
     let directory = crate::host::temporary_directory();

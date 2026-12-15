@@ -111,7 +111,7 @@ impl Compiler<'_, '_> {
                 issues.push(DefinitionIssue::new(
                     at.key("kind").as_str(),
                     format!(
-                        "step `{}`: kind `{}` cannot take part in a transaction; a step is the built-in `drasi.lib/middleware` or a plugin continuous model whose factory declares it transactional",
+                        "step `{}`: kind `{}` cannot take part in a transaction; a step is the built-in `drasi.continuous-model/transactional-middleware` or a plugin continuous model whose factory declares it transactional",
                         entry.name, entry.kind
                     ),
                 ));

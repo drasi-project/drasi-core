@@ -5,16 +5,16 @@
 
 version: 1
 storage:
-  main: {kind: application}
+  main: {kind: drasi.state-store/application}
 identityProviders:
   db-login:
-    kind: drasi.test/identity
+    kind: drasi.identity-provider/test
     config: {username: drasi}
 sources:
   # The query on `main` resumes from what it committed, so the source keeps
   # its progress on `main` too and its output is restartable (5.5, M1.a).
   orders:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     identity: db-login
     autoStart: false
     storage: main
@@ -24,10 +24,10 @@ sources:
       publication: orders_pub
       tables: [orders]
       persistent: true
-  shipments: {kind: application, admission: {storage: main}}
+  shipments: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     publication: nonAtomic
     inputMerge: eventTime
@@ -39,7 +39,7 @@ continuousModels:
   # the PostgreSQL source does not keep what it accepted, and
   # `committedProcessing` needs `publication: atomic`.
   shipped:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     storage: main
     recovery: {failureScope: processRestart, guarantees: [committedProcessing]}
     inputs: [shipments]
@@ -47,7 +47,7 @@ continuousModels:
       query: MATCH (s:shipments) RETURN s.id AS id
 reactions:
   dashboard:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [late-orders]
     snapshots: {outputs: [late-orders], maxReaders: 4, timeoutMs: 5000}
     config: {port: 0}

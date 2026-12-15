@@ -12,7 +12,8 @@ use std::{
 use drasi_contracts::resources::{ProviderReference, ProviderSelector};
 
 use super::super::{
-    error::Location, PluginConfig, ProviderSection, APPLICATION_KIND, MEMORY_STORE,
+    error::Location, is_application_kind, PluginConfig, ProviderSection, MEMORY_STATE_STORE_KIND,
+    MEMORY_STORE,
 };
 use super::{settings::json_type, values, Compiler, ProviderDescriptor, Store};
 use crate::graph as g;
@@ -157,8 +158,13 @@ impl Compiler<'_, '_> {
         let Some(resource) = resource_id(provider.section, provider.name) else {
             return;
         };
+        // A kind names its role, which is its section's.
+        if let Some(problem) = super::kind_problem(provider.kind, provider.section.role()) {
+            self.issue(&location.key("kind"), problem);
+            return;
+        }
         let mut config = None;
-        let reference = if provider.kind == APPLICATION_KIND {
+        let reference = if is_application_kind(provider.kind) {
             if provider.version.is_some() {
                 self.issue(
                     &location.key("version"),
@@ -178,7 +184,9 @@ impl Compiler<'_, '_> {
                 );
             }
             Some(ProviderReference::Instance(provider.name.to_owned()))
-        } else if provider.section == ProviderSection::Storage && provider.kind == MEMORY_STORE {
+        } else if provider.section == ProviderSection::Storage
+            && provider.kind == MEMORY_STATE_STORE_KIND
+        {
             if provider.version.is_some() {
                 self.issue(
                     &location.key("version"),

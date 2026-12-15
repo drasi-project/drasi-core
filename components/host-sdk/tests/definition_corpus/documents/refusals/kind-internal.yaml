@@ -2,4 +2,4 @@
 # expect: sources.scheduled.kind :: internal
 version: 1
 sources:
-  scheduled: {kind: drasi.lib/query-scheduled-source}
+  scheduled: {kind: drasi.source/query-scheduled}

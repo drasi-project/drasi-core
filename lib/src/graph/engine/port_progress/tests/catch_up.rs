@@ -454,8 +454,11 @@ impl DurableFactory {
     fn new(saved: &Arc<Saved>, policy: QueryRecoveryPolicy) -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/catch-up-durable", "1")
-                    .expect("implementation"),
+                implementation: ImplementationIdentity::try_new(
+                    "test.reaction/catch-up-durable",
+                    "1",
+                )
+                .expect("implementation"),
                 role: crate::graph::ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),

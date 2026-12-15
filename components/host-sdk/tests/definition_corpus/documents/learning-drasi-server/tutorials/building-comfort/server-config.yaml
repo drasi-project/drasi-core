@@ -1,6 +1,6 @@
 # Seed for learning-drasi-server/tutorials/building-comfort/server-config.yaml (instance building-comfort-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
-# No plugin yet: drasi.network/dashboard
+# No plugin yet: drasi.reaction/dashboard
 
 version: 1
 instance:
@@ -11,12 +11,12 @@ defaults:
     continuousModels: indexes
 storage:
   indexes:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./data/building-comfort-server/index
 sources:
   building-facilities:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: eb634274-874f-4ca9-827f-ec4b57625581
     bootstrap:
       provider: building-facilities-bootstrap
@@ -39,10 +39,10 @@ sources:
       coordinatedSnapshot: true
 bootstrapProviders:
   building-facilities-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   room-comfort:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: fc6b056c-0407-41e6-a7d2-19e579239be9
     inputs:
     - from: building-facilities
@@ -82,7 +82,7 @@ continuousModels:
       result:
         label: RoomComfort
   floor-comfort-level-calc:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 4fc5870a-7f57-4cbf-80a4-229dc4586535
     inputs: [room-comfort]
     config:
@@ -97,7 +97,7 @@ continuousModels:
       result:
         label: FloorComfort
   building-comfort-level-calc:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: a9955885-c056-4547-9460-cd5e3b48804c
     inputs: [floor-comfort-level-calc]
     config:
@@ -110,7 +110,7 @@ continuousModels:
       result:
         label: BuildingComfort
   room-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: c0633cf1-cf23-42e5-80c3-5b5b7d8cd983
     inputs: [room-comfort]
     config:
@@ -124,7 +124,7 @@ continuousModels:
       result:
         label: RoomAlert
   floor-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 2af6308b-731f-4cbb-bdca-edf6dfb77d42
     inputs: [floor-comfort-level-calc]
     config:
@@ -138,7 +138,7 @@ continuousModels:
       result:
         label: FloorAlert
   building-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: fa96e5c9-706c-4aeb-a7ec-b31d38207f26
     inputs: [building-comfort-level-calc]
     config:
@@ -153,7 +153,7 @@ continuousModels:
         label: BuildingAlert
 reactions:
   building-comfort-dashboard:
-    kind: drasi.network/dashboard
+    kind: drasi.reaction/dashboard
     id: 16e3bc1a-48d2-40f9-8019-a4f8d5c16487
     inputs:
     - room-comfort
@@ -269,7 +269,7 @@ reactions:
               ✅ All floors are comfortable.
               {{/if}}
   console-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     id: 45eab8b6-ae1e-4273-a761-8e35015d6ff0
     inputs: [room-alert, floor-alert, building-alert]
     config:

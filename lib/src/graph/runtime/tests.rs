@@ -1960,7 +1960,8 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
     );
     let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/index-inventory", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.service/index-inventory", "1")
+                .unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {
@@ -2407,7 +2408,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     let starts = Arc::new(AtomicUsize::new(0));
     let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/plugin-service", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.service/plugin", "1").unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {

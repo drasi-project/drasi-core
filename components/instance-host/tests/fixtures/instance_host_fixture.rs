@@ -44,7 +44,8 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("fixture/instance-host", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("fixture.service/instance-host", "1")
+                .unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {

@@ -86,7 +86,7 @@ fn source() -> Result<(
     let (sender, receiver) = mpsc::channel(8);
     let factory = Arc::new(LiveSourceFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/query-plugin-input", "1")?,
+            implementation: ImplementationIdentity::try_new("test.source/query-plugin-input", "1")?,
             role: ComponentRole::Source,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),

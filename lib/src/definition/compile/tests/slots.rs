@@ -39,23 +39,23 @@ defaults:
   identity: login
   snapshots: {maxReaders: 4}
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
-  unused: {kind: test/indexes, config: {path: /other}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
+  unused: {kind: test.state-store/indexes, config: {path: /other}}
 identityProviders:
-  login: {kind: test/identity}
+  login: {kind: test.identity-provider/identity}
 sources:
-  orders: {kind: test/feed}
-  tracked: {kind: test/progress-source, storage: main}
+  orders: {kind: test.source/feed}
+  tracked: {kind: test.source/progress, storage: main}
 continuousModels:
   totals:
-    kind: test/stateful
+    kind: test.continuous-model/stateful
     storage: main
     publication: nonAtomic
     inputs: [orders]
     snapshots: {timeoutMs: 1000}
 reactions:
   alerts:
-    kind: test/delivering
+    kind: test.reaction/delivering
     storage: main
     inputs: [totals]
     delivery: {maxStreams: 8, receiptsPerStream: 32}
@@ -180,12 +180,12 @@ fn optional_slots_follow_the_store_and_the_identity() {
 version: 1
 defaults: {identity: login}
 identityProviders:
-  login: {kind: test/identity}
+  login: {kind: test.identity-provider/identity}
 sources:
-  orders: {kind: test/feed}
-  tracked: {kind: test/progress-source}
+  orders: {kind: test.source/feed}
+  tracked: {kind: test.source/progress}
 continuousModels:
-  totals: {kind: test/stateful, identity: none, inputs: [orders]}
+  totals: {kind: test.continuous-model/stateful, identity: none, inputs: [orders]}
 "#,
     )
     .unwrap();
@@ -217,33 +217,33 @@ fn slots_and_fields_a_component_cannot_use_are_refused() {
         r#"
 version: 1
 identityProviders:
-  login: {kind: test/identity}
+  login: {kind: test.identity-provider/identity}
 sources:
-  orders: {kind: test/feed, storage: memory, waitForSubscribers: true}
+  orders: {kind: test.source/feed, storage: memory, waitForSubscribers: true}
 continuousModels:
-  odd: {kind: test/odd, inputs: [orders]}
+  odd: {kind: test.continuous-model/odd, inputs: [orders]}
   plain:
-    kind: test/model
+    kind: test.continuous-model/model
     identity: login
     snapshots: {maxReaders: 2}
     inputs: [orders]
 reactions:
-  missing: {kind: test/delivering, inputs: [orders]}
+  missing: {kind: test.reaction/delivering, inputs: [orders]}
   zero:
-    kind: test/delivering
+    kind: test.reaction/delivering
     inputs: [orders]
     delivery: {maxStreams: 0, receiptsPerStream: 1}
-  last: {kind: test/plain-reaction, waitForSubscribers: true, inputs: [orders]}
+  last: {kind: test.reaction/plain, waitForSubscribers: true, inputs: [orders]}
 "#,
     )
     .unwrap_err();
     assert_eq!(
         refused_at(&error, "continuousModels.odd.kind"),
-        "kind `test/odd` has the dependency slot `gizmo` (Component), which a definition cannot bind; such a factory is used through the low-level API"
+        "kind `test.continuous-model/odd` has the dependency slot `gizmo` (Component), which a definition cannot bind; such a factory is used through the low-level API"
     );
     assert_eq!(
         refused_at(&error, "reactions.missing"),
-        "kind `test/delivering` needs `delivery`"
+        "kind `test.reaction/delivering` needs `delivery`"
     );
     assert_eq!(
         refused_at(&error, "reactions.zero.delivery.maxStreams"),
@@ -251,19 +251,19 @@ reactions:
     );
     assert_eq!(
         refused_at(&error, "continuousModels.plain.identity"),
-        "kind `test/model` takes no credentials"
+        "kind `test.continuous-model/model` takes no credentials"
     );
     assert_eq!(
         refused_at(&error, "continuousModels.plain.snapshots"),
-        "kind `test/model` reads no current output"
+        "kind `test.continuous-model/model` reads no current output"
     );
     assert_eq!(
         refused_at(&error, "sources.orders.storage"),
-        "kind `test/feed` keeps no state"
+        "kind `test.source/feed` keeps no state"
     );
     assert_eq!(
         refused_at(&error, "reactions.last.waitForSubscribers"),
-        "`waitForSubscribers` applies to a component with output ports; kind `test/plain-reaction` has none"
+        "`waitForSubscribers` applies to a component with output ports; kind `test.reaction/plain` has none"
     );
     assert_eq!(error.issues.len(), 7, "{error}");
 }
@@ -274,10 +274,10 @@ fn wait_for_subscribers_is_stored_as_readiness() {
         r#"
 version: 1
 sources:
-  orders: {kind: test/feed, waitForSubscribers: true}
-  quiet: {kind: test/feed, waitForSubscribers: false}
+  orders: {kind: test.source/feed, waitForSubscribers: true}
+  quiet: {kind: test.source/feed, waitForSubscribers: false}
 reactions:
-  log: {kind: test/plain-reaction, inputs: [orders, quiet]}
+  log: {kind: test.reaction/plain, inputs: [orders, quiet]}
 "#,
     )
     .unwrap();
@@ -290,18 +290,18 @@ reactions:
 const ADMISSION: &str = r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
   api:
-    kind: test/admitting
+    kind: test.source/admitting
     admission: {storage: main, capacity: 50, maxProducers: 2}
   idle:
-    kind: test/admitting
+    kind: test.source/admitting
     storage: main
     admission: {storage: main}
 continuousModels:
-  a: {kind: test/stateful, inputs: [api]}
-  b: {kind: test/stateful, inputs: [{from: api, pipe: {subscriber: b-reader, start: latest}}]}
+  a: {kind: test.continuous-model/stateful, inputs: [api]}
+  b: {kind: test.continuous-model/stateful, inputs: [{from: api, pipe: {subscriber: b-reader, start: latest}}]}
 "#;
 
 #[test]
@@ -382,15 +382,15 @@ fn admission_refusals_name_their_field() {
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  api: {kind: test/admitting, admission: {storage: main}}
-  feed: {kind: test/feed, admission: {storage: main}}
-  wide: {kind: test/wide-source, admission: {storage: main}}
-  lost: {kind: test/admitting, admission: {storage: nowhere, capacity: 0}}
-  scratch: {kind: test/admitting, admission: {storage: memory}}
+  api: {kind: test.source/admitting, admission: {storage: main}}
+  feed: {kind: test.source/feed, admission: {storage: main}}
+  wide: {kind: test.source/wide, admission: {storage: main}}
+  lost: {kind: test.source/admitting, admission: {storage: nowhere, capacity: 0}}
+  scratch: {kind: test.source/admitting, admission: {storage: memory}}
 continuousModels:
-  a: {kind: test/stateful, inputs: [{from: api, pipe: {kind: qos, capacity: 4, subscriber: x}}]}
+  a: {kind: test.continuous-model/stateful, inputs: [{from: api, pipe: {kind: qos, capacity: 4, subscriber: x}}]}
 "#,
     )
     .unwrap_err();
@@ -406,11 +406,11 @@ continuousModels:
     }
     assert_eq!(
         refused_at(&error, "sources.feed.admission"),
-        "kind `test/feed` does not admit writes from outside the graph"
+        "kind `test.source/feed` does not admit writes from outside the graph"
     );
     assert_eq!(
         refused_at(&error, "sources.wide.admission"),
-        "a source with `admission` has exactly one output port; kind `test/wide-source` has 2"
+        "a source with `admission` has exactly one output port; kind `test.source/wide` has 2"
     );
     assert!(refused_at(&error, "sources.lost.admission.storage")
         .contains("declares no store `nowhere`"));
@@ -424,30 +424,30 @@ continuousModels:
 /// `recovery.failureScope` takes only `processRestart`.
 #[test]
 fn failure_scope_is_refused_where_persistence_has_no_grades() {
-    const STORE: &str = "version: 1\nstorage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:\n  orders: {kind: test/feed}\n";
+    const STORE: &str = "version: 1\nstorage:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:\n  orders: {kind: test.source/feed}\n";
     for (document, location, fragment) in [
         (
-            "version: 1\nstorage:\n  main: {kind: test/indexes, config: {path: /data}}\nsources:\n  api: {kind: test/admitting, admission: {storage: main, failureScope: processRestart}}\n".to_owned(),
+            "version: 1\nstorage:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:\n  api: {kind: test.source/admitting, admission: {storage: main, failureScope: processRestart}}\n".to_owned(),
             "sources.api.admission.failureScope",
             "unknown key",
         ),
         (
-            format!("{STORE}reactions:\n  alerts: {{kind: test/delivering, storage: main, inputs: [orders], delivery: {{failureScope: processRestart, maxStreams: 8, receiptsPerStream: 32}}}}\n"),
+            format!("{STORE}reactions:\n  alerts: {{kind: test.reaction/delivering, storage: main, inputs: [orders], delivery: {{failureScope: processRestart, maxStreams: 8, receiptsPerStream: 32}}}}\n"),
             "reactions.alerts.delivery.failureScope",
             "unknown key",
         ),
         (
-            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [{{from: orders, pipe: {{kind: qos, storage: main, recovery: {{kind: replay, failureScope: processRestart, receiptCapacity: 4}}}}}}]}}\n"),
+            format!("{STORE}reactions:\n  log: {{kind: test.reaction/plain, inputs: [{{from: orders, pipe: {{kind: qos, storage: main, recovery: {{kind: replay, failureScope: processRestart, receiptCapacity: 4}}}}}}]}}\n"),
             "reactions.log.inputs[0].pipe.recovery.failureScope",
             "unknown key",
         ),
         (
-            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: powerLoss, guarantees: [replay]}}}}\n"),
+            format!("{STORE}reactions:\n  log: {{kind: test.reaction/plain, inputs: [orders], recovery: {{failureScope: powerLoss, guarantees: [replay]}}}}\n"),
             "reactions.log.recovery.failureScope",
             "powerLoss",
         ),
         (
-            format!("{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: storageLoss, guarantees: [replay]}}}}\n"),
+            format!("{STORE}reactions:\n  log: {{kind: test.reaction/plain, inputs: [orders], recovery: {{failureScope: storageLoss, guarantees: [replay]}}}}\n"),
             "reactions.log.recovery.failureScope",
             "storageLoss",
         ),
@@ -460,7 +460,7 @@ fn failure_scope_is_refused_where_persistence_has_no_grades() {
         assert_eq!(error.issues.len(), 1, "{error}");
     }
     let desired = compile_yaml(&format!(
-        "{STORE}reactions:\n  log: {{kind: test/plain-reaction, inputs: [orders], recovery: {{failureScope: processRestart, guarantees: [replay]}}}}\n"
+        "{STORE}reactions:\n  log: {{kind: test.reaction/plain, inputs: [orders], recovery: {{failureScope: processRestart, guarantees: [replay]}}}}\n"
     ))
     .unwrap();
     assert_eq!(
@@ -478,7 +478,7 @@ fn failure_scope_is_refused_where_persistence_has_no_grades() {
 fn admission_has_no_retention_and_its_journal_never_drops_a_write() {
     for retention in ["pruneOldest", "backpressure"] {
         let error = GraphDefinition::from_yaml(&format!(
-            "version: 1\nstorage:\n  main: {{kind: test/indexes, config: {{path: /data}}}}\nsources:\n  api: {{kind: test/admitting, admission: {{storage: main, retention: {retention}}}}}\n"
+            "version: 1\nstorage:\n  main: {{kind: test.state-store/indexes, config: {{path: /data}}}}\nsources:\n  api: {{kind: test.source/admitting, admission: {{storage: main, retention: {retention}}}}}\n"
         ))
         .unwrap_err();
         assert!(
@@ -491,9 +491,9 @@ fn admission_has_no_retention_and_its_journal_never_drops_a_write() {
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  api: {kind: test/admitting, admission: {storage: main}}
+  api: {kind: test.source/admitting, admission: {storage: main}}
 "#,
     )
     .unwrap();
@@ -511,11 +511,11 @@ fn an_application_source_takes_admission() {
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  app: {kind: application, admission: {storage: main}}
+  app: {kind: drasi.source/application, admission: {storage: main}}
 continuousModels:
-  log: {kind: test/model, inputs: [app]}
+  log: {kind: test.continuous-model/model, inputs: [app]}
 "#,
         None,
         &["app"],
@@ -534,16 +534,16 @@ fn a_retained_pipe_keeps_its_history_in_its_store() {
         r#"
 version: 1
 storage:
-  main: {kind: test/indexes, config: {path: /data}}
+  main: {kind: test.state-store/indexes, config: {path: /data}}
 sources:
-  orders: {kind: test/feed}
+  orders: {kind: test.source/feed}
 continuousModels:
   kept:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs:
       - {from: orders, pipe: {kind: retained, storage: main, capacity: 10, retention: pruneOldest, gapPolicy: skipWithNotification}}
   brief:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 5}}]
 "#,
     )
@@ -596,7 +596,7 @@ continuousModels:
         .contains_key(&resource("storage/memory")));
 
     let error = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/feed}\ncontinuousModels:\n  r: {kind: test/model, inputs: [{from: orders, pipe: {kind: retained, storage: memory}}]}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/feed}\ncontinuousModels:\n  r: {kind: test.continuous-model/model, inputs: [{from: orders, pipe: {kind: retained, storage: memory}}]}\n",
     )
     .unwrap_err();
     assert_eq!(

@@ -3,16 +3,16 @@
 
 //! SQLite bootstrap providers.
 //!
-//! - `drasi.sqlite/snapshot` ([`SqliteSnapshotFactory`]) reads a database
+//! - `drasi.bootstrap-provider/sqlite-snapshot` ([`SqliteSnapshotFactory`]) reads a database
 //!   file read-only and emits
 //!   every selected row with the source's element identities. It does not
 //!   establish a replay boundary: order it before live writes. It serves the
 //!   source whose bootstrap input it is connected to (that source's namespace
 //!   and stream) and declares its element identities, which the graph
 //!   compares with the source's when the edge binds.
-//! - `drasi.sqlite/coordinated-bootstrap` ([`coordinated_factory`]) pairs
+//! - `drasi.bootstrap-provider/sqlite-coordinated` ([`coordinated_factory`]) pairs
 //!   with a
-//!   `drasi.sqlite/replay-transactions` source configured with
+//!   `drasi.source/sqlite-replay-transactions` source configured with
 //!   `coordinatedSnapshot: true`; the source's coordinator takes the snapshot
 //!   with the source's own settings before it admits live writes. It takes no
 //!   configuration.
@@ -61,7 +61,7 @@ pub use snapshot::SqliteBootstrapProvider;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the read-only file snapshot.
-pub const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
+pub const SQLITE_SNAPSHOT: &str = "drasi.bootstrap-provider/sqlite-snapshot";
 
 /// Creates [`SQLITE_SNAPSHOT`] providers.
 pub struct SqliteSnapshotFactory;

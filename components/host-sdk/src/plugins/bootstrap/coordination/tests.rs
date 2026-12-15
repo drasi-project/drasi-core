@@ -73,7 +73,7 @@ struct SourceFactory {
 
 fn metadata() -> sdk::FactoryMetadata {
     sdk::FactoryMetadata {
-        implementation: ImplementationIdentity::try_new("test/coordinated", "1").unwrap(),
+        implementation: ImplementationIdentity::try_new("test.source/coordinated", "1").unwrap(),
         configuration_version: 1,
         configuration: sdk::config::PublishedSchema {
             fields: BTreeMap::from([(
@@ -243,7 +243,7 @@ impl sdk::PluginSource for LiveSource {
 }
 
 fn protocol() -> sdk::BootstrapProtocol {
-    sdk::BootstrapProtocol::new("test/coordinated", 1)
+    sdk::BootstrapProtocol::new("test.source/coordinated", 1)
 }
 
 #[async_trait]
@@ -366,7 +366,8 @@ struct PairedFactory;
 impl sdk::BootstrapFactory for PairedFactory {
     fn metadata(&self) -> sdk::BootstrapFactoryMetadata {
         sdk::BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/paired", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test.bootstrap-provider/paired", "1")
+                .unwrap(),
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::default(),
             source_progress: true,

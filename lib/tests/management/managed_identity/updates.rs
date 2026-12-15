@@ -107,8 +107,11 @@ impl Factory {
         (
             Arc::new(Self {
                 descriptor: FactoryDescriptor {
-                    implementation: ImplementationIdentity::try_new("fixture/owned-updates", "1")
-                        .expect("managed update fixture"),
+                    implementation: ImplementationIdentity::try_new(
+                        "fixture.service/owned-updates",
+                        "1",
+                    )
+                    .expect("managed update fixture"),
                     role: ComponentRole::Service,
                     configuration_version: 1,
                     configuration: ConfigurationSchema {

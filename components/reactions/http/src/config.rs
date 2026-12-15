@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration of the HTTP reaction (`drasi.network/http-reaction`): fields,
+//! Configuration of the HTTP reaction (`drasi.reaction/http`): fields,
 //! published defaults and every check that does not need the graph's edges.
 
 use anyhow::{Context, Result};

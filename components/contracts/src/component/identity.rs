@@ -14,11 +14,11 @@ pub struct PluginIdentity {
     pub version: Arc<str>,
 }
 
-/// The implementation a component runs: its factory kind, version and plugin.
+/// The implementation a component runs: its kind, version and plugin.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImplementationIdentity {
-    /// The factory kind, such as `drasi.postgres/transactions`.
+    /// The kind, such as `drasi.source/postgres-transactions`.
     pub name: Arc<str>,
     /// The implementation version.
     pub version: Arc<str>,
@@ -41,6 +41,28 @@ impl ImplementationIdentity {
         };
         value.validate()?;
         Ok(value)
+    }
+
+    /// The parsed kind.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the name is not `<publisher>.<role>/<name>`.
+    pub fn kind(&self) -> Result<crate::Kind<'_>, crate::KindError> {
+        crate::Kind::parse(&self.name)
+    }
+
+    /// The parsed kind of an implementation used in `role`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the name is not `<publisher>.<role>/<name>` or
+    /// names another role.
+    pub fn kind_as(
+        &self,
+        role: impl Into<crate::Role>,
+    ) -> Result<crate::Kind<'_>, crate::KindError> {
+        crate::Kind::parse_as(&self.name, role)
     }
 
     /// Checks every identifier of the identity.

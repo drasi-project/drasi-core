@@ -179,10 +179,10 @@ fn definition(source: &str, query: &str, reaction: Option<&str>) -> String {
         r#"
 version: 1
 sources:
-  {source}: {{kind: application}}
+  {source}: {{kind: drasi.source/application}}
 continuousModels:
   {query}:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [{source}]
     config: {{query: "MATCH (n) RETURN n"}}
@@ -190,7 +190,7 @@ continuousModels:
     );
     if let Some(reaction) = reaction {
         text.push_str(&format!(
-            "reactions:\n  {reaction}: {{kind: application, completion: handled, inputs: [{query}]}}\n"
+            "reactions:\n  {reaction}: {{kind: drasi.reaction/application, completion: handled, inputs: [{query}]}}\n"
         ));
     }
     text

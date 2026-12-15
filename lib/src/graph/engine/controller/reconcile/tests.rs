@@ -139,7 +139,8 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
         let borrowed_id = ResourceId::try_new("borrowed").unwrap();
         let factory = Arc::new(RemovalFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/removal", "1").unwrap(),
+                implementation: ImplementationIdentity::try_new("test.service/removal", "1")
+                    .unwrap(),
                 role: ComponentRole::Service,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
@@ -336,7 +337,7 @@ struct ReactionFactory(FactoryDescriptor);
 impl ReactionFactory {
     fn new() -> Self {
         Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/reconcile-reaction", "1")
+            implementation: ImplementationIdentity::try_new("test.reaction/reconcile", "1")
                 .unwrap(),
             role: ComponentRole::Reaction,
             configuration_version: 1,
@@ -1030,7 +1031,7 @@ impl StartupBindingSourceFactory {
     fn new(control: Arc<StartupBindingControl>) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test/startup-binding-source", "1")
+                implementation: ImplementationIdentity::try_new("test.source/startup-binding", "1")
                     .unwrap(),
                 role: ComponentRole::Source,
                 configuration_version: 1,

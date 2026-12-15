@@ -4,10 +4,10 @@
 # expect: reactions.notify.config.token :: longer string
 version: 1
 sources:
-  orders: {kind: application}
+  orders: {kind: drasi.source/application}
 reactions:
   notify:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [orders]
     config:
       baseUrl: "https://${env:HOOK_HOST}/hooks"

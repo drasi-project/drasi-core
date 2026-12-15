@@ -305,7 +305,8 @@ impl TransactionalContinuousModel for Arithmetic {
 struct ArithmeticFactory(Arc<Probe>);
 impl TransactionalContinuousModelFactory for ArithmeticFactory {
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new("test/arithmetic", "1").expect("implementation")
+        ImplementationIdentity::try_new("test.continuous-model/arithmetic", "1")
+            .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {
         1
@@ -326,7 +327,7 @@ fn step(name: &str, config: serde_json::Value) -> TransactionStepDefinition {
     TransactionStepDefinition {
         name: name.into(),
         id: id(name),
-        implementation: ImplementationIdentity::try_new("test/arithmetic", "1")
+        implementation: ImplementationIdentity::try_new("test.continuous-model/arithmetic", "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: config,
@@ -2450,7 +2451,8 @@ impl TransactionalContinuousModel for QueryRows {
 struct QueryRowsFactory;
 impl TransactionalContinuousModelFactory for QueryRowsFactory {
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new("test/query-rows", "1").expect("implementation")
+        ImplementationIdentity::try_new("test.continuous-model/query-rows", "1")
+            .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {
         1
@@ -2511,7 +2513,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
     configured.steps = vec![TransactionStepDefinition {
         name: "rows".into(),
         id: id("rows"),
-        implementation: ImplementationIdentity::try_new("test/query-rows", "1")
+        implementation: ImplementationIdentity::try_new("test.continuous-model/query-rows", "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: json!({}),

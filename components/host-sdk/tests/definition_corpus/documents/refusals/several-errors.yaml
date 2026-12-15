@@ -7,19 +7,19 @@
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
-  orders: {kind: drasi.test/nothing}
-  shipments: {kind: application}
-  returns: {kind: application}
+  orders: {kind: drasi.source/test-nothing}
+  shipments: {kind: drasi.source/application}
+  returns: {kind: drasi.source/application}
 continuousModels:
-  relay: {kind: application, inputs: [missing]}
+  relay: {kind: drasi.continuous-model/application, inputs: [missing]}
   totals:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [shipments]
     config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}
 reactions:
-  archive: {kind: application, completion: handled, storage: nowhere, inputs: [shipments]}
+  archive: {kind: drasi.reaction/application, completion: handled, storage: nowhere, inputs: [shipments]}
   audit:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - {from: shipments, as: events}
     - {from: returns, as: events}

@@ -3,12 +3,12 @@
 # expect: reactions.procedures.inputs[0].from :: [M1.b]
 version: 1
 storage:
-  durable: {kind: drasi.rocksdb/indexes, config: {path: durable}}
+  durable: {kind: drasi.state-store/rocksdb, config: {path: durable}}
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+  ticks: {kind: drasi.source/counter, config: {count: 4}}
 reactions:
   procedures:
-    kind: drasi.mysql/storedproc
+    kind: drasi.reaction/mysql-storedproc
     inputs: [ticks]
     storage: durable
     delivery: {maxStreams: 1, receiptsPerStream: 64}

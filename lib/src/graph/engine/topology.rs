@@ -139,10 +139,22 @@ pub struct FactoryRegistry {
 }
 
 impl FactoryRegistry {
+    /// Checks that the factory's kind is written `<publisher>.<role>/<name>`
+    /// and names the role the factory declares.
+    fn check_kind(factory: &dyn ComponentFactory) -> GraphResult<()> {
+        let descriptor = factory.descriptor();
+        descriptor
+            .implementation
+            .kind_as(descriptor.role)
+            .map(|_| ())
+            .map_err(|error| topology(format!("invalid component kind: {error}")))
+    }
+
     pub(crate) fn select_query_factory(
         &mut self,
         factory: Arc<dyn ComponentFactory>,
     ) -> GraphResult<()> {
+        Self::check_kind(factory.as_ref())?;
         let identity = factory.descriptor().implementation.clone();
         if let Some(existing) = self.factories.get(&identity) {
             if Arc::ptr_eq(existing, &factory) {
@@ -261,6 +273,7 @@ impl FactoryRegistry {
     }
 
     pub fn register(&mut self, factory: Arc<dyn ComponentFactory>) -> GraphResult<()> {
+        Self::check_kind(factory.as_ref())?;
         let id = factory.descriptor().implementation.clone();
         if self.factories.contains_key(&id) {
             return Err(topology("duplicate component implementation"));

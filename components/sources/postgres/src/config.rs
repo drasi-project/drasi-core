@@ -19,9 +19,9 @@ use serde_json::Value;
 /// Which of the two factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `drasi.postgres/transactions`: whole commits, query-owned progress.
+    /// `drasi.source/postgres-transactions`: whole commits, query-owned progress.
     Transactions,
-    /// `drasi.postgres/changes`: one envelope per row change.
+    /// `drasi.source/postgres-changes`: one envelope per row change.
     Changes,
 }
 

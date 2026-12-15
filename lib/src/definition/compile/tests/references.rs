@@ -22,17 +22,17 @@ fn references_are_stored_unresolved_with_their_secret_flag() {
         r#"
 version: 1
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     config:
       host: ${env:PGHOST:-localhost}
       port: ${env:PGPORT}
       password: ${secret:PG_PASSWORD}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [orders]
     config:
       token: ${env:TOKEN}
@@ -95,17 +95,17 @@ fn secret_settings_take_only_references_without_defaults() {
         r#"
 version: 1
 secretStores:
-  a: {kind: test/secret-store, config: {path: /a}}
-  b: {kind: test/secret-store, config: {path: /b, key: "${secret:b/KEY}"}}
+  a: {kind: test.secret-store/secrets, config: {path: /a}}
+  b: {kind: test.secret-store/secrets, config: {path: /b, key: "${secret:b/KEY}"}}
 sources:
   orders:
-    kind: test/source
+    kind: test.source/source
     config:
       password: hunter2
       host: "db-${env:HOST}"
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [orders]
     config:
       token: ${env:TOKEN:-open}
@@ -133,7 +133,7 @@ continuousModels:
     );
 
     let error = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test/source, config: {host: \"${secret:HOST}\"}}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {host: \"${secret:HOST}\"}}\n",
     )
     .unwrap_err();
     assert!(refused_at(&error, "sources.orders.config.host").contains("declares no secret store"));
@@ -144,11 +144,11 @@ fn positions_that_name_components_and_namespaces_are_filled() {
     let text = r#"
 version: 1
 sources:
-  orders: {kind: test/source}
-  feed: {kind: test/feed}
+  orders: {kind: test.source/source}
+  feed: {kind: test.source/feed}
 continuousModels:
   late:
-    kind: test/model
+    kind: test.continuous-model/model
     inputs: [orders]
     config:
       target: orders
@@ -178,14 +178,14 @@ continuousModels:
             &text.replace("namespace: orders", "namespace: feed"),
             "continuousModels.late.config.namespace"
         ),
-        "kind `test/feed` declares no record namespace for its port `out`, so `feed` cannot be named here"
+        "kind `test.source/feed` declares no record namespace for its port `out`, so `feed` cannot be named here"
     );
 }
 
 #[test]
 fn a_setting_the_ports_derive_from_takes_no_reference() {
     let message = refusal(
-        "version: 1\nsources:\n  orders: {kind: test/source, config: {late: \"${env:LATE}\"}}\n",
+        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {late: \"${env:LATE}\"}}\n",
         "sources.orders.config.late",
     );
     assert!(
@@ -204,15 +204,15 @@ fn a_provider_depends_on_the_resources_its_settings_read_from() {
         r#"
 version: 1
 secretStores:
-  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+  vault: {kind: test.secret-store/secrets, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
 storage:
-  main: {kind: test/indexes, config: {path: "${env:DATA_DIR}"}}
-  spare: {kind: test/indexes, config: {path: "${env:SPARE_DIR:-/var/lib/spare}"}}
-  fixed: {kind: test/indexes, config: {path: /var/lib/fixed}}
+  main: {kind: test.state-store/indexes, config: {path: "${env:DATA_DIR}"}}
+  spare: {kind: test.state-store/indexes, config: {path: "${env:SPARE_DIR:-/var/lib/spare}"}}
+  fixed: {kind: test.state-store/indexes, config: {path: /var/lib/fixed}}
 continuousModels:
-  kept: {kind: test/stateful, storage: main}
-  also: {kind: test/stateful, storage: spare}
-  plain: {kind: test/stateful, storage: fixed}
+  kept: {kind: test.continuous-model/stateful, storage: main}
+  also: {kind: test.continuous-model/stateful, storage: spare}
+  plain: {kind: test.continuous-model/stateful, storage: fixed}
 "#,
     )
     .unwrap();
@@ -255,15 +255,15 @@ fn stores_and_providers_are_declared_with_their_entries() {
         r#"
 version: 1
 storage:
-  history: {kind: memory, config: {enableArchive: true}}
-  scratch: {kind: test/volatile-indexes}
-  shared: {kind: application}
+  history: {kind: drasi.state-store/memory, config: {enableArchive: true}}
+  scratch: {kind: test.state-store/volatile-indexes}
+  shared: {kind: drasi.state-store/application}
 identityProviders:
-  login: {kind: test/identity, context: {tenant: shop}}
+  login: {kind: test.identity-provider/identity, context: {tenant: shop}}
 continuousModels:
-  late: {kind: test/stateful, storage: scratch, identity: login}
-  kept: {kind: test/stateful, storage: shared}
-  past: {kind: test/stateful, storage: history}
+  late: {kind: test.continuous-model/stateful, storage: scratch, identity: login}
+  kept: {kind: test.continuous-model/stateful, storage: shared}
+  past: {kind: test.continuous-model/stateful, storage: history}
 "#,
     )
     .unwrap();

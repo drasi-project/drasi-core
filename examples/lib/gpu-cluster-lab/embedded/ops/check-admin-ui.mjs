@@ -53,7 +53,7 @@ for (const kind of ['sources', 'continuous-models', 'reactions']) {
   }
 }
 const source = await json(`${base}/sources/postgres`);
-assert.equal(source.kind, 'drasi.postgres/transactions');
+assert.equal(source.kind, 'drasi.source/postgres-transactions');
 assert.equal(source.config.publication, 'gpu_demo_publication');
 // Query results leave the graph only through reactions: read the UI's SSE
 // reaction's snapshot of ui-status through the control service.
@@ -68,5 +68,5 @@ for (const name of ['postgres', 'tables', 'simulator', 'plan-proposals', 'gpu-de
   assert.equal(component?.status, 'Running', `${name}: ${component?.errorMessage ?? 'not running'}`);
 }
 const reaction = await json(`${base}/reactions/gpu-demo-ui`);
-assert.equal(reaction.kind, 'drasi.network/sse-reaction');
+assert.equal(reaction.kind, 'drasi.reaction/sse');
 console.log('Drasi admin UI passed: HTML, bundled JS/CSS, live component details, query results through the SSE reaction and runtime inspection; no state mutation.');

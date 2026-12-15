@@ -11,11 +11,11 @@ storage:
   # The source keeps its progress here across restarts, so the store is not
   # temporary: a temporary store provides no `persistence` (5.5, M1.h).
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config: {path: getting-started}
 sources:
   my-postgres:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
     storage: durable
     bootstrap:
@@ -36,10 +36,10 @@ sources:
       persistent: true
 bootstrapProviders:
   my-postgres-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   all-messages:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 67ff1d64-e938-4a9b-b80e-074666bdef95
     inputs: [my-postgres]
     config:
@@ -50,7 +50,7 @@ continuousModels:
       result:
         label: Message
   hello-world-senders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 420bc6f5-d87a-4f99-9c79-7f88a7f0a88e
     inputs: [all-messages]
     config:
@@ -58,7 +58,7 @@ continuousModels:
       result:
         label: HelloWorldSender
   message-counts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: ac1a10bb-59c8-4572-9bf7-c610f166c19d
     inputs: [all-messages]
     config:
@@ -67,6 +67,6 @@ continuousModels:
         label: MessageCount
 reactions:
   log-reaction:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     id: 92e8fa7a-bd91-46a3-95ff-8c364677f077
     inputs: [all-messages, hello-world-senders]

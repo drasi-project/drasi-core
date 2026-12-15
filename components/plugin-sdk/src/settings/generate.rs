@@ -62,7 +62,7 @@ pub(super) fn source(kinds: &[Kind<'_>]) -> Result<String> {
     let mut tops = Vec::new();
     for kind in &kinds {
         let several = kinds.iter().filter(|other| other.name == kind.name).count() > 1;
-        let mut name = pascal(kind.name.strip_prefix("drasi.").unwrap_or(kind.name));
+        let mut name = type_name(kind.name, kind.role)?;
         if several {
             name.push('V');
             name.push_str(&pascal(kind.version));
@@ -808,6 +808,22 @@ fn docs(out: &mut String, indent: &str, lines: &[String]) -> std::fmt::Result {
 
 /// The builder method that takes components of `role`, or `None` for a role
 /// that has no settings struct.
+/// The Rust type name of a kind's settings, from the kind's name and role:
+/// `<Name><Role>` (`drasi.source/postgres-changes` is
+/// `PostgresChangesSource`), and `Continuous<Name>` for a continuous model
+/// (`drasi.continuous-model/query` is `ContinuousQuery`).
+fn type_name(kind: &str, role: ComponentRole) -> Result<String> {
+    let parsed = drasi_contracts::Kind::parse_as(kind, role)?;
+    let name = pascal(parsed.name());
+    Ok(match role {
+        ComponentRole::ContinuousModel => format!("Continuous{name}"),
+        ComponentRole::Source => format!("{name}Source"),
+        ComponentRole::Reaction => format!("{name}Reaction"),
+        ComponentRole::Service => format!("{name}Service"),
+        ComponentRole::BootstrapProvider => format!("{name}BootstrapProvider"),
+    })
+}
+
 fn builder(role: ComponentRole) -> Option<&'static str> {
     match role {
         ComponentRole::Source => Some("with_source"),
