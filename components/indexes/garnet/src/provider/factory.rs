@@ -23,7 +23,7 @@ use drasi_contracts::{
 use drasi_core::{graph::IndexProvider, interface::StorageDurability};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
-    PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
+    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole,
 };
 use serde_json::Value;
 
@@ -118,7 +118,7 @@ impl IndexProviderFactory for GarnetIndexesFactory {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(GARNET_INDEXES, "1")
                 .expect("valid Garnet index provider identity"),
-            ProviderCategory::Index,
+            ResourceRole::StateStore,
             CONFIGURATION_VERSION,
             &configuration(),
         )

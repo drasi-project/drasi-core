@@ -112,7 +112,7 @@ impl QuerySchedulingResource {
         self.queue.send_replace(None);
     }
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        ResourceHandle::new(ResourceRole::FutureQueue, self.clone()).with_cleanup(self.clone())
+        ResourceHandle::new(ResourcePurpose::FutureQueue, self.clone()).with_cleanup(self.clone())
     }
 }
 #[async_trait]
@@ -357,7 +357,7 @@ impl Default for QueryScheduledSourceFactory {
                 dependencies: BTreeMap::from([(
                     Arc::from("scheduling"),
                     ResourceRequirement::exactly_one::<QuerySchedulingResource>(
-                        ResourceRole::FutureQueue,
+                        ResourcePurpose::FutureQueue,
                     ),
                 )]),
             },

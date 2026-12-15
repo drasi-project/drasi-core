@@ -224,40 +224,40 @@ async fn draining_replacement() -> TestResult<()> {
         let mut graph = Graph::builder("transactions")
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "indexes".into(),
             })?
             .provide_resource(
                 indexes,
                 drasi_lib::graph::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     provider,
                 ),
             )?
             .declare_resource(ResourceSpecification {
                 id: models.clone(),
-                role: ResourceRole::Component,
+                purpose: ResourcePurpose::Component,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "continuous_models".into(),
             })?
             .provide_resource(
                 models,
                 ResourceHandle::new(
-                    ResourceRole::Component,
+                    ResourcePurpose::Component,
                     Arc::new(TransactionalContinuousModelRegistryResource(registry)),
                 ),
             )?
             .declare_resource(ResourceSpecification {
                 id: delivery.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "delivery".into(),
             })?
             .provide_resource(
                 delivery.clone(),
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(RetainedStoreResource(store.clone())),
                 ),
             )?

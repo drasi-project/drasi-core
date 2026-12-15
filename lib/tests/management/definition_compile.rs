@@ -399,8 +399,8 @@ reactions:
     assert_eq!(
         desired.topology.resource_dependencies[&processing],
         std::collections::BTreeMap::from([(
-            ResourceId::try_new("storage/main")?,
-            ResourceRole::IndexBackend
+            ResourceId::try_new("state-store/main")?,
+            ResourcePurpose::StateStore
         )])
     );
     let status = core.reconcile_desired_state().await?;

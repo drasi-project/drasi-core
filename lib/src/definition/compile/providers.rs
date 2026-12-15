@@ -12,7 +12,7 @@ use std::{
 use drasi_contracts::resources::{ProviderReference, ProviderSelector};
 
 use super::super::{
-    error::Location, is_application_kind, PluginConfig, ProviderSection, MEMORY_STATE_STORE_KIND,
+    error::Location, is_application_kind, PluginConfig, ResourceRole, MEMORY_STATE_STORE_KIND,
     MEMORY_STORE,
 };
 use super::{settings::json_type, values, Compiler, ProviderDescriptor, Store};
@@ -22,7 +22,7 @@ use crate::management::{DesiredProvider, ReferenceAddress, ResourceOrigin};
 
 /// A declared store, secret store or identity provider, whatever its section.
 struct Declared<'d> {
-    section: ProviderSection,
+    role: ResourceRole,
     name: &'d str,
     kind: &'d str,
     version: Option<&'d str>,
@@ -40,7 +40,7 @@ impl Compiler<'_, '_> {
         let mut declared = Vec::new();
         for (name, entry) in &definition.secret_stores {
             declared.push(Declared {
-                section: ProviderSection::SecretStores,
+                role: ResourceRole::SecretStore,
                 name,
                 kind: &entry.kind,
                 version: entry.version.as_deref(),
@@ -52,7 +52,7 @@ impl Compiler<'_, '_> {
         }
         for (name, entry) in &definition.identity_providers {
             declared.push(Declared {
-                section: ProviderSection::IdentityProviders,
+                role: ResourceRole::IdentityProvider,
                 name,
                 kind: &entry.kind,
                 version: entry.version.as_deref(),
@@ -64,7 +64,7 @@ impl Compiler<'_, '_> {
         }
         for (name, entry) in &definition.state_stores {
             declared.push(Declared {
-                section: ProviderSection::Storage,
+                role: ResourceRole::StateStore,
                 name,
                 kind: &entry.kind,
                 version: entry.version.as_deref(),
@@ -74,7 +74,7 @@ impl Compiler<'_, '_> {
                 context: None,
             });
         }
-        if let Some(resource) = resource_id(ProviderSection::Storage, MEMORY_STORE) {
+        if let Some(resource) = resource_id(ResourceRole::StateStore, MEMORY_STORE) {
             self.stores.insert(
                 MEMORY_STORE.into(),
                 Store {
@@ -86,11 +86,11 @@ impl Compiler<'_, '_> {
                 },
             );
         }
-        let mut seen: BTreeMap<&str, ProviderSection> = BTreeMap::new();
+        let mut seen: BTreeMap<&str, ResourceRole> = BTreeMap::new();
         let mut valid = BTreeSet::new();
         for (index, provider) in declared.iter().enumerate() {
             let location = Location::root()
-                .key(provider.section.key())
+                .key(provider.role.section())
                 .key(provider.name);
             let mut ok = true;
             if let Err(error) = g::ComponentName::try_new(provider.name) {
@@ -117,30 +117,30 @@ impl Compiler<'_, '_> {
                 );
                 ok = false;
             }
-            if let Some(first) = seen.insert(provider.name, provider.section) {
+            if let Some(first) = seen.insert(provider.name, provider.role) {
                 self.issue(
                     &location,
                     format!(
                         "`{}` is also declared under {}; store, secret store and identity provider names are unique across the three sections",
                         provider.name,
-                        first.key()
+                        first.section()
                     ),
                 );
                 ok = false;
             }
-            let resource = resource_id(provider.section, provider.name);
+            let resource = resource_id(provider.role, provider.name);
             if let (true, Some(resource)) = (ok, resource) {
                 valid.insert(index);
-                match provider.section {
-                    ProviderSection::SecretStores => {
+                match provider.role {
+                    ResourceRole::SecretStore => {
                         self.secret_stores
                             .insert(provider.name.to_owned(), resource);
                     }
-                    ProviderSection::IdentityProviders => {
+                    ResourceRole::IdentityProvider => {
                         self.identity_providers
                             .insert(provider.name.to_owned(), resource);
                     }
-                    ProviderSection::Storage => {}
+                    ResourceRole::StateStore => {}
                 }
             }
         }
@@ -153,13 +153,13 @@ impl Compiler<'_, '_> {
 
     fn provider(&mut self, provider: &Declared<'_>) {
         let location = Location::root()
-            .key(provider.section.key())
+            .key(provider.role.section())
             .key(provider.name);
-        let Some(resource) = resource_id(provider.section, provider.name) else {
+        let Some(resource) = resource_id(provider.role, provider.name) else {
             return;
         };
         // A kind names its role, which is its section's.
-        if let Some(problem) = super::kind_problem(provider.kind, provider.section.role()) {
+        if let Some(problem) = super::kind_problem(provider.kind, provider.role.role()) {
             self.issue(&location.key("kind"), problem);
             return;
         }
@@ -184,7 +184,7 @@ impl Compiler<'_, '_> {
                 );
             }
             Some(ProviderReference::Instance(provider.name.to_owned()))
-        } else if provider.section == ProviderSection::Storage
+        } else if provider.role == ResourceRole::StateStore
             && provider.kind == MEMORY_STATE_STORE_KIND
         {
             if provider.version.is_some() {
@@ -219,7 +219,7 @@ impl Compiler<'_, '_> {
                             at.as_str(),
                             expression,
                             ReferenceAddress::Provider {
-                                section: provider.section,
+                                role: provider.role,
                                 name: provider.name.to_owned(),
                                 pointer: format!("/{}", escape(key)),
                                 json_type: Some("boolean".into()),
@@ -275,22 +275,22 @@ impl Compiler<'_, '_> {
             return;
         };
         let origin = ResourceOrigin::Provider {
-            section: provider.section,
+            role: provider.role,
             name: provider.name.to_owned(),
         };
-        match provider.section {
-            ProviderSection::SecretStores => self.resource(
+        match provider.role {
+            ResourceRole::SecretStore => self.resource(
                 resource,
-                g::ResourceRole::SecretStore,
+                g::ResourcePurpose::SecretStore,
                 provider.name,
                 g::ResourceEntry::SecretStore {
                     provider: reference,
                 },
                 origin,
             ),
-            ProviderSection::IdentityProviders => self.resource(
+            ResourceRole::IdentityProvider => self.resource(
                 resource,
-                g::ResourceRole::Identity,
+                g::ResourcePurpose::Identity,
                 provider.name,
                 g::ResourceEntry::Identity {
                     provider: reference,
@@ -298,7 +298,7 @@ impl Compiler<'_, '_> {
                 },
                 origin,
             ),
-            ProviderSection::Storage => {
+            ResourceRole::StateStore => {
                 // A store is persistent when it provides `persistence` for
                 // its configuration: its kind's pure declaration, or the
                 // claims of the application store the program supplies. A
@@ -318,7 +318,7 @@ impl Compiler<'_, '_> {
                             .offered
                             .iter()
                             .find(|descriptor| {
-                                descriptor.section == ProviderSection::Storage
+                                descriptor.role == ResourceRole::StateStore
                                     && descriptor.implementation.name.as_ref() == selector.kind
                                     && selector.version.as_deref().is_none_or(|version| {
                                         descriptor.implementation.version.as_ref() == version
@@ -376,7 +376,7 @@ impl Compiler<'_, '_> {
             .offered
             .iter()
             .filter(|descriptor| {
-                descriptor.section == provider.section
+                descriptor.role == provider.role
                     && descriptor.implementation.name.as_ref() == provider.kind
             })
             .collect();
@@ -392,9 +392,9 @@ impl Compiler<'_, '_> {
                 self.issue(
                     &location.key("kind"),
                     format!(
-                        "kind `{}` is not a registered {} provider",
+                        "kind `{}` is not a registered {}",
                         provider.kind,
-                        category(provider.section)
+                        provider.role.words()
                     ),
                 );
                 return None;
@@ -432,8 +432,7 @@ impl Compiler<'_, '_> {
         let scope = values::Scope {
             components: &components,
             secret_stores: &self.secret_stores,
-            own_secret_store: (provider.section == ProviderSection::SecretStores)
-                .then_some(provider.name),
+            own_secret_store: (provider.role == ResourceRole::SecretStore).then_some(provider.name),
             namespaces: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
@@ -470,7 +469,7 @@ impl Compiler<'_, '_> {
                 &site.field,
                 site.expression,
                 ReferenceAddress::Provider {
-                    section: provider.section,
+                    role: provider.role,
                     name: provider.name.to_owned(),
                     pointer: site.pointer,
                     json_type: site.json_type,
@@ -545,7 +544,7 @@ impl Compiler<'_, '_> {
     ) {
         self.providers.push(DesiredProvider {
             name: provider.name.to_owned(),
-            section: provider.section,
+            role: provider.role,
             kind: provider.kind.to_owned(),
             version,
             description: provider
@@ -564,14 +563,14 @@ impl Compiler<'_, '_> {
     }
 
     /// The role of every resource a stored reference may name.
-    pub(super) fn declarations(&self) -> BTreeMap<g::ResourceId, g::ResourceRole> {
+    pub(super) fn declarations(&self) -> BTreeMap<g::ResourceId, g::ResourcePurpose> {
         let mut declarations: BTreeMap<_, _> = self
             .secret_stores
             .values()
-            .map(|resource| (resource.clone(), g::ResourceRole::SecretStore))
+            .map(|resource| (resource.clone(), g::ResourcePurpose::SecretStore))
             .collect();
         if let Ok(configuration) = g::ResourceId::try_new(values::CONFIGURATION_RESOURCE) {
-            declarations.insert(configuration, g::ResourceRole::SecretStore);
+            declarations.insert(configuration, g::ResourcePurpose::SecretStore);
         }
         declarations
     }
@@ -585,11 +584,11 @@ impl Compiler<'_, '_> {
         let (resource, entry) = (store.resource.clone(), store.entry.clone());
         self.resource(
             resource.clone(),
-            g::ResourceRole::IndexBackend,
+            g::ResourcePurpose::StateStore,
             name,
             entry,
             ResourceOrigin::Provider {
-                section: ProviderSection::Storage,
+                role: ResourceRole::StateStore,
                 name: name.to_owned(),
             },
         );
@@ -597,15 +596,7 @@ impl Compiler<'_, '_> {
     }
 }
 
-fn category(section: ProviderSection) -> &'static str {
-    match section {
-        ProviderSection::Storage => "index",
-        ProviderSection::SecretStores => "secret store",
-        ProviderSection::IdentityProviders => "identity",
-    }
-}
-
 /// The resource of a declared store or provider; `None` for an invalid name.
-fn resource_id(section: ProviderSection, name: &str) -> Option<g::ResourceId> {
-    crate::management::provider_resource(section, name)
+fn resource_id(role: ResourceRole, name: &str) -> Option<g::ResourceId> {
+    crate::management::provider_resource(role, name)
 }

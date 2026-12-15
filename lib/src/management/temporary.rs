@@ -16,7 +16,7 @@ use std::{
 use anyhow::Context;
 use drasi_contracts::resources::ProviderReference;
 
-use crate::definition::{ProviderRegistry, ProviderSection};
+use crate::definition::{ProviderRegistry, ResourceRole};
 use crate::graph::{ConfigurationValue, ResourceEntry, ResourceId};
 
 /// This run's area of the temporary directory. It is created on first use.
@@ -162,7 +162,7 @@ impl TemporaryStores {
             .descriptors()
             .into_iter()
             .find(|descriptor| {
-                descriptor.section == ProviderSection::Storage
+                descriptor.role == ResourceRole::StateStore
                     && descriptor.implementation.name.as_ref() == selector.kind
                     && selector
                         .version

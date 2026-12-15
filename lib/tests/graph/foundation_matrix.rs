@@ -288,7 +288,7 @@ async fn matrix() {
                         builder = builder
                             .declare_resource(ResourceSpecification {
                                 id: id.clone(),
-                                role,
+                                purpose: role,
                                 ownership: ResourceOwnership::Graph,
                                 binding: Arc::from(id.as_str()),
                             })

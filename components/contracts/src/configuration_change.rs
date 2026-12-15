@@ -32,7 +32,7 @@ use serde_json::Value;
 use crate::data::{ComponentId, PortId, ResourceId, StreamId};
 use crate::definition::{
     Admission, Defaults, Delivery, InputMerge, InstanceSettings, IsolationGroup,
-    ParameterDefinition, ProviderSection, Publication, Setting,
+    ParameterDefinition, Publication, ResourceRole, Setting,
 };
 use crate::resources::{OutputSnapshotSelector, ResourceEntry};
 use crate::{
@@ -685,7 +685,7 @@ pub struct ResourceRecord {
     /// Its entry: the settings the host's resolver builds it from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<ResourceEntry>,
-    /// The resources it depends on, with the role each must have.
+    /// The resources it depends on, with the purpose each must have.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, String>"))]
     pub dependencies: BTreeMap<ResourceId, String>,
@@ -701,13 +701,13 @@ pub struct ResourceRecord {
     pub references: Vec<ReferenceSite>,
 }
 
-/// A declared resource: its role, who owns it, and its binding.
+/// A declared resource: its purpose, who owns it, and its binding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResourceSpecificationRecord {
-    /// The role the resource has for the components bound to it.
-    pub role: String,
+    /// What the resource is to the components bound to it.
+    pub purpose: String,
     /// Whether the graph owns it or borrows it.
     pub ownership: String,
     /// Its binding name.
@@ -722,7 +722,7 @@ pub enum ResourceOrigin {
     /// A declared store, secret store or identity provider.
     Provider {
         /// The section that declares it.
-        section: ProviderSection,
+        role: ResourceRole,
         /// Its name.
         name: String,
     },
@@ -766,7 +766,7 @@ pub struct ProviderDeclaration {
     /// Its name, its identity within its section.
     pub name: String,
     /// The section that declares it.
-    pub section: ProviderSection,
+    pub role: ResourceRole,
     /// The provider factory kind, or `memory` or `application`.
     pub kind: String,
     /// The provider factory version the host resolved.

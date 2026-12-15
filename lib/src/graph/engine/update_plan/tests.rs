@@ -184,8 +184,8 @@ fn the_class_follows_the_fingerprints_and_the_graph_facts() {
     let runtime = Fingerprints::of(1, &json!({"q": 1}), &json!({"q": 1, "pool": 2}));
     let state = Fingerprints::of(1, &json!({"q": 2}), &json!({"q": 2, "pool": 1}));
     let version = Fingerprints::of(2, &json!({"q": 1}), &json!({"q": 1, "pool": 1}));
-    let main = specification("storage/main");
-    let scratch = specification("storage/scratch");
+    let main = specification("state-store/main");
+    let scratch = specification("state-store/scratch");
     let input = InputBinding {
         input_port: crate::graph::PortId::try_new("in").expect("port"),
         output: crate::graph::OutputEndpoint {

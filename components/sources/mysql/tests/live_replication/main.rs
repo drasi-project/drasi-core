@@ -1251,7 +1251,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 plugin::specification(&factory, source_id.clone(), &database.settings, "changes")?;
             let secrets = || {
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(plugin::Secrets::of(
                         &database.settings,
                     ))),
@@ -1260,7 +1260,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             let declare = |graph: GraphBuilder| {
                 graph.declare_resource(ResourceSpecification {
                     id: settings.clone(),
-                    role: ResourceRole::SecretStore,
+                    purpose: ResourcePurpose::SecretStore,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("settings"),
                 })
@@ -1291,7 +1291,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 .provide_resource(settings, secrets())?
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::Checkpoint,
+                    purpose: ResourcePurpose::Checkpoint,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("progress"),
                 })?
@@ -1299,7 +1299,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     resource,
                     // The query's RocksDB indexes keep its progress durable.
                     ResourceHandle::new(
-                        ResourceRole::Checkpoint,
+                        ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(owner.clone())),
                     )
                     .with_persistence(true),

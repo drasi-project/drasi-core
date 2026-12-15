@@ -801,7 +801,7 @@ impl ResourceCleanup for CountCleanup {
 fn resource_spec(name: &str, ownership: ResourceOwnership) -> ResourceSpecification {
     ResourceSpecification {
         id: ResourceId::try_new(name).unwrap(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership,
         binding: Arc::from(name),
     }
@@ -812,7 +812,7 @@ async fn rejected_addition_retains_cleanup_and_never_shuts_down_existing_or_borr
     let existing_cleanup = Arc::new(AtomicUsize::new(0));
     let incoming_cleanup = Arc::new(AtomicUsize::new(0));
     let borrowed_cleanup = Arc::new(AtomicUsize::new(0));
-    let existing = ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize))
+    let existing = ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
         .with_cleanup(Arc::new(CountCleanup(existing_cleanup.clone())));
     let mut graph = Graph::builder("rejection")
         .fixture_service(Box::new(TestService::new(
@@ -835,7 +835,7 @@ async fn rejected_addition_retains_cleanup_and_never_shuts_down_existing_or_borr
         let rejected = service("existing")
             .with_resource(
                 resource_spec("new", ResourceOwnership::Graph),
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(2usize))
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(2usize))
                     .with_cleanup(Arc::new(CountCleanup(incoming_cleanup.clone()))),
             )
             .with_resource(
@@ -844,7 +844,7 @@ async fn rejected_addition_retains_cleanup_and_never_shuts_down_existing_or_borr
             )
             .with_resource(
                 resource_spec("borrowed", ResourceOwnership::Borrowed),
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(3usize))
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(3usize))
                     .with_cleanup(Arc::new(CountCleanup(borrowed_cleanup.clone()))),
             );
         assert!(matches!(
@@ -893,7 +893,7 @@ async fn cancelled_rejected_disposal_retains_the_original_cleanup() {
         control.deployment_report().await.unwrap();
         let addition = service("existing").with_resource(
             resource_spec("rejected-store", ResourceOwnership::Graph),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize))
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
                 .with_cleanup(cleanup.clone()),
         );
         let rejected = match control.add_component(addition).await {

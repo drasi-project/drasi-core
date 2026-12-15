@@ -147,8 +147,8 @@ fn is_store(record: &ChangeRecord) -> bool {
         record,
         ChangeRecord::Resource(record) if matches!(
             record.origin,
-            Some(ResourceOrigin::Provider { section: drasi_lib::definition::ProviderSection::Storage, .. })
-        ) || record.declaration.as_ref().is_some_and(|declaration| declaration.section == drasi_lib::definition::ProviderSection::Storage)
+            Some(ResourceOrigin::Provider { role: drasi_lib::definition::ResourceRole::StateStore, .. })
+        ) || record.declaration.as_ref().is_some_and(|declaration| declaration.role == drasi_lib::definition::ResourceRole::StateStore)
     )
 }
 
@@ -951,7 +951,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
             [ConfigurationOperation::Added { record }]
                 if record.key()
                     == RecordKey::Resource(
-                        ResourceId::try_new("storage/mutation-store").expect("an ID"),
+                        ResourceId::try_new("state-store/mutation-store").expect("an ID"),
                     ) =>
             {
                 Ok(())
@@ -960,7 +960,7 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
         }),
     });
     for name in definition.state_stores.keys() {
-        let resource = format!("storage/{name}");
+        let resource = format!("state-store/{name}");
         if stored
             .topology
             .resource_configurations

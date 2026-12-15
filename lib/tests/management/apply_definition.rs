@@ -120,7 +120,7 @@ impl Keeper {
                 dependencies: BTreeMap::from([(
                     Arc::from("state"),
                     ResourceRequirement {
-                        role: ResourceRole::IndexBackend,
+                        purpose: ResourcePurpose::StateStore,
                         minimum: 0,
                         maximum: Some(1),
                         concrete_type: None,

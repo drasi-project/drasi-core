@@ -629,14 +629,14 @@ async fn delivery_reaction_graph_factory_requires_and_resolves_delivery_resource
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "delivery".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(DeliveryReactionResource {
                     provider: provider(&directory.path().join("progress"))?,
                     options: options(),
@@ -716,14 +716,14 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
         let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: delivery.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "delivery".into(),
             })?
             .provide_resource(
                 delivery,
                 ResourceHandle::new(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(DeliveryReactionResource {
                         provider: provider(&directory.path().join("progress"))?,
                         options: options(),
@@ -733,14 +733,14 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
             )?
             .declare_resource(ResourceSpecification {
                 id: memory.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "memory".into(),
             })?
             .provide_resource(
                 memory,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )?
@@ -904,13 +904,13 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
     .with_index_provider("disk", provider(directory.path())?)?;
     let indexes = ResourceSpecification {
         id: ResourceId::try_new("indexes")?,
-        role: ResourceRole::IndexBackend,
+        purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Graph,
         binding: "indexes".into(),
     };
     let delivery_reaction = ResourceSpecification {
         id: ResourceId::try_new("delivery")?,
-        role: ResourceRole::IndexBackend,
+        purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Graph,
         binding: "delivery".into(),
     };

@@ -212,7 +212,7 @@ async fn build(path: &Path, controls: Arc<Controls>) -> Result<(DrasiLib, Weak<I
         .bind_stream(output.clone(), stream())
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "journal".into(),
         })?

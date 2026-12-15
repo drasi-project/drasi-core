@@ -35,10 +35,10 @@ pub use time_merge::{source_time_merge_storage, HOST_SOURCE_TIME_MERGE_STORAGE};
 /// The dependency roles of `dependencies`.
 fn dependency_roles(
     dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-) -> BTreeMap<ResourceId, ResourceRole> {
+) -> BTreeMap<ResourceId, ResourcePurpose> {
     dependencies
         .iter()
-        .map(|(id, handle)| (id.clone(), handle.role()))
+        .map(|(id, handle)| (id.clone(), handle.purpose()))
         .collect()
 }
 
@@ -48,7 +48,7 @@ fn validate_shared_qos(
     specification: &ResourceSpecification,
 ) -> Result<ReplayOptions> {
     anyhow::ensure!(
-        specification.role == ResourceRole::StateStore
+        specification.purpose == ResourcePurpose::State
             && specification.ownership == ResourceOwnership::Graph,
         "shared QoS requires a graph-owned state-store declaration"
     );
@@ -82,7 +82,7 @@ async fn resolve_shared_qos(
         .next()
         .context("shared QoS storage dependency is unavailable")?;
     anyhow::ensure!(
-        resource.role() == ResourceRole::IndexBackend,
+        resource.purpose() == ResourcePurpose::StateStore,
         "shared QoS storage dependency has the wrong role"
     );
     let provider = resource.get::<QueryIndexProviderResource>()?;
@@ -116,10 +116,10 @@ fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
 fn validate_delivery_reaction(
     config: &DeliveryReactionConfig,
     specification: &ResourceSpecification,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     anyhow::ensure!(
-        specification.role == ResourceRole::IndexBackend
+        specification.purpose == ResourcePurpose::StateStore
             && specification.ownership == ResourceOwnership::Graph,
         "delivery reaction requires a graph-owned index-backend declaration"
     );
@@ -128,7 +128,7 @@ fn validate_delivery_reaction(
         dependencies.len() == 1
             && dependencies
                 .values()
-                .all(|role| *role == ResourceRole::IndexBackend),
+                .all(|purpose| *purpose == ResourcePurpose::StateStore),
         "delivery reaction requires exactly one index-provider dependency"
     );
     Ok(())
@@ -157,7 +157,7 @@ fn resolve_delivery_reaction(
     // store provides.
     let claims = dependency.claims().to_vec();
     Ok(ResourceHandle::new(
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         Arc::new(drasi_lib::graph::DeliveryReactionResource {
             provider: plugin_services::delivery_reaction_provider(instance, graph, provider),
             options: delivery_options(config),
@@ -167,23 +167,23 @@ fn resolve_delivery_reaction(
 }
 
 /// An entry built over its component's store: a declaration of `role` whose
-/// only dependency is that store, of role `IndexBackend`.
+/// only dependency is that store, of purpose `StateStore`.
 fn validate_store_entry(
     kind: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     specification: &ResourceSpecification,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     anyhow::ensure!(
-        specification.role == role,
-        "a `{kind}` entry requires a {role:?} resource declaration"
+        specification.purpose == purpose,
+        "a `{kind}` entry requires a {purpose:?} resource declaration"
     );
     anyhow::ensure!(
         dependencies.len() == 1
             && dependencies
                 .values()
-                .all(|role| *role == ResourceRole::IndexBackend),
-        "a `{kind}` entry requires exactly one IndexBackend store dependency"
+                .all(|purpose| *purpose == ResourcePurpose::StateStore),
+        "a `{kind}` entry requires exactly one state store dependency"
     );
     Ok(())
 }
@@ -191,11 +191,16 @@ fn validate_store_entry(
 /// The store handle of an entry built over its component's store.
 fn store_dependency<'a>(
     kind: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     specification: &ResourceSpecification,
     dependencies: &'a BTreeMap<ResourceId, ResourceHandle>,
 ) -> Result<&'a ResourceHandle> {
-    validate_store_entry(kind, role, specification, &dependency_roles(dependencies))?;
+    validate_store_entry(
+        kind,
+        purpose,
+        specification,
+        &dependency_roles(dependencies),
+    )?;
     dependencies
         .values()
         .next()
@@ -209,7 +214,7 @@ fn validate_journal_storage(
     kind: &str,
     durable: bool,
     named: bool,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     if !durable {
         anyhow::ensure!(
@@ -226,8 +231,8 @@ fn validate_journal_storage(
             dependencies.len() == 1
                 && dependencies
                     .values()
-                    .all(|role| *role == ResourceRole::IndexBackend),
-            "a durable `{kind}` entry requires a host index provider or exactly one IndexBackend store dependency"
+                    .all(|purpose| *purpose == ResourcePurpose::StateStore),
+            "a durable `{kind}` entry requires a host index provider or exactly one state store dependency"
         );
     }
     Ok(())
@@ -328,14 +333,14 @@ impl HostManagementResources {
         self.check_instance_name(&name)?;
         let id = ResourceId::try_new(name.clone())?;
         let entry = providers::selector_entry(&selector, &self.providers)?;
-        let category = entry.metadata().category;
+        let role = entry.metadata().role;
         let mut resources = BTreeMap::from([(
             ResourceId::try_new(ENVIRONMENT_RESOLVER)?,
             providers::environment_handle(),
         )]);
-        if category != crate::plugins::ProviderCategory::SecretStore {
+        if role != crate::plugins::ResourceRole::SecretStore {
             for (other, instance) in &self.instances {
-                if instance.category() == crate::plugins::ProviderCategory::SecretStore {
+                if instance.role() == crate::plugins::ResourceRole::SecretStore {
                     resources.insert(
                         ResourceId::try_new(other.clone())?,
                         instance.handle(&BTreeMap::new(), false)?,
@@ -347,7 +352,7 @@ impl HostManagementResources {
         let instance = providers::construct(
             &selector,
             &self.providers,
-            category,
+            role,
             providers::provider_scope("host", None, id.as_str()),
             &resources,
             storage_root,
@@ -434,11 +439,11 @@ impl HostManagementResources {
     fn validate_provider(
         &self,
         specification: &ResourceSpecification,
-        category: crate::plugins::ProviderCategory,
+        role: crate::plugins::ResourceRole,
         provider: &ProviderReference,
-        dependencies: &BTreeMap<ResourceId, ResourceRole>,
+        dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
     ) -> Result<()> {
-        providers::recipe_category(specification, category)?;
+        providers::recipe_role(specification, role)?;
         match provider {
             ProviderReference::Instance(name) => {
                 let instance = self
@@ -446,9 +451,10 @@ impl HostManagementResources {
                     .get(name)
                     .with_context(|| format!("provider instance {name} is not registered"))?;
                 anyhow::ensure!(
-                    instance.category() == category,
-                    "provider instance {name} is a {} provider, not {category}",
-                    instance.category()
+                    instance.role() == role,
+                    "provider instance {name} is a {}, not a {}",
+                    instance.role().words(),
+                    role.words()
                 );
                 anyhow::ensure!(
                     dependencies.is_empty(),
@@ -461,7 +467,7 @@ impl HostManagementResources {
                     specification.ownership == ResourceOwnership::Graph,
                     "a provider factory entry requires a graph-owned declaration"
                 );
-                providers::validate_selector(selector, &self.providers, category, dependencies)
+                providers::validate_selector(selector, &self.providers, role, dependencies)
             }
         }
     }
@@ -472,7 +478,7 @@ impl HostManagementResources {
         &self,
         scope: (&str, &str),
         specification: &ResourceSpecification,
-        category: crate::plugins::ProviderCategory,
+        role: crate::plugins::ResourceRole,
         provider: &ProviderReference,
         context: &BTreeMap<String, String>,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
@@ -480,7 +486,7 @@ impl HostManagementResources {
         self.construct_provider(
             scope,
             specification,
-            category,
+            role,
             provider,
             context,
             dependencies,
@@ -496,7 +502,7 @@ impl HostManagementResources {
         &self,
         (instance, graph): (&str, &str),
         specification: &ResourceSpecification,
-        category: crate::plugins::ProviderCategory,
+        role: crate::plugins::ResourceRole,
         provider: &ProviderReference,
         context: &BTreeMap<String, String>,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
@@ -504,7 +510,7 @@ impl HostManagementResources {
     ) -> Result<ResourceHandle> {
         self.validate_provider(
             specification,
-            category,
+            role,
             provider,
             &dependency_roles(dependencies),
         )?;
@@ -527,7 +533,7 @@ impl HostManagementResources {
                 providers::construct(
                     selector,
                     &self.providers,
-                    category,
+                    role,
                     providers::provider_scope(instance, Some(graph), specification.id.as_str()),
                     dependencies,
                     storage_root,
@@ -562,7 +568,7 @@ impl HostManagementResources {
                     .construct_provider(
                         scope,
                         specification,
-                        crate::plugins::ProviderCategory::Index,
+                        crate::plugins::ResourceRole::StateStore,
                         provider,
                         &BTreeMap::new(),
                         dependencies,
@@ -621,7 +627,7 @@ impl HostManagementResources {
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
-            specification.role == ResourceRole::StateStore,
+            specification.purpose == ResourcePurpose::State,
             "QoS entries require the state-store resource role"
         );
         anyhow::ensure!(
@@ -679,7 +685,7 @@ impl HostManagementResources {
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
-            specification.role == ResourceRole::StateStore
+            specification.purpose == ResourcePurpose::State
                 && specification.ownership == ResourceOwnership::Graph,
             "retained history requires a graph-owned state-store declaration"
         );
@@ -713,7 +719,7 @@ impl HostManagementResources {
             Arc::new(MemoryEnvelopeStore::new(capacity, retention))
         };
         let resource = Arc::new(RetainedStoreResource(store));
-        Ok(ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource))
+        Ok(ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource))
     }
 
     /// Resolve a `sharedStorage` entry.
@@ -725,7 +731,7 @@ impl HostManagementResources {
         component: &ComponentId,
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
-            specification.role == ResourceRole::IndexBackend
+            specification.purpose == ResourcePurpose::StateStore
                 && specification.ownership == ResourceOwnership::Graph,
             "shared storage requires a graph-owned index-backend declaration"
         );
@@ -852,16 +858,16 @@ impl Default for HostConfigurationResolver {
 fn validate_source_progress(
     specification: &ResourceSpecification,
     indexes: &ResourceId,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     anyhow::ensure!(
-        specification.role == ResourceRole::Checkpoint,
+        specification.purpose == ResourcePurpose::Checkpoint,
         "source progress requires a Checkpoint resource declaration"
     );
     anyhow::ensure!(
         dependencies.len() == 1
-            && dependencies.get(indexes) == Some(&ResourceRole::IndexBackend),
-        "source progress must declare exactly its query's IndexBackend resource `{indexes}` as its dependency"
+            && dependencies.get(indexes) == Some(&ResourcePurpose::StateStore),
+        "source progress must declare exactly its query's state store resource `{indexes}` as its dependency"
     );
     Ok(())
 }
@@ -985,20 +991,20 @@ impl ManagementResourceResolver for HostManagementResources {
                 }
                 ResourceEntry::Processing { .. } => validate_store_entry(
                     entry.kind_name(),
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     resource,
                     &dependencies,
                 )?,
                 ResourceEntry::SecretStore { provider } => self.validate_provider(
                     resource,
-                    crate::plugins::ProviderCategory::SecretStore,
+                    crate::plugins::ResourceRole::SecretStore,
                     provider,
                     &dependencies,
                 )?,
                 ResourceEntry::Identity { provider, context } => {
                     self.validate_provider(
                         resource,
-                        crate::plugins::ProviderCategory::Identity,
+                        crate::plugins::ResourceRole::IdentityProvider,
                         provider,
                         &dependencies,
                     )?;
@@ -1024,7 +1030,7 @@ impl ManagementResourceResolver for HostManagementResources {
                         );
                         self.validate_provider(
                             resource,
-                            crate::plugins::ProviderCategory::Index,
+                            crate::plugins::ResourceRole::StateStore,
                             provider,
                             &dependencies,
                         )?
@@ -1110,7 +1116,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .claims()
                     .to_vec();
                 ResourceHandle::new(
-                    ResourceRole::Checkpoint,
+                    ResourcePurpose::Checkpoint,
                     Arc::new(QuerySourceProgressResource(Arc::new(
                         QuerySourceProgress::new(graph, component.clone())?,
                     ))),
@@ -1120,13 +1126,13 @@ impl ManagementResourceResolver for HostManagementResources {
             ResourceEntry::Processing { publication } => {
                 let store = store_dependency(
                     entry.kind_name(),
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     specification,
                     dependencies,
                 )?;
                 let provider = store.get::<QueryIndexProviderResource>()?.0.clone();
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(
                         crate::plugins::PluginProcessingResource::new(provider)
                             .with_publication(*publication),
@@ -1138,7 +1144,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 self.resolve_provider(
                     (instance, graph),
                     specification,
-                    crate::plugins::ProviderCategory::SecretStore,
+                    crate::plugins::ResourceRole::SecretStore,
                     provider,
                     &BTreeMap::new(),
                     dependencies,
@@ -1149,7 +1155,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 self.resolve_provider(
                     (instance, graph),
                     specification,
-                    crate::plugins::ProviderCategory::Identity,
+                    crate::plugins::ResourceRole::IdentityProvider,
                     provider,
                     context,
                     dependencies,
@@ -1181,7 +1187,7 @@ impl ManagementResourceResolver for HostManagementResources {
             ResourceEntry::MemoryIndexes { enable_archive } => {
                 no_dependencies()?;
                 drasi_lib::graph::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     memory::provider(*enable_archive),
                 )
             }
@@ -1196,14 +1202,14 @@ impl ManagementResourceResolver for HostManagementResources {
             ResourceEntry::Middleware {} => {
                 no_dependencies()?;
                 ResourceHandle::new(
-                    ResourceRole::Middleware,
+                    ResourcePurpose::Middleware,
                     Arc::new(QueryMiddlewareResource(self.middleware.clone())),
                 )
             }
             ResourceEntry::TransactionalContinuousModels {} => {
                 no_dependencies()?;
                 ResourceHandle::new(
-                    ResourceRole::Component,
+                    ResourcePurpose::Component,
                     Arc::new(TransactionalContinuousModelRegistryResource(
                         self.transactional.clone(),
                     )),
@@ -1240,7 +1246,7 @@ impl ManagementResourceResolver for HostManagementResources {
             ResourceEntry::Configuration {} => {
                 no_dependencies()?;
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(
                         HostConfigurationResolver::new(),
                     ))),
@@ -1254,7 +1260,7 @@ impl ManagementResourceResolver for HostManagementResources {
             }
         };
         anyhow::ensure!(
-            resource.role() == specification.role,
+            resource.purpose() == specification.purpose,
             "resource entry role differs from declaration"
         );
         Ok(resource)

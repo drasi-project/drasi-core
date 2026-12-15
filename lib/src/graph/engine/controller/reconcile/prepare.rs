@@ -258,7 +258,7 @@ pub(super) fn prepare(
         let declaration = declarations
             .get(&id)
             .ok_or_else(|| topology("resource binding is undeclared"))?;
-        if declaration.role != handle.role() {
+        if declaration.purpose != handle.purpose() {
             return Err(topology("resource binding role mismatch"));
         }
         resources.insert(id, handle);
@@ -417,7 +417,7 @@ pub(super) fn prepare(
         edge.resources = provider.resource_dependencies();
         let exclusive = provider.exclusive_resources();
         for (id, role) in &edge.resources {
-            if declarations.get(id).map(|spec| spec.role) != Some(*role) {
+            if declarations.get(id).map(|spec| spec.purpose) != Some(*role) {
                 return Err(topology("pipe resource dependency mismatch"));
             }
             let exclusive = exclusive.contains(id);

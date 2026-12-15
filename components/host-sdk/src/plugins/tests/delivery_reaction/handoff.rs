@@ -471,14 +471,14 @@ async fn storage_failure_case(
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "delivery".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(DeliveryReactionResource {
                     provider: Arc::new(FaultProvider {
                         inner: inner.clone(),

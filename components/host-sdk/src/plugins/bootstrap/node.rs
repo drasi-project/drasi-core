@@ -34,7 +34,7 @@ use drasi_lib::graph::{
     ComponentDescriptor, ComponentFactory, ComponentId, ComponentRole, ComponentSpecification,
     ConfigurationValue, ConstructedComponent, ConstructionContext, FactoryDescriptor,
     GraphChangeCodec, OutputCatalogue, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QuerySourceProgress, QuerySourceProgressResource, ResourceRequirement, ResourceRole,
+    QuerySourceProgress, QuerySourceProgressResource, ResourcePurpose, ResourceRequirement,
     BOOTSTRAP_PROVIDER_OUTPUT_PORT,
 };
 use drasi_plugin_sdk::{BootstrapSession, ElementNamespace, ServedSource};
@@ -56,7 +56,7 @@ impl PluginBootstrapNodeFactory {
             dependencies.insert(
                 Arc::from(SOURCE_PROGRESS),
                 ResourceRequirement {
-                    role: ResourceRole::Checkpoint,
+                    purpose: ResourcePurpose::Checkpoint,
                     minimum: 1,
                     maximum: None,
                     concrete_type: Some(TypeId::of::<QuerySourceProgressResource>()),

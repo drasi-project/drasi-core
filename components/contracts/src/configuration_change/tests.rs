@@ -115,16 +115,16 @@ fn example() -> ConfigurationChange {
             },
             ConfigurationOperation::Added {
                 record: ChangeRecord::Resource(ResourceRecord {
-                    id: ResourceId::try_new("storage/main").unwrap(),
+                    id: ResourceId::try_new("state-store/main").unwrap(),
                     specification: Some(ResourceSpecificationRecord {
-                        role: "IndexBackend".into(),
+                        purpose: "StateStore".into(),
                         ownership: "Graph".into(),
                         binding: "main".into(),
                     }),
                     entry: None,
                     dependencies: BTreeMap::new(),
                     origin: Some(ResourceOrigin::Provider {
-                        section: ProviderSection::Storage,
+                        role: ResourceRole::StateStore,
                         name: "main".into(),
                     }),
                     declaration: None,
@@ -176,7 +176,7 @@ fn a_change_round_trips_in_its_published_form() {
     assert_eq!(operations[1]["record"]["record"], json!("resource"));
     assert_eq!(
         operations[1]["record"]["origin"],
-        json!({"provider": {"section": "stateStores", "name": "main"}})
+        json!({"provider": {"role": "stateStore", "name": "main"}})
     );
     let after = &operations[2]["after"];
     assert_eq!(after["record"], json!("component"));
@@ -292,7 +292,7 @@ fn keys_order_instance_graph_resources_components_connections() {
         connection(LATE, "in", ORDERS),
         connection(LATE, "bootstrap", ORDERS),
         RecordKey::Component(id(LATE)),
-        resource("storage/main"),
+        resource("state-store/main"),
         RecordKey::Graph,
         RecordKey::Component(id(ORDERS)),
         resource("processing/x"),
@@ -305,7 +305,7 @@ fn keys_order_instance_graph_resources_components_connections() {
             RecordKey::Instance,
             RecordKey::Graph,
             resource("processing/x"),
-            resource("storage/main"),
+            resource("state-store/main"),
             RecordKey::Component(id(ORDERS)),
             RecordKey::Component(id(LATE)),
             connection(ORDERS, "in", LATE),
@@ -420,7 +420,7 @@ fn a_change_is_published_as_one_change_set_of_its_records() {
         record.id = id(ORDERS);
         record.dependencies = BTreeMap::from([(
             "state".to_owned(),
-            vec![ResourceId::try_new("storage/main").unwrap()],
+            vec![ResourceId::try_new("state-store/main").unwrap()],
         )]);
     }
     change
@@ -455,7 +455,7 @@ fn a_change_is_published_as_one_change_set_of_its_records() {
             (
                 "added",
                 "BundleResource".into(),
-                format!("resource:{}", hex("storage/main"))
+                format!("resource:{}", hex("state-store/main"))
             ),
             ("added", "Component".into(), ORDERS.into()),
             (
@@ -466,7 +466,7 @@ fn a_change_is_published_as_one_change_set_of_its_records() {
             (
                 "added",
                 "USES_RESOURCE".into(),
-                format!("uses-resource:{ORDERS}:{}", hex("storage/main"))
+                format!("uses-resource:{ORDERS}:{}", hex("state-store/main"))
             ),
             // Only the node of an updated component changes.
             ("updated", "Component".into(), LATE.into()),
@@ -488,7 +488,7 @@ fn a_change_is_published_as_one_change_set_of_its_records() {
         json!({"operationId": "update-1", "mode": "restart", "data": "preserve"})
     );
     let resource = properties(&published(&changes.operations()[2]).1);
-    assert_eq!(resource["role"], json!("IndexBackend"));
+    assert_eq!(resource["purpose"], json!("StateStore"));
     assert_eq!(resource["binding"], json!("main"));
     let Element::Relation {
         in_node, out_node, ..

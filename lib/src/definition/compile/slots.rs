@@ -70,24 +70,24 @@ enum Binding {
 impl Binding {
     /// The binding of the slot `name` with `role`; `None` for a slot no
     /// definition can bind.
-    fn of(name: &str, role: g::ResourceRole) -> Option<Self> {
-        use g::ResourceRole as R;
-        Some(match (name, role) {
-            ("processing", R::StateStore) => Self::Processing,
-            ("state", R::IndexBackend) => Self::State,
-            ("source_progress" | "indexes", R::IndexBackend) => Self::DurableStore,
+    fn of(name: &str, purpose: g::ResourcePurpose) -> Option<Self> {
+        use g::ResourcePurpose as R;
+        Some(match (name, purpose) {
+            ("processing", R::State) => Self::Processing,
+            ("state", R::StateStore) => Self::State,
+            ("source_progress" | "indexes", R::StateStore) => Self::DurableStore,
             ("source_progress", R::Checkpoint) => Self::DurableProgress,
             ("input_progress", R::Checkpoint) => Self::InputProgress,
-            ("admission", R::StateStore) => Self::Admission,
+            ("admission", R::State) => Self::Admission,
             ("identity", R::Identity) => Self::Identity,
-            ("delivery", R::IndexBackend) => Self::Delivery,
+            ("delivery", R::StateStore) => Self::Delivery,
             ("output_snapshots", R::OutputCatalogue) => Self::OutputSnapshots,
             ("middleware", R::Middleware) => Self::Middleware,
             ("continuous_models", R::Component) => Self::ContinuousModels,
             ("scheduling", R::FutureQueue) => Self::Scheduling,
             ("inspection", R::Inspection) => Self::Inspection,
             ("journal", R::Inspection) => Self::Journal,
-            ("storage", R::IndexBackend) => Self::TimeMergeStorage,
+            ("storage", R::StateStore) => Self::TimeMergeStorage,
             _ => return None,
         })
     }
@@ -111,12 +111,12 @@ impl Binding {
 pub(super) fn declares(
     factory: &dyn g::ComponentFactory,
     name: &str,
-    role: g::ResourceRole,
+    purpose: g::ResourcePurpose,
 ) -> bool {
     factory
         .dependency_slots()
         .get(name)
-        .is_some_and(|requirement| requirement.role == role)
+        .is_some_and(|requirement| requirement.purpose == purpose)
 }
 
 fn positive(value: u64) -> Option<NonZeroUsize> {
@@ -145,7 +145,7 @@ impl Compiler<'_, '_> {
             let kind = member.entry.kind.clone();
             let admits = member.application
                 || member.factory.as_deref().is_some_and(|factory| {
-                    declares(factory, "admission", g::ResourceRole::StateStore)
+                    declares(factory, "admission", g::ResourcePurpose::State)
                 });
             if !admits {
                 self.issue(
@@ -240,7 +240,7 @@ impl Compiler<'_, '_> {
         }
         self.resource(
             resource.clone(),
-            g::ResourceRole::StateStore,
+            g::ResourcePurpose::State,
             resource.as_str(),
             g::ResourceEntry::Qos {
                 channel: QosChannelSettings {
@@ -432,14 +432,14 @@ impl Compiler<'_, '_> {
         for (slot, requirement) in factory.dependency_slots() {
             // A bootstrap provider's `source_progress` is the progress of the
             // source it serves, not an entry of its own (9.4, unsettled).
-            let binding = Binding::of(slot, requirement.role)
+            let binding = Binding::of(slot, requirement.purpose)
                 .filter(|_| !(provider && slot.as_ref() == "source_progress"));
             let Some(binding) = binding else {
                 self.issue(
                     &location.key("kind"),
                     format!(
                         "kind `{kind}` has the dependency slot `{slot}` ({:?}), which a definition cannot bind; such a factory is used through the low-level API",
-                        requirement.role
+                        requirement.purpose
                     ),
                 );
                 failed = true;
@@ -532,7 +532,7 @@ impl Compiler<'_, '_> {
                 self.store_dependency(&resource, &store);
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::StateStore,
+                    g::ResourcePurpose::State,
                     resource.as_str(),
                     g::ResourceEntry::Processing {
                         publication: match entry.publication {
@@ -571,7 +571,7 @@ impl Compiler<'_, '_> {
                 self.store_dependency(&resource, &store);
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::Checkpoint,
+                    g::ResourcePurpose::Checkpoint,
                     resource.as_str(),
                     g::ResourceEntry::SourceProgress {
                         component: id.clone(),
@@ -621,7 +621,7 @@ impl Compiler<'_, '_> {
                 self.store_dependency(&resource, &store);
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::IndexBackend,
+                    g::ResourcePurpose::StateStore,
                     resource.as_str(),
                     g::ResourceEntry::DeliveryReaction(DeliveryReaction {
                         max_streams,
@@ -648,7 +648,7 @@ impl Compiler<'_, '_> {
                 let resource = own("output-snapshots")?;
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::OutputCatalogue,
+                    g::ResourcePurpose::OutputCatalogue,
                     resource.as_str(),
                     g::ResourceEntry::OutputSnapshots(snapshots),
                     origin(),
@@ -658,22 +658,22 @@ impl Compiler<'_, '_> {
             }
             Binding::Middleware => Some(self.graph_resource(
                 "middleware",
-                g::ResourceRole::Middleware,
+                g::ResourcePurpose::Middleware,
                 g::ResourceEntry::Middleware {},
             )?),
             Binding::ContinuousModels => Some(self.graph_resource(
                 "transactional-continuous-models",
-                g::ResourceRole::Component,
+                g::ResourcePurpose::Component,
                 g::ResourceEntry::TransactionalContinuousModels {},
             )?),
             Binding::Inspection => Some(self.graph_resource(
                 "inspection",
-                g::ResourceRole::Inspection,
+                g::ResourcePurpose::Inspection,
                 g::ResourceEntry::Inspection {},
             )?),
             Binding::Journal => Some(self.graph_resource(
                 "configuration-journal",
-                g::ResourceRole::Inspection,
+                g::ResourcePurpose::Inspection,
                 g::ResourceEntry::ConfigurationJournal {},
             )?),
             Binding::TimeMergeStorage => {
@@ -687,7 +687,7 @@ impl Compiler<'_, '_> {
                 self.store_dependency(&resource, &store);
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::IndexBackend,
+                    g::ResourcePurpose::StateStore,
                     resource.as_str(),
                     g::ResourceEntry::SourceTimeMergeStorage(
                         drasi_contracts::resources::SourceTimeMergeStorage {
@@ -709,7 +709,7 @@ impl Compiler<'_, '_> {
                 let resource = own("scheduling")?;
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::FutureQueue,
+                    g::ResourcePurpose::FutureQueue,
                     resource.as_str(),
                     g::ResourceEntry::Scheduling {
                         component: id.clone(),
@@ -726,11 +726,17 @@ impl Compiler<'_, '_> {
     pub(super) fn graph_resource(
         &mut self,
         name: &str,
-        role: g::ResourceRole,
+        purpose: g::ResourcePurpose,
         entry: g::ResourceEntry,
     ) -> Result<g::ResourceId, ()> {
         let resource = g::ResourceId::try_new(name).map_err(|_| ())?;
-        self.resource(resource.clone(), role, name, entry, ResourceOrigin::Graph);
+        self.resource(
+            resource.clone(),
+            purpose,
+            name,
+            entry,
+            ResourceOrigin::Graph,
+        );
         Ok(resource)
     }
 
@@ -860,13 +866,14 @@ impl Compiler<'_, '_> {
         let kind = entry.kind.clone();
         let mut issues = Vec::new();
         let slot = |name: &str, role| declares(factory.as_ref(), name, role);
-        if entry.delivery.is_some() && !slot("delivery", g::ResourceRole::IndexBackend) {
+        if entry.delivery.is_some() && !slot("delivery", g::ResourcePurpose::StateStore) {
             issues.push((
                 "delivery",
                 format!("kind `{kind}` has no delivery tracking"),
             ));
         }
-        if entry.snapshots.is_some() && !slot("output_snapshots", g::ResourceRole::OutputCatalogue)
+        if entry.snapshots.is_some()
+            && !slot("output_snapshots", g::ResourcePurpose::OutputCatalogue)
         {
             issues.push((
                 "snapshots",
@@ -877,7 +884,7 @@ impl Compiler<'_, '_> {
             .identity
             .as_deref()
             .is_some_and(|identity| identity != NO_IDENTITY)
-            && !slot("identity", g::ResourceRole::Identity)
+            && !slot("identity", g::ResourcePurpose::Identity)
         {
             issues.push(("identity", format!("kind `{kind}` takes no credentials")));
         }

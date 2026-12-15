@@ -27,8 +27,8 @@ use super::{
     topology, Graph, GraphError, GraphResult, ResourceHandle, ResourceId,
 };
 use crate::graph::{
-    FailurePhase, OperationEpoch, ResourceConstructor, ResourceOwnership, ResourceRealization,
-    ResourceRole, ResourceSpecification,
+    FailurePhase, OperationEpoch, ResourceConstructor, ResourceOwnership, ResourcePurpose,
+    ResourceRealization, ResourceSpecification,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -329,7 +329,7 @@ pub(super) fn construct(
     id: &ResourceId,
     constructor: Arc<dyn ResourceConstructor>,
     dependencies: BTreeMap<ResourceId, ResourceHandle>,
-    expected: ResourceRole,
+    expected: ResourcePurpose,
 ) -> GraphResult<Arc<ResourceJob>> {
     if graph.tasks.resources.contains(id) {
         return Err(GraphError::OperationInProgress);
@@ -386,7 +386,7 @@ pub(super) fn construct(
                 source,
             })?;
             let handle = handle.with_telemetry_owner(telemetry_owner);
-            let actual = handle.role();
+            let actual = handle.purpose();
             value.lock_recover().handle = Some(handle);
             if actual != expected {
                 return Err(GraphError::ResourceCreation {
@@ -433,7 +433,7 @@ pub(super) fn advance_construction(graph: &Graph) -> GraphResult<()> {
             id,
             constructor.clone(),
             dependencies,
-            graph.snapshot.resources[id].role,
+            graph.snapshot.resources[id].purpose,
         )?;
     }
     Ok(())
@@ -506,7 +506,7 @@ pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult
         if let Some(handle) = value.handle.take() {
             let specification = ResourceSpecification {
                 id: id.clone(),
-                role: handle.role(),
+                purpose: handle.purpose(),
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(id.as_str()),
             };
@@ -605,7 +605,7 @@ mod tests {
             let mut graph = Graph::empty("stale-resource").unwrap();
             let id = ResourceId::try_new("removed").unwrap();
             let (abort, _) = AbortHandle::new_pair();
-            let handle = ResourceHandle::new(ResourceRole::StateStore, Arc::new(()));
+            let handle = ResourceHandle::new(ResourcePurpose::State, Arc::new(()));
             let job = Arc::new(ResourceJob {
                 identity: ResourceIdentity {
                     resource: id.clone(),

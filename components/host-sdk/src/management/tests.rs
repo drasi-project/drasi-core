@@ -34,32 +34,32 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
     for (recipe, role, protected) in [
         (
             json!({"kind":"memoryIndexes"}),
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             false,
         ),
         (
             json!({"kind":"indexes","provider":"unavailable"}),
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             true,
         ),
         (
             json!({"kind":"sharedStorage","provider":"unavailable","component":query.as_str()}),
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             true,
         ),
         (
             json!({"kind":"qos","channel":definition.settings(None)}),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             false,
         ),
         (
             json!({"kind":"qos","channel":durable.settings(None),"provider":"unavailable"}),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             true,
         ),
         (
             json!({"kind":"retainedHistory","capacity":4,"retention":"backpressure","durable":false}),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             false,
         ),
     ] {
@@ -67,7 +67,7 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
         let id = ResourceId::try_new("resource")?;
         previous.resources.push(ResourceSpecification {
             id: id.clone(),
-            role,
+            purpose: role,
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         });
@@ -102,13 +102,13 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     )?;
     let group = ResourceSpecification {
         id: ResourceId::try_new("group")?,
-        role: ResourceRole::IndexBackend,
+        purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Graph,
         binding: "group".into(),
     };
     let journal = ResourceSpecification {
         id: ResourceId::try_new("journal")?,
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "journal".into(),
     };
@@ -267,7 +267,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     )?;
     let specification = ResourceSpecification {
         id: ResourceId::try_new("channel")?,
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "channel".into(),
     };
@@ -359,14 +359,14 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
     let checkpoint = |id: &str| -> Result<ResourceSpecification> {
         Ok(ResourceSpecification {
             id: ResourceId::try_new(id)?,
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Graph,
             binding: id.into(),
         })
     };
     let indexes = |persistent: bool| {
         ResourceHandle::new(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
                 drasi_core::graph::InMemoryIndexProvider,
             ))),
@@ -443,7 +443,7 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
         .await
         .is_err());
     let wrong_role = ResourceSpecification {
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ..specification.clone()
     };
     assert!(resolver
@@ -467,10 +467,10 @@ fn host_resources() -> Result<HostManagementResources> {
     )
 }
 
-fn declaration(id: &str, role: ResourceRole) -> Result<ResourceSpecification> {
+fn declaration(id: &str, purpose: ResourcePurpose) -> Result<ResourceSpecification> {
     Ok(ResourceSpecification {
         id: ResourceId::try_new(id)?,
-        role,
+        purpose,
         ownership: ResourceOwnership::Graph,
         binding: id.into(),
     })
@@ -478,7 +478,7 @@ fn declaration(id: &str, role: ResourceRole) -> Result<ResourceSpecification> {
 
 fn memory_store() -> ResourceHandle {
     QueryIndexProviderResource::handle(
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )
 }
@@ -486,7 +486,7 @@ fn memory_store() -> ResourceHandle {
 #[tokio::test(flavor = "current_thread")]
 async fn kinds_the_host_does_not_resolve_are_refused_by_name() -> Result<()> {
     let resolver = host_resources()?;
-    let specification = declaration("resource", ResourceRole::Component)?;
+    let specification = declaration("resource", ResourcePurpose::Component)?;
     for entry in [
         ResourceEntry::custom("acme.storage/vault", json!({}))?,
         ResourceEntry::Inspection {},
@@ -514,7 +514,7 @@ async fn kinds_the_host_does_not_resolve_are_refused_by_name() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn processing_resolves_over_its_index_dependency_with_its_publication() -> Result<()> {
     let resolver = host_resources()?;
-    let specification = declaration("processing", ResourceRole::StateStore)?;
+    let specification = declaration("processing", ResourcePurpose::State)?;
     let store = memory_store();
     let entry = ResourceEntry::Processing {
         publication: QueryPublicationMode::NonAtomic,
@@ -550,7 +550,7 @@ async fn the_configuration_entry_holds_no_secrets() -> Result<()> {
         .resolve(
             "instance",
             "graph",
-            &declaration("configuration", ResourceRole::SecretStore)?,
+            &declaration("configuration", ResourcePurpose::SecretStore)?,
             &ResourceEntry::Configuration {},
         )
         .await?;
@@ -583,7 +583,7 @@ async fn application_providers_resolve_the_entries_that_name_them() -> Result<()
             ApplicationProvider::Indexes(indexes.clone())
         )
         .is_err());
-    let store = declaration("vault", ResourceRole::SecretStore)?;
+    let store = declaration("vault", ResourcePurpose::SecretStore)?;
     let entry = ResourceEntry::SecretStore {
         provider: ProviderReference::Instance("vault".into()),
     };
@@ -609,7 +609,7 @@ async fn application_providers_resolve_the_entries_that_name_them() -> Result<()
         .resolve(
             "instance",
             "graph",
-            &declaration("main", ResourceRole::IndexBackend)?,
+            &declaration("main", ResourcePurpose::StateStore)?,
             &ResourceEntry::Indexes {
                 provider: ProviderReference::Instance("main".into()),
                 implementation: None,
@@ -628,7 +628,7 @@ async fn application_providers_resolve_the_entries_that_name_them() -> Result<()
 #[tokio::test(flavor = "current_thread")]
 async fn memory_indexes_keep_element_history_when_archive_is_enabled() -> Result<()> {
     let resolver = host_resources()?;
-    let specification = declaration("memory", ResourceRole::IndexBackend)?;
+    let specification = declaration("memory", ResourcePurpose::StateStore)?;
     let mut archived = Vec::new();
     for enable_archive in [false, true] {
         let handle = resolver
@@ -665,9 +665,9 @@ async fn memory_indexes_keep_element_history_when_archive_is_enabled() -> Result
 async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let resolver = host_resources()?;
-    let store_id = ResourceId::try_new("storage/main")?;
+    let store_id = ResourceId::try_new("state-store/main")?;
     let store = QueryIndexProviderResource::handle(
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     );
     let stores = BTreeMap::from([(store_id.clone(), store)]);
@@ -682,7 +682,7 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
         provider: None,
         recovery: None,
     };
-    let journal = declaration("journal", ResourceRole::StateStore)?;
+    let journal = declaration("journal", ResourcePurpose::State)?;
     let source = drasi_lib::graph::GraphChangeCodec::encode_futures_due(
         StreamId::try_new("source/out")?,
         1,
@@ -728,7 +728,7 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
         retention: drasi_contracts::resources::QosRetention::PruneOldest,
         durable: true,
     };
-    let declared = declaration("history", ResourceRole::StateStore)?;
+    let declared = declaration("history", ResourcePurpose::State)?;
     let handle = resolver
         .resolve_with_dependencies("instance", "graph", &declared, &history, &stores)
         .await?;
@@ -765,7 +765,7 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
     for id in [&journal.id, &declared.id] {
         desired.resource_dependencies.insert(
             id.clone(),
-            BTreeMap::from([(store_id.clone(), ResourceRole::IndexBackend)]),
+            BTreeMap::from([(store_id.clone(), ResourcePurpose::StateStore)]),
         );
     }
     resolver.validate_transition(&empty, &desired)?;
@@ -778,7 +778,7 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
 #[test]
 fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
     let resolver = host_resources()?;
-    let readers = declaration("readers", ResourceRole::OutputCatalogue)?;
+    let readers = declaration("readers", ResourcePurpose::OutputCatalogue)?;
     let mut desired = drasi_lib::management::DesiredInstance::default().topology;
     desired.resources.push(readers.clone());
     desired.resource_configurations.insert(
@@ -793,7 +793,7 @@ fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
     assert_eq!(plan.mode, ComponentUpdateMode::Recreate);
     assert_eq!(plan.data, ComponentUpdateData::Preserve);
 
-    let store = declaration("main", ResourceRole::IndexBackend)?;
+    let store = declaration("main", ResourcePurpose::StateStore)?;
     desired.resources.push(store.clone());
     desired.resource_configurations.insert(
         store.id.clone(),

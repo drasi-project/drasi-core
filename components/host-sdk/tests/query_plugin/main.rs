@@ -784,14 +784,14 @@ async fn graph_query(
     let builder = Graph::builder("plugin-query")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "processing".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(
                     plugins::PluginProcessingResource::new(provider).with_publication(publication),
                 ),

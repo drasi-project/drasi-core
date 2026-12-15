@@ -254,28 +254,28 @@ async fn open(
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Borrowed,
             binding: "progress".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             )
             .with_persistence(true),
         )?
         .declare_resource(ResourceSpecification {
             id: settings.clone(),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "settings".into(),
         })?
         .provide_resource(
             settings,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
                     database.config.password
                 ))))),

@@ -24,14 +24,14 @@ fn owner(graph: &str) -> Arc<QuerySourceProgress> {
 fn resource(
     builder: GraphBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     handle: ResourceHandle,
 ) -> Result<GraphBuilder> {
     let id = ResourceId::try_new(name)?;
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role,
+            purpose,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from(name),
         })?
@@ -61,7 +61,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         // the storage that keeps it, which replay requires to be durable.
         drop(owner);
         let handle = ResourceHandle::new(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
                 drasi_core::graph::InMemoryIndexProvider,
             ))),
@@ -78,15 +78,15 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         let builder = resource(
             Graph::builder("plugin-mysql"),
             "progress",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             handle,
         )?;
         let builder = resource(
             builder,
             "settings",
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(plugin::Secrets::of(
                     &settings,
                 ))),

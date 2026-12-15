@@ -98,7 +98,7 @@ impl RankedInputQueue {
     }
 
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        ResourceHandle::new(ResourceRole::Pipe, self.clone()).with_cleanup(self.clone())
+        ResourceHandle::new(ResourcePurpose::Pipe, self.clone()).with_cleanup(self.clone())
     }
 
     fn bind(self: &Arc<Self>, config: &RankedInputPipeConfig) -> Result<RankedPipe, PipeError> {
@@ -199,8 +199,8 @@ impl PipeProvider for RankedInputPipeConfig {
     fn specification(&self) -> Option<DesiredPipe> {
         Some(DesiredPipe::Ranked(self.clone()))
     }
-    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourceRole> {
-        BTreeMap::from([(self.queue.clone(), ResourceRole::Pipe)])
+    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourcePurpose> {
+        BTreeMap::from([(self.queue.clone(), ResourcePurpose::Pipe)])
     }
     fn validate_resources(
         &self,

@@ -610,14 +610,14 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "processing".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(
                     PluginProcessingResource::new(provider).with_scheduling_clock(clock.clone()),
                 ),

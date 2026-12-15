@@ -36,14 +36,14 @@ pub(crate) fn declare_delivery(
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource("delivery"),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "delivery".into(),
         })?
         .provide_resource(
             resource("delivery"),
             ResourceHandle::new(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(drasi_lib::graph::DeliveryReactionResource {
                     provider: rocks(path)?,
                     options: delivery_options(),
@@ -717,27 +717,27 @@ async fn graph_refuses_volatile_queries(
         let builder = Graph::builder(ComponentBatch::GRAPH_ID)
             .declare_resource(ResourceSpecification {
                 id: resource("memory"),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "memory".into(),
             })?
             .provide_resource(
                 resource("memory"),
                 drasi_lib::graph::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(InMemoryIndexProvider),
                 ),
             )?
             .declare_resource(ResourceSpecification {
                 id: resource("settings"),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "settings".into(),
             })?
             .provide_resource(
                 resource("settings"),
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                         source: database.source_settings(),
                         reaction: database.reaction_settings(),
@@ -746,14 +746,14 @@ async fn graph_refuses_volatile_queries(
             )?
             .declare_resource(ResourceSpecification {
                 id: resource("delivery"),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "delivery".into(),
             })?
             .provide_resource(
                 resource("delivery"),
                 ResourceHandle::new(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(drasi_lib::graph::DeliveryReactionResource {
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),

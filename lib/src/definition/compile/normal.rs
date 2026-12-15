@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::super::{
     error::Location, BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, Defaults,
     GraphDefinition, IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PipeEntry,
-    PluginConfig, PolicyEntry, ProviderSection, RecordNamespace, SecretStoreEntry, StepEntry,
+    PluginConfig, PolicyEntry, RecordNamespace, ResourceRole, SecretStoreEntry, StepEntry,
     StoreEntry, MEMORY_STATE_STORE_KIND,
 };
 use super::{Compiler, Member};
@@ -40,11 +40,11 @@ impl Compiler<'_, '_> {
                 name.clone(),
                 StoreEntry {
                     kind: entry.kind.clone(),
-                    version: self.provider_version(ProviderSection::Storage, name),
+                    version: self.provider_version(ResourceRole::StateStore, name),
                     description: entry.description.clone(),
                     temporary: entry.temporary,
                     config: self.provider_config(
-                        ProviderSection::Storage,
+                        ResourceRole::StateStore,
                         &entry.kind,
                         name,
                         entry.config.as_ref(),
@@ -57,10 +57,10 @@ impl Compiler<'_, '_> {
                 name.clone(),
                 SecretStoreEntry {
                     kind: entry.kind.clone(),
-                    version: self.provider_version(ProviderSection::SecretStores, name),
+                    version: self.provider_version(ResourceRole::SecretStore, name),
                     description: entry.description.clone(),
                     config: self.provider_config(
-                        ProviderSection::SecretStores,
+                        ResourceRole::SecretStore,
                         &entry.kind,
                         name,
                         entry.config.as_ref(),
@@ -73,10 +73,10 @@ impl Compiler<'_, '_> {
                 name.clone(),
                 IdentityProviderEntry {
                     kind: entry.kind.clone(),
-                    version: self.provider_version(ProviderSection::IdentityProviders, name),
+                    version: self.provider_version(ResourceRole::IdentityProvider, name),
                     description: entry.description.clone(),
                     config: self.provider_config(
-                        ProviderSection::IdentityProviders,
+                        ResourceRole::IdentityProvider,
                         &entry.kind,
                         name,
                         entry.config.as_ref(),
@@ -99,10 +99,10 @@ impl Compiler<'_, '_> {
 
     /// The version stored for a declared store or provider: the one the
     /// host resolved for a provider factory.
-    fn provider_version(&self, section: ProviderSection, name: &str) -> Option<String> {
+    fn provider_version(&self, role: ResourceRole, name: &str) -> Option<String> {
         self.providers
             .iter()
-            .find(|provider| provider.section == section && provider.name == name)
+            .find(|provider| provider.role == role && provider.name == name)
             .and_then(|provider| provider.version.clone())
     }
 
@@ -110,7 +110,7 @@ impl Compiler<'_, '_> {
     /// spelling.
     fn provider_config(
         &self,
-        section: ProviderSection,
+        role: ResourceRole,
         kind: &str,
         name: &str,
         config: Option<&PluginConfig>,
@@ -119,9 +119,9 @@ impl Compiler<'_, '_> {
         if kind == MEMORY_STATE_STORE_KIND || super::super::is_application_kind(kind) {
             return Some(config.clone());
         }
-        let version = self.provider_version(section, name);
+        let version = self.provider_version(role, name);
         let descriptor = self.offered.iter().find(|descriptor| {
-            descriptor.section == section
+            descriptor.role == role
                 && descriptor.implementation.name.as_ref() == kind
                 && version
                     .as_deref()

@@ -791,7 +791,7 @@ async fn binding_graph(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: side.into(),
             })?

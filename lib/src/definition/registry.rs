@@ -11,7 +11,7 @@ use std::{
 use drasi_contracts::sync::RwLockExt;
 use serde_json::Value;
 
-use super::{ProviderSection, LOCATION_KEYWORD};
+use super::{ResourceRole, LOCATION_KEYWORD};
 use crate::graph as g;
 
 /// A provider factory the host offers: an index provider for stores, a
@@ -21,7 +21,7 @@ use crate::graph as g;
 #[derive(Debug, Clone)]
 pub struct ProviderDescriptor {
     /// The section whose entries this factory builds.
-    pub section: ProviderSection,
+    pub role: ResourceRole,
     /// The provider kind and version.
     pub implementation: g::ImplementationIdentity,
     /// The version of the provider's configuration format.

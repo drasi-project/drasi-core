@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::plugins::{
-    category_role, role_category, IdentityResource, ProviderCategory, ProviderCreateRequest,
-    ProviderEntry, ProviderProxy, ProviderRegistry, ProviderScope, SecretStoreResolver,
+    purpose_role, role_purpose, IdentityResource, ProviderCreateRequest, ProviderEntry,
+    ProviderProxy, ProviderRegistry, ProviderScope, ResourceRole, SecretStoreResolver,
 };
 use drasi_plugin_sdk::IndexProviderRequest;
 
@@ -32,22 +32,23 @@ pub(super) fn selector_entry<'a>(
     Ok(entry)
 }
 
-/// Pure checks: category rules, the schema against dependency roles and,
+/// Pure checks: the role's rules, the schema against dependency roles and,
 /// for an all-literal configuration, the plugin's own validation.
 pub(super) fn validate_selector(
     selector: &ProviderSelector,
     registry: &ProviderRegistry,
-    category: ProviderCategory,
-    declarations: &BTreeMap<ResourceId, ResourceRole>,
+    role: ResourceRole,
+    declarations: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     let entry = selector_entry(selector, registry)?;
     anyhow::ensure!(
-        entry.metadata().category == category,
-        "provider {} is a {} provider, not {category}",
+        entry.metadata().role == role,
+        "kind {} is a {}, not a {}",
         selector.kind,
-        entry.metadata().category
+        entry.metadata().role.words(),
+        role.words()
     );
-    if category == ProviderCategory::SecretStore {
+    if role == ResourceRole::SecretStore {
         environment_only(&selector.configuration)?;
     }
     let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
@@ -82,25 +83,26 @@ fn request(
 pub(super) async fn construct(
     selector: &ProviderSelector,
     registry: &ProviderRegistry,
-    category: ProviderCategory,
+    role: ResourceRole,
     scope: ProviderScope,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
     storage_root: Option<std::path::PathBuf>,
 ) -> Result<ProviderInstance> {
     let entry = selector_entry(selector, registry)?;
     anyhow::ensure!(
-        entry.metadata().category == category,
-        "provider {} is a {} provider, not {category}",
+        entry.metadata().role == role,
+        "kind {} is a {}, not a {}",
         selector.kind,
-        entry.metadata().category
+        entry.metadata().role.words(),
+        role.words()
     );
-    if category == ProviderCategory::SecretStore {
+    if role == ResourceRole::SecretStore {
         environment_only(&selector.configuration)?;
     }
     let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
     let declarations = resources
         .iter()
-        .map(|(id, handle)| (id.clone(), handle.role()))
+        .map(|(id, handle)| (id.clone(), handle.purpose()))
         .collect();
     schema.validate_values(&selector.configuration, &declarations, resources)?;
     let configuration = schema
@@ -127,15 +129,15 @@ pub(super) async fn construct(
     let (resource, provided) = match entry {
         ProviderEntry::Plugin(factory) => {
             let provider = factory.create(request).await?;
-            let resource = match category {
-                ProviderCategory::SecretStore => {
+            let resource = match role {
+                ResourceRole::SecretStore => {
                     let resource = provider.scope().resource.clone();
                     InstanceResource::SecretStore(Arc::new(SecretStoreResolver::new(
                         provider, resource,
                     )?))
                 }
-                ProviderCategory::Identity => InstanceResource::Identity(provider),
-                ProviderCategory::Index => {
+                ResourceRole::IdentityProvider => InstanceResource::Identity(provider),
+                ResourceRole::StateStore => {
                     anyhow::bail!("index providers are in-process only")
                 }
             };
@@ -269,7 +271,7 @@ impl ProviderInstance {
     }
 
     /// The host instance of an application-built provider, which provides
-    /// what its category provides (a store: what its declared durability
+    /// what its role provides (a store: what its declared durability
     /// supports).
     pub(super) fn application(provider: ApplicationProvider) -> Result<Self> {
         use drasi_lib::graph::{Capability, Claim};
@@ -281,7 +283,7 @@ impl ProviderInstance {
             ),
             ApplicationProvider::Identity(provider) => {
                 anyhow::ensure!(
-                    provider.category() == ProviderCategory::Identity,
+                    provider.role() == ResourceRole::IdentityProvider,
                     "an application identity provider must be an identity provider"
                 );
                 (
@@ -297,13 +299,13 @@ impl ProviderInstance {
         })
     }
 
-    pub(super) fn category(&self) -> ProviderCategory {
+    pub(super) fn role(&self) -> ResourceRole {
         match &self.resource {
             InstanceResource::SecretStore(_) | InstanceResource::ApplicationSecretStore(_) => {
-                ProviderCategory::SecretStore
+                ResourceRole::SecretStore
             }
-            InstanceResource::Identity(_) => ProviderCategory::Identity,
-            InstanceResource::Indexes(_) => ProviderCategory::Index,
+            InstanceResource::Identity(_) => ResourceRole::IdentityProvider,
+            InstanceResource::Indexes(_) => ResourceRole::StateStore,
         }
     }
 
@@ -346,7 +348,7 @@ impl ProviderInstance {
                 anyhow::ensure!(context.is_empty(), "a secret store has no identity context");
                 cleanup(
                     ResourceHandle::new(
-                        ResourceRole::SecretStore,
+                        ResourcePurpose::SecretStore,
                         Arc::new(ConfigurationResolverResource(resolver.clone())),
                     ),
                     resolver.provider(),
@@ -355,7 +357,7 @@ impl ProviderInstance {
             InstanceResource::ApplicationSecretStore(resolver) => {
                 anyhow::ensure!(context.is_empty(), "a secret store has no identity context");
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(resolver.clone())),
                 )
                 .with_shared_identity(resolver.clone())
@@ -369,7 +371,7 @@ impl ProviderInstance {
                     context.is_empty(),
                     "an index provider has no identity context"
                 );
-                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
+                QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone())
                     .with_shared_identity(provider.clone())
             }
         };
@@ -431,20 +433,21 @@ pub(super) fn environment_value(name: &str, json: bool) -> Result<Option<serde_j
 /// The resource handle of the reserved environment resolver.
 pub(super) fn environment_handle() -> ResourceHandle {
     ResourceHandle::new(
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         Arc::new(ConfigurationResolverResource(Arc::new(EnvironmentResolver))),
     )
 }
 
-/// The category a resource declaration requires of its provider entry.
-pub(super) fn recipe_category(
+/// The resource role a resource declaration requires of its provider entry.
+pub(super) fn recipe_role(
     specification: &ResourceSpecification,
-    expected: ProviderCategory,
-) -> Result<ProviderCategory> {
+    expected: ResourceRole,
+) -> Result<ResourceRole> {
     anyhow::ensure!(
-        role_category(specification.role) == Some(expected),
-        "a {expected} entry requires a {:?} resource declaration",
-        category_role(expected)
+        purpose_role(specification.purpose) == Some(expected),
+        "a {} entry requires a {:?} resource declaration",
+        expected.words(),
+        role_purpose(expected)
     );
     Ok(expected)
 }

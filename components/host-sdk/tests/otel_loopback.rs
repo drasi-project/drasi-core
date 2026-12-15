@@ -416,7 +416,7 @@ mod durable {
         Ok(Graph::builder("otel-durable")
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "journal".into(),
             })?

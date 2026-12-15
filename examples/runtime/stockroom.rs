@@ -417,14 +417,14 @@ async fn graph() -> anyhow::Result<()> {
         .continuous_model(ComponentName::try_new("audit")?, Box::new(audit))
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "low-stock-indexes".into(),
         })?
         .provide_resource(
             indexes,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         )?

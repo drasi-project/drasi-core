@@ -457,14 +457,14 @@ fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
 fn provide(
     builder: ComponentBatchBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
     handle: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource(name),
-            role,
+            purpose,
             ownership,
             binding: name.into(),
         })?
@@ -592,10 +592,10 @@ fn branch(
     let builder = provide(
         builder,
         &progress,
-        ResourceRole::Checkpoint,
+        ResourcePurpose::Checkpoint,
         ResourceOwnership::Borrowed,
         ResourceHandle::new(
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
         .with_persistence(capabilities),
@@ -687,10 +687,10 @@ async fn build_at(
     let mut builder = provide(
         ComponentBatch::builder(),
         "settings",
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         ResourceOwnership::Borrowed,
         ResourceHandle::new(
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                 source: settings.clone(),
                 reaction: json!({}),
@@ -705,9 +705,9 @@ async fn build_at(
         builder = provide(
             builder,
             name,
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, handle),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, handle),
         )?;
     }
     let mut source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;

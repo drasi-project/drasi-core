@@ -23,9 +23,8 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{Capability, ChangeClass, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, CredentialRequest, Credentials,
-    IdentityProvider, IdentityProviderFactory, PluginDefinition, ProviderCategory,
-    ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory,
-    ProviderFactoryMetadata,
+    IdentityProvider, IdentityProviderFactory, PluginDefinition, ProviderCreateRequest,
+    ProviderError, ProviderErrorReason, ProviderFactory, ProviderFactoryMetadata, ResourceRole,
 };
 use serde_json::Value;
 use std::sync::{
@@ -136,7 +135,7 @@ impl IdentityProviderFactory for TestIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             drasi_plugin_sdk::implementation(TEST_IDENTITY),
-            ProviderCategory::Identity,
+            ResourceRole::IdentityProvider,
             CONFIGURATION_VERSION,
             &configuration(),
         )
@@ -255,7 +254,7 @@ mod tests {
             .find(|metadata| metadata.implementation.name.as_ref() == TEST_IDENTITY)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("the plugin publishes the test identity provider"))?;
-        assert_eq!(metadata.category, ProviderCategory::Identity);
+        assert_eq!(metadata.role, ResourceRole::IdentityProvider);
         assert_eq!(
             metadata.kind_capabilities,
             KindCapabilities::new().with_provides(Claim::component(Capability::Identity))

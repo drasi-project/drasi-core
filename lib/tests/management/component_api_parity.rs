@@ -264,14 +264,14 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             )
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("direct-indexes"),
             })?
             .provide_resource(
                 indexes,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )?

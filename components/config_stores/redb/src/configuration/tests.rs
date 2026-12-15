@@ -50,7 +50,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
     desired.topology.components.push(component);
     desired.providers = vec![drasi_lib::management::DesiredProvider {
         name: "main".into(),
-        section: drasi_contracts::definition::ProviderSection::Storage,
+        role: drasi_contracts::definition::ResourceRole::StateStore,
         kind: "drasi.state-store/rocksdb".into(),
         version: None,
         description: None,

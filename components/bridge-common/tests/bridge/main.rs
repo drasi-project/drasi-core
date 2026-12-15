@@ -461,10 +461,10 @@ fn endpoint(component: &str, port: &str) -> Endpoint {
     )
 }
 
-fn declaration(id: &str, role: ResourceRole) -> ResourceSpecification {
+fn declaration(id: &str, purpose: ResourcePurpose) -> ResourceSpecification {
     ResourceSpecification {
         id: ResourceId::try_new(id).expect("resource ID"),
-        role,
+        purpose,
         ownership: ResourceOwnership::Borrowed,
         binding: id.into(),
     }

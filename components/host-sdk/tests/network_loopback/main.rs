@@ -1286,14 +1286,14 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
         let mut graph = Graph::builder("network-evaluator")
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "memory".into(),
             })?
             .provide_resource(
                 indexes,
                 drasi_lib::graph::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(InMemoryIndexProvider),
                 ),
             )?

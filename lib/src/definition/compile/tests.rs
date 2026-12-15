@@ -143,11 +143,11 @@ impl Fixture {
         self
     }
 
-    fn slot(mut self, name: &str, role: ResourceRole, minimum: usize) -> Self {
+    fn slot(mut self, name: &str, purpose: ResourcePurpose, minimum: usize) -> Self {
         self.descriptor.dependencies.insert(
             Arc::from(name),
             ResourceRequirement {
-                role,
+                purpose,
                 minimum,
                 maximum: Some(1),
                 concrete_type: None,
@@ -419,13 +419,13 @@ pub(crate) fn factories() -> FactoryRegistry {
     slotted.descriptor.dependencies.insert(
         Arc::from("processing"),
         ResourceRequirement {
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             minimum: 1,
             maximum: Some(1),
             concrete_type: None,
         },
     );
-    use ResourceRole as R;
+    use ResourcePurpose as R;
     // Host SDK plugin slots (5.3).
     let stateful = Fixture::new(
         "test.continuous-model/stateful",
@@ -436,7 +436,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     .primaries(Some("in"), Some("out"))
     .field("volatile", derived("volatile"))
     .field("publication", derived("publication"))
-    .slot("processing", R::StateStore, 1)
+    .slot("processing", R::State, 1)
     .slot("input_progress", R::Checkpoint, 0)
     .slot("identity", R::Identity, 0)
     .slot("output_snapshots", R::OutputCatalogue, 0);
@@ -447,8 +447,8 @@ pub(crate) fn factories() -> FactoryRegistry {
         vec![data("out", Output)],
     )
     .field("stream", derived("stream"))
-    .slot("admission", R::StateStore, 0)
-    .slot("state", R::IndexBackend, 0);
+    .slot("admission", R::State, 0)
+    .slot("state", R::StateStore, 0);
     let wide = Fixture::new(
         "test.source/wide",
         "1",
@@ -456,7 +456,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         vec![data("out", Output), data("audit", Output)],
     )
     .primaries(None, Some("out"))
-    .slot("admission", R::StateStore, 0);
+    .slot("admission", R::State, 0);
     // Starts only after its subscribers when its progress is on no store: a new
     // process has no saved starting point until each subscriber recovers its
     // progress.
@@ -467,7 +467,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
     )
     .primaries(None, Some("out"))
-    .slot("source_progress", R::IndexBackend, 0)
+    .slot("source_progress", R::StateStore, 0)
     .declaring(KindCapabilities::new(), |request| {
         let relations = ComponentDescription::undeclared();
         InstanceDeclaration::new(if request.bound.contains_key("source_progress") {
@@ -482,8 +482,8 @@ pub(crate) fn factories() -> FactoryRegistry {
         Reaction,
         vec![data("in", Input)],
     )
-    .slot("delivery", R::IndexBackend, 1)
-    .slot("state", R::IndexBackend, 0);
+    .slot("delivery", R::StateStore, 1)
+    .slot("state", R::StateStore, 0);
     let scheduled = Fixture::new(
         "test.continuous-model/scheduled",
         "1",
@@ -602,7 +602,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         .primaries(Some("in"), Some("out"))
         .field("volatile", derived("volatile"))
         .field("publication", derived("publication"))
-        .slot("processing", R::StateStore, 1)
+        .slot("processing", R::State, 1)
         .declaring(durable_subscriber_lists(), durable_subscriber),
         // A reaction keyed on its producers' identity: exactly once, or at
         // least once.
@@ -701,7 +701,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         .field("state", field(T::Integer, None))
         .field("runtime", field(T::Integer, None))
         .field("live", field(T::Integer, None))
-        .slot("processing", R::StateStore, 0)
+        .slot("processing", R::State, 0)
         .declaring(KindCapabilities::new(), |request| {
             let value = |key: &str| request.configuration.get(key).cloned();
             InstanceDeclaration::undeclared().with_fingerprints(drasi_contracts::Fingerprints::of(
@@ -798,7 +798,7 @@ fn durable_subscriber(request: &DeclareContext<'_>) -> InstanceDeclaration {
 
 /// The fixture provider factories.
 pub(crate) fn providers() -> ProviderRegistry {
-    use crate::definition::ProviderSection::*;
+    use crate::definition::ResourceRole::*;
     let required = |value_type, secret: bool| ConfigurationField {
         value_type,
         required: !secret,
@@ -813,7 +813,7 @@ pub(crate) fn providers() -> ProviderRegistry {
         allow_additional: false,
     };
     let descriptor = |section, name: &str, configuration, volatile| ProviderDescriptor {
-        section,
+        role: section,
         implementation: ImplementationIdentity::try_new(name, "1").unwrap(),
         configuration_version: 1,
         configuration,
@@ -826,7 +826,7 @@ pub(crate) fn providers() -> ProviderRegistry {
             )
         },
         // A store that may persist does, whatever its configuration.
-        declare: (!volatile && section == Storage).then(|| {
+        declare: (!volatile && section == StateStore).then(|| {
             crate::definition::ProviderDeclare::new(|_| {
                 Ok(vec![drasi_contracts::Claim::component(
                     drasi_contracts::Capability::Persistence,
@@ -836,7 +836,7 @@ pub(crate) fn providers() -> ProviderRegistry {
     };
     ProviderRegistry::with(vec![
         descriptor(
-            SecretStores,
+            SecretStore,
             "test.secret-store/secrets",
             schema(vec![
                 ("path", required(ConfigurationType::String, false)),
@@ -845,19 +845,19 @@ pub(crate) fn providers() -> ProviderRegistry {
             false,
         ),
         descriptor(
-            Storage,
+            StateStore,
             "test.state-store/indexes",
             schema(vec![("path", required(ConfigurationType::String, false))]),
             false,
         ),
         descriptor(
-            Storage,
+            StateStore,
             "test.state-store/volatile-indexes",
             schema(vec![]),
             true,
         ),
         descriptor(
-            Storage,
+            StateStore,
             "test.state-store/temporary-indexes",
             schema(vec![(
                 "path",
@@ -874,7 +874,7 @@ pub(crate) fn providers() -> ProviderRegistry {
             false,
         ),
         descriptor(
-            IdentityProviders,
+            IdentityProvider,
             "test.identity-provider/identity",
             schema(vec![]),
             false,

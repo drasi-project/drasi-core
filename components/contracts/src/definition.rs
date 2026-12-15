@@ -152,40 +152,7 @@ impl RoleSection {
     }
 }
 
-/// The section that declares a store or provider. Serialized as its key in a
-/// definition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum ProviderSection {
-    /// `stateStores`.
-    #[serde(rename = "stateStores")]
-    Storage,
-    /// `secretStores`.
-    SecretStores,
-    /// `identityProviders`.
-    IdentityProviders,
-}
-
-impl ProviderSection {
-    /// The role the section's kinds implement.
-    pub fn role(self) -> crate::Role {
-        match self {
-            Self::Storage => crate::Role::StateStore,
-            Self::SecretStores => crate::Role::SecretStore,
-            Self::IdentityProviders => crate::Role::IdentityProvider,
-        }
-    }
-
-    /// The section's key in a definition.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Storage => "stateStores",
-            Self::SecretStores => "secretStores",
-            Self::IdentityProviders => "identityProviders",
-        }
-    }
-}
+pub use crate::ResourceRole;
 
 impl GraphDefinition {
     /// An empty definition of the current format version.

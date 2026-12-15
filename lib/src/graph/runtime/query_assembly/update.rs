@@ -90,7 +90,7 @@ impl Runtime {
         );
         let mut batch = self.query_batch(&config).await?;
         for resource in &batch.definition.resources {
-            if resource.role == ResourceRole::Middleware
+            if resource.purpose == ResourcePurpose::Middleware
                 && publication.desired.resources.get(&resource.id) == Some(resource)
             {
                 batch

@@ -307,7 +307,7 @@ impl ManagementResourceResolver for PluginResources {
             anyhow::bail!("fixture resources are custom entries");
         };
         anyhow::ensure!(config["fail"] != true, "fixture resource is unavailable");
-        Ok(ResourceHandle::new(specification.role, Arc::new(())))
+        Ok(ResourceHandle::new(specification.purpose, Arc::new(())))
     }
 }
 
@@ -324,7 +324,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     let mut desired = DesiredInstance::default();
     desired.topology.resources.push(ResourceSpecification {
         id: resource.clone(),
-        role: ResourceRole::Component,
+        purpose: ResourcePurpose::Component,
         ownership: ResourceOwnership::Borrowed,
         binding: "fixture".into(),
     });

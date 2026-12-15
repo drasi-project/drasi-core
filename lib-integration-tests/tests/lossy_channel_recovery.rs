@@ -203,7 +203,7 @@ async fn scenario(policy: &str) -> Result<()> {
     let mut builder = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: channel_id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "input-channel".into(),
         })?
@@ -211,14 +211,14 @@ async fn scenario(policy: &str) -> Result<()> {
     for (dependency, role, handle) in [
         (
             "indexes",
-            ResourceRole::IndexBackend,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+            ResourcePurpose::StateStore,
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
         ),
         (
             "bootstrap",
-            ResourceRole::Bootstrap,
+            ResourcePurpose::Bootstrap,
             ResourceHandle::new(
-                ResourceRole::Bootstrap,
+                ResourcePurpose::Bootstrap,
                 Arc::new(QueryBootstrapResource(Arc::new(
                     ApplicationBootstrapProvider::with_shared_data(current.clone()),
                 ))),
@@ -232,7 +232,7 @@ async fn scenario(policy: &str) -> Result<()> {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role,
+                purpose: role,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("query-{dependency}")),
             })?

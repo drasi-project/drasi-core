@@ -164,7 +164,7 @@ impl ManagementResourceResolver for Resolver {
             .lock()
             .expect("owners")
             .insert(specification.id.clone(), Arc::downgrade(&owner));
-        Ok(ResourceHandle::new(specification.role, owner.clone()).with_cleanup(owner))
+        Ok(ResourceHandle::new(specification.purpose, owner.clone()).with_cleanup(owner))
     }
 }
 
@@ -173,7 +173,7 @@ fn definition(revision: u32) -> DesiredInstance {
     for name in ["a-leaf", "m-middle", "z-root"] {
         desired.topology.resources.push(ResourceSpecification {
             id: id(name),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: name.into(),
         });
@@ -187,11 +187,11 @@ fn definition(revision: u32) -> DesiredInstance {
     desired.topology.resource_dependencies = BTreeMap::from([
         (
             id("a-leaf"),
-            BTreeMap::from([(id("m-middle"), ResourceRole::StateStore)]),
+            BTreeMap::from([(id("m-middle"), ResourcePurpose::State)]),
         ),
         (
             id("m-middle"),
-            BTreeMap::from([(id("z-root"), ResourceRole::StateStore)]),
+            BTreeMap::from([(id("z-root"), ResourcePurpose::State)]),
         ),
     ]);
     desired
@@ -441,7 +441,7 @@ async fn failed_dependency_blocks_only_its_descendants_and_retry_reuses_parent()
     let mut desired = definition(0);
     desired.topology.resources.push(ResourceSpecification {
         id: id("zz-unrelated"),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "unrelated".into(),
     });
@@ -566,7 +566,7 @@ async fn invalid_dependency_definitions_are_rejected_before_acceptance_or_effect
     let mut cycle = definition(0);
     cycle.topology.resource_dependencies.insert(
         id("z-root"),
-        BTreeMap::from([(id("a-leaf"), ResourceRole::StateStore)]),
+        BTreeMap::from([(id("a-leaf"), ResourcePurpose::State)]),
     );
     cases.push(cycle);
     let mut wrong_role = definition(0);
@@ -575,7 +575,7 @@ async fn invalid_dependency_definitions_are_rejected_before_acceptance_or_effect
         .resource_dependencies
         .get_mut(&id("a-leaf"))
         .expect("dependencies")
-        .insert(id("m-middle"), ResourceRole::IndexBackend);
+        .insert(id("m-middle"), ResourcePurpose::StateStore);
     cases.push(wrong_role);
     let mut borrowed = definition(0);
     borrowed.topology.resources[0].ownership = ResourceOwnership::Borrowed;
@@ -707,7 +707,7 @@ fn selected_snapshots_and_inspection_preserve_transitive_resource_dependencies()
         configuration: ConfigurationSchema::default(),
         dependencies: BTreeMap::from([(
             Arc::from("resource"),
-            ResourceRequirement::exactly_one::<Owner>(ResourceRole::StateStore),
+            ResourceRequirement::exactly_one::<Owner>(ResourcePurpose::State),
         )]),
     }));
     let component = fixture_support::component_id(750);

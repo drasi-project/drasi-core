@@ -366,22 +366,22 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                 for (id, role, handle) in [
                     (
                         indexes_id,
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                         drasi_lib::graph::QueryIndexProviderResource::handle(
-                            ResourceRole::IndexBackend,
+                            ResourcePurpose::StateStore,
                             Arc::new(InMemoryIndexProvider),
                         ),
                     ),
                     (
                         snapshots_id,
-                        ResourceRole::OutputCatalogue,
-                        ResourceHandle::new(ResourceRole::OutputCatalogue, snapshots),
+                        ResourcePurpose::OutputCatalogue,
+                        ResourceHandle::new(ResourcePurpose::OutputCatalogue, snapshots),
                     ),
                 ] {
                     builder = builder
                         .declare_resource(ResourceSpecification {
                             id: id.clone(),
-                            role,
+                            purpose: role,
                             ownership: ResourceOwnership::Borrowed,
                             binding: "sse-fixture".into(),
                         })?

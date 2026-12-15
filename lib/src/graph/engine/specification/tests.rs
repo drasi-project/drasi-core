@@ -87,9 +87,9 @@ fn secrets_are_placeholders_at_any_depth_and_listed() {
 #[test]
 fn a_slot_provides_what_every_resource_bound_to_it_provides() {
     let persistent =
-        || ResourceHandle::new(ResourceRole::IndexBackend, Arc::new(1u8)).with_persistence(true);
+        || ResourceHandle::new(ResourcePurpose::StateStore, Arc::new(1u8)).with_persistence(true);
     let memory =
-        || ResourceHandle::new(ResourceRole::IndexBackend, Arc::new(2u8)).with_persistence(false);
+        || ResourceHandle::new(ResourcePurpose::StateStore, Arc::new(2u8)).with_persistence(false);
     let ids = |names: &[&str]| -> Vec<ResourceId> {
         names
             .iter()
@@ -494,7 +494,7 @@ fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::from([(
                 Arc::from("indexes"),
-                ResourceRequirement::exactly_one::<u8>(ResourceRole::IndexBackend),
+                ResourceRequirement::exactly_one::<u8>(ResourcePurpose::StateStore),
             )]),
         },
         claims,

@@ -10,7 +10,7 @@ use anyhow::Result;
 use drasi_host_sdk::management::{ConfigurationReferences, HostConfigurationResolver};
 use drasi_lib::graph::{
     ConfigurationResolverResource, ConfigurationSchema, ConfigurationValue, ResourceHandle,
-    ResourceId, ResourceRole,
+    ResourceId, ResourcePurpose,
 };
 use drasi_plugin_sdk::{
     config::ValueType,
@@ -46,7 +46,7 @@ fn schema() -> ConfigurationSchema {
 fn resources() -> (ResourceId, BTreeMap<ResourceId, ResourceHandle>) {
     let id = ResourceId::try_new("settings").expect("id");
     let handle = ResourceHandle::new(
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         Arc::new(ConfigurationResolverResource(Arc::new(
             HostConfigurationResolver::new()
                 .with_secret("token", "t0ken")
@@ -59,10 +59,10 @@ fn resources() -> (ResourceId, BTreeMap<ResourceId, ResourceHandle>) {
 
 fn declarations(
     resources: &BTreeMap<ResourceId, ResourceHandle>,
-) -> BTreeMap<ResourceId, ResourceRole> {
+) -> BTreeMap<ResourceId, ResourcePurpose> {
     resources
         .iter()
-        .map(|(id, handle)| (id.clone(), handle.role()))
+        .map(|(id, handle)| (id.clone(), handle.purpose()))
         .collect()
 }
 

@@ -176,7 +176,7 @@ fn store_orphan(owner: &ComponentId, scope: &str, outcome: OrphanOutcome) -> Orp
     Orphan {
         owner: Some(owner.clone()),
         location: OrphanLocation::Store {
-            store: ResourceId::try_new("storage/data").unwrap(),
+            store: ResourceId::try_new("state-store/data").unwrap(),
             scope: scope.into(),
         },
         outcome,
@@ -217,7 +217,7 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
         [store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)]
     );
     assert!(matches!(
-        status.stores.get(&ResourceId::try_new("storage/data").unwrap()),
+        status.stores.get(&ResourceId::try_new("state-store/data").unwrap()),
         Some(StoreListing::Listed { unmapped, .. }) if unmapped.is_empty()
     ));
     let left = owners(&store).await;
@@ -337,7 +337,7 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
     assert_eq!(
         status
             .stores
-            .get(&ResourceId::try_new("storage/data").unwrap()),
+            .get(&ResourceId::try_new("state-store/data").unwrap()),
         Some(&StoreListing::Unlisted)
     );
     assert!(status.orphans.is_empty());
@@ -858,7 +858,7 @@ fn live_owners_include_helpers_resources_and_the_record() {
         .resources
         .push(crate::graph::ResourceSpecification {
             id: journal.clone(),
-            role: crate::graph::ResourceRole::StateStore,
+            purpose: crate::graph::ResourcePurpose::State,
             ownership: crate::graph::ResourceOwnership::Graph,
             binding: "journal".into(),
         });

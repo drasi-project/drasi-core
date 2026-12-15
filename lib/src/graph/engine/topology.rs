@@ -60,7 +60,7 @@ pub enum DesiredPipe {
         capabilities: Vec<PipeCapability>,
         capacity: Option<usize>,
         #[serde(default)]
-        resources: BTreeMap<ResourceId, ResourceRole>,
+        resources: BTreeMap<ResourceId, ResourcePurpose>,
         #[serde(default)]
         exclusive_resources: Vec<ResourceId>,
     },
@@ -110,7 +110,7 @@ pub struct DesiredTopology {
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     /// Dependent resource -> required resource and its expected role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub requirements: PipeRequirements,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery_requirements: Vec<crate::graph::RecoveryRequirement>,
@@ -444,7 +444,7 @@ impl DesiredPipe {
         }
     }
 
-    pub(crate) fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourceRole> {
+    pub(crate) fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourcePurpose> {
         match self {
             Self::Retained(config) => config.resource_dependencies(),
             Self::Qos(config) => config.resource_dependencies(),

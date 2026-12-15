@@ -33,7 +33,7 @@ async fn journal_lookup_is_weak_and_namespaces_cannot_be_shared() -> Result<()> 
     let resources = InstanceResources::new(Arc::new(Journals));
     let spec = ResourceSpecification {
         id: ResourceId::try_new("journal")?,
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "journal".into(),
     };

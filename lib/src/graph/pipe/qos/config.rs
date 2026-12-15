@@ -139,10 +139,10 @@ impl PipeProvider for QosPipeConfig {
     fn multicast_subscription(&self) -> Option<(ResourceId, String)> {
         Some((self.resource.clone(), self.subscriber.clone()))
     }
-    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourceRole> {
-        let mut resources = BTreeMap::from([(self.resource.clone(), ResourceRole::StateStore)]);
+    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourcePurpose> {
+        let mut resources = BTreeMap::from([(self.resource.clone(), ResourcePurpose::State)]);
         if let Some(storage) = &self.shared_storage {
-            resources.insert(storage.clone(), ResourceRole::IndexBackend);
+            resources.insert(storage.clone(), ResourcePurpose::StateStore);
         }
         resources
     }

@@ -863,14 +863,14 @@ async fn recovery_graph_source_reads_its_own_port_view_and_revokes_it_after_shut
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::Checkpoint,
+                    purpose: ResourcePurpose::Checkpoint,
                     ownership: ResourceOwnership::Borrowed,
                     binding: "progress".into(),
                 })?
                 .provide_resource(
                     resource,
                     ResourceHandle::new(
-                        ResourceRole::Checkpoint,
+                        ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(owner())),
                     ),
                 )?;

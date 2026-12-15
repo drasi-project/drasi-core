@@ -1805,11 +1805,11 @@ async fn pending_reconfiguration_keeps_disjoint_lifecycle_and_caller_cancellatio
                         vec![(
                             ResourceSpecification {
                                 id: ResourceId::try_new("provider").unwrap(),
-                                role: ResourceRole::StateStore,
+                                purpose: ResourcePurpose::State,
                                 ownership: ResourceOwnership::Borrowed,
                                 binding: format!("notification-{notification}").into(),
                             },
-                            ResourceHandle::new(ResourceRole::StateStore, Arc::new(notification)),
+                            ResourceHandle::new(ResourcePurpose::State, Arc::new(notification)),
                         )],
                     )
                     .unwrap();
@@ -2233,12 +2233,12 @@ async fn resource_metadata_destruction_is_owned_and_quarantines_its_generation()
                 vec![(
                     ResourceSpecification {
                         id: ResourceId::try_new("metadata").unwrap(),
-                        role: ResourceRole::StateStore,
+                        purpose: ResourcePurpose::State,
                         ownership: ResourceOwnership::Borrowed,
                         binding: "metadata".into(),
                     },
                     ResourceHandle::new(
-                        ResourceRole::StateStore,
+                        ResourcePurpose::State,
                         Arc::new(FaultingMetadata {
                             tasks: tasks.clone(),
                         }),
@@ -2786,7 +2786,7 @@ async fn retained_backlog_boundaries() {
             )
             .declare_resource(ResourceSpecification {
                 id: ResourceId::try_new("store").expect("resource"),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("store"),
             })
@@ -2794,7 +2794,7 @@ async fn retained_backlog_boundaries() {
             .provide_resource(
                 ResourceId::try_new("store").expect("resource"),
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(RetainedStoreResource(store.clone())),
                 ),
             )
@@ -3061,7 +3061,7 @@ fn store_handle(fail: bool, calls: Arc<AtomicUsize>) -> ResourceHandle {
         RetentionPolicy::Backpressure,
     ));
     ResourceHandle::new(
-        ResourceRole::StateStore,
+        ResourcePurpose::State,
         Arc::new(RetainedStoreResource(store.clone())),
     )
     .with_cleanup(Arc::new(StoreCleanup {
@@ -3126,7 +3126,7 @@ async fn partial_resource_cleanup_keeps_revoked_bindings_quiesced_until_explicit
             )
             .declare_resource(ResourceSpecification {
                 id: ResourceId::try_new(name).expect("id"),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(name),
             })

@@ -231,7 +231,7 @@ fn reaction_graph(
     Ok(Graph::builder("reaction-crash")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })?

@@ -201,7 +201,7 @@ mod traces {
         builder
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("query-indexes"),
             })
@@ -209,14 +209,14 @@ mod traces {
             .provide_resource(
                 indexes,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(InMemoryIndexProvider),
                 ),
             )
             .expect("provide index resource")
             .declare_resource(ResourceSpecification {
                 id: snapshot.clone(),
-                role: ResourceRole::Bootstrap,
+                purpose: ResourcePurpose::Bootstrap,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("query-bootstrap"),
             })
@@ -224,7 +224,7 @@ mod traces {
             .provide_resource(
                 snapshot,
                 ResourceHandle::new(
-                    ResourceRole::Bootstrap,
+                    ResourcePurpose::Bootstrap,
                     Arc::new(QueryBootstrapResource(bootstrap)),
                 ),
             )

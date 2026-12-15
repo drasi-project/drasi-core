@@ -175,7 +175,7 @@ impl RecoveryTransitionRequired {
     ) -> anyhow::Result<PreparedRecoveryTransition> {
         use crate::graph::{
             DeliveryReactionResource, ProcessingRecovery, QosChannel, QueryIndexProviderResource,
-            ResourceRole,
+            ResourcePurpose,
         };
         let resources = previous
             .resources
@@ -225,15 +225,15 @@ impl RecoveryTransitionRequired {
             let store_backed = |id: &ResourceId| {
                 previous.resource_dependencies.get(id).is_some_and(|stores| {
                     !stores.is_empty()
-                        && stores.iter().all(|(store, role)| {
-                            *role == ResourceRole::IndexBackend
+                        && stores.iter().all(|(store, purpose)| {
+                            *purpose == ResourcePurpose::StateStore
                                 && prepared.graph.resources.contains_key(store)
                         })
                 })
             };
             for (id, resource) in &prepared.graph.resources {
-                match resource.role() {
-                    ResourceRole::IndexBackend => {
+                match resource.purpose() {
+                    ResourcePurpose::StateStore => {
                         let provider = if resource.is::<DeliveryReactionResource>() {
                             let delivery_reaction = resource.get::<DeliveryReactionResource>()?;
                             anyhow::ensure!(delivery_reaction.provider.transaction_group().is_none(),
@@ -254,13 +254,13 @@ impl RecoveryTransitionRequired {
                             providers.push((provider, volatile));
                         }
                     }
-                    ResourceRole::StateStore if !resource.is::<QosChannel>() => {
+                    ResourcePurpose::State if !resource.is::<QosChannel>() => {
                         anyhow::ensure!(
                             store_backed(id),
                             "state resource {id} is not built over a store of the retired domain"
                         );
                     }
-                    ResourceRole::StateStore => {
+                    ResourcePurpose::State => {
                         let journal = resource.get::<QosChannel>()?;
                         if journal.is_shared() {
                             journals.push(journal);
@@ -270,24 +270,24 @@ impl RecoveryTransitionRequired {
                                 .push(journal.freeze_for_retirement(allow_pending).await?);
                         }
                     }
-                    ResourceRole::Component => {
+                    ResourcePurpose::Component => {
                         resource.get::<crate::graph::TransactionalContinuousModelRegistryResource>()?;
                     }
-                    ResourceRole::Bootstrap => {
+                    ResourcePurpose::Bootstrap => {
                         let bootstrap = resource.get::<crate::graph::QueryBootstrapResource>()?;
                         prepared.bootstraps.push(bootstrap.0.freeze_for_retirement()?);
                     }
-                    ResourceRole::Checkpoint => {
+                    ResourcePurpose::Checkpoint => {
                         let progress = resource.get::<crate::graph::QuerySourceProgressResource>()?;
                         anyhow::ensure!(prepared.graph.contracts.iter().any(|contract|
                             contract.committed_progress.as_ref().is_some_and(|actual|
                                 std::sync::Arc::ptr_eq(actual, &progress.0))) || store_backed(id),
                             "checkpoint resource requires its actual processing owner");
                     }
-                    ResourceRole::SecretStore => {
+                    ResourcePurpose::SecretStore => {
                         resource.get::<crate::graph::ConfigurationResolverResource>()?;
                     }
-                    ResourceRole::Middleware => {
+                    ResourcePurpose::Middleware => {
                         resource.get::<crate::graph::QueryMiddlewareResource>()?;
                     }
                     _ => anyhow::bail!("resource does not support verified retirement"),
@@ -717,7 +717,7 @@ mod tests {
         let resource = ResourceId::try_new("storage").unwrap();
         topology.resources.push(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "storage".into(),
         });
@@ -831,7 +831,7 @@ mod tests {
         let independent = ResourceId::try_new("independent-storage").unwrap();
         previous.resources.push(ResourceSpecification {
             id: independent.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "independent".into(),
         });
@@ -906,7 +906,7 @@ mod tests {
         let parent = ResourceId::try_new("parent").unwrap();
         previous.resources.push(ResourceSpecification {
             id: parent.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "parent".into(),
         });
@@ -916,7 +916,7 @@ mod tests {
         );
         previous.resource_dependencies.insert(
             ResourceId::try_new("storage").unwrap(),
-            BTreeMap::from([(parent.clone(), ResourceRole::IndexBackend)]),
+            BTreeMap::from([(parent.clone(), ResourcePurpose::StateStore)]),
         );
         let mut next = previous.clone();
         edit(
@@ -944,7 +944,7 @@ mod tests {
         let own = ResourceId::try_new("processing/owner").unwrap();
         previous.resources.push(ResourceSpecification {
             id: own.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "processing".into(),
         });
@@ -953,7 +953,7 @@ mod tests {
             .insert(own.clone(), recipe(serde_json::json!({})));
         previous.resource_dependencies.insert(
             own.clone(),
-            BTreeMap::from([(storage.clone(), ResourceRole::StateStore)]),
+            BTreeMap::from([(storage.clone(), ResourcePurpose::State)]),
         );
         previous
             .component_resources

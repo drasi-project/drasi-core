@@ -105,27 +105,27 @@ async fn scenario() -> Result<()> {
     let mut graph = Graph::builder("plugin-application-trio")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             indexes,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         )?
         .declare_resource(ResourceSpecification {
             id: bootstrap_id.clone(),
-            role: ResourceRole::Bootstrap,
+            purpose: ResourcePurpose::Bootstrap,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-bootstrap".into(),
         })?
         .provide_resource(
             bootstrap_id,
             ResourceHandle::new(
-                ResourceRole::Bootstrap,
+                ResourcePurpose::Bootstrap,
                 Arc::new(QueryBootstrapResource(bootstrap)),
             ),
         )?

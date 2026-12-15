@@ -122,16 +122,16 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
     for (dependency, role, handle) in [
         (
             "indexes",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             lib_integration_tests::index_resource(lib_integration_tests::rocksdb_indexes(
                 directory.join("query"),
             )),
         ),
         (
             "bootstrap",
-            ResourceRole::Bootstrap,
+            ResourcePurpose::Bootstrap,
             ResourceHandle::new(
-                ResourceRole::Bootstrap,
+                ResourcePurpose::Bootstrap,
                 Arc::new(QueryBootstrapResource(Arc::new(
                     ApplicationBootstrapProvider::new(),
                 ))),
@@ -145,7 +145,7 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role,
+                purpose: role,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("query-{dependency}")),
             })?
@@ -164,7 +164,7 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: format!("{}-journal", input.name).into(),
             })?

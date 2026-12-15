@@ -114,7 +114,7 @@ fn each_reference_site_is_in_the_record_its_value_lands_in() {
     );
     // A declared store's site is in its resource, with its declaration.
     assert_eq!(
-        expressions(&desired, &records[&resource("storage/main")]),
+        expressions(&desired, &records[&resource("state-store/main")]),
         site("stateStores.main.config.path", "${param:DIR}/indexes")
     );
     let total: usize = records

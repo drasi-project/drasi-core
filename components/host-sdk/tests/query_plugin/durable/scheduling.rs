@@ -224,14 +224,14 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
     let builder = Graph::builder("scheduled-query")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "processing".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(plugins::PluginProcessingResource::new(indexes)),
             )
             .with_persistence(persistent),

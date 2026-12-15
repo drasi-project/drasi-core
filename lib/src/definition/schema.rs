@@ -13,7 +13,7 @@ use drasi_contracts::definition::{
 use serde_json::{json, Map, Value};
 
 use super::compile::{derived_setting, INTERNAL_KINDS};
-use super::{ProviderRegistry, ProviderSection};
+use super::{ProviderRegistry, ResourceRole};
 use crate::graph::{ConfigurationSchema, FactoryRegistry, PORT_FORMATS_KEY};
 
 /// The definition of a step entry in the composed schema.
@@ -65,10 +65,10 @@ pub fn definition_schema(factories: &FactoryRegistry, providers: &ProviderRegist
     }
     let mut sections: BTreeMap<&str, BTreeMap<String, Vec<Value>>> = BTreeMap::new();
     for descriptor in providers.descriptors() {
-        let definition = match descriptor.section {
-            ProviderSection::Storage => "StoreEntry",
-            ProviderSection::SecretStores => "SecretStoreEntry",
-            ProviderSection::IdentityProviders => "IdentityProviderEntry",
+        let definition = match descriptor.role {
+            ResourceRole::StateStore => "StoreEntry",
+            ResourceRole::SecretStore => "SecretStoreEntry",
+            ResourceRole::IdentityProvider => "IdentityProviderEntry",
         };
         sections
             .entry(definition)

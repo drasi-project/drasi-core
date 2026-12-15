@@ -734,11 +734,11 @@ async fn a_store_is_built_from_a_path_the_environment_holds() -> anyhow::Result<
         let core = run.build().await?;
         started(&core, &run.definition).await?;
         let desired = core.desired_configuration()?.desired;
-        let store = ResourceId::try_new("storage/main")?;
+        let store = ResourceId::try_new("state-store/main")?;
         let resolver = ResourceId::try_new("configuration")?;
         anyhow::ensure!(
             desired.topology.resource_dependencies.get(&store)
-                == Some(&BTreeMap::from([(resolver, ResourceRole::SecretStore)])),
+                == Some(&BTreeMap::from([(resolver, ResourcePurpose::SecretStore)])),
             "the store depends on the resolver its path reads: {:?}",
             desired.topology.resource_dependencies.get(&store)
         );

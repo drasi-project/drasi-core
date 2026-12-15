@@ -424,18 +424,18 @@ impl PluginQuery {
                 .unwrap();
         let mut resources = vec![(
             "indexes",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         )];
         if let Some(provider) = self.bootstrap {
             resources.push((
                 "bootstrap",
-                ResourceRole::Bootstrap,
+                ResourcePurpose::Bootstrap,
                 ResourceHandle::new(
-                    ResourceRole::Bootstrap,
+                    ResourcePurpose::Bootstrap,
                     Arc::new(QueryBootstrapResource(provider)),
                 ),
             ));
@@ -451,7 +451,7 @@ impl PluginQuery {
                 (
                     ResourceSpecification {
                         id: resource,
-                        role,
+                        purpose: role,
                         ownership: ResourceOwnership::Borrowed,
                         binding: Arc::from(format!("{dependency}:{}", self.definition.id)),
                     },

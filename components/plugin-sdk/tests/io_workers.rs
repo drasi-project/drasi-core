@@ -10,8 +10,8 @@ use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     config::Schema,
     io_runtime::{io_workers_variable, IO_WORKERS_VARIABLE},
-    PluginDefinition, ProviderCategory, ProviderCreateRequest, ProviderFactory,
-    ProviderFactoryMetadata, SecretStore, SecretStoreFactory,
+    PluginDefinition, ProviderCreateRequest, ProviderFactory, ProviderFactoryMetadata,
+    ResourceRole, SecretStore, SecretStoreFactory,
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -20,7 +20,7 @@ impl SecretStoreFactory for Factory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new("test.secret-store/io-workers", "1").expect("identity"),
-            ProviderCategory::SecretStore,
+            ResourceRole::SecretStore,
             1,
             &Schema::new([]),
         )

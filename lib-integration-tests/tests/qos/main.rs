@@ -725,7 +725,7 @@ async fn graph_fanout_appends_once_and_both_subscribers_complete_every_event() -
     let mut graph = Graph::builder("multicast")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })?
@@ -2229,7 +2229,7 @@ fn admission_builder(
     Ok(Graph::builder("qos")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })?
@@ -3080,7 +3080,7 @@ async fn graph_admission_waits_for_missing_outputs_and_rejects_incompatible_bind
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: foreign.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Borrowed,
                     binding: "foreign".into(),
                 })?

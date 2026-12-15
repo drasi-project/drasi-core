@@ -21,7 +21,7 @@ use drasi_lib::application::{
     ApplicationContext, ApplicationReaction, ApplicationSource, ApplicationSourceHandle,
     PropertyMapBuilder,
 };
-use drasi_lib::definition::{ProviderDescriptor, ProviderSection};
+use drasi_lib::definition::{ProviderDescriptor, ResourceRole};
 use drasi_lib::graph::*;
 use drasi_lib::management::{DesiredInstance, SeedOutcome};
 use drasi_lib::{DrasiLib, DrasiLibBuilder};
@@ -599,7 +599,7 @@ async fn temporary_store() -> anyhow::Result<()> {
     let runs: Vec<_> =
         std::fs::read_dir(directory.path())?.collect::<std::result::Result<_, _>>()?;
     assert_eq!(runs.len(), 1, "one subdirectory for this run");
-    let store = runs[0].path().join("stores").join("storage_scratch");
+    let store = runs[0].path().join("stores").join("state-store_scratch");
     assert!(store.is_dir(), "{} holds the store", store.display());
     core.shutdown().await?;
     assert_eq!(std::fs::read_dir(directory.path())?.count(), 0);
@@ -671,7 +671,7 @@ async fn a_restored_snapshot_is_matched_against_this_process() -> anyhow::Result
 
 fn late_provider() -> anyhow::Result<ProviderDescriptor> {
     Ok(ProviderDescriptor {
-        section: ProviderSection::Storage,
+        role: ResourceRole::StateStore,
         implementation: ImplementationIdentity::try_new("test.state-store/late-indexes", "1")?,
         configuration_version: 1,
         configuration: ConfigurationSchema {

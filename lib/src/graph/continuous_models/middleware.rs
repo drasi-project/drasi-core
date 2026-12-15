@@ -42,8 +42,8 @@ use crate::graph::{
     GraphProducerIdentity, GraphProducerProgress, ImplementationIdentity, InputEnvelope,
     MiddlewareRecoveryError, OutputEnvelope, PipeCapability, PipeRequirements, PortDescriptor,
     PortDirection, PortId, QueryIndexProviderResource, QueryMiddlewareResource,
-    QuerySourceProgress, QuerySourceProgressResource, ResourceHandle, ResourceId,
-    ResourceRequirement, ResourceRole, ResourceSpecification, StreamId, WakeupSource,
+    QuerySourceProgress, QuerySourceProgressResource, ResourceHandle, ResourceId, ResourcePurpose,
+    ResourceRequirement, ResourceSpecification, StreamId, WakeupSource,
 };
 
 /// The middleware model's kind.
@@ -943,7 +943,7 @@ impl Default for MiddlewareModelFactory {
                     (
                         Arc::from("middleware"),
                         ResourceRequirement::exactly_one::<QueryMiddlewareResource>(
-                            ResourceRole::Middleware,
+                            ResourcePurpose::Middleware,
                         ),
                     ),
                     (
@@ -951,7 +951,7 @@ impl Default for MiddlewareModelFactory {
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                                ResourceRole::IndexBackend,
+                                ResourcePurpose::StateStore,
                             )
                         },
                     ),
@@ -960,7 +960,7 @@ impl Default for MiddlewareModelFactory {
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QuerySourceProgressResource>(
-                                ResourceRole::Checkpoint,
+                                ResourcePurpose::Checkpoint,
                             )
                         },
                     ),

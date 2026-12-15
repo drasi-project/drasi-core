@@ -44,11 +44,11 @@ impl SharedStorageGroup {
         }))
     }
 
-    /// Bind this as the producer's IndexBackend resource with graph ownership.
+    /// Bind this as the producer's state store resource with graph ownership.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
         let provider: Arc<dyn IndexProvider> = self.clone();
         crate::graph::QueryIndexProviderResource::handle(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             provider.clone(),
         )
         .with_shared_identity(provider)

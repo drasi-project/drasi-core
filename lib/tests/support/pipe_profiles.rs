@@ -118,7 +118,7 @@ impl Profile {
                     }),
                     BTreeMap::from([(
                         resource,
-                        ResourceHandle::new(ResourceRole::StateStore, store.clone())
+                        ResourceHandle::new(ResourcePurpose::State, store.clone())
                             .with_cleanup(store),
                     )]),
                 )

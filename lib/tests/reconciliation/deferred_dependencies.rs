@@ -87,7 +87,7 @@ impl Factory {
                 configuration: ConfigurationSchema::default(),
                 dependencies: BTreeMap::from([(
                     Arc::from("state"),
-                    ResourceRequirement::exactly_one::<State>(ResourceRole::StateStore),
+                    ResourceRequirement::exactly_one::<State>(ResourcePurpose::State),
                 )]),
             },
             creates,
@@ -243,7 +243,7 @@ async fn verify_late_resource() {
                     control.desired_snapshot().revision,
                     vec![DesiredMutation::PutResource(ResourceSpecification {
                         id: resource("later"),
-                        role: ResourceRole::StateStore,
+                        purpose: ResourcePurpose::State,
                         ownership: ResourceOwnership::Borrowed,
                         binding: Arc::from("later"),
                     })],
@@ -253,7 +253,7 @@ async fn verify_late_resource() {
             let mut bindings = TopologyBindings::default();
             bindings.resources.insert(
                 resource("later"),
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(State(42))),
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(State(42))),
             );
             let report = control
                 .reconcile(preview, bindings)
@@ -365,7 +365,7 @@ async fn verify_unresolved_reconstruction() {
                 control.desired_snapshot().revision,
                 vec![DesiredMutation::PutResource(ResourceSpecification {
                     id: resource("later"),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("later"),
                 })],
@@ -375,7 +375,7 @@ async fn verify_unresolved_reconstruction() {
         let mut bindings = TopologyBindings::default();
         bindings.resources.insert(
             resource("later"),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(State(42))),
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(State(42))),
         );
         control
             .reconcile(preview, bindings)
@@ -444,13 +444,13 @@ async fn verify_no_failure_retry() {
         let mut addition = factory.addition(true);
         addition.resources.push(ResourceSpecification {
             id: resource("later"),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "later".into(),
         });
         addition.bindings.resources.insert(
             resource("later"),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(State(42))),
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(State(42))),
         );
         let failed = control.add_component(addition).await.expect("declaration");
         timeout_created_failure(&failed).await;

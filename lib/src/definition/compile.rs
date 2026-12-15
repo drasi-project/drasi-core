@@ -97,16 +97,7 @@ pub(super) fn kind_problem(kind: &str, role: drasi_contracts::Role) -> Option<St
 
 /// The key of the definition section that holds `role`'s entries.
 pub(super) fn section_key(role: drasi_contracts::Role) -> &'static str {
-    match role.component() {
-        Some(component) => RoleSection::of(component).key(),
-        None => match role {
-            drasi_contracts::Role::SecretStore => super::ProviderSection::SecretStores.key(),
-            drasi_contracts::Role::IdentityProvider => {
-                super::ProviderSection::IdentityProviders.key()
-            }
-            _ => super::ProviderSection::Storage.key(),
-        },
-    }
+    role.section()
 }
 
 /// The prefix that begins the name of every component host `owner` adds
@@ -402,7 +393,7 @@ pub(crate) fn compile_merge(
         if let Some(stored) = current
             .providers
             .iter()
-            .find(|stored| stored.section == provider.section && stored.name == provider.name)
+            .find(|stored| stored.role == provider.role && stored.name == provider.name)
         {
             if !named.contains(&provider.name) {
                 provider.owner = stored.owner.clone();
@@ -777,7 +768,7 @@ pub(super) struct Compiler<'d, 'c> {
     control_connections: Vec<(g::ComponentId, g::ComponentId)>,
     channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
     /// Each generated entry's dependencies on other resources.
-    dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourceRole>>,
+    dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourcePurpose>>,
     /// The components DrasiLib generated, with their stored form.
     generated: Vec<g::DesiredComponent>,
     /// Components with `waitForSubscribers`.
@@ -1630,7 +1621,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
     fn resource(
         &mut self,
         id: g::ResourceId,
-        role: g::ResourceRole,
+        purpose: g::ResourcePurpose,
         binding: &str,
         entry: g::ResourceEntry,
         origin: ResourceOrigin,
@@ -1640,7 +1631,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
         self.resources.push(g::ResourceSpecification {
             id: id.clone(),
-            role,
+            purpose,
             ownership: g::ResourceOwnership::Graph,
             binding: Arc::from(binding),
         });
@@ -1678,7 +1669,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             if let Ok(id) = g::ResourceId::try_new(values::CONFIGURATION_RESOURCE) {
                 self.resource(
                     id,
-                    g::ResourceRole::SecretStore,
+                    g::ResourcePurpose::SecretStore,
                     values::CONFIGURATION_RESOURCE,
                     g::ResourceEntry::Configuration {},
                     ResourceOrigin::Graph,
@@ -1911,8 +1902,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
         }
         let mut providers = std::mem::take(&mut self.providers);
-        providers
-            .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
+        providers.sort_by(|left, right| (left.role, &left.name).cmp(&(right.role, &right.name)));
         let desired = DesiredInstance {
             version: crate::management::DESIRED_INSTANCE_VERSION,
             topology,

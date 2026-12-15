@@ -204,26 +204,26 @@ pub(crate) async fn run(
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: progress_id.clone(),
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-progress".into(),
         })?
         .provide_resource(
             progress_id,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(owner.clone())),
             ),
         )?
         .declare_resource(ResourceSpecification {
             id: indexes_id.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             indexes_id,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
         )?
         .component(name("provider")?, provider, node)
         .component(name("query")?, query, query_factory())

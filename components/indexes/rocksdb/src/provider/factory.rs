@@ -26,7 +26,7 @@ use drasi_contracts::{
 use drasi_core::graph::IndexProvider;
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
-    PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
+    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole,
 };
 use serde_json::Value;
 
@@ -187,7 +187,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(ROCKSDB_INDEXES, "1")
                 .expect("valid RocksDB index provider identity"),
-            ProviderCategory::Index,
+            ResourceRole::StateStore,
             CONFIGURATION_VERSION,
             &configuration(),
         )
@@ -281,7 +281,7 @@ mod tests {
     fn the_kind_may_provide_persistence_and_may_require_a_temporary_directory() -> anyhow::Result<()>
     {
         let (metadata, _) = factory()?;
-        assert_eq!(metadata.category, ProviderCategory::Index);
+        assert_eq!(metadata.role, ResourceRole::StateStore);
         // With the laws of the set applied at load: what persists is keyed
         // by its owners' IDs, so it may require stable component IDs.
         assert_eq!(

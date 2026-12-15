@@ -17,14 +17,14 @@ use crate::graph::{ObservedResource, ResourceOwnership, ResourceRealization};
 
 pub(super) fn construction_order<'a>(
     specifications: impl IntoIterator<Item = &'a ResourceSpecification>,
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
 ) -> GraphResult<Vec<ResourceId>> {
     dependency_order(specifications, dependencies, false)
 }
 
 pub(super) fn cleanup_order<'a>(
     specifications: impl IntoIterator<Item = &'a ResourceSpecification>,
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
 ) -> GraphResult<Vec<ResourceId>> {
     dependency_order(specifications, dependencies, true)
 }
@@ -33,7 +33,7 @@ pub(super) fn cleanup_order<'a>(
 #[allow(clippy::expect_used)]
 fn dependency_order<'a>(
     specifications: impl IntoIterator<Item = &'a ResourceSpecification>,
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     cleanup: bool,
 ) -> GraphResult<Vec<ResourceId>> {
     let mut declarations = BTreeMap::new();
@@ -57,7 +57,7 @@ fn dependency_order<'a>(
             let Some(parent) = specifications.get(dependency) else {
                 continue;
             };
-            if parent.role != *role {
+            if parent.purpose != *role {
                 return Err(topology(format!(
                     "resource {id} dependency {dependency} has the wrong role"
                 )));
@@ -104,7 +104,7 @@ fn dependency_order<'a>(
 }
 
 pub(super) fn include_dependents(
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     selected: &mut BTreeSet<ResourceId>,
 ) {
     loop {
@@ -124,7 +124,7 @@ pub(super) fn include_dependents(
 }
 
 pub(super) fn include_dependencies(
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     selected: &mut BTreeSet<ResourceId>,
 ) {
     loop {
@@ -167,7 +167,7 @@ pub(super) fn ensure_released_dependents(graph: &Graph, id: &ResourceId) -> Grap
 }
 
 pub(super) fn validate_constructed_dependencies(
-    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     handles: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> GraphResult<()> {
     for (id, required) in dependencies {
@@ -177,7 +177,7 @@ pub(super) fn validate_constructed_dependencies(
         for (dependency, role) in required {
             if !handles
                 .get(dependency)
-                .is_some_and(|handle| handle.role() == *role)
+                .is_some_and(|handle| handle.purpose() == *role)
             {
                 return Err(topology(format!(
                     "constructed resource {id} requires an available {dependency} binding"
@@ -280,7 +280,7 @@ fn validate_bindings(bindings: &[(ResourceSpecification, ResourceHandle)]) -> Gr
                 "resource observations cannot transfer graph cleanup ownership",
             ));
         }
-        if !unique.insert(specification.id.clone()) || specification.role != handle.role() {
+        if !unique.insert(specification.id.clone()) || specification.purpose != handle.purpose() {
             return Err(topology("invalid attached provider bindings"));
         }
     }

@@ -233,7 +233,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
     let mut graph = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })?

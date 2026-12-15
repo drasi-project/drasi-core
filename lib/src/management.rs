@@ -88,8 +88,8 @@ use crate::graph::{
     ResourceEntry, ResourceHandle, ResourceId, ResourceSpecification,
 };
 use drasi_contracts::definition::{
-    ComponentEntry, Defaults, InstanceSettings, IsolationGroup, ParameterDefinition,
-    ProviderSection, RoleSection,
+    ComponentEntry, Defaults, InstanceSettings, IsolationGroup, ParameterDefinition, ResourceRole,
+    RoleSection,
 };
 
 /// A new component for the partial edits ([`crate::DrasiLib::create_managed_component`],
@@ -176,7 +176,7 @@ pub struct DesiredProvider {
     /// The entry's name, its identity within its section.
     pub name: String,
     /// The section that declares it.
-    pub section: ProviderSection,
+    pub role: ResourceRole,
     /// The provider factory kind, or `memory` or `application`.
     pub kind: String,
     /// The provider factory version the host resolved; none for a memory or
@@ -1286,7 +1286,7 @@ mod tests {
         desired.topology.components = vec![served, scheduled];
         desired.topology.resources.push(ResourceSpecification {
             id: store.clone(),
-            role: crate::graph::ResourceRole::IndexBackend,
+            purpose: crate::graph::ResourcePurpose::StateStore,
             ownership: crate::graph::ResourceOwnership::Graph,
             binding: "main".into(),
         });
@@ -1297,14 +1297,14 @@ mod tests {
         desired.configuration.resource_origins.insert(
             store,
             ResourceOrigin::Provider {
-                section: ProviderSection::Storage,
+                role: ResourceRole::StateStore,
                 name: "main".into(),
             },
         );
         desired.providers = vec![
             DesiredProvider {
                 name: "db-login".into(),
-                section: ProviderSection::IdentityProviders,
+                role: ResourceRole::IdentityProvider,
                 kind: "drasi.identity-provider/test".into(),
                 version: None,
                 description: None,
@@ -1315,7 +1315,7 @@ mod tests {
             },
             DesiredProvider {
                 name: "main".into(),
-                section: ProviderSection::Storage,
+                role: ResourceRole::StateStore,
                 kind: "drasi.state-store/rocksdb".into(),
                 version: Some("1.2.0".into()),
                 description: Some("Durable indexes.".into()),
@@ -1399,7 +1399,7 @@ mod tests {
             .contains("stateStores declares 'main' more than once"));
         let mut shared = authored();
         let mut vault = shared.providers[1].clone();
-        vault.section = ProviderSection::SecretStores;
+        vault.role = ResourceRole::SecretStore;
         shared.providers.push(vault);
         assert!(shared
             .normalized()

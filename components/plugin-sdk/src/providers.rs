@@ -320,14 +320,14 @@ impl ProviderFactory {
             Self::Indexes(factory) => factory.metadata(),
         }
     }
-    /// Returns the factory's provider category.
-    pub fn category(&self) -> crate::metadata::ProviderCategory {
-        use crate::metadata::ProviderCategory;
+    /// Returns the resource role of the factory's providers.
+    pub fn role(&self) -> crate::metadata::ResourceRole {
+        use crate::metadata::ResourceRole;
         match self {
-            Self::SecretStore(_) => ProviderCategory::SecretStore,
-            Self::Identity(_) => ProviderCategory::Identity,
+            Self::SecretStore(_) => ResourceRole::SecretStore,
+            Self::Identity(_) => ResourceRole::IdentityProvider,
             #[cfg(feature = "indexes")]
-            Self::Indexes(_) => ProviderCategory::Index,
+            Self::Indexes(_) => ResourceRole::StateStore,
         }
     }
 }

@@ -315,14 +315,14 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         let components = ComponentBatch::builder()
             .declare_resource(ResourceSpecification {
                 id: secret.clone(),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "reader-settings".into(),
             })?
             .provide_resource(
                 secret,
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
                         password
                     ))))),
@@ -461,24 +461,24 @@ fn query(
     let mut builder = builder
         .declare_resource(ResourceSpecification {
             id: resource(&format!("{label}-indexes")),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: format!("{label}-indexes").into(),
         })?
         .provide_resource(
             resource(&format!("{label}-indexes")),
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
         )?
         .declare_resource(ResourceSpecification {
             id: resource(&format!("{label}-progress")),
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Borrowed,
             binding: format!("{label}-progress").into(),
         })?
         .provide_resource(
             resource(&format!("{label}-progress")),
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress)),
             )
             .with_persistence(capabilities),
@@ -620,10 +620,10 @@ async fn composition(dynamic: bool) -> Result<()> {
         for (name, role, ownership, handle) in [
             (
                 "settings",
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 ResourceOwnership::Borrowed,
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings(
                         database.settings()["password"].clone(),
                     )))),
@@ -631,10 +631,10 @@ async fn composition(dynamic: bool) -> Result<()> {
             ),
             (
                 "view",
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 ResourceOwnership::Borrowed,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     rocksdb(&directory.path().join("view"))?,
                 ),
             ),
@@ -642,7 +642,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource(name),
-                    role,
+                    purpose: role,
                     ownership,
                     binding: name.into(),
                 })?

@@ -465,14 +465,14 @@ fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
 fn offer(
     builder: ComponentBatchBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     handle: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
     let id = ResourceId::try_new(name)?;
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role,
+            purpose,
             ownership: ResourceOwnership::Borrowed,
             binding: name.into(),
         })?
@@ -612,9 +612,9 @@ fn branch(
     let builder = offer(
         builder,
         &progress,
-        ResourceRole::Checkpoint,
+        ResourcePurpose::Checkpoint,
         ResourceHandle::new(
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
         .with_persistence(capabilities),
@@ -622,8 +622,8 @@ fn branch(
     let builder = offer(
         builder,
         &indexes,
-        ResourceRole::IndexBackend,
-        QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+        ResourcePurpose::StateStore,
+        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
     )?;
     let factory = query_factory();
     let mut configuration = json!({
@@ -713,9 +713,9 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
     let mut builder = offer(
         ComponentBatch::builder(),
         "view",
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         QueryIndexProviderResource::handle(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             rocks(layout.directory.join("view"))?,
         ),
     )?;

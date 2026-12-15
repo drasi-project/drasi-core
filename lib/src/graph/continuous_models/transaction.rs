@@ -1183,12 +1183,12 @@ impl Default for TransactionModelFactory {
                         Arc::from("continuous_models"),
                         ResourceRequirement::exactly_one::<
                             TransactionalContinuousModelRegistryResource,
-                        >(ResourceRole::Component),
+                        >(ResourcePurpose::Component),
                     ),
                     (
                         Arc::from("indexes"),
                         ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                            ResourceRole::IndexBackend,
+                            ResourcePurpose::StateStore,
                         ),
                     ),
                     (
@@ -1196,7 +1196,7 @@ impl Default for TransactionModelFactory {
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QuerySourceProgressResource>(
-                                ResourceRole::Checkpoint,
+                                ResourcePurpose::Checkpoint,
                             )
                         },
                     ),

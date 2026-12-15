@@ -552,15 +552,20 @@ pub(crate) fn validate(desired: &DesiredInstance) -> anyhow::Result<()> {
                 );
             }
         }
-        if let ReferenceAddress::Provider { section, name, .. } = &site.address {
+        if let ReferenceAddress::Provider {
+            role: section,
+            name,
+            ..
+        } = &site.address
+        {
             anyhow::ensure!(
                 desired
                     .providers
                     .iter()
-                    .any(|provider| provider.section == *section && &provider.name == name),
+                    .any(|provider| provider.role == *section && &provider.name == name),
                 "the reference of {} names undeclared {} entry {name}",
                 site.location(&desired.topology),
-                section.key()
+                section.section()
             );
         }
     }
@@ -610,7 +615,7 @@ fn apply(
             place(&mut specification.configuration, pointer, value)
         }
         ReferenceAddress::Provider {
-            section,
+            role: section,
             name,
             pointer,
             json_type,
@@ -619,16 +624,16 @@ fn apply(
             let provider = desired
                 .providers
                 .iter_mut()
-                .find(|provider| provider.section == *section && &provider.name == name)
+                .find(|provider| provider.role == *section && &provider.name == name)
                 .and_then(|provider| provider.config.as_mut())
-                .ok_or_else(|| format!("{} has no configured entry {name}", section.key()))?;
+                .ok_or_else(|| format!("{} has no configured entry {name}", section.section()))?;
             let mut changed = place(provider, pointer, value.clone())?;
             let resources: Vec<_> = desired
                 .configuration
                 .resource_origins
                 .iter()
                 .filter(|(_, origin)| {
-                    matches!(origin, ResourceOrigin::Provider { section: s, name: n } if s == section && n == name)
+                    matches!(origin, ResourceOrigin::Provider { role: s, name: n } if s == section && n == name)
                 })
                 .map(|(resource, _)| resource.clone())
                 .collect();

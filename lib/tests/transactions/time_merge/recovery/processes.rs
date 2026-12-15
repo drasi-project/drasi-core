@@ -193,7 +193,7 @@ impl Fixture {
             batch = batch
                 .declare_resource(ResourceSpecification {
                     id: id.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Borrowed,
                     binding: name.into(),
                 })

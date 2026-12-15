@@ -28,11 +28,11 @@ use super::{
     Activation, BootstrapEntry, BootstrapMode, BootstrapPipe, BootstrapProvider, BootstrapWindow,
     CompileContext, Completion, ComponentEntry, DerivedSetting, FailureScope, GapPolicy,
     GraphDefinition, Guarantee, IdentityProviderEntry, InputEntry, InputMerge, InputSettings,
-    InstanceSettings, LagPolicy, PipeEntry, PipeKind, PluginConfig, PolicyEntry, ProviderSection,
-    QosRecovery, QosRecoveryKind, RecoveryEntry, Retention, RoleSection, SecretStoreEntry, Setting,
-    StartAfter, StateTransfer, StateTransferName, StepEntry, StoreEntry, SubscriptionStart,
-    SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer, MEMORY_STATE_STORE_KIND,
-    REFERENCE_WORDS,
+    InstanceSettings, LagPolicy, PipeEntry, PipeKind, PluginConfig, PolicyEntry, QosRecovery,
+    QosRecoveryKind, RecoveryEntry, ResourceRole, Retention, RoleSection, SecretStoreEntry,
+    Setting, StartAfter, StateTransfer, StateTransferName, StepEntry, StoreEntry,
+    SubscriptionStart, SubscriptionStartName, TemporaryFileLimits, TemporaryFileTransfer,
+    MEMORY_STATE_STORE_KIND, REFERENCE_WORDS,
 };
 use crate::graph::{self as g, ConfigurationValue};
 use crate::management::references::escape;
@@ -263,7 +263,7 @@ impl<'a> Exporter<'a> {
             .iter()
             .filter_map(|(resource, origin)| match origin {
                 ResourceOrigin::Provider {
-                    section: ProviderSection::SecretStores,
+                    role: ResourceRole::SecretStore,
                     name,
                 } if owner.is_some()
                     || desired
@@ -436,8 +436,8 @@ impl<'a> Exporter<'a> {
     }
 
     fn provider(&mut self, provider: &DesiredProvider, definition: &mut GraphDefinition) {
-        let memory = provider.section == ProviderSection::Storage
-            && provider.kind == MEMORY_STATE_STORE_KIND;
+        let memory =
+            provider.role == ResourceRole::StateStore && provider.kind == MEMORY_STATE_STORE_KIND;
         let factory = !(memory || super::is_application_kind(&provider.kind));
         let descriptor = factory
             .then(|| {
@@ -446,7 +446,7 @@ impl<'a> Exporter<'a> {
                     .descriptors()
                     .into_iter()
                     .find(|descriptor| {
-                        descriptor.section == provider.section
+                        descriptor.role == provider.role
                             && descriptor.implementation.name.as_ref() == provider.kind
                             && provider.version.as_deref().is_none_or(|version| {
                                 descriptor.implementation.version.as_ref() == version
@@ -469,17 +469,17 @@ impl<'a> Exporter<'a> {
             .iter()
             .filter_map(|site| match &site.address {
                 ReferenceAddress::Provider {
-                    section,
+                    role: section,
                     name,
                     pointer,
                     ..
-                } if *section == provider.section && *name == provider.name => {
+                } if *section == provider.role && *name == provider.name => {
                     Some((pointer.clone(), site.expression.clone()))
                 }
                 _ => None,
             })
             .collect();
-        let owner = format!("{}.{}", provider.section.key(), provider.name);
+        let owner = format!("{}.{}", provider.role.section(), provider.name);
         let config = provider.config.as_ref().map(|config| {
             config
                 .iter()
@@ -506,8 +506,8 @@ impl<'a> Exporter<'a> {
                 .collect::<PluginConfig>()
         });
         let description = provider.description.as_deref().map(escape_literal);
-        match provider.section {
-            ProviderSection::Storage => {
+        match provider.role {
+            ResourceRole::StateStore => {
                 definition.state_stores.insert(
                     provider.name.clone(),
                     StoreEntry {
@@ -519,7 +519,7 @@ impl<'a> Exporter<'a> {
                     },
                 );
             }
-            ProviderSection::SecretStores => {
+            ResourceRole::SecretStore => {
                 definition.secret_stores.insert(
                     provider.name.clone(),
                     SecretStoreEntry {
@@ -530,7 +530,7 @@ impl<'a> Exporter<'a> {
                     },
                 );
             }
-            ProviderSection::IdentityProviders => {
+            ResourceRole::IdentityProvider => {
                 definition.identity_providers.insert(
                     provider.name.clone(),
                     IdentityProviderEntry {

@@ -95,7 +95,7 @@ fn reconstruction_keeps_unavailable_implementations_and_secret_references() -> R
     });
     topology.resources.push(ResourceSpecification {
         id: secret.clone(),
-        role: ResourceRole::SecretStore,
+        purpose: ResourcePurpose::SecretStore,
         ownership: ResourceOwnership::Graph,
         binding: "configuration".into(),
     });
@@ -124,7 +124,7 @@ fn opaque_resources_remain_external_even_with_descriptive_bindings() -> Result<(
     let mut topology = drasi_lib::management::DesiredInstance::default().topology;
     topology.resources.push(ResourceSpecification {
         id: ResourceId::try_new("database")?,
-        role: ResourceRole::IndexBackend,
+        purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Borrowed,
         binding: "rocksdb:/not-a-construction-recipe".into(),
     });

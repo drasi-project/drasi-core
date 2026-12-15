@@ -85,7 +85,7 @@ impl Viewer {
                 dependencies: BTreeMap::from([(
                     Arc::from("output_snapshots"),
                     ResourceRequirement {
-                        role: ResourceRole::OutputCatalogue,
+                        purpose: ResourcePurpose::OutputCatalogue,
                         minimum: 0,
                         maximum: Some(1),
                         concrete_type: None,

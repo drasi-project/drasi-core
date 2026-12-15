@@ -22,7 +22,7 @@ use crate::graph::{
     DataAvailability, DesiredPipe, DesiredRelationship, EdgeDefinition, GraphRevision,
     GraphSnapshot, ImplementationIdentity, NodeSnapshot, ObservedComponent, ObservedGraph,
     ObservedRelationship, ObservedResource, PipeCapabilities, PipeProvider, PluginIdentity, PortId,
-    ResourceId, ResourceRole, ResourceSpecification,
+    ResourceId, ResourcePurpose, ResourceSpecification,
 };
 
 /// The identity of an entity in one graph's inspection.
@@ -242,7 +242,7 @@ pub struct PipeEntity {
     /// Negotiated capabilities of a configured edge, absent for an unbound declaration.
     pub capabilities: Option<PipeCapabilities>,
     /// The resources the pipe uses, with their roles.
-    pub resources: BTreeMap<ResourceId, ResourceRole>,
+    pub resources: BTreeMap<ResourceId, ResourcePurpose>,
     /// A retained relationship with no configured edge. This does not describe
     /// provider binding success; consult `binding()` for the observed state.
     pub declared_only: bool,

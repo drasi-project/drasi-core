@@ -5,7 +5,7 @@ use super::*;
 use drasi_lib::{
     graph::{
         ConfigurationResolverResource, QueryIndexProviderResource, ResourceId, ResourceOwnership,
-        ResourceRole, ResourceSpecification,
+        ResourcePurpose, ResourceSpecification,
     },
     management::ManagementResourceResolver,
 };
@@ -39,10 +39,10 @@ fn staged(package: &str) -> PathBuf {
         ))
 }
 
-fn specification(id: &str, role: ResourceRole) -> ResourceSpecification {
+fn specification(id: &str, purpose: ResourcePurpose) -> ResourceSpecification {
     ResourceSpecification {
         id: ResourceId::try_new(id).expect("valid fixture"),
-        role,
+        purpose,
         ownership: ResourceOwnership::Graph,
         binding: id.into(),
     }
@@ -102,7 +102,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         .resolve(
             "providers",
             "graph",
-            &specification("store", ResourceRole::SecretStore),
+            &specification("store", ResourcePurpose::SecretStore),
             &serde_json::from_value(
                 serde_json::json!({"kind":"secretStore","provider":"secrets"}),
             )?,
@@ -120,7 +120,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         .resolve(
             "providers",
             "graph",
-            &specification("identity", ResourceRole::Identity),
+            &specification("identity", ResourcePurpose::Identity),
             &serde_json::from_value(serde_json::json!({"kind":"identity","provider":"identity"}))?,
         )
         .await?;
@@ -136,7 +136,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         .resolve(
             "providers",
             "graph",
-            &specification("indexes", ResourceRole::IndexBackend),
+            &specification("indexes", ResourcePurpose::StateStore),
             &serde_json::from_value(serde_json::json!({"kind":"indexes","provider":"local"}))?,
         )
         .await?;

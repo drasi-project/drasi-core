@@ -1232,7 +1232,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
         (
             registry_id,
             ResourceHandle::new(
-                ResourceRole::Middleware,
+                ResourcePurpose::Middleware,
                 Arc::new(QueryMiddlewareResource(registry(Arc::new(
                     ProbeState::default(),
                 )))),
@@ -1241,7 +1241,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
         (
             indexes_id,
             drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         ),
@@ -2396,25 +2396,25 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
     for (resource_id, role, handle) in [
         (
             registry_id,
-            ResourceRole::Middleware,
+            ResourcePurpose::Middleware,
             ResourceHandle::new(
-                ResourceRole::Middleware,
+                ResourcePurpose::Middleware,
                 Arc::new(QueryMiddlewareResource(registry.clone())),
             ),
         ),
         (
             provider_id,
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 provider.clone(),
             ),
         ),
         (
             progress_id,
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress)),
             ),
         ),
@@ -2422,7 +2422,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource_id.clone(),
-                role,
+                purpose: role,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(resource_id.as_str()),
             })
@@ -2456,14 +2456,14 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource_id.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(resource_id.as_str()),
             })
             .unwrap()
             .provide_resource(
                 resource_id.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, store.clone()).with_cleanup(store),
+                ResourceHandle::new(ResourcePurpose::State, store.clone()).with_cleanup(store),
             )
             .unwrap();
         builder = plugin_query::add(

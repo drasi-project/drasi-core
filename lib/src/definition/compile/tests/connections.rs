@@ -186,7 +186,7 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
     );
     // No slot keeps anything in `main`, so it has no entry; the store is
     // still declared.
-    let store = ResourceId::try_new("storage/main").unwrap();
+    let store = ResourceId::try_new("state-store/main").unwrap();
     assert!(!desired
         .topology
         .resource_configurations
@@ -373,10 +373,10 @@ continuousModels:
             if channel.capacity.get() == 100 && channel.durable
     ));
     // A durable channel is kept in its store's `indexes` resource.
-    let store = ResourceId::try_new("storage/main").unwrap();
+    let store = ResourceId::try_new("state-store/main").unwrap();
     assert_eq!(
         desired.topology.resource_dependencies[&channel],
-        BTreeMap::from([(store.clone(), ResourceRole::IndexBackend)])
+        BTreeMap::from([(store.clone(), ResourcePurpose::StateStore)])
     );
     assert!(matches!(
         desired.topology.resource_configurations[&store],

@@ -64,14 +64,14 @@ pub(crate) fn component_name(name: &str) -> drasi_lib::graph::ComponentName {
 fn provide(
     builder: ComponentBatchBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
     handle: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource(name),
-            role,
+            purpose,
             ownership,
             binding: name.into(),
         })?
@@ -104,10 +104,10 @@ pub(crate) async fn graph(
     let mut builder = provide(
         ComponentBatch::builder(),
         "settings",
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         ResourceOwnership::Borrowed,
         ResourceHandle::new(
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
         ),
     )?;
@@ -115,9 +115,9 @@ pub(crate) async fn graph(
     builder = provide(
         builder,
         "indexes",
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     let provider = Arc::new(PluginBootstrapNodeFactory::new(bootstrap));
     let provider_specification =
@@ -143,10 +143,10 @@ pub(crate) async fn graph(
         builder = provide(
             builder,
             &progress,
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             ResourceOwnership::Borrowed,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(owner.clone())),
             )
             .with_persistence(durability),

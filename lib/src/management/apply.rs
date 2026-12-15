@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::references::{self, Run};
 use super::{AcceptanceReceipt, DesiredInstance};
 use crate::definition::{
-    DefinitionError, DefinitionIssue, GraphDefinition, Location, ProviderRegistry, ProviderSection,
+    DefinitionError, DefinitionIssue, GraphDefinition, Location, ProviderRegistry, ResourceRole,
     RoleSection,
 };
 use crate::graph::{
@@ -392,7 +392,7 @@ fn drop_unused(desired: &mut DesiredInstance) {
                 | O::Channel { .. }
                 | O::Pipe { .. }
                 | O::Provider {
-                    section: ProviderSection::Storage,
+                    role: ResourceRole::StateStore,
                     ..
                 }
         );
@@ -798,10 +798,10 @@ pub(crate) fn make_permanent(
         );
     }
     let offered = providers.descriptors();
-    let mut entries: Vec<(ResourceId, ProviderSection, String)> = Vec::new();
+    let mut entries: Vec<(ResourceId, ResourceRole, String)> = Vec::new();
     for provider in &mut desired.providers {
         let descriptor = offered.iter().find(|descriptor| {
-            descriptor.section == provider.section
+            descriptor.role == provider.role
                 && descriptor.implementation.name.as_ref() == provider.kind
                 && provider
                     .version
@@ -814,8 +814,8 @@ pub(crate) fn make_permanent(
         if let Some(config) = &mut provider.config {
             permanent_map(config, &json_type, selection, &mut picked, &mut issues);
         }
-        if let Some(resource) = super::provider_resource(provider.section, &provider.name) {
-            entries.push((resource, provider.section, provider.name.clone()));
+        if let Some(resource) = super::provider_resource(provider.role, &provider.name) {
+            entries.push((resource, provider.role, provider.name.clone()));
         }
     }
     // A provider's resource entry holds its configuration too.
@@ -823,7 +823,7 @@ pub(crate) fn make_permanent(
         let Some(config) = desired
             .providers
             .iter()
-            .find(|provider| provider.section == section && provider.name == name)
+            .find(|provider| provider.role == section && provider.name == name)
             .and_then(|provider| provider.config.clone())
         else {
             continue;

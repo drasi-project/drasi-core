@@ -10,7 +10,7 @@ pub const HOST_SOURCE_TIME_MERGE_STORAGE: &str =
 /// The `sourceTimeMergeStorage` entry of the Host's implementation for one
 /// merger's independent persistent storage owner.
 ///
-/// Declare `indexes` as this resource's sole `IndexBackend` dependency, and bind
+/// Declare `indexes` as this resource's sole `StateStore` dependency, and bind
 /// this graph-owned resource to the merger's `storage` slot. The provider is the
 /// actual declared handle, not a second open inferred from a path or name.
 pub fn source_time_merge_storage(
@@ -28,17 +28,17 @@ pub fn source_time_merge_storage(
 pub(super) fn validate(
     config: &SourceTimeMergeStorageConfig,
     specification: &ResourceSpecification,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     anyhow::ensure!(
-        specification.role == ResourceRole::IndexBackend
+        specification.purpose == ResourcePurpose::StateStore
             && specification.ownership == ResourceOwnership::Graph
             && config.configuration_version > 0
             && config.indexes != specification.id,
         "time merge storage requires a graph-owned index-backend declaration"
     );
     anyhow::ensure!(
-        dependencies == &BTreeMap::from([(config.indexes.clone(), ResourceRole::IndexBackend)]),
+        dependencies == &BTreeMap::from([(config.indexes.clone(), ResourcePurpose::StateStore)]),
         "time merge storage must declare exactly its actual index-provider dependency"
     );
     Ok(())

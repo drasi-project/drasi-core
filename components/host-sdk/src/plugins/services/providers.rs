@@ -3,20 +3,20 @@
 
 //! Provider factories loaded from plugins: secret stores and identity
 //! providers behind the providers extension, and in-process index
-//! providers. The [`ProviderRegistry`] finds a factory by category and kind;
+//! providers. The [`ProviderRegistry`] finds a factory by resource role and kind;
 //! management recipes turn its providers into graph resources.
 
 use crate::plugins::library::PluginOwner;
 use anyhow::Context as _;
 use drasi_lib::graph::{
-    ConfigurationResolver, ImplementationIdentity, ResourceCleanup, ResourceRole,
+    ConfigurationResolver, ImplementationIdentity, ResourceCleanup, ResourcePurpose,
 };
 use drasi_plugin_abi::{
     self as abi,
     providers::{operation, PluginProviders, ProviderHandle, ProviderVtable},
 };
 use drasi_plugin_sdk::{
-    __host::metadata::{ProviderCategory, ProviderFactoryMetadata},
+    __host::metadata::{ProviderFactoryMetadata, ResourceRole},
     __host::providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
     __host::transport::{
         checked_table, take_reply, take_status, Failure, OperationFuture, ReceivedBytes,
@@ -39,21 +39,21 @@ pub const PROVIDER_DEADLINE: Duration = Duration::from_secs(30);
 /// debug level and never contain resolved values.
 pub const LOG_TARGET: &str = "drasi::providers";
 
-/// The resource role of a provider category.
-pub fn category_role(category: ProviderCategory) -> ResourceRole {
-    match category {
-        ProviderCategory::SecretStore => ResourceRole::SecretStore,
-        ProviderCategory::Identity => ResourceRole::Identity,
-        ProviderCategory::Index => ResourceRole::IndexBackend,
+/// What a resource of this role is to the components bound to it.
+pub fn role_purpose(role: ResourceRole) -> ResourcePurpose {
+    match role {
+        ResourceRole::SecretStore => ResourcePurpose::SecretStore,
+        ResourceRole::IdentityProvider => ResourcePurpose::Identity,
+        ResourceRole::StateStore => ResourcePurpose::StateStore,
     }
 }
 
-/// The provider category serving a resource role, if any.
-pub fn role_category(role: ResourceRole) -> Option<ProviderCategory> {
-    match role {
-        ResourceRole::SecretStore => Some(ProviderCategory::SecretStore),
-        ResourceRole::Identity => Some(ProviderCategory::Identity),
-        ResourceRole::IndexBackend => Some(ProviderCategory::Index),
+/// The resource role whose providers serve this purpose, if any.
+pub fn purpose_role(purpose: ResourcePurpose) -> Option<ResourceRole> {
+    match purpose {
+        ResourcePurpose::SecretStore => Some(ResourceRole::SecretStore),
+        ResourcePurpose::Identity => Some(ResourceRole::IdentityProvider),
+        ResourcePurpose::StateStore => Some(ResourceRole::StateStore),
         _ => None,
     }
 }
@@ -79,8 +79,8 @@ pub(crate) fn read_factories(
         .map(|(index, metadata)| {
             metadata.validate(identity)?;
             anyhow::ensure!(
-                metadata.category.abi_category().is_some(),
-                "a loaded library cannot publish in-process index providers"
+                drasi_plugin_sdk::__host::metadata::provider_abi_category(metadata.role).is_some(),
+                "a loaded library cannot publish state stores, which are linked in process"
             );
             anyhow::ensure!(
                 identities.insert(metadata.implementation.clone()),
@@ -278,7 +278,7 @@ impl Drop for ProviderOwner {
     }
 }
 
-/// One constructed provider. Requests are bounded by its category, limited
+/// One constructed provider. Requests are bounded by its role, limited
 /// to the factory's declared concurrency (BUSY beyond it) and have a
 /// deadline. `close` runs CLOSE once; dropping an unclosed provider closes it
 /// on the current runtime when there is one.
@@ -304,8 +304,8 @@ impl ProviderProxy {
     pub fn metadata(&self) -> &ProviderFactoryMetadata {
         &self.metadata
     }
-    pub fn category(&self) -> ProviderCategory {
-        self.metadata.category
+    pub fn role(&self) -> ResourceRole {
+        self.metadata.role
     }
     pub fn scope(&self) -> &ProviderScope {
         &self.scope
@@ -323,19 +323,19 @@ impl ProviderProxy {
             })
     }
 
-    /// One category REQUEST. The payload and reply are bounded by the
-    /// category's protocol.
+    /// One REQUEST of the role's protocol, which bounds the payload and
+    /// reply.
     pub async fn request(&self, payload: &[u8]) -> Result<ReceivedBytes, Failure> {
-        let (request_limit, reply_limit) = match self.metadata.category {
-            ProviderCategory::SecretStore => (
+        let (request_limit, reply_limit) = match self.metadata.role {
+            ResourceRole::SecretStore => (
                 abi::secret_store::MAX_REQUEST_BYTES,
                 abi::secret_store::MAX_REPLY_BYTES,
             ),
-            ProviderCategory::Identity => (
+            ResourceRole::IdentityProvider => (
                 abi::identity::MAX_REQUEST_BYTES,
                 abi::identity::MAX_CREDENTIAL_PAYLOAD_BYTES,
             ),
-            ProviderCategory::Index => {
+            ResourceRole::StateStore => {
                 return Err(Failure::protocol("index providers have no requests"))
             }
         };
@@ -522,24 +522,25 @@ impl ProviderRegistry {
         Ok(())
     }
 
-    /// The unambiguous factory of `kind` in `category`, optionally of one
+    /// The unambiguous factory of `kind` in `role`, optionally of one
     /// implementation version.
     pub fn get(
         &self,
-        category: ProviderCategory,
+        role: ResourceRole,
         kind: &str,
         version: Option<&str>,
     ) -> anyhow::Result<&ProviderEntry> {
         let entry = self.lookup(kind, version)?;
         anyhow::ensure!(
-            entry.metadata().category == category,
-            "provider {kind} is a {} provider, not {category}",
-            entry.metadata().category
+            entry.metadata().role == role,
+            "kind {kind} is a {}, not a {}",
+            entry.metadata().role.words(),
+            role.words()
         );
         Ok(entry)
     }
 
-    /// The unambiguous factory of `kind` in any category.
+    /// The unambiguous factory of `kind` in any resource role.
     pub fn lookup(&self, kind: &str, version: Option<&str>) -> anyhow::Result<&ProviderEntry> {
         let mut matches = self.entries.iter().filter(|(identity, _)| {
             identity.name.as_ref() == kind
@@ -589,15 +590,7 @@ impl ProviderRegistry {
         for entry in self.entries.values() {
             let metadata = entry.metadata();
             registry.register(drasi_lib::definition::ProviderDescriptor {
-                section: match metadata.category {
-                    ProviderCategory::SecretStore => {
-                        drasi_lib::definition::ProviderSection::SecretStores
-                    }
-                    ProviderCategory::Identity => {
-                        drasi_lib::definition::ProviderSection::IdentityProviders
-                    }
-                    ProviderCategory::Index => drasi_lib::definition::ProviderSection::Storage,
-                },
+                role: metadata.role,
                 implementation: metadata.implementation.clone(),
                 configuration_version: metadata.configuration_version,
                 configuration: crate::plugins::runtime_configuration_schema(
@@ -651,7 +644,7 @@ pub struct SecretStoreResolver {
 impl SecretStoreResolver {
     pub fn new(provider: Arc<ProviderProxy>, resource: impl Into<String>) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            provider.category() == ProviderCategory::SecretStore,
+            provider.role() == ResourceRole::SecretStore,
             "a secret-store resource requires a secret-store provider"
         );
         Ok(Self {
@@ -756,14 +749,14 @@ mod tests {
     }
 
     #[test]
-    fn categories_map_to_resource_roles() {
-        for category in [
-            ProviderCategory::SecretStore,
-            ProviderCategory::Identity,
-            ProviderCategory::Index,
+    fn resource_roles_map_to_purposes() {
+        for role in [
+            ResourceRole::SecretStore,
+            ResourceRole::IdentityProvider,
+            ResourceRole::StateStore,
         ] {
-            assert_eq!(role_category(category_role(category)), Some(category));
+            assert_eq!(purpose_role(role_purpose(role)), Some(role));
         }
-        assert_eq!(role_category(ResourceRole::Checkpoint), None);
+        assert_eq!(purpose_role(ResourcePurpose::Checkpoint), None);
     }
 }

@@ -1326,7 +1326,7 @@ impl Compiler<'_, '_> {
                 }
                 self.resource(
                     resource.clone(),
-                    g::ResourceRole::StateStore,
+                    g::ResourcePurpose::State,
                     resource.as_str(),
                     g::ResourceEntry::Qos {
                         channel: QosChannelSettings {
@@ -1634,7 +1634,7 @@ impl Compiler<'_, '_> {
         }
         self.resource(
             resource.clone(),
-            g::ResourceRole::StateStore,
+            g::ResourcePurpose::State,
             resource.as_str(),
             g::ResourceEntry::RetainedHistory {
                 capacity,
@@ -1677,7 +1677,7 @@ impl Compiler<'_, '_> {
             self.dependencies
                 .entry(resource.clone())
                 .or_default()
-                .insert(store, g::ResourceRole::IndexBackend);
+                .insert(store, g::ResourcePurpose::StateStore);
         }
     }
 }

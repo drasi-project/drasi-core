@@ -123,7 +123,7 @@ impl FedInputFactory {
             BTreeMap::from([(
                 Arc::from("state"),
                 ResourceRequirement {
-                    role: ResourceRole::IndexBackend,
+                    purpose: ResourcePurpose::StateStore,
                     minimum: 1,
                     maximum: Some(1),
                     concrete_type: None,
@@ -2040,7 +2040,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
         ) -> Result<ResourceHandle> {
             anyhow::ensure!(self.provider, "secret provider is unavailable");
             Ok(ResourceHandle::new(
-                spec.role,
+                spec.purpose,
                 Arc::new(ConfigurationResolverResource(Arc::new(Secrets {
                     available: self.secret,
                 }))),
@@ -2062,7 +2062,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
         let resource = ResourceId::try_new("secrets")?;
         target.topology.resources.push(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Graph,
             binding: "secrets".into(),
         });
@@ -3540,7 +3540,7 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
             };
             self.created.fetch_add(1, Ordering::SeqCst);
             Ok(ResourceHandle::new(
-                spec.role,
+                spec.purpose,
                 Arc::new(value["value"].as_u64().unwrap() as usize),
             )
             .with_cleanup(Arc::new(Cleanup {
@@ -3556,7 +3556,7 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
     let mut factory = Factory::new(count.clone());
     factory.descriptor.dependencies.insert(
         Arc::from("provider"),
-        ResourceRequirement::exactly_one::<usize>(ResourceRole::StateStore),
+        ResourceRequirement::exactly_one::<usize>(ResourcePurpose::State),
     );
     let mut factories = FactoryRegistry::standard();
     factories.register(Arc::new(factory))?;
@@ -3579,7 +3579,7 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
     let resource = ResourceId::try_new("state")?;
     first.topology.resources.push(ResourceSpecification {
         id: resource.clone(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: Arc::from("provider"),
     });

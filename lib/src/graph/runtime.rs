@@ -314,14 +314,14 @@ impl Runtime {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: id.clone(),
-                    role: ResourceRole::IndexBackend,
+                    purpose: ResourcePurpose::StateStore,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from(id.as_str()),
                 })?
                 .provide_resource(
                     id,
                     QueryIndexProviderResource::handle(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                         provider.clone(),
                     ),
                 )?;

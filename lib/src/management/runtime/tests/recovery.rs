@@ -184,7 +184,7 @@ async fn detached_dependent_resources_leave_no_dangling_recipes_or_dependencies(
     for id in [&parent, &child] {
         current.resources.push(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: id.as_str().into(),
         });
@@ -195,7 +195,7 @@ async fn detached_dependent_resources_leave_no_dangling_recipes_or_dependencies(
     );
     current.resource_dependencies.insert(
         child.clone(),
-        BTreeMap::from([(parent.clone(), ResourceRole::StateStore)]),
+        BTreeMap::from([(parent.clone(), ResourcePurpose::State)]),
     );
     current
         .component_resources

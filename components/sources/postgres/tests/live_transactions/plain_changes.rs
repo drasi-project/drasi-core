@@ -143,7 +143,7 @@ async fn changes_graph(
     let batch = builder
         .declare_resource(ResourceSpecification {
             id: owner.clone(),
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Borrowed,
             binding: "progress".into(),
         })?
@@ -151,21 +151,21 @@ async fn changes_graph(
             owner,
             // As durable as the query's indexes.
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             )
             .with_persistence(persistent.is_some()),
         )?
         .declare_resource(ResourceSpecification {
             id: settings.clone(),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "settings".into(),
         })?
         .provide_resource(
             settings,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
                     database.config.password
                 ))))),

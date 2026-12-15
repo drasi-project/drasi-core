@@ -595,7 +595,7 @@ fn removing_the_only_secret_store_refuses_the_references_that_used_it() {
     desired
         .topology
         .resources
-        .retain(|resource| resource.role != g::ResourceRole::SecretStore);
+        .retain(|resource| resource.purpose != g::ResourcePurpose::SecretStore);
     let error = check_configuration(&desired, &context).unwrap_err();
     let message = &error
         .at("sources.db.config.password")

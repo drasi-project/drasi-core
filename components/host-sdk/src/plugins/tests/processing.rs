@@ -1139,14 +1139,14 @@ async fn graph_case() -> anyhow::Result<()> {
     let mut graph = Graph::builder("plugin-delivery-reaction")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "processing".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(PluginProcessingResource::new(provider.clone())),
             ),
         )?

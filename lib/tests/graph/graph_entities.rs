@@ -229,7 +229,7 @@ fn factory(spec: &ComponentSpecification, fail: bool) -> Arc<ServiceFactory> {
                     (
                         slot.clone(),
                         ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                            ResourceRole::IndexBackend,
+                            ResourcePurpose::StateStore,
                         ),
                     )
                 })
@@ -315,14 +315,14 @@ fn pipeline() -> GraphBuilder {
         )
         .declare_resource(ResourceSpecification {
             id: resource("store"),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: Arc::from("private-store-binding-marker"),
         })
         .expect("declare store")
         .provide_resource(
             resource("store"),
-            ResourceHandle::new(ResourceRole::StateStore, store.clone()).with_cleanup(store),
+            ResourceHandle::new(ResourcePurpose::State, store.clone()).with_cleanup(store),
         )
         .expect("provide store")
         .connect(
@@ -1468,7 +1468,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         ))
         .declare_resource(ResourceSpecification {
             id: resource("kind-resolver"),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("private-resolver-binding"),
         })
@@ -1476,7 +1476,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         .provide_resource(
             resource("kind-resolver"),
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(SecretResolver))),
             ),
         )
@@ -1921,7 +1921,7 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         .fixture_component(spec.clone(), factory(&spec, false))
         .declare_resource(ResourceSpecification {
             id: resource("source"),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("index-provider"),
         })
@@ -1929,7 +1929,7 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         .provide_resource(
             resource("source"),
             drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(drasi_core::graph::InMemoryIndexProvider),
             ),
         )
@@ -1949,17 +1949,17 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         for (id, role, ownership) in [
             (
                 "source",
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 ResourceOwnership::Borrowed,
             ),
-            ("store", ResourceRole::StateStore, ResourceOwnership::Graph),
+            ("store", ResourcePurpose::State, ResourceOwnership::Graph),
         ] {
             let GraphEntity::Resource(provider) =
                 &topology.nodes[&GraphEntityId::Resource(resource(id))]
             else {
                 panic!("provider");
             };
-            assert_eq!(provider.desired.role, role);
+            assert_eq!(provider.desired.purpose, role);
             assert_eq!(provider.desired.ownership, ownership);
             assert_eq!(
                 provider.observed.as_ref().expect("observation").realization,
@@ -2015,7 +2015,7 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         );
         assert_eq!(
             pipe.resources,
-            BTreeMap::from([(resource("store"), ResourceRole::StateStore)])
+            BTreeMap::from([(resource("store"), ResourcePurpose::State)])
         );
         assert!(topology.links.contains(&GraphEntityLink {
             from: GraphEntityId::Pipe(edge(
@@ -2483,7 +2483,7 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
         assert!(pipe.capabilities.is_none());
         assert_eq!(
             pipe.resources,
-            BTreeMap::from([(resource("store"), ResourceRole::StateStore)])
+            BTreeMap::from([(resource("store"), ResourcePurpose::State)])
         );
         assert_eq!(topology.dependencies(&pipe_id).count(), 2);
         assert!(topology.dependencies(&pipe_id).any(|link| {
@@ -2588,7 +2588,7 @@ async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failu
         ))
         .declare_resource(ResourceSpecification {
             id: resource("secrets"),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("resource-binding-marker"),
         })
@@ -2596,7 +2596,7 @@ async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failu
         .provide_resource(
             resource("secrets"),
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(SecretResolver))),
             ),
         )

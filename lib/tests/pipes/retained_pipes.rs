@@ -316,14 +316,14 @@ async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_reacti
         )))
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: Arc::from("journal"),
         })
         .expect("declaration")
         .provide_resource(
             resource.clone(),
-            ResourceHandle::new(ResourceRole::StateStore, provided.clone()).with_cleanup(provided),
+            ResourceHandle::new(ResourcePurpose::State, provided.clone()).with_cleanup(provided),
         )
         .expect("resource instance")
         .bind_stream(
@@ -353,7 +353,7 @@ async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_reacti
         .expect("negotiated graph");
     assert_eq!(
         graph.snapshot().edges[0].resources[&resource],
-        ResourceRole::StateStore
+        ResourcePurpose::State
     );
     graph
         .start()
@@ -501,7 +501,7 @@ fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_a
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("journal"),
                 })
@@ -509,7 +509,7 @@ fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_a
                 .provide_resource(
                     resource,
                     ResourceHandle::new(
-                        ResourceRole::StateStore,
+                        ResourcePurpose::State,
                         Arc::new(RetainedStoreResource(store.clone())),
                     ),
                 )

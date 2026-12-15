@@ -191,21 +191,21 @@ fn graph_with_reactions(
     let mut builder = Graph::builder("plugin-transactions")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "shared".into(),
         })?
         .provide_resource(indexes.clone(), storage)?
         .declare_resource(ResourceSpecification {
             id: participants.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Borrowed,
             binding: "participants".into(),
         })?
         .provide_resource(
             participants.clone(),
             ResourceHandle::new(
-                ResourceRole::Component,
+                ResourcePurpose::Component,
                 Arc::new(TransactionalContinuousModelRegistryResource(
                     registry.clone(),
                 )),
@@ -244,7 +244,7 @@ fn graph_with_reactions(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: name.into(),
             })?
@@ -362,7 +362,7 @@ async fn delivery_channels(
         channels.push(channel);
     }
     Ok((
-        drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+        drasi_lib::graph::QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
         channels
             .try_into()
             .map_err(|_| anyhow::anyhow!("expected two journals"))?,

@@ -173,7 +173,7 @@ secretStores:
     );
     assert_eq!(
         refused_at(&error, "stateStores.other.kind"),
-        "kind `test.state-store/unknown` is not a registered index provider"
+        "kind `test.state-store/unknown` is not a registered state store"
     );
     assert!(refused_at(&error, "stateStores.ram.config.size").contains("`enableArchive`"));
     assert!(refused_at(&error, "secretStores.vault.version").contains("no registered version `9`"));

@@ -60,7 +60,7 @@ pub(super) async fn realize_resources(
                 graph
                     .resource_handles
                     .get(dependency)
-                    .filter(|handle| handle.role() == *role)
+                    .filter(|handle| handle.purpose() == *role)
                     .cloned()
                     .map(|handle| (dependency.clone(), handle))
                     .ok_or_else(|| GraphError::ResourceCreation {
@@ -77,7 +77,7 @@ pub(super) async fn realize_resources(
                     &id,
                     constructor,
                     dependencies,
-                    specification.role,
+                    specification.purpose,
                 )?;
                 let result = drive_reconciliation(
                     graph,

@@ -158,7 +158,7 @@ async fn branches(
                 .with_resource(
                     ResourceSpecification {
                         id: resource.clone(),
-                        role: ResourceRole::StateStore,
+                        purpose: ResourcePurpose::State,
                         ownership: ResourceOwnership::Graph,
                         binding: name.into(),
                     },

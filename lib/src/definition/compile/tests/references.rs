@@ -218,16 +218,22 @@ continuousModels:
     .unwrap();
     let resource = |name: &str| ResourceId::try_new(name).unwrap();
     let reads_environment =
-        BTreeMap::from([(resource("configuration"), ResourceRole::SecretStore)]);
+        BTreeMap::from([(resource("configuration"), ResourcePurpose::SecretStore)]);
     let dependencies = &desired.topology.resource_dependencies;
     assert_eq!(
         dependencies[&resource("secret-store/vault")],
         reads_environment
     );
-    assert_eq!(dependencies[&resource("storage/main")], reads_environment);
+    assert_eq!(
+        dependencies[&resource("state-store/main")],
+        reads_environment
+    );
     // A reference with a default reads from the same resource.
-    assert_eq!(dependencies[&resource("storage/spare")], reads_environment);
-    assert!(!dependencies.contains_key(&resource("storage/fixed")));
+    assert_eq!(
+        dependencies[&resource("state-store/spare")],
+        reads_environment
+    );
+    assert!(!dependencies.contains_key(&resource("state-store/fixed")));
     assert!(desired
         .topology
         .resources
@@ -271,13 +277,13 @@ continuousModels:
         desired.topology.resource_configurations[&ResourceId::try_new(name).unwrap()].clone()
     };
     assert_eq!(
-        entry("storage/history"),
+        entry("state-store/history"),
         ResourceEntry::MemoryIndexes {
             enable_archive: true
         }
     );
     assert_eq!(
-        entry("storage/shared"),
+        entry("state-store/shared"),
         ResourceEntry::Indexes {
             provider: drasi_contracts::resources::ProviderReference::Instance("shared".into()),
             implementation: None,
@@ -286,7 +292,7 @@ continuousModels:
         }
     );
     assert!(matches!(
-        entry("identity/login"),
+        entry("identity-provider/login"),
         ResourceEntry::Identity { context, .. } if context["tenant"] == "shop"
     ));
     assert_eq!(
@@ -308,7 +314,7 @@ continuousModels:
     };
     assert_eq!(
         specification.dependencies["identity"],
-        vec![ResourceId::try_new("identity/login").unwrap()]
+        vec![ResourceId::try_new("identity-provider/login").unwrap()]
     );
     assert_eq!(
         specification.dependencies["processing"],
@@ -317,16 +323,16 @@ continuousModels:
     let names: Vec<_> = desired
         .providers
         .iter()
-        .map(|provider| (provider.section, provider.name.as_str()))
+        .map(|provider| (provider.role, provider.name.as_str()))
         .collect();
-    use super::super::super::ProviderSection::*;
+    use super::super::super::ResourceRole::*;
     assert_eq!(
         names,
         [
-            (Storage, "history"),
-            (Storage, "scratch"),
-            (Storage, "shared"),
-            (IdentityProviders, "login")
+            (StateStore, "history"),
+            (StateStore, "scratch"),
+            (StateStore, "shared"),
+            (IdentityProvider, "login")
         ]
     );
 }

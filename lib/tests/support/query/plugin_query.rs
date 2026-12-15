@@ -118,12 +118,12 @@ pub fn add(
         .clone()
         .unwrap_or_else(super::query_factory);
     let indexes = resource("query-indexes", definition)?;
-    let handle = QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
+    let handle = QueryIndexProviderResource::handle(ResourcePurpose::StateStore, bindings.provider);
     let capabilities = handle.claims().to_vec();
     builder = builder
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from(format!("query-indexes:{}", definition.id)),
         })?
@@ -136,14 +136,14 @@ pub fn add(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::Checkpoint,
+                purpose: ResourcePurpose::Checkpoint,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("query-progress:{}", definition.id)),
             })?
             .provide_resource(
                 id.clone(),
                 ResourceHandle::new(
-                    ResourceRole::Checkpoint,
+                    ResourcePurpose::Checkpoint,
                     Arc::new(QuerySourceProgressResource(progress)),
                 )
                 .with_claims(capabilities),
@@ -157,14 +157,14 @@ pub fn add(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::Bootstrap,
+                purpose: ResourcePurpose::Bootstrap,
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(format!("query-bootstrap:{}", definition.id)),
             })?
             .provide_resource(
                 id.clone(),
                 ResourceHandle::new(
-                    ResourceRole::Bootstrap,
+                    ResourcePurpose::Bootstrap,
                     Arc::new(QueryBootstrapResource(bootstrap)),
                 ),
             )?;
@@ -177,7 +177,7 @@ pub fn add(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::FutureQueue,
+                purpose: ResourcePurpose::FutureQueue,
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(format!("query-scheduling:{}", definition.id)),
             })?

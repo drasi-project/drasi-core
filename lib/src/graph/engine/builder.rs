@@ -47,7 +47,7 @@ pub struct GraphBuilder {
     pub(super) relationship_policies: BTreeMap<EdgeDefinition, RelationshipPolicy>,
     pub(super) resources: BTreeMap<ResourceId, ResourceSpecification>,
     pub(super) resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
-    pub(super) resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    pub(super) resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub(super) resource_handles: BTreeMap<ResourceId, ResourceHandle>,
     pub(super) resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
     pub(super) input_merge: BTreeMap<ComponentId, InputMergePolicy>,
@@ -173,13 +173,13 @@ impl GraphBuilder {
         mut self,
         resource: ResourceId,
         dependency: ResourceId,
-        role: ResourceRole,
+        purpose: ResourcePurpose,
     ) -> GraphResult<Self> {
         if self
             .resource_dependencies
             .entry(resource)
             .or_default()
-            .insert(dependency, role)
+            .insert(dependency, purpose)
             .is_some()
         {
             return Err(topology("duplicate resource dependency"));
@@ -362,7 +362,7 @@ impl GraphBuilder {
                 .resources
                 .get(id)
                 .ok_or_else(|| topology(format!("resource {id} was not declared")))?;
-            if declaration.role != handle.role() {
+            if declaration.purpose != handle.purpose() {
                 return Err(topology(format!("resource {id} has an incompatible role")));
             }
         }
@@ -504,7 +504,7 @@ impl GraphBuilder {
             }
             validate_unbound_relationship(relationship, &ids, &nodes)?;
             for (id, role) in relationship.pipe.resource_dependencies() {
-                if self.resources.get(&id).map(|resource| resource.role) != Some(role) {
+                if self.resources.get(&id).map(|resource| resource.purpose) != Some(role) {
                     return Err(topology(
                         "unbound relationship requires an undeclared or incompatible resource",
                     ));
@@ -536,7 +536,7 @@ impl GraphBuilder {
                     .resources
                     .get(id)
                     .ok_or_else(|| topology(format!("pipe requires undeclared resource {id}")))?;
-                if declaration.role != *role {
+                if declaration.purpose != *role {
                     return Err(topology(format!(
                         "pipe resource {id} has an incompatible role"
                     )));

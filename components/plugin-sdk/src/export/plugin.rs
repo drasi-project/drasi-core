@@ -41,8 +41,8 @@ impl ExportedPlugin {
             definition
                 .provider_metadata
                 .iter()
-                .all(|provider| provider.category.abi_category().is_some()),
-            "index providers are static-only; register the plugin in process"
+                .all(|provider| crate::metadata::provider_abi_category(provider.role).is_some()),
+            "state stores are static-only; register the plugin in process"
         );
         let manifest = serde_json::to_vec(&definition.metadata)?.into_boxed_slice();
         anyhow::ensure!(

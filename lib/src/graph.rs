@@ -453,7 +453,7 @@ pub use engine::{
     GraphRun, GraphSnapshot, GraphState, ImplementationIdentity, InputBinding, NodeSnapshot,
     PipeDefinitionError, PluginIdentity, PortFormatAlternative, PortFormatCatalogue, PortPrimaries,
     ReconciliationPreview, ReconciliationReport, RejectedAddition, ResourceCleanup,
-    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
+    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourcePurpose, ResourceRequirement,
     ResourceSpecification, TopologyBindings, DESIRED_TOPOLOGY_VERSION, PORT_FORMATS_KEY,
 };
 pub(crate) use inspection::GraphInspectionResource;

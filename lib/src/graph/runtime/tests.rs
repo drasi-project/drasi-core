@@ -1939,7 +1939,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
         let encoded: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
         let id = ResourceId::try_new(format!("instance.index/{encoded}")).unwrap();
         let declaration = &snapshot.desired.resources[&id];
-        assert_eq!(declaration.role, ResourceRole::IndexBackend);
+        assert_eq!(declaration.purpose, ResourcePurpose::StateStore);
         assert_eq!(declaration.ownership, ResourceOwnership::Borrowed);
         assert_eq!(declaration.binding.as_ref(), id.as_str());
         assert_eq!(
@@ -1953,7 +1953,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
             .desired
             .resources
             .values()
-            .filter(|resource| resource.role == ResourceRole::IndexBackend
+            .filter(|resource| resource.purpose == ResourcePurpose::StateStore
                 && resource.id.as_str().starts_with("instance.index/"))
             .count(),
         2
@@ -1974,7 +1974,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
                     minimum: 2,
                     maximum: Some(2),
                     ..ResourceRequirement::exactly_one::<crate::graph::QueryIndexProviderResource>(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                     )
                 },
             )]),
@@ -2040,7 +2040,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
             .desired
             .resources
             .values()
-            .filter(|resource| resource.role == ResourceRole::IndexBackend
+            .filter(|resource| resource.purpose == ResourcePurpose::StateStore
                 && resource.id.as_str().starts_with("instance.index/"))
             .count(),
         2

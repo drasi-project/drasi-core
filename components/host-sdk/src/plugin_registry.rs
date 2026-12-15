@@ -232,16 +232,16 @@ impl PluginRegistry {
     ///
     /// # Errors
     ///
-    /// Returns an error if no provider of this category, kind and version is
+    /// Returns an error if no provider of this role, kind and version is
     /// registered.
     pub fn provider_configuration_schema(
         &self,
-        category: crate::plugins::ProviderCategory,
+        role: crate::plugins::ResourceRole,
         kind: &str,
         version: Option<&str>,
     ) -> anyhow::Result<serde_json::Value> {
         let registry = self.provider_registry()?;
-        let metadata = registry.get(category, kind, version)?.metadata();
+        let metadata = registry.get(role, kind, version)?.metadata();
         Ok(crate::plugins::config::json_schema(
             &metadata.configuration,
             Some(&metadata.details),
@@ -288,8 +288,8 @@ impl PluginRegistry {
 fn kind_entries(
     plugin: &crate::plugins::PluginLibrary,
 ) -> Vec<crate::plugin_types::PluginKindEntry> {
-    use crate::plugin_types::{PluginCategory, PluginKindEntry};
-    let entry = |category: PluginCategory,
+    use crate::plugin_types::{PluginKindEntry, Role};
+    let entry = |role: Role,
                  implementation: &drasi_lib::graph::ImplementationIdentity,
                  configuration_version: String| {
         let factory = plugin.factory_presentation(implementation);
@@ -300,7 +300,7 @@ fn kind_entries(
                 .or_else(|| shared.and_then(|presentation| select(presentation).clone()))
         };
         PluginKindEntry {
-            category,
+            role,
             kind: implementation.name.to_string(),
             config_version: configuration_version,
             config_schema_name: implementation.name.to_string(),
@@ -315,7 +315,7 @@ fn kind_entries(
         .map(|factory| {
             let metadata = factory.metadata();
             entry(
-                PluginCategory::Component,
+                Role::from(metadata.role),
                 &metadata.implementation,
                 metadata.configuration_version.to_string(),
             )
@@ -323,7 +323,7 @@ fn kind_entries(
         .chain(plugin.bootstrap_factories().iter().map(|factory| {
             let metadata = factory.metadata();
             entry(
-                PluginCategory::BootstrapProvider,
+                Role::BootstrapProvider,
                 &metadata.implementation,
                 metadata.configuration_version.to_string(),
             )
@@ -331,7 +331,7 @@ fn kind_entries(
         .chain(plugin.provider_entries().iter().map(|provider| {
             let metadata = provider.metadata();
             entry(
-                PluginCategory::from(metadata.category),
+                Role::from(metadata.role),
                 &metadata.implementation,
                 metadata.configuration_version.to_string(),
             )

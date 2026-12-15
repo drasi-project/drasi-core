@@ -147,7 +147,7 @@ impl sdk::IdentityProviderFactory for ControlledFactory {
         sdk::ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new("test.identity-provider/controlled-identity", "1")
                 .unwrap(),
-            sdk::ProviderCategory::Identity,
+            sdk::ResourceRole::IdentityProvider,
             1,
             &sdk::config::Schema::new([]),
         )
@@ -706,7 +706,7 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
                 .insert("identity".into(), vec![resource_id.clone()]);
             let resource = if wrong_type {
                 ResourceHandle::new(
-                    ResourceRole::Identity,
+                    ResourcePurpose::Identity,
                     Arc::new(String::from("not a provider")),
                 )
             } else {
@@ -717,7 +717,7 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
             let graph = Graph::builder("activation-identity-graph")
                 .declare_resource(ResourceSpecification {
                     id: resource_id.clone(),
-                    role: ResourceRole::Identity,
+                    purpose: ResourcePurpose::Identity,
                     ownership: ResourceOwnership::Borrowed,
                     binding: "identity".into(),
                 })?
@@ -784,7 +784,7 @@ fn entry(recipe: Value) -> drasi_lib::graph::ResourceEntry {
 fn topology(
     specification: &ResourceSpecification,
     recipe: drasi_lib::graph::ResourceEntry,
-    dependencies: BTreeMap<ResourceId, ResourceRole>,
+    dependencies: BTreeMap<ResourceId, ResourcePurpose>,
 ) -> DesiredTopology {
     let mut topology = drasi_lib::management::DesiredInstance::default().topology;
     topology.resources.push(specification.clone());
@@ -842,13 +842,13 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     .await?;
     let store = ResourceSpecification {
         id: ResourceId::try_new("store")?,
-        role: ResourceRole::SecretStore,
+        purpose: ResourcePurpose::SecretStore,
         ownership: ResourceOwnership::Graph,
         binding: "store".into(),
     };
     let specification = ResourceSpecification {
         id: ResourceId::try_new("database-identity")?,
-        role: ResourceRole::Identity,
+        purpose: ResourcePurpose::Identity,
         ownership: ResourceOwnership::Graph,
         binding: "database-identity".into(),
     };
@@ -864,7 +864,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         &topology(
             &specification,
             recipe.clone(),
-            BTreeMap::from([(store.id.clone(), ResourceRole::SecretStore)]),
+            BTreeMap::from([(store.id.clone(), ResourcePurpose::SecretStore)]),
         ),
     )?;
     for fixture in fixtures()? {
@@ -951,7 +951,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
 
         let requirement = &factory.descriptor().dependencies["identity"];
-        assert_eq!(requirement.role, ResourceRole::Identity);
+        assert_eq!(requirement.purpose, ResourcePurpose::Identity);
         assert_eq!(requirement.minimum, 0);
         assert_eq!(requirement.maximum, Some(1));
         assert_eq!(
@@ -978,7 +978,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 
     let selector = |kind: &str, version: u32| json!({"kind":"identity","provider":{"kind":kind,"configurationVersion":version}});
     let mut wrong_role = specification.clone();
-    wrong_role.role = ResourceRole::Checkpoint;
+    wrong_role.purpose = ResourcePurpose::Checkpoint;
     let mut borrowed = specification.clone();
     borrowed.ownership = ResourceOwnership::Borrowed;
     let mut oversized = serde_json::Map::new();

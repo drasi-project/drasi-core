@@ -174,13 +174,13 @@ fn retained_policy(
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: resource.to_string().into(),
         })?
         .provide_resource(
             resource.clone(),
-            ResourceHandle::new(ResourceRole::StateStore, store),
+            ResourceHandle::new(ResourcePurpose::State, store),
         )?
         .connect(
             EdgeDefinition {
@@ -484,7 +484,7 @@ fn host_subscriptions_and_missing_dependencies_are_not_omitted() -> GraphResult<
     bindings.resources.insert(
         resource,
         ResourceHandle::new(
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             Arc::new(RetainedStoreResource(Arc::new(MemoryEnvelopeStore::new(
                 NonZeroUsize::new(2).expect("capacity"),
                 RetentionPolicy::Backpressure,
@@ -989,14 +989,14 @@ async fn instance_batches() {
             )
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "journal".into(),
             })
             .expect("resource declaration")
             .provide_resource(
                 resource.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, store),
+                ResourceHandle::new(ResourcePurpose::State, store),
             )
             .expect("resource")
             .connect(

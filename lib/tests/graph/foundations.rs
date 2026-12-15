@@ -565,7 +565,7 @@ fn providers_reject_invalid_capacity_missing_bindings_wrong_types_and_mismatched
         assert!(provider.create_with_resources(&Default::default()).is_err());
         let wrong = std::collections::BTreeMap::from([(
             ResourceId::try_new("queue").expect("resource"),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(42_u64)),
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(42_u64)),
         )]);
         assert!(provider.validate_resources(&wrong).is_err());
         assert!(provider.create_with_resources(&wrong).is_err());

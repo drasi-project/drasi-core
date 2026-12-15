@@ -1082,14 +1082,14 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
 fn provide(
     builder: ComponentBatchBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
     handle: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource(name),
-            role,
+            purpose,
             ownership,
             binding: name.into(),
         })?
@@ -1162,11 +1162,11 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     let mut builder = provide(
         ComponentBatch::builder(),
         "progress",
-        ResourceRole::Checkpoint,
+        ResourcePurpose::Checkpoint,
         ResourceOwnership::Borrowed,
         // The query keeps the checkpoints in its RocksDB indexes.
         ResourceHandle::new(
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
         .with_persistence(true),
@@ -1177,10 +1177,10 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         builder = provide(
             builder,
             "settings",
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             ResourceOwnership::Borrowed,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
                     match case.kind {
                         Kind::Postgres => POSTGRES_PASSWORD,
@@ -1224,9 +1224,9 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     builder = provide(
         builder,
         "indexes",
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     let query_factory = query_factory_for_builder()?;
     let mut query = query_factory.specification_from_config(

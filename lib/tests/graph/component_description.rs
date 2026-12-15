@@ -237,7 +237,7 @@ fn factory_descriptor(name: &str, role: ComponentRole) -> FactoryDescriptor {
             BTreeMap::from([(
                 Arc::from("store"),
                 ResourceRequirement {
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     minimum: 0,
                     maximum: Some(1),
                     concrete_type: Some(std::any::TypeId::of::<Store>()),
@@ -650,14 +650,14 @@ async fn resource_bindings_are_checked_against_declared_requirements() {
             .subscriber(fixture.builder(), 2, "unkeyed", Some("store"))
             .declare_resource(ResourceSpecification {
                 id: store.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "store".into(),
             })
             .expect("declare")
             .provide_resource(
                 store.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(Store)).with_claims(claims),
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(Store)).with_claims(claims),
             )
             .expect("provide")
             .build()
@@ -812,7 +812,7 @@ async fn queries_declare_through_their_index_provider() {
             .builder()
             .declare_resource(ResourceSpecification {
                 id: memory.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "memory".into(),
             })
@@ -820,7 +820,7 @@ async fn queries_declare_through_their_index_provider() {
             .provide_resource(
                 memory,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )

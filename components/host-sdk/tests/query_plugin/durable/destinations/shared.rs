@@ -167,7 +167,7 @@ impl SharedFixture {
         let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: storage.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Graph,
                 binding: "shared".into(),
             })?
@@ -264,7 +264,7 @@ impl SharedFixture {
             graph = graph
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Graph,
                     binding: (*name).into(),
                 })?

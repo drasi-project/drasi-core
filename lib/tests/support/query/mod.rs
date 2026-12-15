@@ -15,7 +15,7 @@ use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::{
     ComponentFactory, ComponentName, ComponentSpecification, ContinuousQueryDefinition,
     FactoryRegistry, GraphBuilder, GraphResult, ImplementationIdentity, QueryIndexProviderResource,
-    QueryPublicationMode, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification,
+    QueryPublicationMode, ResourceId, ResourceOwnership, ResourcePurpose, ResourceSpecification,
 };
 
 fn plugin() -> &'static Arc<PluginLibrary> {
@@ -107,13 +107,13 @@ pub fn add_query(
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from(format!("query-indexes:{}", definition.id)),
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .component(name, specification, query_factory())
         .bind_stream(output, definition.output_stream.clone()))

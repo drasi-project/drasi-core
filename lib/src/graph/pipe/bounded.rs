@@ -121,7 +121,7 @@ pub trait PipeProvider: Send + Sync {
     }
     fn resource_dependencies(
         &self,
-    ) -> std::collections::BTreeMap<crate::graph::ResourceId, crate::graph::ResourceRole> {
+    ) -> std::collections::BTreeMap<crate::graph::ResourceId, crate::graph::ResourcePurpose> {
         std::collections::BTreeMap::new()
     }
     fn exclusive_resources(&self) -> Vec<crate::graph::ResourceId> {
@@ -171,7 +171,7 @@ impl PipeProvider for Arc<dyn PipeProvider> {
     }
     fn resource_dependencies(
         &self,
-    ) -> std::collections::BTreeMap<crate::graph::ResourceId, crate::graph::ResourceRole> {
+    ) -> std::collections::BTreeMap<crate::graph::ResourceId, crate::graph::ResourcePurpose> {
         self.as_ref().resource_dependencies()
     }
     fn exclusive_resources(&self) -> Vec<crate::graph::ResourceId> {

@@ -187,7 +187,7 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         );
     } else {
         share.providers.retain(|provider| {
-            super::provider_resource(provider.section, &provider.name)
+            super::provider_resource(provider.role, &provider.name)
                 .is_some_and(|resource| used.contains(&resource))
         });
         share.isolation.clear();

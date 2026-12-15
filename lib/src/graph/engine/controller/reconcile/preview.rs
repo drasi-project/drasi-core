@@ -49,7 +49,7 @@ pub enum DesiredMutation {
     PutResource(ResourceSpecification),
     SetResourceDependencies {
         resource: ResourceId,
-        dependencies: BTreeMap<ResourceId, ResourceRole>,
+        dependencies: BTreeMap<ResourceId, ResourcePurpose>,
     },
     RebindResource(ResourceId),
     RemoveResource {
@@ -1484,7 +1484,7 @@ pub(super) fn describe(
             if !desired
                 .resources
                 .iter()
-                .any(|resource| &resource.id == id && &resource.role == role)
+                .any(|resource| &resource.id == id && &resource.purpose == role)
             {
                 return Err(topology(format!(
                     "edge {index} requires an undeclared or incompatible resource"
@@ -1518,7 +1518,7 @@ pub(super) fn describe(
             if !desired
                 .resources
                 .iter()
-                .any(|resource| resource.id == id && resource.role == role)
+                .any(|resource| resource.id == id && resource.purpose == role)
             {
                 return Err(topology(
                     "unbound relationship requires an undeclared or incompatible resource",

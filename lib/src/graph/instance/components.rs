@@ -103,9 +103,11 @@ impl ComponentBatchBuilder {
         mut self,
         resource: ResourceId,
         dependency: ResourceId,
-        role: crate::graph::ResourceRole,
+        purpose: crate::graph::ResourcePurpose,
     ) -> GraphResult<Self> {
-        self.inner = self.inner.resource_dependency(resource, dependency, role)?;
+        self.inner = self
+            .inner
+            .resource_dependency(resource, dependency, purpose)?;
         Ok(self)
     }
 

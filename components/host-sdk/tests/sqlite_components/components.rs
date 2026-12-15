@@ -901,14 +901,14 @@ async fn transaction_graph(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: view.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "view".into(),
             })?
             .provide_resource(
                 view.clone(),
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(RocksDbGraphIndexProvider::new(
                         indexes.join("source-view"),
                         RocksIndexOptions::new(
@@ -965,7 +965,7 @@ async fn transaction_graph(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: journal.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: "journal".into(),
             })?

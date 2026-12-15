@@ -1441,14 +1441,14 @@ async fn replay_contract_builder(
     Ok(Graph::builder("transactions")
         .declare_resource(ResourceSpecification {
             id: delivery_id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "delivery".into(),
         })?
         .provide_resource(
             delivery_id.clone(),
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(RetainedStoreResource(delivery.clone())),
             )
             .with_cleanup(delivery),
@@ -1952,7 +1952,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
     let mut graph = Graph::builder("transactions")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "indexes".into(),
         })
@@ -1960,14 +1960,14 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .provide_resource(
             indexes.clone(),
             drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 provider.clone(),
             ),
         )
         .expect("provider")
         .declare_resource(ResourceSpecification {
             id: models.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Borrowed,
             binding: "continuous_models".into(),
         })
@@ -1975,7 +1975,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .provide_resource(
             models.clone(),
             ResourceHandle::new(
-                ResourceRole::Component,
+                ResourcePurpose::Component,
                 Arc::new(TransactionalContinuousModelRegistryResource(
                     registry.clone(),
                 )),
@@ -1984,7 +1984,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .expect("registry")
         .declare_resource(ResourceSpecification {
             id: store_id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "delivery".into(),
         })
@@ -1992,7 +1992,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .provide_resource(
             store_id.clone(),
             ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(RetainedStoreResource(store.clone())),
             ),
         )

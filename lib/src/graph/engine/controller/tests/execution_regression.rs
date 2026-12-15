@@ -584,7 +584,7 @@ struct Constructor(Arc<AtomicUsize>);
 impl ResourceConstructor for Constructor {
     async fn construct(&self) -> anyhow::Result<ResourceHandle> {
         let resource = Arc::new(Resource(self.0.clone()));
-        Ok(ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource))
+        Ok(ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource))
     }
 }
 
@@ -606,7 +606,7 @@ async fn queued_reconciliation_retains_rejected_resources_through_shutdown() {
     let resource = Arc::new(Resource(calls.clone()));
     desired.resources.push(ResourceSpecification {
         id: resource_id.clone(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "queued-resource".into(),
     });
@@ -619,7 +619,7 @@ async fn queued_reconciliation_retains_rejected_resources_through_shutdown() {
             bindings: TopologyBindings {
                 resources: BTreeMap::from([(
                     resource_id,
-                    ResourceHandle::new(ResourceRole::StateStore, resource.clone())
+                    ResourceHandle::new(ResourcePurpose::State, resource.clone())
                         .with_cleanup(resource),
                 )]),
                 ..Default::default()
@@ -645,7 +645,7 @@ async fn resource_construction_uses_its_configured_phase_budget() {
         .cleanup_timeout(Duration::from_secs(9))
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         })
@@ -658,7 +658,7 @@ async fn resource_construction_uses_its_configured_phase_budget() {
         &resource,
         Arc::new(PendingConstructor),
         BTreeMap::new(),
-        ResourceRole::StateStore,
+        ResourcePurpose::State,
     )
     .unwrap();
     let error = job.wait().await.unwrap_err();
@@ -709,14 +709,14 @@ async fn graph_dispose_deadline_retains_the_unfinished_resource_owner() {
         .cleanup_timeout(Duration::from_secs(30))
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         })
         .unwrap()
         .provide_resource(
             id,
-            ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource),
+            ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource),
         )
         .unwrap()
         .build()
@@ -742,7 +742,7 @@ async fn resource_without_control_or_drain() {
         resource.clone(),
         ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         },
@@ -765,7 +765,7 @@ async fn resource_without_control_or_drain() {
         &resource,
         Arc::new(Constructor(closes.clone())),
         BTreeMap::new(),
-        ResourceRole::StateStore,
+        ResourcePurpose::State,
     )
     .unwrap();
     job.wait().await.unwrap();
@@ -813,7 +813,7 @@ fn force_scope_rejects_unfinished_resource_cleanup_before_effects() {
         resource.clone(),
         ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "resource".into(),
         },
@@ -826,7 +826,7 @@ fn force_scope_rejects_unfinished_resource_cleanup_before_effects() {
     assert!(Operations::force_scope(&graph, &selected).is_ok());
     graph.pending_resource_cleanup.insert(
         resource.clone(),
-        ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize)),
+        ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize)),
     );
     let rejected = Operations::force_scope(&graph, &selected).unwrap_err();
     assert!(matches!(rejected, GraphError::Validation { source, .. }
@@ -841,12 +841,12 @@ fn force_scope_rejects_unfinished_resource_cleanup_before_effects() {
 #[test]
 fn reserved_resource_identity_fences_aliases_without_retaining_ownership() {
     let provider = Arc::new(7usize);
-    let original = ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize))
+    let original = ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
         .with_shared_identity(provider.clone());
     let reservation = original.scope_identity();
-    let alias = ResourceHandle::new(ResourceRole::StateStore, Arc::new(2usize))
+    let alias = ResourceHandle::new(ResourcePurpose::State, Arc::new(2usize))
         .with_shared_identity(provider.clone());
-    let unrelated = ResourceHandle::new(ResourceRole::StateStore, Arc::new(3usize))
+    let unrelated = ResourceHandle::new(ResourcePurpose::State, Arc::new(3usize))
         .with_shared_identity(Arc::new(7usize));
     assert!(reservation.matches(&original));
     assert!(reservation.matches(&alias));

@@ -947,7 +947,7 @@ pub(super) fn insert(
             .bindings
             .resources
             .get(&resource.id)
-            .is_some_and(|handle| handle.role() != resource.role)
+            .is_some_and(|handle| handle.purpose() != resource.purpose)
         {
             return Err(topology(format!(
                 "resource {} has an incompatible role",
@@ -956,7 +956,7 @@ pub(super) fn insert(
         }
         for (dependent, required) in &graph.snapshot.resource_dependencies {
             if let Some(role) = required.get(&resource.id) {
-                if *role != resource.role {
+                if *role != resource.purpose {
                     return Err(topology(format!(
                         "resource {dependent} requires a different role for {}",
                         resource.id
@@ -992,7 +992,7 @@ pub(super) fn insert(
             .get(id)
             .ok_or_else(|| topology("an addition cannot bind an undeclared resource"))?;
         if declaration.ownership != ResourceOwnership::Borrowed
-            || declaration.role != handle.role()
+            || declaration.purpose != handle.purpose()
             || handle.has_cleanup()
             || graph.resource_handles.contains_key(id)
             || graph.pending_resource_cleanup.contains_key(id)

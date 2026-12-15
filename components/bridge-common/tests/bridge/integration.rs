@@ -112,7 +112,7 @@ async fn receiver_core_gated(
             .dependencies
             .insert("admission".into(), vec![resource.clone()]);
         builder = builder
-            .declare_resource(declaration("receiver-journal", ResourceRole::StateStore))?
+            .declare_resource(declaration("receiver-journal", ResourcePurpose::State))?
             .provide_resource(resource.clone(), channel.resource())?
             .connect(
                 EdgeDefinition::new(endpoint("bridge-in", "out"), endpoint("capture", "in")),
@@ -369,7 +369,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
             specification,
             reaction_factory,
         )
-        .declare_resource(declaration("upstream", ResourceRole::StateStore))?
+        .declare_resource(declaration("upstream", ResourcePurpose::State))?
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
         .connect(
             EdgeDefinition::new(endpoint("input", "out"), endpoint("bridge-out", "in")),
@@ -474,7 +474,7 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
             specification,
             reaction_factory,
         )
-        .declare_resource(declaration("upstream", ResourceRole::StateStore))?
+        .declare_resource(declaration("upstream", ResourcePurpose::State))?
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
         .connect(
             EdgeDefinition::new(endpoint("input", "out"), endpoint("bridge-out", "in")),

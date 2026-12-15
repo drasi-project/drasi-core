@@ -35,7 +35,7 @@ pub use host::HostFacts;
 use super::compile::{for_check, CheckedValues};
 use super::error::Location;
 use super::registry::ProviderRegistry;
-use super::{is_application_kind, DefinitionError, DefinitionIssue, ProviderSection, RoleSection};
+use super::{is_application_kind, DefinitionError, DefinitionIssue, ResourceRole, RoleSection};
 use crate::graph::{self as g, DeclareContext, FactoryRegistry};
 use crate::management::DesiredInstance;
 
@@ -411,20 +411,20 @@ impl<'d, 'c> Matcher<'d, 'c> {
     fn providers(&mut self) {
         let descriptors = self.context.providers.descriptors();
         for provider in &self.desired.providers {
-            let claims = match provider.section {
-                ProviderSection::SecretStores => {
+            let claims = match provider.role {
+                ResourceRole::SecretStore => {
                     Some(InstanceClaims::new().providing(Claim::component(Capability::Secrets)))
                 }
-                ProviderSection::IdentityProviders => {
+                ResourceRole::IdentityProvider => {
                     Some(InstanceClaims::new().providing(Claim::component(Capability::Identity)))
                 }
-                ProviderSection::Storage if provider.temporary == Some(true) => Some(
+                ResourceRole::StateStore if provider.temporary == Some(true) => Some(
                     InstanceClaims::new().requiring(Claim::component(Capability::TemporaryStorage)),
                 ),
-                ProviderSection::Storage if provider.kind == super::MEMORY_STATE_STORE_KIND => {
+                ResourceRole::StateStore if provider.kind == super::MEMORY_STATE_STORE_KIND => {
                     Some(InstanceClaims::new())
                 }
-                ProviderSection::Storage if is_application_kind(&provider.kind) => self
+                ResourceRole::StateStore if is_application_kind(&provider.kind) => self
                     .context
                     .host
                     .application_stores
@@ -433,7 +433,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                         provides: claims.clone(),
                         requires: Vec::new(),
                     }),
-                ProviderSection::Storage => self.store_claims(provider, &descriptors),
+                ResourceRole::StateStore => self.store_claims(provider, &descriptors),
             };
             self.providers.insert(provider.name.clone(), claims);
         }
@@ -448,7 +448,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
         descriptors: &[super::ProviderDescriptor],
     ) -> Option<InstanceClaims> {
         let descriptor = descriptors.iter().find(|descriptor| {
-            descriptor.section == ProviderSection::Storage
+            descriptor.role == ResourceRole::StateStore
                 && descriptor.implementation.name.as_ref() == provider.kind
                 && provider
                     .version
@@ -484,11 +484,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
         // given through the low-level API, provides `secrets` or `identity`.
         let mut resources = InstanceClaims::new();
         for resource in &self.desired.topology.resources {
-            match resource.role {
-                g::ResourceRole::SecretStore => {
+            match resource.purpose {
+                g::ResourcePurpose::SecretStore => {
                     resources = resources.providing(Claim::component(Capability::Secrets));
                 }
-                g::ResourceRole::Identity => {
+                g::ResourcePurpose::Identity => {
                     resources = resources.providing(Claim::component(Capability::Identity));
                 }
                 _ => {}
@@ -633,7 +633,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
             {
                 refused.push(
                     Location::root()
-                        .key(provider.section.key())
+                        .key(provider.role.section())
                         .key(&provider.name)
                         .key("temporary"),
                 );

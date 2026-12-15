@@ -551,7 +551,7 @@ fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resourc
         )
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "indexes".into(),
         })
@@ -630,7 +630,7 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
         )
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "provider".into(),
         })
@@ -639,7 +639,7 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
         .unwrap()
         .provide_resource(
             resource.clone(),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize)),
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize)),
         )
         .unwrap()
         .build()
@@ -685,7 +685,7 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
         let mut bindings = TopologyBindings::default();
         bindings.resources.insert(
             resource.clone(),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(2usize)),
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(2usize)),
         );
         control
             .reconcile(preview, bindings)

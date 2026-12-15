@@ -363,14 +363,14 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
 fn provide(
     builder: ComponentBatchBuilder,
     id: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
     handle: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource(id),
-            role,
+            purpose,
             ownership,
             binding: id.into(),
         })?
@@ -400,17 +400,17 @@ fn subscribe(
     let mut builder = provide(
         builder,
         &format!("indexes-{label}"),
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     builder = provide(
         builder,
         &format!("progress-{label}"),
-        ResourceRole::Checkpoint,
+        ResourcePurpose::Checkpoint,
         ResourceOwnership::Borrowed,
         ResourceHandle::new(
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             Arc::new(QuerySourceProgressResource(subscriber.progress.clone())),
         )
         .with_persistence(capabilities),
@@ -627,10 +627,10 @@ impl Graph {
         let mut builder = provide(
             ComponentBatch::builder(),
             "settings",
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             ResourceOwnership::Borrowed,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
                     database.config.password
                 ))))),
@@ -639,10 +639,10 @@ impl Graph {
         builder = provide(
             builder,
             "view",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 rocksdb(&directory.join("view"))?,
             ),
         )?;

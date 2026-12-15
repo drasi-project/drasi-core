@@ -828,7 +828,7 @@ fn shared_graph_with_pipes(
     let mut builder = Graph::builder("query-graph")
         .declare_resource(ResourceSpecification {
             id: storage.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "shared-storage".into(),
         })?
@@ -872,7 +872,7 @@ fn shared_graph_with_pipes(
                         )?,
                         Arc::new(MiddlewareModelFactory::default()),
                         ResourceHandle::new(
-                            ResourceRole::Middleware,
+                            ResourcePurpose::Middleware,
                             Arc::new(QueryMiddlewareResource(middleware)),
                         ),
                     )
@@ -911,7 +911,7 @@ fn shared_graph_with_pipes(
                         )?,
                         Arc::new(TransactionModelFactory::default()),
                         ResourceHandle::new(
-                            ResourceRole::Component,
+                            ResourcePurpose::Component,
                             Arc::new(TransactionalContinuousModelRegistryResource(registry)),
                         ),
                     )
@@ -924,7 +924,7 @@ fn shared_graph_with_pipes(
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: registry_id.clone(),
-                    role: resource.role(),
+                    purpose: resource.purpose(),
                     ownership: ResourceOwnership::Borrowed,
                     binding: "steps".into(),
                 })?
@@ -977,7 +977,7 @@ fn shared_graph_with_pipes(
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Graph,
                     binding: name.into(),
                 })?
@@ -1666,59 +1666,61 @@ async fn shared_graph_stopped_producer_leaves_subscriber_acknowledgements_availa
     let control = run.control();
     let (result, observed) = tokio::time::timeout(Duration::from_secs(20), async {
         tokio::join!(run, async {
-            let observed = async {
-                slow.entered.notified().await;
-                let revision = control.desired_snapshot().revision;
-                control
-                    .quiesce_components(
-                        revision,
-                        GraphSelection::Exact(vec![ComponentId::try_new(
-                            "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197",
-                        )?]),
-                    )
-                    .await?;
-                let report = control
-                    .stop_components(
-                        revision,
-                        GraphSelection::Exact(vec![ComponentId::try_new(
-                            "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197",
-                        )?]),
-                    )
-                    .await?;
-                assert_eq!(report.summary, OperationSummary::Completed);
-                let snapshot = control.desired_snapshot();
-                let storage = ResourceId::try_new("shared-storage")?;
-                assert!(snapshot
-                    .edges
-                    .iter()
-                    .filter(|edge| {
-                        edge.definition.from.component.as_str()
-                            == "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197"
-                    })
-                    .all(|edge| edge.resources.get(&storage) == Some(&ResourceRole::IndexBackend)));
-                assert_eq!(channels[1].progress().await?.processed["target"], 0);
-                let independent = group
-                    .channel(
-                        shared_definition()?,
-                        "after-producer-stop",
-                        codec()?,
-                        options(),
-                    )
-                    .await?;
-                independent.shutdown().await?;
-                slow.resume.notify_one();
-                tokio::time::timeout(Duration::from_secs(3), async {
-                    loop {
-                        if channels[1].progress().await?.processed["target"] == 1 {
-                            return Ok::<_, anyhow::Error>(());
+            let observed =
+                async {
+                    slow.entered.notified().await;
+                    let revision = control.desired_snapshot().revision;
+                    control
+                        .quiesce_components(
+                            revision,
+                            GraphSelection::Exact(vec![ComponentId::try_new(
+                                "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197",
+                            )?]),
+                        )
+                        .await?;
+                    let report = control
+                        .stop_components(
+                            revision,
+                            GraphSelection::Exact(vec![ComponentId::try_new(
+                                "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197",
+                            )?]),
+                        )
+                        .await?;
+                    assert_eq!(report.summary, OperationSummary::Completed);
+                    let snapshot = control.desired_snapshot();
+                    let storage = ResourceId::try_new("shared-storage")?;
+                    assert!(snapshot
+                        .edges
+                        .iter()
+                        .filter(|edge| {
+                            edge.definition.from.component.as_str()
+                                == "d327b5f6-f8a9-5b60-bbc8-1fe7e076a197"
+                        })
+                        .all(|edge| edge.resources.get(&storage)
+                            == Some(&ResourcePurpose::StateStore)));
+                    assert_eq!(channels[1].progress().await?.processed["target"], 0);
+                    let independent = group
+                        .channel(
+                            shared_definition()?,
+                            "after-producer-stop",
+                            codec()?,
+                            options(),
+                        )
+                        .await?;
+                    independent.shutdown().await?;
+                    slow.resume.notify_one();
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        loop {
+                            if channels[1].progress().await?.processed["target"] == 1 {
+                                return Ok::<_, anyhow::Error>(());
+                            }
+                            tokio::time::sleep(Duration::from_millis(1)).await;
                         }
-                        tokio::time::sleep(Duration::from_millis(1)).await;
-                    }
-                })
-                .await??;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
+                    })
+                    .await??;
+                    Ok::<_, anyhow::Error>(())
+                }
+                .await;
             control.cancel();
             observed
         })

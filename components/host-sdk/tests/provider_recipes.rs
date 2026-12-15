@@ -17,8 +17,8 @@ use async_trait::async_trait;
 use drasi_core::graph::{IndexBundle, IndexProvider, StorageDurability};
 use drasi_host_sdk::{
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
-    plugins::{self, PluginLibrary, ProviderCategory},
-    PluginCategory, PluginRegistry,
+    plugins::{self, PluginLibrary, ResourceRole},
+    PluginRegistry, Role,
 };
 use drasi_identity_test_fixture::TEST_IDENTITY;
 use drasi_index_rocksdb::provider::ROCKSDB_INDEXES;
@@ -102,10 +102,10 @@ fn file_store(path: &str) -> ProviderSelector {
     ProviderSelector::new(FILE_SECRET_STORE, 1).with_literal("path", path)
 }
 
-fn specification(id: &str, role: ResourceRole) -> ResourceSpecification {
+fn specification(id: &str, purpose: ResourcePurpose) -> ResourceSpecification {
     ResourceSpecification {
         id: ResourceId::try_new(id).expect("valid fixture"),
-        role,
+        purpose,
         ownership: ResourceOwnership::Graph,
         binding: id.into(),
     }
@@ -118,7 +118,7 @@ fn entry(recipe: &Value) -> ResourceEntry {
 fn topology(
     specification: &ResourceSpecification,
     recipe: Value,
-    dependencies: BTreeMap<ResourceId, ResourceRole>,
+    dependencies: BTreeMap<ResourceId, ResourcePurpose>,
 ) -> DesiredTopology {
     let mut topology = DesiredInstance::default().topology;
     topology.resources.push(specification.clone());
@@ -170,23 +170,23 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
     kinds.extend(registry.register_plugin(PluginLibrary::from_definition(
         drasi_index_rocksdb::provider::plugin()?,
     )?)?);
-    let categories: BTreeMap<_, _> = kinds
+    let roles: BTreeMap<_, _> = kinds
         .iter()
-        .map(|kind| (kind.kind.as_str(), kind.category))
+        .map(|kind| (kind.kind.as_str(), kind.role))
         .collect();
-    assert_eq!(categories[FILE_SECRET_STORE], PluginCategory::SecretStore);
-    assert_eq!(categories[TEST_IDENTITY], PluginCategory::Identity);
-    assert_eq!(categories[ROCKSDB_INDEXES], PluginCategory::Index);
+    assert_eq!(roles[FILE_SECRET_STORE], Role::SecretStore);
+    assert_eq!(roles[TEST_IDENTITY], Role::IdentityProvider);
+    assert_eq!(roles[ROCKSDB_INDEXES], Role::StateStore);
     let metadata = registry.provider_metadata();
     assert_eq!(metadata.len(), 3);
     let schema = registry.provider_configuration_schema(
-        ProviderCategory::SecretStore,
+        ResourceRole::SecretStore,
         FILE_SECRET_STORE,
         None,
     )?;
     assert!(schema.to_string().contains("path"));
     assert!(registry
-        .provider_configuration_schema(ProviderCategory::Identity, FILE_SECRET_STORE, None)
+        .provider_configuration_schema(ResourceRole::IdentityProvider, FILE_SECRET_STORE, None)
         .is_err());
     // Another plugin cannot publish the same provider identity.
     let duplicate = sdk::PluginDefinition::new_with_providers(
@@ -233,9 +233,9 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
 
     // Two named stores, one a host instance and one graph-owned with its
     // path from the environment, both used by one configuration.
-    let instance = specification("first-store", ResourceRole::SecretStore);
-    let owned = specification("second-store", ResourceRole::SecretStore);
-    let environment = specification("environment", ResourceRole::SecretStore);
+    let instance = specification("first-store", ResourcePurpose::SecretStore);
+    let owned = specification("second-store", ResourcePurpose::SecretStore);
+    let environment = specification("environment", ResourcePurpose::SecretStore);
     let owned_recipe = json!({"kind":"secretStore","provider":{
         "kind":FILE_SECRET_STORE,"configurationVersion":1,
         "configuration":{"path":{"Reference":{
@@ -246,7 +246,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
         &topology(
             &owned,
             owned_recipe.clone(),
-            BTreeMap::from([(environment.id.clone(), ResourceRole::SecretStore)]),
+            BTreeMap::from([(environment.id.clone(), ResourcePurpose::SecretStore)]),
         ),
     )?;
     let environment_handle = resolver
@@ -292,7 +292,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
         &values,
         &resources
             .iter()
-            .map(|(id, handle)| (id.clone(), handle.role()))
+            .map(|(id, handle)| (id.clone(), handle.purpose()))
             .collect(),
         &resources,
     )?;
@@ -347,7 +347,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             "configuration":{"path":{"Literal":"/secrets.json"}}}})
     };
     let mut wrong_role = owned.clone();
-    wrong_role.role = ResourceRole::Identity;
+    wrong_role.purpose = ResourcePurpose::Identity;
     let mut borrowed = owned.clone();
     borrowed.ownership = ResourceOwnership::Borrowed;
     for (declaration, recipe, dependencies) in [
@@ -372,7 +372,7 @@ async fn secret_store_recipes(dynamic: bool) -> Result<()> {
             json!({"kind":"secretStore","provider":{"kind":FILE_SECRET_STORE,
                 "configurationVersion":1,"configuration":{"path":{"Reference":{
                     "resource":"first-store","key":"secret:path","secret":true}}}}}),
-            BTreeMap::from([(instance.id.clone(), ResourceRole::SecretStore)]),
+            BTreeMap::from([(instance.id.clone(), ResourcePurpose::SecretStore)]),
         ),
     ] {
         assert!(
@@ -479,7 +479,7 @@ impl sdk::SecretStoreFactory for ScriptedStore {
         sdk::ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new("test.secret-store/scripted-secrets", "1")
                 .expect("valid fixture"),
-            sdk::ProviderCategory::SecretStore,
+            sdk::ResourceRole::SecretStore,
             1,
             &sdk::config::Schema::new([]),
         )
@@ -499,7 +499,7 @@ async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Resu
     )?)?;
     registry.register_plugin(plugin.clone())?;
     let resolver = HostManagementResources::new(&registry, middleware())?;
-    let store = specification("store", ResourceRole::SecretStore);
+    let store = specification("store", ResourcePurpose::SecretStore);
     let recipe = json!({"kind":"secretStore","provider":{
         "kind":"test.secret-store/scripted-secrets","configurationVersion":1}});
     let handle = resolver
@@ -557,7 +557,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
             sdk::ProviderFactoryMetadata::new(
                 ImplementationIdentity::try_new("test.secret-store/versioned-secrets", self.0)
                     .expect("valid fixture"),
-                sdk::ProviderCategory::SecretStore,
+                sdk::ResourceRole::SecretStore,
                 1,
                 &sdk::config::Schema::new([]),
             )
@@ -579,7 +579,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
         )?)?;
     }
     let resolver = HostManagementResources::new(&registry, middleware())?;
-    let store = specification("store", ResourceRole::SecretStore);
+    let store = specification("store", ResourcePurpose::SecretStore);
     let empty = DesiredInstance::default().topology;
     let recipe = |version: Option<&str>| {
         let mut provider =
@@ -619,7 +619,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
             ProviderSelector::new(ROCKSDB_INDEXES, 1).with_literal("path", "data"),
         )
         .await?;
-    let indexes = specification("indexes", ResourceRole::IndexBackend);
+    let indexes = specification("indexes", ResourcePurpose::StateStore);
     let owned = json!({"kind":"indexes","provider":{
         "kind":ROCKSDB_INDEXES,"configurationVersion":1,
         "configuration":{"path":{"Literal":"query"}}}});
@@ -785,64 +785,64 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
     };
     let cases = [
         (
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             json!({"kind":"secretStore","provider":"vault"}),
             secret_claims.clone(),
         ),
         (
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             json!({"kind":"secretStore","provider":{"kind":FILE_SECRET_STORE,
                 "configurationVersion":1,"configuration":{"path":{"Literal":secrets}}}}),
             secret_claims.clone(),
         ),
         (
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             json!({"kind":"secretStore","provider":"program-vault"}),
             secret_claims,
         ),
         (
-            ResourceRole::Identity,
+            ResourcePurpose::Identity,
             json!({"kind":"identity","provider":"login"}),
             identity_claims.clone(),
         ),
         (
-            ResourceRole::Identity,
+            ResourcePurpose::Identity,
             json!({"kind":"identity","provider":{"kind":TEST_IDENTITY,
                 "configurationVersion":1,"configuration":{}}}),
             identity_claims,
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({"kind":"indexes","provider":"disk"}),
             persistence.clone(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             rocksdb("owned", false),
             persistence.clone(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             rocksdb(temporary.to_string_lossy().as_ref(), true),
             Vec::new(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({"kind":"indexes","provider":"program-memory"}),
             Vec::new(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({"kind":"indexes","provider":"program-disk"}),
             persistence.clone(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({"kind":"indexes","provider":"program-unknown"}),
             Vec::new(),
         ),
         (
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({"kind":"indexes","provider":"registered"}),
             persistence,
         ),

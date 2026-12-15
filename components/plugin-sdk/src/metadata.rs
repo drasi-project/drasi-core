@@ -352,60 +352,25 @@ impl Capabilities {
     }
 }
 
-/// The category of a provider factory, and so the Host resource role of the
-/// providers it constructs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ProviderCategory {
-    /// Secret stores.
-    SecretStore,
-    /// Identity providers.
-    Identity,
-    /// Index providers (static only).
-    Index,
-}
+pub use drasi_contracts::ResourceRole;
 
-impl ProviderCategory {
-    /// Returns the protocol version this SDK implements for the category.
-    pub fn protocol_version(self) -> u32 {
-        match self {
-            Self::SecretStore => abi::secret_store::PROTOCOL_VERSION,
-            Self::Identity => abi::identity::PROTOCOL_VERSION,
-            Self::Index => 1,
-        }
-    }
-
-    /// Returns the providers-extension category code; index providers have none.
-    pub fn abi_category(self) -> Option<u32> {
-        match self {
-            Self::SecretStore => Some(abi::providers::category::SECRET_STORE),
-            Self::Identity => Some(abi::providers::category::IDENTITY),
-            Self::Index => None,
-        }
-    }
-
-    /// Returns the role the category's kinds implement.
-    pub fn role(self) -> drasi_contracts::Role {
-        match self {
-            Self::SecretStore => drasi_contracts::Role::SecretStore,
-            Self::Identity => drasi_contracts::Role::IdentityProvider,
-            Self::Index => drasi_contracts::Role::StateStore,
-        }
-    }
-
-    /// Returns the category's name.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SecretStore => "secretStore",
-            Self::Identity => "identity",
-            Self::Index => "index",
-        }
+/// Returns the protocol version this SDK implements for the providers of a
+/// resource role.
+pub fn provider_protocol_version(role: ResourceRole) -> u32 {
+    match role {
+        ResourceRole::SecretStore => abi::secret_store::PROTOCOL_VERSION,
+        ResourceRole::IdentityProvider => abi::identity::PROTOCOL_VERSION,
+        ResourceRole::StateStore => 1,
     }
 }
 
-impl std::fmt::Display for ProviderCategory {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
+/// Returns the providers-extension category code of a resource role; state
+/// stores have none, because they are linked statically.
+pub fn provider_abi_category(role: ResourceRole) -> Option<u32> {
+    match role {
+        ResourceRole::SecretStore => Some(abi::providers::category::SECRET_STORE),
+        ResourceRole::IdentityProvider => Some(abi::providers::category::IDENTITY),
+        ResourceRole::StateStore => None,
     }
 }
 
@@ -423,9 +388,9 @@ pub struct ProviderFactoryMetadata {
     /// Provider kind (`drasi.<family>/<name>`) and implementation version.
     /// The plugin's provenance is filled in by the plugin definition.
     pub implementation: ImplementationIdentity,
-    /// The provider category.
-    pub category: ProviderCategory,
-    /// The category protocol the factory implements.
+    /// The resource role its providers have.
+    pub role: ResourceRole,
+    /// The role's protocol the factory implements.
     pub protocol_version: u32,
     /// The version of the configuration schema.
     pub configuration_version: u32,
@@ -453,18 +418,18 @@ pub struct ProviderFactoryMetadata {
 }
 
 impl ProviderFactoryMetadata {
-    /// Returns a declaration with the category's protocol, default concurrency and
+    /// Returns a declaration with the role's protocol, default concurrency and
     /// the schema and details of `configuration`.
     pub fn new(
         implementation: ImplementationIdentity,
-        category: ProviderCategory,
+        role: ResourceRole,
         configuration_version: u32,
         configuration: &crate::config::Schema,
     ) -> Self {
         Self {
             implementation,
-            category,
-            protocol_version: category.protocol_version(),
+            role,
+            protocol_version: provider_protocol_version(role),
             configuration_version,
             configuration: configuration.published(),
             details: configuration.details(),
@@ -520,18 +485,18 @@ impl ProviderFactoryMetadata {
     /// Returns an error describing the first violation.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
-        self.implementation.kind_as(self.category.role())?;
+        self.implementation.kind_as(self.role.role())?;
         anyhow::ensure!(
             self.implementation.plugin.as_ref() == Some(plugin),
             "provider factory plugin provenance mismatch"
         );
         anyhow::ensure!(
-            self.protocol_version == self.category.protocol_version(),
+            self.protocol_version == provider_protocol_version(self.role),
             "provider factory {} implements {} protocol {} but this SDK supports {}",
             self.implementation.name,
-            self.category,
+            self.role,
             self.protocol_version,
-            self.category.protocol_version()
+            provider_protocol_version(self.role)
         );
         anyhow::ensure!(
             self.configuration_version > 0,

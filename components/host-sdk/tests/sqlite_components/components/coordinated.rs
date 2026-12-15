@@ -251,7 +251,7 @@ fn resource(name: &str) -> Result<ResourceId> {
 fn provide(
     builder: ComponentBatchBuilder,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
     value: ResourceHandle,
 ) -> Result<ComponentBatchBuilder> {
@@ -259,7 +259,7 @@ fn provide(
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role,
+            purpose,
             ownership,
             binding: name.into(),
         })?
@@ -327,10 +327,10 @@ async fn graph_with_options(
         builder = provide(
             builder,
             &format!("{name}-progress"),
-            ResourceRole::Checkpoint,
+            ResourcePurpose::Checkpoint,
             ResourceOwnership::Borrowed,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(owner.clone())),
             )
             .with_persistence(true),
@@ -341,10 +341,10 @@ async fn graph_with_options(
     builder = provide(
         builder,
         "view",
-        ResourceRole::IndexBackend,
+        ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
         drasi_lib::graph::QueryIndexProviderResource::handle(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             Arc::new(drasi_index_rocksdb::testing::provider(
                 indexes.join("source-view"),
             )),
@@ -393,10 +393,10 @@ async fn graph_with_options(
         builder = provide(
             builder,
             &indexes_id,
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
             drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 indexes,
             ),
         )?;

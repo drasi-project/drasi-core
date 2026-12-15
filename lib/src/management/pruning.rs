@@ -448,7 +448,7 @@ fn store_entry(
     registry: &crate::definition::ProviderRegistry,
 ) -> Option<crate::graph::ResourceEntry> {
     use drasi_contracts::resources::{ProviderReference, ProviderSelector};
-    if provider.section != crate::definition::ProviderSection::Storage
+    if provider.role != crate::definition::ResourceRole::StateStore
         || provider.temporary == Some(true)
         || provider.kind == drasi_contracts::definition::MEMORY_STATE_STORE_KIND
     {
@@ -458,7 +458,7 @@ fn store_entry(
         ProviderReference::Instance(provider.name.clone())
     } else {
         let descriptor = registry.descriptors().into_iter().find(|descriptor| {
-            descriptor.section == crate::definition::ProviderSection::Storage
+            descriptor.role == crate::definition::ResourceRole::StateStore
                 && descriptor.implementation.name.as_ref() == provider.kind
                 && provider
                     .version
@@ -495,7 +495,7 @@ async fn persistent_stores(
         let Some(entry) = store_entry(provider, &context.providers) else {
             continue;
         };
-        let Some(id) = super::provider_resource(provider.section, &provider.name) else {
+        let Some(id) = super::provider_resource(provider.role, &provider.name) else {
             continue;
         };
         let (handle, constructed) = match publication.resource(&id) {
@@ -516,7 +516,7 @@ async fn persistent_stores(
                     graph_id: desired.topology.graph_id.clone(),
                     specification: crate::graph::ResourceSpecification {
                         id: id.clone(),
-                        role: crate::graph::ResourceRole::IndexBackend,
+                        purpose: crate::graph::ResourcePurpose::StateStore,
                         ownership: crate::graph::ResourceOwnership::Graph,
                         binding: Arc::from(provider.name.as_str()),
                     },

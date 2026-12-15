@@ -47,14 +47,14 @@ fn bind_rest_token(
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "rest-token".into(),
         })?
         .provide_resource(
             resource,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(
                     drasi_host_sdk::management::HostConfigurationResolver::new()
                         .with_secret("rest-token", REST_TOKEN),

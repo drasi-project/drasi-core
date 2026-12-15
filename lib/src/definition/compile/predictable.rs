@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::error::Location;
-use super::super::{DefinitionIssue, GraphDefinition, ProviderSection, RoleSection};
+use super::super::{DefinitionIssue, GraphDefinition, ResourceRole, RoleSection};
 use super::CompileContext;
 use crate::graph::{self as g};
 use crate::management::{DesiredInstance, ResourceOrigin};
@@ -275,7 +275,7 @@ fn bound_stores(
             continue;
         }
         if let Some(ResourceOrigin::Provider {
-            section: ProviderSection::Storage,
+            role: ResourceRole::StateStore,
             name,
         }) = desired.configuration.resource_origins.get(resource)
         {
@@ -283,7 +283,7 @@ fn bound_stores(
                 .providers
                 .iter()
                 .find(|provider| {
-                    provider.section == ProviderSection::Storage && &provider.name == name
+                    provider.role == ResourceRole::StateStore && &provider.name == name
                 })
                 .map(|provider| provider.kind.clone())
                 .unwrap_or_default();

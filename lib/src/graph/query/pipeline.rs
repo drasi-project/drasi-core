@@ -449,14 +449,14 @@ impl PipelineBuilder {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: middleware_id.clone(),
-                role: ResourceRole::Middleware,
+                purpose: ResourcePurpose::Middleware,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("instance.middleware"),
             })?
             .provide_resource(
                 middleware_id.clone(),
                 ResourceHandle::new(
-                    ResourceRole::Middleware,
+                    ResourcePurpose::Middleware,
                     Arc::new(QueryMiddlewareResource(self.middleware.clone())),
                 ),
             )?;
@@ -476,14 +476,14 @@ impl PipelineBuilder {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: input_queue_id.clone(),
-                    role: ResourceRole::Pipe,
+                    purpose: ResourcePurpose::Pipe,
                     ownership: ResourceOwnership::Graph,
                     binding: Arc::from(format!("query-inputs:{}", config.id)),
                 })?
                 .provide_resource(input_queue_id.clone(), input_queue.resource())?
                 .declare_resource(ResourceSpecification {
                     id: scheduling_id.clone(),
-                    role: ResourceRole::FutureQueue,
+                    purpose: ResourcePurpose::FutureQueue,
                     ownership: ResourceOwnership::Graph,
                     binding: Arc::from(format!("query-scheduling:{}", config.id)),
                 })?
@@ -496,7 +496,7 @@ impl PipelineBuilder {
             let progress_id = resource("query-progress", &config.id)?;
             builder = builder.declare_resource(ResourceSpecification {
                 id: progress_id.clone(),
-                role: ResourceRole::Checkpoint,
+                purpose: ResourcePurpose::Checkpoint,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("query-progress:{}", config.id)),
             })?;
@@ -621,14 +621,14 @@ impl PipelineBuilder {
                 builder = builder
                     .declare_resource(ResourceSpecification {
                         id: id.clone(),
-                        role: ResourceRole::Bootstrap,
+                        purpose: ResourcePurpose::Bootstrap,
                         ownership: ResourceOwnership::Graph,
                         binding: Arc::from(format!("query-bootstrap:{}", config.id)),
                     })?
                     .provide_resource(
                         id.clone(),
                         ResourceHandle::new(
-                            ResourceRole::Bootstrap,
+                            ResourcePurpose::Bootstrap,
                             Arc::new(QueryBootstrapResource(bootstrap.clone())),
                         ),
                     )?;
@@ -642,7 +642,7 @@ impl PipelineBuilder {
             {
                 (
                     crate::graph::QueryIndexProviderResource::handle(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                         provider.clone(),
                     ),
                     *publication,
@@ -656,7 +656,7 @@ impl PipelineBuilder {
                 {
                     StorageBackendRef::Inline(StorageBackendSpec::Memory { enable_archive }) => (
                         crate::graph::QueryIndexProviderResource::handle(
-                            ResourceRole::IndexBackend,
+                            ResourcePurpose::StateStore,
                             Arc::new(MemoryQueryProvider { enable_archive }),
                         ),
                         QueryPublicationMode::NonAtomic,
@@ -679,7 +679,7 @@ impl PipelineBuilder {
                             Arc::new(InstanceIndexProvider::new(provider, &self.instance));
                         (
                             crate::graph::QueryIndexProviderResource::handle(
-                                ResourceRole::IndexBackend,
+                                ResourcePurpose::StateStore,
                                 provider.clone(),
                             )
                             .with_shared_identity(provider),
@@ -693,7 +693,7 @@ impl PipelineBuilder {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: indexes_id.clone(),
-                    role: ResourceRole::IndexBackend,
+                    purpose: ResourcePurpose::StateStore,
                     ownership,
                     binding: Arc::from(format!("query-indexes:{}", config.id)),
                 })?
@@ -704,7 +704,7 @@ impl PipelineBuilder {
                 .provide_resource(
                     progress_id.clone(),
                     ResourceHandle::new(
-                        ResourceRole::Checkpoint,
+                        ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(progress.clone())),
                     )
                     .with_claims(index_claims),

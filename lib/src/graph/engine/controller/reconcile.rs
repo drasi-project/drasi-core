@@ -21,7 +21,7 @@ use super::*;
 use crate::graph::{
     ComponentFactory, ComponentRole, ComponentUpdateData, ComponentUpdateExecution,
     ComponentUpdateMode, DependencyWait, PipeProvider, PortDirection, RemovalPolicy,
-    ResourceConstructor, ResourceId, ResourceRole,
+    ResourceConstructor, ResourceId, ResourcePurpose,
 };
 use std::future::Future;
 

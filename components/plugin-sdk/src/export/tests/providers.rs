@@ -9,7 +9,7 @@ use crate::{
     config::Field,
     config::Schema,
     config::ValueType,
-    metadata::{ProviderCategory, ProviderFactoryMetadata},
+    metadata::{ProviderFactoryMetadata, ResourceRole},
     providers::identity::{
         CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory,
     },
@@ -28,10 +28,10 @@ fn configuration() -> Schema {
     )])
 }
 
-fn metadata(kind: &str, category: ProviderCategory) -> ProviderFactoryMetadata {
+fn metadata(kind: &str, role: ResourceRole) -> ProviderFactoryMetadata {
     let mut metadata = ProviderFactoryMetadata::new(
         ImplementationIdentity::try_new(kind, "1").unwrap(),
-        category,
+        role,
         1,
         &configuration(),
     );
@@ -104,14 +104,14 @@ impl IdentityProviderFactory for EchoFactory {
 fn store(kind: &str) -> ProviderFactory {
     ProviderFactory::SecretStore(Arc::new(StoreFactory(metadata(
         kind,
-        ProviderCategory::SecretStore,
+        ResourceRole::SecretStore,
     ))))
 }
 
 fn identity(kind: &str) -> ProviderFactory {
     ProviderFactory::Identity(Arc::new(EchoFactory(metadata(
         kind,
-        ProviderCategory::Identity,
+        ResourceRole::IdentityProvider,
     ))))
 }
 
@@ -138,7 +138,7 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
     ])
     .is_err());
     let invalid = |change: fn(&mut ProviderFactoryMetadata)| {
-        let mut metadata = metadata("test.secret-store/store", ProviderCategory::SecretStore);
+        let mut metadata = metadata("test.secret-store/store", ResourceRole::SecretStore);
         change(&mut metadata);
         definition(vec![ProviderFactory::SecretStore(Arc::new(StoreFactory(
             metadata,
@@ -171,7 +171,7 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
             ))
     }));
     assert!(invalid(
-        |metadata| metadata.category = ProviderCategory::Identity
+        |metadata| metadata.role = ResourceRole::IdentityProvider
     ));
     assert!(invalid(|metadata| {
         metadata.details.fields.clear();
@@ -211,7 +211,7 @@ fn provider_fingerprints_follow_the_change_marks() {
     ]);
     let metadata = ProviderFactoryMetadata::new(
         ImplementationIdentity::try_new("test.state-store/store", "1").unwrap(),
-        ProviderCategory::Index,
+        ResourceRole::StateStore,
         1,
         &schema,
     )
@@ -264,7 +264,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
             Ok(Arc::new(drasi_core::graph::InMemoryIndexProvider))
         }
     }
-    let declaration = metadata("test.state-store/indexes", ProviderCategory::Index);
+    let declaration = metadata("test.state-store/indexes", ResourceRole::StateStore);
     let indexes = || ProviderFactory::Indexes(Arc::new(Indexes(declaration.clone())));
     let error = ExportedPlugin::new(definition(vec![
         indexes(),
@@ -276,7 +276,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
     let mut mixed = definition(vec![indexes(), store("test.secret-store/store")])?;
     let split = mixed.split_index_providers();
     assert_eq!(split.len(), 1);
-    assert_eq!(split[0].0.category, ProviderCategory::Index);
+    assert_eq!(split[0].0.role, ResourceRole::StateStore);
     assert_eq!(mixed.provider_metadata().len(), 1);
     ExportedPlugin::new(mixed)?;
     let mut only = definition(vec![indexes()])?;

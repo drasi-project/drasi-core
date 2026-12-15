@@ -122,9 +122,7 @@ pub use loader::{
     PluginMetadataSummary, DEFAULT_PLUGIN_FILE_PATTERNS, PLUGIN_BINARY_EXTENSIONS,
 };
 
-pub use plugin_types::{
-    PluginCategory, PluginEvent, PluginFileEvent, PluginKindEntry, PluginStatus,
-};
+pub use plugin_types::{PluginEvent, PluginFileEvent, PluginKindEntry, PluginStatus, Role};
 
 pub use lockfile::{
     compute_file_hash, FileIntegrityStatus, LockedPlugin, PluginLockfile, PluginSignatureInfo,

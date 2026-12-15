@@ -466,12 +466,12 @@ continuousModels:
             + &format!(" ({id})")
     };
     assert!(
-        slot_store("late").starts_with("storage/memory"),
+        slot_store("late").starts_with("state-store/memory"),
         "{}",
         slot_store("late")
     );
     assert!(
-        slot_store("other").starts_with("storage/main"),
+        slot_store("other").starts_with("state-store/main"),
         "{}",
         slot_store("other")
     );
@@ -962,7 +962,7 @@ reactions:
         let id = ResourceId::try_new(id).unwrap();
         topology.resources.push(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Graph,
             binding: Arc::from(id.as_str()),
         });

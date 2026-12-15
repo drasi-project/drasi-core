@@ -320,7 +320,7 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
     let mut builder = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "channel".into(),
         })

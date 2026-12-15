@@ -537,11 +537,11 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() 
                 specification.dependencies.insert(Arc::from("indexes"), vec![indexes.clone()]);
                 specification.dependencies.insert(Arc::from("bootstrap"), vec![bootstrap.clone()]);
                 first = first.declare_resource(ResourceSpecification {
-                    id: indexes.clone(), role: ResourceRole::IndexBackend, ownership: ResourceOwnership::Borrowed, binding: Arc::from(indexes.as_str()),
-                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, Arc::new(InMemoryIndexProvider)))?
+                    id: indexes.clone(), purpose: ResourcePurpose::StateStore, ownership: ResourceOwnership::Borrowed, binding: Arc::from(indexes.as_str()),
+                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourcePurpose::StateStore, Arc::new(InMemoryIndexProvider)))?
                     .declare_resource(ResourceSpecification {
-                        id: bootstrap.clone(), role: ResourceRole::Bootstrap, ownership: ResourceOwnership::Borrowed, binding: Arc::from(bootstrap.as_str()),
-                    })?.provide_resource(bootstrap, ResourceHandle::new(ResourceRole::Bootstrap,
+                        id: bootstrap.clone(), purpose: ResourcePurpose::Bootstrap, ownership: ResourceOwnership::Borrowed, binding: Arc::from(bootstrap.as_str()),
+                    })?.provide_resource(bootstrap, ResourceHandle::new(ResourcePurpose::Bootstrap,
                         Arc::new(QueryBootstrapResource(Arc::new(Bootstrap { calls: Arc::new(AtomicUsize::new(0)), fail: false })))))?
                     .component(ComponentName::try_new(name)?, specification, query_support::query_factory());
             }

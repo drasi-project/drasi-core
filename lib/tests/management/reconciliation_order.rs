@@ -265,7 +265,7 @@ fn catalogue() -> Vec<Case> {
             "a component's store",
             edit(KEEPER, &KEEPER.replace("stateStore: main", "stateStore: scratch"))
                 .replacen("stateStores:\n", "stateStores:\n  scratch: {kind: drasi.state-store/memory}\n", 1),
-            &["putResource storage/scratch", "removeResource storage/main", "replace keeper"],
+            &["putResource state-store/scratch", "removeResource state-store/main", "replace keeper"],
         ),
         // Plans.
         Case::new("in place, preserve", probe("inPlace", "preserve"), &["update probe"])
@@ -283,7 +283,7 @@ fn catalogue() -> Vec<Case> {
             .directives(vec![Directive::Restart(vec!["probe".into(), "late".into()])])
             .back(Vec::new(), &[]),
         // A removal erases everything the component holds, with no directive.
-        Case::new("a component with stored state", edit(KEEPER, ""), &["remove keeper erasing", "removeResource storage/main"]),
+        Case::new("a component with stored state", edit(KEEPER, ""), &["remove keeper erasing", "removeResource state-store/main"]),
         // Merges.
         Case::new(
             "a merge that adds",
@@ -333,7 +333,7 @@ fn probe_factory() -> Arc<ProbeFactory> {
             dependencies: BTreeMap::from([(
                 Arc::from("state"),
                 ResourceRequirement {
-                    role: ResourceRole::IndexBackend,
+                    purpose: ResourcePurpose::StateStore,
                     minimum: 0,
                     maximum: Some(1),
                     concrete_type: None,

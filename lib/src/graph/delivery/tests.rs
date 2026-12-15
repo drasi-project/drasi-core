@@ -7,7 +7,7 @@ use crate::graph::{
     Endpoint, FailurePhase, Graph, GraphChangeCodec, GraphError, GraphProducerIdentity,
     GraphProducerProgress, GraphState, OutputEnvelope, PipeRequirements, PortDescriptor,
     PortDirection, QosChannel, QosChannelDefinition, Reaction, ReactionCompletion, ResourceCleanup,
-    ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification, RetentionPolicy, Source,
+    ResourceId, ResourceOwnership, ResourcePurpose, ResourceSpecification, RetentionPolicy, Source,
     SubscriptionStart,
 };
 use drasi_contracts::DeliveryPosition;
@@ -815,7 +815,7 @@ async fn graph(
     let graph = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "pipe".into(),
         })?

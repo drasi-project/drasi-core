@@ -1263,7 +1263,7 @@ impl Harness {
         let graph = Graph::builder("durable-network")
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "journal".into(),
             })?

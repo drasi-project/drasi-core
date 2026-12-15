@@ -489,7 +489,7 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "retained".into(),
             })
@@ -497,7 +497,7 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
             .provide_resource(
                 resource.clone(),
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(RetainedStoreResource(store)),
                 ),
             )
@@ -626,7 +626,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "ingress".into(),
             })
@@ -1092,7 +1092,7 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
         .with_telemetry(telemetry)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "physical-channel".into(),
         })
@@ -1324,7 +1324,7 @@ async fn queue_edge_info_names_both_ends_of_each_bound_edge() {
         .with_telemetry(telemetry)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "physical-channel".into(),
         })
@@ -1462,7 +1462,7 @@ async fn queue_edge_info_reports_each_producer_of_a_shared_input_queue() {
         .with_telemetry(settings(TelemetryProfile::Basic, false, &metrics))
         .declare_resource(ResourceSpecification {
             id: queue.clone(),
-            role: ResourceRole::Pipe,
+            purpose: ResourcePurpose::Pipe,
             ownership: ResourceOwnership::Borrowed,
             binding: "shared-input".into(),
         })

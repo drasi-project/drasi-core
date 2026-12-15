@@ -67,7 +67,7 @@ pub enum ResourceEntry {
         temporary: bool,
     },
     /// A stateful component's processing storage. Its store is the entry's
-    /// single resource dependency, of role `IndexBackend`.
+    /// single resource dependency, of purpose `StateStore`.
     Processing {
         /// How the component publishes output relative to its commit.
         #[serde(default)]
@@ -97,7 +97,7 @@ pub enum ResourceEntry {
         channel: QosChannelSettings,
         /// The host index provider instance that stores a durable channel.
         /// Without one, a durable channel is stored in the entry's single
-        /// resource dependency, a store of role `IndexBackend`.
+        /// resource dependency, a store of purpose `StateStore`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider: Option<String>,
         /// Client admission or output replay receipts.
@@ -126,7 +126,7 @@ pub enum ResourceEntry {
     SourceTimeMergeStorage(SourceTimeMergeStorage),
     /// The history a `retained` pipe keeps. A durable history is stored in
     /// the entry's single resource dependency, a store of role
-    /// `IndexBackend`; a volatile one is kept in memory and has none.
+    /// `StateStore`; a volatile one is kept in memory and has none.
     RetainedHistory {
         /// The number of entries kept.
         capacity: std::num::NonZeroUsize,

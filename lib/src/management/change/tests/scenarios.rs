@@ -87,12 +87,12 @@ fn store_in_use(key: RecordKey) -> Expected {
         .field(
             "/origin",
             Value::Null,
-            json!({"provider": {"name": "main", "section": "stateStores"}}),
+            json!({"provider": {"name": "main", "role": "stateStore"}}),
         )
         .field(
             "/specification",
             Value::Null,
-            json!({"binding": "main", "ownership": "Graph", "role": "IndexBackend"}),
+            json!({"binding": "main", "ownership": "Graph", "purpose": "StateStore"}),
         )
 }
 
@@ -668,7 +668,7 @@ fn a_changed_reference_in_config_is_an_update_and_an_unchanged_one_is_not() {
             added(resource("configuration"))
                 .with("/entry/kind", json!("configuration"))
                 .with("/origin", json!("graph"))
-                .with("/specification/role", json!("SecretStore")),
+                .with("/specification/purpose", json!("SecretStore")),
             added(component(&first, "db")).with(
                 "/config/host",
                 json!({"Reference": {
@@ -878,13 +878,13 @@ fn a_component_s_store_moves_its_slot_entries() {
     let moved = |key: RecordKey| {
         updated(key)
             .field(
-                "/dependencies/storage~1main",
+                "/dependencies/state-store~1main",
                 Value::Null,
-                json!("IndexBackend"),
+                json!("StateStore"),
             )
             .field(
-                "/dependencies/storage~1memory",
-                json!("IndexBackend"),
+                "/dependencies/state-store~1memory",
+                json!("StateStore"),
                 Value::Null,
             )
     };
@@ -895,10 +895,10 @@ fn a_component_s_store_moves_its_slot_entries() {
             moved(generated(&base, "processing", "totals")),
             moved(generated(&base, "source-progress", "totals")).field(
                 "/entry/indexes",
-                json!("storage/memory"),
-                json!("storage/main"),
+                json!("state-store/memory"),
+                json!("state-store/main"),
             ),
-            store_in_use(resource("storage/main")),
+            store_in_use(resource("state-store/main")),
             updated(component(&base, "totals"))
                 .field("/bindings", Value::Null, json!({"stateStore": "main"}))
                 .field("/config/volatile/Literal", json!(true), json!(false)),
@@ -930,7 +930,7 @@ fn an_identity_binds_the_identity_slot() {
             .field(
                 "/dependencies/identity",
                 Value::Null,
-                json!(["identity/login"]),
+                json!(["identity-provider/login"]),
             )],
     );
     // `identity: none` opts out of the defaults' identity.
@@ -944,7 +944,7 @@ fn an_identity_binds_the_identity_slot() {
             updated(totals.clone()).field(
                 "/dependencies/identity",
                 Value::Null,
-                json!(["identity/login"]),
+                json!(["identity-provider/login"]),
             ),
         ],
     );
@@ -963,7 +963,7 @@ fn an_identity_binds_the_identity_slot() {
             .field("/bindings", Value::Null, json!({"identity": "none"}))
             .field(
                 "/dependencies/identity",
-                json!(["identity/login"]),
+                json!(["identity-provider/login"]),
                 Value::Null,
             )],
     );
@@ -1067,12 +1067,12 @@ fn admission_generates_a_journal_in_its_store() {
                 .with("/entry/kind", json!("qos"))
                 .with("/entry/channel/capacity", json!(50))
                 .with("/entry/recovery/kind", json!("admission"))
-                .with("/dependencies", json!({"storage/main": "IndexBackend"}))
+                .with("/dependencies", json!({"state-store/main": "StateStore"}))
                 .with(
                     "/origin",
                     json!({"channel": {"component": feed, "port": "out", "stateStore": "main"}}),
                 ),
-            store_in_use(resource("storage/main")),
+            store_in_use(resource("state-store/main")),
             updated(component(&base, "feed"))
                 .field(
                     "/bindings",
@@ -1082,7 +1082,7 @@ fn admission_generates_a_journal_in_its_store() {
                 .field("/dependencies/admission", Value::Null, json!([journal]))
                 .field(
                     "/dependencies/state",
-                    json!(["storage/memory"]),
+                    json!(["state-store/memory"]),
                     Value::Null,
                 ),
         ],
@@ -1326,7 +1326,7 @@ fn qos_and_retained_pipes_bring_their_entries() {
                     "/origin",
                     json!({"channel": {"component": orders, "port": "out", "stateStore": "main"}}),
                 ),
-            store_in_use(resource("storage/main")),
+            store_in_use(resource("state-store/main")),
             updated(totals.clone())
                 .field("/pipe/Bounded", bounded(32), Value::Null)
                 .field(
@@ -1539,9 +1539,9 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
     assert_change(
         &base,
         &added_store,
-        vec![added(resource("storage/main")).with(
+        vec![added(resource("state-store/main")).with(
             "/declaration",
-            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test.state-store/indexes", "name": "main", "section": "stateStores", "version": "1"}),
+            json!({"config": {"path": {"Literal": "/data"}}, "kind": "test.state-store/indexes", "name": "main", "role": "stateStore", "version": "1"}),
         )],
     );
     let moved = apply(
@@ -1551,7 +1551,7 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
     assert_change(
         &added_store,
         &moved,
-        vec![updated(resource("storage/main")).field(
+        vec![updated(resource("state-store/main")).field(
             "/declaration/config/path/Literal",
             json!("/data"),
             json!("/other"),
@@ -1568,7 +1568,7 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
     assert_change(
         &added_store,
         &described,
-        vec![updated(resource("storage/main")).field(
+        vec![updated(resource("state-store/main")).field(
             "/declaration/description",
             Value::Null,
             json!("Disk"),
@@ -1577,7 +1577,7 @@ fn a_declared_store_is_a_resource_before_anything_uses_it() {
     assert_change(
         &added_store,
         &apply(&added_store, BASE),
-        vec![deleted(resource("storage/main"))],
+        vec![deleted(resource("state-store/main"))],
     );
 }
 
@@ -1607,7 +1607,7 @@ fn a_store_in_use_changes_its_entry_and_declaration_together() {
     assert_change(
         &used,
         &moved,
-        vec![updated(resource("storage/main"))
+        vec![updated(resource("state-store/main"))
             .field(
                 "/declaration/config/path/Literal",
                 json!("/data"),
@@ -1652,7 +1652,7 @@ fn secret_stores_and_identity_providers_change_their_entries() {
     assert_change(
         &base,
         &context,
-        vec![updated(resource("identity/login"))
+        vec![updated(resource("identity-provider/login"))
             .field("/declaration/context", Value::Null, json!({"tenant": "a"}))
             .field("/entry/context", Value::Null, json!({"tenant": "a"}))],
     );
@@ -1667,16 +1667,16 @@ fn secret_stores_and_identity_providers_change_their_entries() {
     assert_change(
         &base,
         &second,
-        vec![added(resource("identity/backup"))
+        vec![added(resource("identity-provider/backup"))
             .with("/declaration/name", json!("backup"))
             .with("/entry/kind", json!("identity"))
-            .with("/specification/role", json!("Identity"))],
+            .with("/specification/purpose", json!("Identity"))],
     );
     let removed = apply(&second, STORES);
     assert_change(
         &second,
         &removed,
-        vec![deleted(resource("identity/backup"))],
+        vec![deleted(resource("identity-provider/backup"))],
     );
     // A second secret store; the reference names its store, because an
     // unqualified one needs a single store.
@@ -1694,7 +1694,7 @@ fn secret_stores_and_identity_providers_change_their_entries() {
         vec![added(resource("secret-store/spare"))
             .with("/declaration/config/path", json!({"Literal": "/spare"}))
             .with("/entry/kind", json!("secretStore"))
-            .with("/specification/role", json!("SecretStore"))],
+            .with("/specification/purpose", json!("SecretStore"))],
     );
     assert_change(
         &two,
@@ -1843,13 +1843,13 @@ fn a_default_store_moves_every_component_that_names_none() {
     let moved = |key: RecordKey| {
         updated(key)
             .field(
-                "/dependencies/storage~1main",
+                "/dependencies/state-store~1main",
                 Value::Null,
-                json!("IndexBackend"),
+                json!("StateStore"),
             )
             .field(
-                "/dependencies/storage~1memory",
-                json!("IndexBackend"),
+                "/dependencies/state-store~1memory",
+                json!("StateStore"),
                 Value::Null,
             )
     };
@@ -1866,15 +1866,15 @@ fn a_default_store_moves_every_component_that_names_none() {
             moved(generated(&base, "processing", "totals")),
             moved(generated(&base, "source-progress", "totals")).field(
                 "/entry/indexes",
-                json!("storage/memory"),
-                json!("storage/main"),
+                json!("state-store/memory"),
+                json!("state-store/main"),
             ),
-            store_in_use(resource("storage/main")),
-            deleted(resource("storage/memory")).with("/entry/kind", json!("memoryIndexes")),
+            store_in_use(resource("state-store/main")),
+            deleted(resource("state-store/memory")).with("/entry/kind", json!("memoryIndexes")),
             updated(component(&base, "alerts")).field(
                 "/dependencies/state/0",
-                json!("storage/memory"),
-                json!("storage/main"),
+                json!("state-store/memory"),
+                json!("state-store/main"),
             ),
             updated(component(&base, "totals")).field(
                 "/config/volatile/Literal",
@@ -1883,8 +1883,8 @@ fn a_default_store_moves_every_component_that_names_none() {
             ),
             updated(component(&base, "feed")).field(
                 "/dependencies/state/0",
-                json!("storage/memory"),
-                json!("storage/main"),
+                json!("state-store/memory"),
+                json!("state-store/main"),
             ),
         ],
     );
@@ -2018,7 +2018,7 @@ fn a_new_stateful_component_brings_its_slot_entries() {
                 .with("/origin/slot/slot", json!("output_snapshots")),
             added(generated(&next, "processing", "more"))
                 .with("/origin/slot/slot", json!("processing"))
-                .with("/dependencies", json!({"storage/memory": "IndexBackend"})),
+                .with("/dependencies", json!({"state-store/memory": "StateStore"})),
             added(generated(&next, "source-progress", "more"))
                 .with("/origin/slot/slot", json!("input_progress")),
             added(component(&next, "more")).with("/kind", json!("test.continuous-model/stateful")),

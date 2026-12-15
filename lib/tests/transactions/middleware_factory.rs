@@ -211,7 +211,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
             )
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::Middleware,
+                purpose: ResourcePurpose::Middleware,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("middleware"),
             })
@@ -219,7 +219,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
             .provide_resource(
                 resource.clone(),
                 ResourceHandle::new(
-                    ResourceRole::Middleware,
+                    ResourcePurpose::Middleware,
                     Arc::new(QueryMiddlewareResource(Arc::new(registry))),
                 ),
             )
@@ -298,7 +298,7 @@ fn factory_checks_definitions_and_registry_without_running_middleware() {
     let resources = BTreeMap::from([(
         resource.clone(),
         ResourceHandle::new(
-            ResourceRole::Middleware,
+            ResourcePurpose::Middleware,
             Arc::new(QueryMiddlewareResource(Arc::new(registry))),
         ),
     )]);

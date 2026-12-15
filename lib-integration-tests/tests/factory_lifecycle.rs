@@ -222,12 +222,12 @@ impl ItemLogSourceFactory {
             dependencies: BTreeMap::from([
                 (
                     Arc::from("log"),
-                    ResourceRequirement::exactly_one::<ItemLog>(ResourceRole::StateStore),
+                    ResourceRequirement::exactly_one::<ItemLog>(ResourcePurpose::State),
                 ),
                 (
                     Arc::from("source_progress"),
                     ResourceRequirement::exactly_one::<drasi_lib::graph::QueryIndexProviderResource>(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                     ),
                 ),
             ]),
@@ -325,15 +325,15 @@ impl ManagementResourceResolver for Resources {
             .context("fixture resource kind")?
         {
             "log" => ResourceHandle::new(
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 Arc::new(ItemLog(self.log(instance))),
             ),
             "indexes" => drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 self.indexes[instance].clone(),
             ),
             "progress" => ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(Arc::new(
                     QuerySourceProgress::new(graph_id, ComponentId::try_new(QUERY_ID)?)?,
                 ))),
@@ -369,7 +369,7 @@ impl ManagementResourceResolver for Resources {
             kind => anyhow::bail!("unsupported resource recipe {kind}"),
         };
         anyhow::ensure!(
-            handle.role() == specification.role,
+            handle.purpose() == specification.purpose,
             "resource role mismatch"
         );
         Ok(handle)
@@ -496,14 +496,14 @@ fn incoming_definition() -> QosChannelDefinition {
 fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredInstance> {
     let mut topology = DesiredInstance::default().topology;
     for (id, role, owned) in [
-        ("log", ResourceRole::StateStore, false),
-        ("indexes", ResourceRole::IndexBackend, false),
-        ("progress", ResourceRole::Checkpoint, false),
-        ("output", ResourceRole::StateStore, true),
+        ("log", ResourcePurpose::State, false),
+        ("indexes", ResourcePurpose::StateStore, false),
+        ("progress", ResourcePurpose::Checkpoint, false),
+        ("output", ResourcePurpose::State, true),
     ] {
         topology.resources.push(ResourceSpecification {
             id: resource(id),
-            role,
+            purpose: role,
             ownership: if owned {
                 ResourceOwnership::Graph
             } else {
@@ -518,7 +518,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
     if durable_input {
         topology.resources.push(ResourceSpecification {
             id: resource("incoming"),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "incoming".into(),
         });

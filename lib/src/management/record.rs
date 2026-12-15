@@ -11,15 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::graph::{ComponentId, DesiredTopology, EdgeDefinition, PortId, ResourceId};
 
 /// The resource a declared store, secret store or identity provider is
-/// keyed by, and its entry has: `storage/<name>`, `secret-store/<name>` or
-/// `identity/<name>`; `None` for a name no resource ID can hold.
-pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<ResourceId> {
-    let prefix = match section {
-        ProviderSection::Storage => "storage",
-        ProviderSection::SecretStores => "secret-store",
-        ProviderSection::IdentityProviders => "identity",
-    };
-    ResourceId::try_new(format!("{prefix}/{name}")).ok()
+/// keyed by, and its entry has: `state-store/<name>`, `secret-store/<name>` or
+/// `identity-provider/<name>`; `None` for a name no resource ID can hold.
+pub(crate) fn provider_resource(role: ResourceRole, name: &str) -> Option<ResourceId> {
+    ResourceId::try_new(format!("{}/{name}", role.kebab())).ok()
 }
 
 /// The resources the entry of a store, secret store or identity provider is
@@ -31,7 +26,7 @@ pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<
 /// and reads nothing, and every other entry has no settings of its own.
 pub(crate) fn provider_dependencies(
     entry: &crate::graph::ResourceEntry,
-) -> std::collections::BTreeMap<ResourceId, crate::graph::ResourceRole> {
+) -> std::collections::BTreeMap<ResourceId, crate::graph::ResourcePurpose> {
     use crate::graph::ResourceEntry;
     use drasi_contracts::resources::ProviderReference;
     let (ResourceEntry::Indexes {
@@ -54,12 +49,12 @@ pub(crate) fn provider_dependencies(
         .flat_map(crate::graph::ConfigurationValue::resources)
         // A reference names a resolver, and every resolver (a secret store
         // and the environment's) is a secret-store resource.
-        .map(|resource| (resource.clone(), crate::graph::ResourceRole::SecretStore))
+        .map(|resource| (resource.clone(), crate::graph::ResourcePurpose::SecretStore))
         .collect()
 }
 use drasi_contracts::configuration_change::SnapshotsBinding;
 pub use drasi_contracts::configuration_change::{AuthoredField, ConnectionSetting, InputField};
-use drasi_contracts::definition::{Admission, Delivery, ProviderSection, Publication};
+use drasi_contracts::definition::{Admission, Delivery, Publication, ResourceRole};
 
 /// The configuration-only facts of a desired state, keyed by the component
 /// or resource they describe.
@@ -362,7 +357,7 @@ pub enum ResourceOrigin {
     /// A declared store, secret store or identity provider.
     Provider {
         /// The section that declares it.
-        section: ProviderSection,
+        role: ResourceRole,
         /// Its name.
         name: String,
     },
@@ -471,7 +466,7 @@ pub enum ReferenceAddress {
     /// its declaration and in its resource entry.
     Provider {
         /// The section that declares it.
-        section: ProviderSection,
+        role: ResourceRole,
         /// Its name.
         name: String,
         /// The JSON pointer of the position in the configuration object.

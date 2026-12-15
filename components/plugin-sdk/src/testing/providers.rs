@@ -15,7 +15,7 @@ use crate::{
     providers::identity::{CredentialRequest, Credentials},
     providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
-    PluginDefinition, ProviderCategory,
+    PluginDefinition, ResourceRole,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
@@ -231,7 +231,7 @@ pub async fn secret_store_conformance(
 ) -> Result<()> {
     let provider = ProviderUnderTest::create(definition, kind, configuration)?;
     ensure!(
-        provider.metadata().category == ProviderCategory::SecretStore,
+        provider.metadata().role == ResourceRole::SecretStore,
         "{kind} is not a secret store"
     );
     crate::config::ensure_camel_case(&provider.metadata().configuration)?;
@@ -330,7 +330,7 @@ pub async fn identity_conformance(
 ) -> Result<Credentials> {
     let provider = ProviderUnderTest::create(definition, kind, configuration)?;
     ensure!(
-        provider.metadata().category == ProviderCategory::Identity,
+        provider.metadata().role == ResourceRole::IdentityProvider,
         "{kind} is not an identity provider"
     );
     crate::config::ensure_camel_case(&provider.metadata().configuration)?;

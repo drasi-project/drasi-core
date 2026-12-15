@@ -180,27 +180,27 @@ pub(in crate::management) fn normalize_for_store(
     }
     desired
         .providers
-        .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
+        .sort_by(|left, right| (left.role, &left.name).cmp(&(right.role, &right.name)));
     if let Some(duplicate) = desired
         .providers
         .windows(2)
-        .find(|pair| pair[0].section == pair[1].section && pair[0].name == pair[1].name)
+        .find(|pair| pair[0].role == pair[1].role && pair[0].name == pair[1].name)
     {
         anyhow::bail!(
             "{} declares '{}' more than once",
-            duplicate[0].section.key(),
+            duplicate[0].role.section(),
             duplicate[0].name
         );
     }
     // Stores, secret stores and identity providers share one namespace.
     let mut sections = BTreeMap::new();
     for provider in &desired.providers {
-        if let Some(first) = sections.insert(provider.name.as_str(), provider.section) {
+        if let Some(first) = sections.insert(provider.name.as_str(), provider.role) {
             anyhow::bail!(
                 "'{}' is declared in both {} and {}; store, secret store and identity provider names are unique across the three sections",
                 provider.name,
-                first.key(),
-                provider.section.key()
+                first.section(),
+                provider.role.section()
             );
         }
     }

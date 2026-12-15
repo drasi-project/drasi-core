@@ -26,8 +26,8 @@ use crate::graph::{
     ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId, ComponentName,
     ComponentRole, ComponentSpecification, ConfigurationField, ConfigurationSchema,
     ConfigurationType, ConstructedComponent, ConstructionContext, FactoryDescriptor,
-    ImplementationIdentity, PortId, QosChannel, ResourceHandle, ResourceRequirement, ResourceRole,
-    SourceAdmission, StreamId,
+    ImplementationIdentity, PortId, QosChannel, ResourceHandle, ResourcePurpose,
+    ResourceRequirement, SourceAdmission, StreamId,
 };
 
 /// The factory kinds of application components, by role.
@@ -251,8 +251,8 @@ impl ApplicationFactory {
             secret: false,
             constraint: None,
         };
-        let optional = |role| ResourceRequirement {
-            role,
+        let optional = |purpose| ResourceRequirement {
+            purpose,
             minimum: 0,
             maximum: Some(1),
             concrete_type: None,
@@ -260,15 +260,15 @@ impl ApplicationFactory {
         let mut dependencies = BTreeMap::from([
             (
                 Arc::from(STORAGE_SLOT),
-                optional(ResourceRole::IndexBackend),
+                optional(ResourcePurpose::StateStore),
             ),
-            (Arc::from(IDENTITY_SLOT), optional(ResourceRole::Identity)),
+            (
+                Arc::from(IDENTITY_SLOT),
+                optional(ResourcePurpose::Identity),
+            ),
         ]);
         if role == ComponentRole::Source {
-            dependencies.insert(
-                Arc::from(ADMISSION_SLOT),
-                optional(ResourceRole::StateStore),
-            );
+            dependencies.insert(Arc::from(ADMISSION_SLOT), optional(ResourcePurpose::State));
         }
         Ok(Self {
             descriptor: FactoryDescriptor {

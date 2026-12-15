@@ -84,14 +84,14 @@ async fn graph_mode(
     )?
     .declare_resource(ResourceSpecification {
         id: resource("settings"),
-        role: ResourceRole::SecretStore,
+        purpose: ResourcePurpose::SecretStore,
         ownership: ResourceOwnership::Borrowed,
         binding: "settings".into(),
     })?
     .provide_resource(
         resource("settings"),
         ResourceHandle::new(
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                 source: source_settings,
                 reaction: database.reaction_settings(),

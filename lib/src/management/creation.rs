@@ -106,12 +106,12 @@ fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<Defin
         }
     }
     for provider in &desired.providers {
-        if provider.section == crate::definition::ProviderSection::Storage
+        if provider.role == crate::definition::ResourceRole::StateStore
             && crate::definition::is_application_kind(&provider.kind)
             && !host.application_stores.contains_key(&provider.name)
         {
             problems.push(DefinitionIssue::new(
-                format!("{}.{}.kind", provider.section.key(), provider.name),
+                format!("{}.{}.kind", provider.role.section(), provider.name),
                 format!(
                     "store `{0}` requires a store of the program [R3]; the program supplies no \
                      store `{0}`: supply one (`DrasiLibBuilder::with_index_provider`, or the \

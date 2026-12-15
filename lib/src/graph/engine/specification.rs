@@ -267,7 +267,7 @@ impl ConfigurationSchema {
     pub fn validate_values(
         &self,
         configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
-        declarations: &BTreeMap<ResourceId, ResourceRole>,
+        declarations: &BTreeMap<ResourceId, ResourcePurpose>,
         resources: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> GraphResult<()> {
         for (key, field) in &self.fields {
@@ -354,7 +354,7 @@ fn validate_value(
     value: &ConfigurationValue,
     secret: bool,
     position: &drasi_contracts::ConfigurationPosition<'_>,
-    declarations: &BTreeMap<ResourceId, ResourceRole>,
+    declarations: &BTreeMap<ResourceId, ResourcePurpose>,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> GraphResult<()> {
     let secret = secret || position.is_secret();
@@ -390,7 +390,7 @@ fn validate_value(
             if *secret_reference
                 && declarations
                     .get(resource)
-                    .is_some_and(|role| *role != ResourceRole::SecretStore)
+                    .is_some_and(|purpose| *purpose != ResourcePurpose::SecretStore)
             {
                 return Err(super::topology(
                     "secret references require a secret-store resource",
@@ -529,15 +529,24 @@ fn resolve_value<'a>(
     })
 }
 
+/// What a resource is to the component, pipe or resource bound to it.
+///
+/// A state store, a secret store and an identity provider are the resources
+/// a definition declares (their kinds implement the three resource roles,
+/// [`drasi_contracts::Role`]); the other purposes are what DrasiLib and a
+/// host build for a graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ResourceRole {
+pub enum ResourcePurpose {
     Bootstrap,
     Middleware,
     Inspection,
     Identity,
-    IndexBackend,
-    SecretStore,
+    /// A state store: what `stateStores` declares and `stateStore` names.
     StateStore,
+    SecretStore,
+    /// State kept in a state store: a component's processing state, a
+    /// channel's journal, a retained pipe's history, an admission journal.
+    State,
     Pipe,
     Checkpoint,
     Outbox,
@@ -555,7 +564,7 @@ pub enum ResourceOwnership {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ResourceSpecification {
     pub id: ResourceId,
-    pub role: ResourceRole,
+    pub purpose: ResourcePurpose,
     pub ownership: ResourceOwnership,
     /// An unresolved external binding, never a live handle or credentials.
     pub binding: Arc<str>,
@@ -591,7 +600,7 @@ pub trait ResourceConstructor: Send + Sync {
 /// Catalogue requirements can validate its concrete Rust type during preflight.
 #[derive(Clone)]
 pub struct ResourceHandle {
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     value: Arc<dyn Any + Send + Sync>,
     cleanup: Option<Arc<dyn ResourceCleanup>>,
     identity: Option<Arc<dyn ResourceIdentity>>,
@@ -620,7 +629,7 @@ impl<T: ?Sized + Send + Sync + 'static> WeakResourceIdentity for WeakSharedResou
 }
 
 pub(super) struct ResourceScopeIdentity {
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     concrete: TypeId,
     value: std::sync::Weak<dyn Any + Send + Sync>,
     identity: Option<Box<dyn WeakResourceIdentity>>,
@@ -628,7 +637,7 @@ pub(super) struct ResourceScopeIdentity {
 
 impl ResourceScopeIdentity {
     pub(super) fn matches(&self, other: &ResourceHandle) -> bool {
-        self.role == other.role
+        self.purpose == other.purpose
             && self.concrete == other.value.as_ref().type_id()
             && (std::sync::Weak::ptr_eq(&self.value, &Arc::downgrade(&other.value))
                 || self
@@ -660,7 +669,7 @@ impl<T: ?Sized + Send + Sync + 'static> ResourceIdentity for SharedResourceIdent
 
 #[derive(Clone)]
 pub(crate) struct WeakResourceHandle {
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     value: std::sync::Weak<dyn Any + Send + Sync>,
     cleanup: Option<std::sync::Weak<dyn ResourceCleanup>>,
     identity: Option<std::sync::Weak<dyn ResourceIdentity>>,
@@ -671,7 +680,7 @@ pub(crate) struct WeakResourceHandle {
 impl WeakResourceHandle {
     pub(crate) fn upgrade(&self) -> Option<ResourceHandle> {
         Some(ResourceHandle {
-            role: self.role,
+            purpose: self.purpose,
             value: self.value.upgrade()?,
             cleanup: match &self.cleanup {
                 Some(cleanup) => Some(cleanup.upgrade()?),
@@ -693,7 +702,7 @@ impl WeakResourceHandle {
 impl ResourceHandle {
     pub(super) fn scope_identity(&self) -> ResourceScopeIdentity {
         ResourceScopeIdentity {
-            role: self.role,
+            purpose: self.purpose,
             concrete: self.value.as_ref().type_id(),
             value: Arc::downgrade(&self.value),
             identity: self.identity.as_ref().map(|identity| identity.downgrade()),
@@ -702,7 +711,7 @@ impl ResourceHandle {
 
     pub(crate) fn downgrade(&self) -> WeakResourceHandle {
         WeakResourceHandle {
-            role: self.role,
+            purpose: self.purpose,
             value: Arc::downgrade(&self.value),
             cleanup: self.cleanup.as_ref().map(Arc::downgrade),
             identity: self.identity.as_ref().map(Arc::downgrade),
@@ -710,9 +719,9 @@ impl ResourceHandle {
             telemetry_owner: self.telemetry_owner.as_ref().map(Arc::downgrade),
         }
     }
-    pub fn new<T: Any + Send + Sync>(role: ResourceRole, value: Arc<T>) -> Self {
+    pub fn new<T: Any + Send + Sync>(purpose: ResourcePurpose, value: Arc<T>) -> Self {
         Self {
-            role,
+            purpose,
             value,
             cleanup: None,
             identity: None,
@@ -774,8 +783,8 @@ impl ResourceHandle {
         self
     }
 
-    pub fn role(&self) -> ResourceRole {
-        self.role
+    pub fn purpose(&self) -> ResourcePurpose {
+        self.purpose
     }
 
     pub fn has_cleanup(&self) -> bool {
@@ -787,7 +796,7 @@ impl ResourceHandle {
     }
 
     pub(crate) fn same_shared_instance(&self, other: &Self) -> bool {
-        self.role == other.role
+        self.purpose == other.purpose
             && self.value.as_ref().type_id() == other.value.as_ref().type_id()
             && (self.same_instance(other)
                 || match (&self.identity, &other.identity) {
@@ -816,16 +825,16 @@ impl ResourceHandle {
 
 #[derive(Debug, Clone)]
 pub struct ResourceRequirement {
-    pub role: ResourceRole,
+    pub purpose: ResourcePurpose,
     pub minimum: usize,
     pub maximum: Option<usize>,
     pub concrete_type: Option<TypeId>,
 }
 
 impl ResourceRequirement {
-    pub fn exactly_one<T: Any>(role: ResourceRole) -> Self {
+    pub fn exactly_one<T: Any>(purpose: ResourcePurpose) -> Self {
         Self {
-            role,
+            purpose,
             minimum: 1,
             maximum: Some(1),
             concrete_type: Some(TypeId::of::<T>()),
@@ -1527,7 +1536,7 @@ pub(super) fn validate_specification(
         &spec.configuration,
         &declarations
             .iter()
-            .map(|(id, declaration)| (id.clone(), declaration.role))
+            .map(|(id, declaration)| (id.clone(), declaration.purpose))
             .collect(),
         resources,
     )?;
@@ -1570,7 +1579,7 @@ pub(super) fn validate_specification(
             if !unique.insert(id)
                 || declarations
                     .get(id)
-                    .is_some_and(|declaration| declaration.role != requirement.role)
+                    .is_some_and(|declaration| declaration.purpose != requirement.purpose)
             {
                 return Err(super::topology(format!(
                     "duplicate or incompatible dependency {slot}"

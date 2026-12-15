@@ -443,7 +443,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .context("PostgreSQL factory")?
             .clone();
         let store = ResourceHandle::new(
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             Arc::new(QueryIndexProviderResource(super::rocksdb(
                 &directory.path().join(case.to_string()),
             )?)),
@@ -466,21 +466,21 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
         let batch = ComponentBatch::builder()
             .declare_resource(ResourceSpecification {
                 id: progress_id.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "progress".into(),
             })?
             .provide_resource(progress_id.clone(), store.with_persistence(false))?
             .declare_resource(ResourceSpecification {
                 id: settings.clone(),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "settings".into(),
             })?
             .provide_resource(
                 settings,
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings(
                         serde_json::json!(database.config.password),
                     )))),

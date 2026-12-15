@@ -148,7 +148,7 @@ fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> Graph
     let mut builder = builder
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("query-indexes"),
         })
@@ -156,7 +156,7 @@ fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> Graph
         .provide_resource(
             indexes,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         )
@@ -169,7 +169,7 @@ fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> Graph
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: snapshot.clone(),
-                role: ResourceRole::Bootstrap,
+                purpose: ResourcePurpose::Bootstrap,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("query-bootstrap"),
             })
@@ -177,7 +177,7 @@ fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> Graph
             .provide_resource(
                 snapshot,
                 ResourceHandle::new(
-                    ResourceRole::Bootstrap,
+                    ResourcePurpose::Bootstrap,
                     Arc::new(QueryBootstrapResource(Arc::new(Bootstrap(bootstrap)))),
                 ),
             )

@@ -120,21 +120,21 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
     let mut graph = Graph::builder("order")
         .declare_resource(ResourceSpecification {
             id: queue_id.clone(),
-            role: ResourceRole::Pipe,
+            purpose: ResourcePurpose::Pipe,
             ownership: ResourceOwnership::Borrowed,
             binding: "inputs".into(),
         })?
         .provide_resource(queue_id.clone(), RankedInputQueue::new(8)?.resource())?
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             indexes,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(InMemoryIndexProvider),
             ),
         )?

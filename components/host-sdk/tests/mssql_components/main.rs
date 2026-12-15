@@ -601,14 +601,14 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
     let builder = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: resource("settings"),
-            role: ResourceRole::SecretStore,
+            purpose: ResourcePurpose::SecretStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "settings".into(),
         })?
         .provide_resource(
             resource("settings"),
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
             ),
         )?

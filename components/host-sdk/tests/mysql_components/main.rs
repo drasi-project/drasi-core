@@ -490,7 +490,7 @@ async fn tracked_graph(
         })
         .collect::<Result<Vec<_>>>()?;
     let progress = ResourceHandle::new(
-        ResourceRole::Checkpoint,
+        ResourcePurpose::Checkpoint,
         Arc::new(QuerySourceProgressResource(owners[0].clone())),
     )
     // The query keeps its checkpoints in RocksDB indexes, so the progress is
@@ -498,12 +498,12 @@ async fn tracked_graph(
     .with_persistence(true);
     let mut builder = ComponentBatch::builder();
     for (name, role, handle) in [
-        ("progress", ResourceRole::Checkpoint, progress),
+        ("progress", ResourcePurpose::Checkpoint, progress),
         (
             "settings",
-            ResourceRole::SecretStore,
+            ResourcePurpose::SecretStore,
             ResourceHandle::new(
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                     source: settings.clone(),
                     reaction: reaction_settings.clone(),
@@ -514,7 +514,7 @@ async fn tracked_graph(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource(name),
-                role,
+                purpose: role,
                 ownership: ResourceOwnership::Borrowed,
                 binding: name.into(),
             })?
@@ -886,14 +886,14 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         storedproc::declare_delivery(ComponentBatch::builder(), &path.path().join("delivery"))?
             .declare_resource(ResourceSpecification {
                 id: resource("settings"),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "settings".into(),
             })?
             .provide_resource(
                 resource("settings"),
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                         source: settings,
                         reaction: database.reaction_settings(),

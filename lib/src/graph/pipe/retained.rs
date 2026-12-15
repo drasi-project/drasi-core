@@ -25,8 +25,8 @@ use async_trait::async_trait;
 use crate::graph::{
     Acknowledgement, Delivery, EnqueueReceipt, EnvelopeMessage, EnvelopeReceiver, EnvelopeSender,
     HandlingOutcome, Pipe, PipeCapabilities, PipeCapability, PipeControl, PipeError, PipeProvider,
-    ProvidedPipe, ResourceCleanup, ResourceHandle, ResourceId, ResourceRole, RetainedEnvelopeStore,
-    RetentionPolicy, SendFailure,
+    ProvidedPipe, ResourceCleanup, ResourceHandle, ResourceId, ResourcePurpose,
+    RetainedEnvelopeStore, RetentionPolicy, SendFailure,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -80,8 +80,8 @@ impl PipeProvider for RetainedPipeConfig {
     fn capabilities(&self) -> Result<PipeCapabilities, PipeError> {
         capabilities(self.capacity, self.durable, self.retention)
     }
-    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourceRole> {
-        BTreeMap::from([(self.resource.clone(), ResourceRole::StateStore)])
+    fn resource_dependencies(&self) -> BTreeMap<ResourceId, ResourcePurpose> {
+        BTreeMap::from([(self.resource.clone(), ResourcePurpose::State)])
     }
     fn exclusive_resources(&self) -> Vec<ResourceId> {
         vec![self.resource.clone()]

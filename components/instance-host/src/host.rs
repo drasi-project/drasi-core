@@ -780,13 +780,13 @@ pub(crate) async fn provider_resources(
     let registry = plugins.provider_registry()?;
     let mut providers = Vec::new();
     for (name, selector) in &config.providers {
-        let category = registry
+        let role = registry
             .lookup(&selector.kind, selector.version.as_deref())
             .with_context(|| format!("provider instance {name}"))?
             .metadata()
-            .category;
+            .role;
         providers.push((
-            category != drasi_host_sdk::plugins::ProviderCategory::SecretStore,
+            role != drasi_host_sdk::plugins::ResourceRole::SecretStore,
             name,
             selector,
         ));

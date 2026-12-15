@@ -269,14 +269,14 @@ fn components(
     for (dependency, role, handle) in [
         (
             "indexes",
-            ResourceRole::IndexBackend,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes.clone()),
+            ResourcePurpose::StateStore,
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes.clone()),
         ),
         (
             "bootstrap",
-            ResourceRole::Bootstrap,
+            ResourcePurpose::Bootstrap,
             ResourceHandle::new(
-                ResourceRole::Bootstrap,
+                ResourcePurpose::Bootstrap,
                 Arc::new(QueryBootstrapResource(Arc::new(bootstrap))),
             ),
         ),
@@ -299,7 +299,7 @@ fn components(
     Ok(batch
         .declare_resource(ResourceSpecification {
             id: journal_resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "stock-prices-journal".into(),
         })?

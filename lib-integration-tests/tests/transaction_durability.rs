@@ -478,8 +478,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
                         retention: RetentionPolicy::Backpressure,
                         gap_policy: ReplayGapPolicy::Strict,
                     }),
-                    ResourceHandle::new(ResourceRole::StateStore, store.clone())
-                        .with_cleanup(store),
+                    ResourceHandle::new(ResourcePurpose::State, store.clone()).with_cleanup(store),
                 )
             }
             _ => anyhow::bail!("unknown profile {profile}"),
@@ -487,7 +486,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: Arc::from(name),
             })?

@@ -39,7 +39,7 @@ use crate::graph::{
     ComponentRole, ComponentSpecification, ConfigurationField, ConfigurationSchema,
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
     FactoryDescriptor, GraphChangeCodec, ImplementationIdentity, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, ResourceRequirement, ResourceRole, Source, StreamId,
+    PortDescriptor, PortDirection, PortId, ResourcePurpose, ResourceRequirement, Source, StreamId,
 };
 
 /// The kind of the configuration-changes source.
@@ -80,7 +80,7 @@ impl ConfigurationJournal {
     /// when its store keeps the journal across a restart.
     pub(crate) fn resource(self) -> crate::graph::ResourceHandle {
         let durable = self.durable;
-        crate::graph::ResourceHandle::new(ResourceRole::Inspection, Arc::new(self))
+        crate::graph::ResourceHandle::new(ResourcePurpose::Inspection, Arc::new(self))
             .with_persistence(durable)
     }
 }
@@ -437,7 +437,7 @@ impl Default for ConfigurationChangesSourceFactory {
                 dependencies: BTreeMap::from([(
                     Arc::from("journal"),
                     ResourceRequirement::exactly_one::<ConfigurationJournal>(
-                        ResourceRole::Inspection,
+                        ResourcePurpose::Inspection,
                     ),
                 )]),
             },

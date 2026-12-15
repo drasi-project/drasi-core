@@ -147,7 +147,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 dependencies: BTreeMap::from([(
                     "acquisition".into(),
                     crate::graph::ResourceRequirement::exactly_one::<RemovalAcquisition>(
-                        ResourceRole::StateStore,
+                        ResourcePurpose::State,
                     ),
                 )]),
             },
@@ -170,27 +170,27 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
             )
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: "acquisition".into(),
             })
             .unwrap()
             .provide_resource(
                 resource.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, owner.clone())
+                ResourceHandle::new(ResourcePurpose::State, owner.clone())
                     .with_cleanup(owner.clone()),
             )
             .unwrap()
             .declare_resource(ResourceSpecification {
                 id: borrowed_id.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "borrowed".into(),
             })
             .unwrap()
             .provide_resource(
                 borrowed_id.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, borrowed.clone())
+                ResourceHandle::new(ResourcePurpose::State, borrowed.clone())
                     .with_cleanup(borrowed.clone()),
             )
             .unwrap()

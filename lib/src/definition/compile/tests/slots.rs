@@ -26,10 +26,10 @@ fn dependencies<'d>(
     }
 }
 
-fn on_store(store: &str) -> BTreeMap<ResourceId, ResourceRole> {
+fn on_store(store: &str) -> BTreeMap<ResourceId, ResourcePurpose> {
     BTreeMap::from([(
-        resource(format!("storage/{store}")),
-        ResourceRole::IndexBackend,
+        resource(format!("state-store/{store}")),
+        ResourcePurpose::StateStore,
     )])
 }
 
@@ -70,7 +70,7 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
         id(&desired, "alerts"),
         id(&desired, "orders"),
     );
-    let main = resource("storage/main");
+    let main = resource("state-store/main");
     let processing = resource(format!("processing/{totals}"));
     let progress = resource(format!("source-progress/{totals}"));
     let snapshots = resource(format!("output-snapshots/{totals}"));
@@ -78,7 +78,10 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
     assert_eq!(
         dependencies(&desired, "totals"),
         &BTreeMap::from([
-            (Arc::from("identity"), vec![resource("identity/login")]),
+            (
+                Arc::from("identity"),
+                vec![resource("identity-provider/login")]
+            ),
             (Arc::from("input_progress"), vec![progress.clone()]),
             (Arc::from("output_snapshots"), vec![snapshots.clone()]),
             (Arc::from("processing"), vec![processing.clone()]),
@@ -133,9 +136,9 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
         })
     );
     for (entry, role) in [
-        (&processing, ResourceRole::StateStore),
-        (&progress, ResourceRole::Checkpoint),
-        (&delivery, ResourceRole::IndexBackend),
+        (&processing, ResourcePurpose::State),
+        (&progress, ResourcePurpose::Checkpoint),
+        (&delivery, ResourcePurpose::StateStore),
     ] {
         assert_eq!(topology.resource_dependencies[entry], on_store("main"));
         assert_eq!(
@@ -144,7 +147,7 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
                 .iter()
                 .find(|declared| &declared.id == entry)
                 .unwrap()
-                .role,
+                .purpose,
             role
         );
     }
@@ -167,10 +170,10 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
     assert!(topology.resource_configurations.contains_key(&main));
     assert!(!topology
         .resource_configurations
-        .contains_key(&resource("storage/unused")));
+        .contains_key(&resource("state-store/unused")));
     assert!(!topology
         .resource_configurations
-        .contains_key(&resource("storage/memory")));
+        .contains_key(&resource("state-store/memory")));
 }
 
 #[test]
@@ -200,7 +203,7 @@ continuousModels:
         vec![resource(format!("source-progress/{totals}"))]
     );
     assert_eq!(
-        desired.topology.resource_configurations[&resource("storage/memory")],
+        desired.topology.resource_configurations[&resource("state-store/memory")],
         ResourceEntry::MemoryIndexes {
             enable_archive: false
         }
@@ -349,7 +352,7 @@ fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
         dependencies(&desired, "idle"),
         &BTreeMap::from([
             (Arc::from("admission"), vec![idle_journal.clone()]),
-            (Arc::from("state"), vec![resource("storage/main")]),
+            (Arc::from("state"), vec![resource("state-store/main")]),
         ])
     );
     for (reader, subscriber, start) in [
@@ -593,7 +596,7 @@ continuousModels:
     assert!(!topology.resource_dependencies.contains_key(&volatile));
     assert!(!topology
         .resource_configurations
-        .contains_key(&resource("storage/memory")));
+        .contains_key(&resource("state-store/memory")));
 
     let error = compile_yaml(
         "version: 1\nsources:\n  orders: {kind: test.source/feed}\ncontinuousModels:\n  r: {kind: test.continuous-model/model, inputs: [{from: orders, pipe: {kind: retained, stateStore: memory}}]}\n",

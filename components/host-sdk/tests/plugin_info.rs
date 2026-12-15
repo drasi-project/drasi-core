@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
-use drasi_host_sdk::plugin_types::PluginCategory;
+use drasi_host_sdk::plugin_types::Role;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_host_sdk::PluginRegistry;
 use drasi_plugin_sdk::{PluginDefinition, Presentation};
@@ -55,7 +55,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
         .iter()
         .find(|kind| kind.kind == drasi_source_http::NETWORK_HTTP_SOURCE)
         .expect("component kind listed");
-    assert_eq!(source.category, PluginCategory::Component);
+    assert_eq!(source.role, Role::Source);
     assert_eq!(source.display_name.as_deref(), Some("HTTP source"));
     // Unset factory fields fall back to the plugin's presentation.
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
@@ -63,7 +63,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
         .iter()
         .find(|kind| kind.kind == drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)
         .expect("bootstrap kind listed");
-    assert_eq!(bootstrap.category, PluginCategory::BootstrapProvider);
+    assert_eq!(bootstrap.role, Role::BootstrapProvider);
     assert_eq!(bootstrap.config_version, "1");
     assert_eq!(bootstrap.display_name.as_deref(), Some("Presented HTTP"));
     assert_eq!(
@@ -140,13 +140,10 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     let kinds = registry.register_plugin(plugin)?;
     assert!(kinds
         .iter()
-        .any(|kind| kind.category == PluginCategory::BootstrapProvider
+        .any(|kind| kind.role == Role::BootstrapProvider
             && kind.kind == "drasi.bootstrap-provider/mock"));
-    assert!(
-        kinds
-            .iter()
-            .any(|kind| kind.category == PluginCategory::Component
-                && kind.kind == "drasi.source/mock")
-    );
+    assert!(kinds
+        .iter()
+        .any(|kind| kind.role == Role::Source && kind.kind == "drasi.source/mock"));
     Ok(())
 }

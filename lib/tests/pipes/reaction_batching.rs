@@ -466,14 +466,14 @@ async fn graph_batches() -> Result<()> {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Borrowed,
                     binding: "retained".into(),
                 })?
                 .provide_resource(
                     resource.clone(),
                     ResourceHandle::new(
-                        ResourceRole::StateStore,
+                        ResourcePurpose::State,
                         Arc::new(RetainedStoreResource(store.clone())),
                     ),
                 )?

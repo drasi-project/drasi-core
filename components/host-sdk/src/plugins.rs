@@ -28,8 +28,8 @@ pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::config;
 pub use drasi_plugin_sdk::{
     BootstrapFactoryMetadata, BuildInfo, Capabilities, FactoryMetadata, FactoryPresentation,
-    IndexProviderRequest, PluginInfo, PluginMetadata, Presentation, ProviderCategory,
-    ProviderCreateRequest, ProviderFactoryMetadata, ProviderScope,
+    IndexProviderRequest, PluginInfo, PluginMetadata, Presentation, ProviderCreateRequest,
+    ProviderFactoryMetadata, ProviderScope, ResourceRole,
 };
 pub(crate) use factory::query::select_query_factory;
 pub use factory::runtime_configuration_schema;
@@ -45,7 +45,7 @@ pub use proxy::PluginComponentProxy;
 pub use services::identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
 pub(crate) use services::providers::classify as classify_provider_error;
 pub use services::providers::{
-    category_role, role_category, IndexProviderEntry, ProviderEntry, ProviderFactoryProxy,
+    purpose_role, role_purpose, IndexProviderEntry, ProviderEntry, ProviderFactoryProxy,
     ProviderProxy, ProviderRegistry, SecretStoreResolver, LOG_TARGET as PROVIDER_LOG_TARGET,
     PROVIDER_DEADLINE,
 };

@@ -133,7 +133,7 @@ fn desired(capacity: usize) -> Result<DesiredInstance> {
     let id = ResourceId::try_new("journal")?;
     topology.resources.push(ResourceSpecification {
         id: id.clone(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "journal".into(),
     });
@@ -482,9 +482,9 @@ impl ManagementResourceResolver for Listeners {
             .expect("listener observations")
             .insert(specification.id.clone(), Arc::downgrade(&listener));
         let role = if self.wrong_role.swap(false, Ordering::AcqRel) {
-            ResourceRole::Pipe
+            ResourcePurpose::Pipe
         } else {
-            specification.role
+            specification.purpose
         };
         Ok(ResourceHandle::new(role, listener.clone()).with_cleanup(listener))
     }
@@ -592,7 +592,7 @@ async fn open_listeners(
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::from([(
                 Arc::from("listener"),
-                ResourceRequirement::exactly_one::<Listener>(ResourceRole::StateStore),
+                ResourceRequirement::exactly_one::<Listener>(ResourcePurpose::State),
             )]),
         },
         resources: resolver.clone(),
@@ -616,7 +616,7 @@ fn listener_desired() -> Result<DesiredInstance> {
         let id = ResourceId::try_new(name)?;
         target.resources.push(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: name.into(),
         });
@@ -823,11 +823,11 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
     let dependent = ResourceId::try_new("dependent")?;
     desired.topology.resource_dependencies.insert(
         changed.clone(),
-        BTreeMap::from([(unrelated.clone(), ResourceRole::StateStore)]),
+        BTreeMap::from([(unrelated.clone(), ResourcePurpose::State)]),
     );
     desired.topology.resources.push(ResourceSpecification {
         id: dependent.clone(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "dependent".into(),
     });
@@ -837,7 +837,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
     );
     desired.topology.resource_dependencies.insert(
         dependent.clone(),
-        BTreeMap::from([(changed.clone(), ResourceRole::StateStore)]),
+        BTreeMap::from([(changed.clone(), ResourcePurpose::State)]),
     );
     core.apply_desired_state(0, "initial", desired.clone())
         .await?;

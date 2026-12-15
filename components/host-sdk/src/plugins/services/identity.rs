@@ -10,11 +10,11 @@ pub(crate) mod tests;
 use super::providers::{classify, failure_reason, retryable, ProviderProxy, LOG_TARGET};
 use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
-use drasi_lib::graph::{ResourceHandle, ResourceRole};
+use drasi_lib::graph::{ResourceHandle, ResourcePurpose};
 use drasi_plugin_abi::{self as abi, identity::HostCredentials};
 use drasi_plugin_sdk::{
     __host::identity::{decode_credentials, encode_request, CredentialRequest, Credentials},
-    __host::metadata::ProviderCategory,
+    __host::metadata::ResourceRole,
     __host::transport::{self, Failure},
     ActivationCredentialContext,
 };
@@ -47,7 +47,7 @@ impl IdentityResource {
         context: BTreeMap<String, String>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            provider.category() == ProviderCategory::Identity,
+            provider.role() == ResourceRole::IdentityProvider,
             "an identity resource requires an identity provider"
         );
         CredentialRequest {
@@ -68,7 +68,7 @@ impl IdentityResource {
     /// The `Identity` resource handle; its shared identity is the provider.
     pub fn resource(self: Arc<Self>) -> ResourceHandle {
         let provider = self.provider.clone();
-        ResourceHandle::new(ResourceRole::Identity, self).with_shared_identity(provider)
+        ResourceHandle::new(ResourcePurpose::Identity, self).with_shared_identity(provider)
     }
 
     /// Credentials for one request, with the fixed context applied.

@@ -607,13 +607,13 @@ async fn run_plugins(options: &Options) -> Result<Value> {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("{id}-indexes")),
             })?
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+                QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
             )?;
         builder = builder
             .component(ComponentName::try_new(id.as_str())?, query, factory.clone())

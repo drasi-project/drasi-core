@@ -80,14 +80,14 @@ async fn main() -> anyhow::Result<()> {
             .source(ComponentName::try_new("orders")?, Box::new(source))
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "orders-query-indexes".into(),
             })?
             .provide_resource(
                 indexes,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(InMemoryIndexProvider),
                 ),
             )?

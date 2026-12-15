@@ -39,7 +39,7 @@ use super::{
     ComponentSpecification, ConfigurationField, ConfigurationSchema, ConfigurationType,
     ConfigurationValue, ConstructedComponent, ConstructionContext, FactoryDescriptor,
     ImplementationIdentity, QueryBootstrapResource, QueryOptions, QueryPublicationMode,
-    QueryRecoveryPolicy, ResourceRequirement, ResourceRole, StreamId,
+    QueryRecoveryPolicy, ResourcePurpose, ResourceRequirement, StreamId,
 };
 use super::{QueryExecutionSettings, QueryMiddlewareResource};
 use super::{QuerySourceProgressResource, SourceProgressKey};
@@ -92,11 +92,11 @@ pub fn index_provider_claims(provider: &dyn IndexProvider) -> Vec<drasi_contract
 impl QueryIndexProviderResource {
     /// A resource handle binding `provider`, declaring what it provides.
     pub fn handle(
-        role: super::ResourceRole,
+        purpose: super::ResourcePurpose,
         provider: Arc<dyn IndexProvider>,
     ) -> super::ResourceHandle {
         let claims = index_provider_claims(provider.as_ref());
-        super::ResourceHandle::new(role, Arc::new(Self(provider))).with_claims(claims)
+        super::ResourceHandle::new(purpose, Arc::new(Self(provider))).with_claims(claims)
     }
 }
 
@@ -265,7 +265,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<
                                 crate::graph::query::configuration::QueryDeclaration,
-                            >(ResourceRole::Component)
+                            >(ResourcePurpose::Component)
                         },
                     ),
                     (
@@ -273,7 +273,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                                ResourceRole::IndexBackend,
+                                ResourcePurpose::StateStore,
                             )
                         },
                     ),
@@ -282,7 +282,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<super::QuerySchedulingResource>(
-                                ResourceRole::FutureQueue,
+                                ResourcePurpose::FutureQueue,
                             )
                         },
                     ),
@@ -291,7 +291,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QueryMiddlewareResource>(
-                                ResourceRole::Middleware,
+                                ResourcePurpose::Middleware,
                             )
                         },
                     ),
@@ -301,7 +301,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                             // Failed declarations can precede index resolution.
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                                ResourceRole::IndexBackend,
+                                ResourcePurpose::StateStore,
                             )
                         },
                     ),
@@ -310,7 +310,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QueryBootstrapResource>(
-                                ResourceRole::Bootstrap,
+                                ResourcePurpose::Bootstrap,
                             )
                         },
                     ),
@@ -319,7 +319,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<QuerySourceProgressResource>(
-                                ResourceRole::Checkpoint,
+                                ResourcePurpose::Checkpoint,
                             )
                         },
                     ),

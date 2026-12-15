@@ -154,7 +154,7 @@ fn references_outside_config_compile_to_their_values_and_record_where_they_land(
         (
             "stateStores.main.config.path".into(),
             vec![ReferenceAddress::Provider {
-                section: super::super::super::ProviderSection::Storage,
+                role: super::super::super::ResourceRole::StateStore,
                 name: "main".into(),
                 pointer: "/path".into(),
                 json_type: None,
@@ -401,7 +401,7 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
         desired.topology.resource_configurations[&ResourceId::try_new(name).unwrap()].clone()
     };
     assert_eq!(
-        entry(&stored, "storage/history"),
+        entry(&stored, "state-store/history"),
         ResourceEntry::MemoryIndexes {
             enable_archive: false
         }
@@ -412,7 +412,7 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     ]);
     let resolved = resolve(&stored, &parameters).unwrap().desired;
     assert_eq!(
-        entry(&resolved, "storage/history"),
+        entry(&resolved, "state-store/history"),
         ResourceEntry::MemoryIndexes {
             enable_archive: true
         }
@@ -420,7 +420,7 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let ResourceEntry::Indexes {
         provider: drasi_contracts::resources::ProviderReference::Factory(selector),
         ..
-    } = entry(&resolved, "storage/main")
+    } = entry(&resolved, "state-store/main")
     else {
         panic!("a factory store");
     };

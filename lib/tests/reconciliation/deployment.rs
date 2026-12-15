@@ -192,7 +192,7 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
                     .dependencies
                     .insert(
                         Arc::from("state"),
-                        ResourceRequirement::exactly_one::<usize>(ResourceRole::StateStore),
+                        ResourceRequirement::exactly_one::<usize>(ResourcePurpose::State),
                     );
                 spec.dependencies.insert(
                     Arc::from("state"),
@@ -227,10 +227,10 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: id.clone(),
-                    role: if fault == "resource-role" {
-                        ResourceRole::SecretStore
+                    purpose: if fault == "resource-role" {
+                        ResourcePurpose::SecretStore
                     } else {
-                        ResourceRole::StateStore
+                        ResourcePurpose::State
                     },
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("incorrect-state"),
@@ -240,7 +240,7 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
                 builder = builder
                     .provide_resource(
                         id,
-                        ResourceHandle::new(ResourceRole::StateStore, Arc::new("not a usize")),
+                        ResourceHandle::new(ResourcePurpose::State, Arc::new("not a usize")),
                     )
                     .expect("resource binding");
             }
@@ -260,7 +260,7 @@ async fn missing_resource_waits_without_calling_the_factory() {
         .dependencies
         .insert(
             Arc::from("state"),
-            ResourceRequirement::exactly_one::<usize>(ResourceRole::StateStore),
+            ResourceRequirement::exactly_one::<usize>(ResourcePurpose::State),
         );
     let resource = ResourceId::try_new("later-state").expect("resource id");
     let mut spec = specification(
@@ -483,7 +483,7 @@ async fn secret_resolution_is_runtime_only_and_missing_resource_stays_visible() 
         let mut builder = graph_builder(spec, factory)
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::SecretStore,
+                purpose: ResourcePurpose::SecretStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("external-secret-store"),
             })
@@ -493,7 +493,7 @@ async fn secret_resolution_is_runtime_only_and_missing_resource_stays_visible() 
                 .provide_resource(
                     id.clone(),
                     ResourceHandle::new(
-                        ResourceRole::SecretStore,
+                        ResourcePurpose::SecretStore,
                         Arc::new(ConfigurationResolverResource(Arc::new(Resolver))),
                     ),
                 )
@@ -554,14 +554,14 @@ async fn explicit_disposal_cleans_owned_resources_but_never_borrowed_resources()
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership,
                 binding: Arc::from(id.as_str()),
             })
             .expect("specification")
             .provide_resource(
                 id,
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(7usize))
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(7usize))
                     .with_cleanup(Arc::new(CleanupCounter(counter))),
             )
             .expect("resource");
@@ -699,14 +699,14 @@ async fn failed_resource_cleanup_is_visible_and_explicitly_retryable() {
     )
     .declare_resource(ResourceSpecification {
         id: resource.clone(),
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: Arc::from("state"),
     })
     .expect("declaration")
     .provide_resource(
         resource.clone(),
-        ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize))
+        ResourceHandle::new(ResourcePurpose::State, Arc::new(1usize))
             .with_cleanup(Arc::new(FailingCleanup(counter.clone()))),
     )
     .expect("resource")

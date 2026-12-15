@@ -307,13 +307,13 @@ fn resource_batch(resource: Arc<HeldResource>) -> GraphResult<ComponentBatch> {
     ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "held-shutdown-resource".into(),
         })?
         .provide_resource(
             id,
-            ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource),
+            ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource),
         )?
         .build()
 }

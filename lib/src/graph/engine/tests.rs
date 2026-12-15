@@ -160,7 +160,7 @@ fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> G
     Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal_id(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })

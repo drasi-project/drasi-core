@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{DesiredInstance, ReferenceAddress, ResourceOrigin};
 use crate::definition::{
-    BootstrapEntry, ComponentEntry, GraphDefinition, InputEntry, ProviderSection,
+    BootstrapEntry, ComponentEntry, GraphDefinition, InputEntry, ResourceRole,
 };
 use crate::graph::{ComponentConstruction, ComponentId, ConfigurationValue, ResourceId};
 
@@ -55,15 +55,13 @@ pub(crate) fn owned(desired: &DesiredInstance) -> BTreeMap<ComponentId, &str> {
 
 /// The host-owned stores, secret stores and identity providers of
 /// `desired`, by section and name, with their owners.
-pub(crate) fn owned_providers(
-    desired: &DesiredInstance,
-) -> BTreeMap<(ProviderSection, String), &str> {
+pub(crate) fn owned_providers(desired: &DesiredInstance) -> BTreeMap<(ResourceRole, String), &str> {
     desired
         .providers
         .iter()
         .filter_map(|provider| {
             Some((
-                (provider.section, provider.name.clone()),
+                (provider.role, provider.name.clone()),
                 provider.owner.as_deref()?,
             ))
         })
@@ -91,7 +89,7 @@ pub(crate) fn reserved(declared: &BTreeSet<String>, desired: &DesiredInstance) -
 /// author's part.
 pub(crate) fn authored(desired: &DesiredInstance) -> DesiredInstance {
     let owned: BTreeSet<ComponentId> = owned(desired).into_keys().collect();
-    let providers: BTreeSet<(ProviderSection, String)> =
+    let providers: BTreeSet<(ResourceRole, String)> =
         owned_providers(desired).into_keys().collect();
     let mut authored = if owned.is_empty() {
         desired.clone()
@@ -106,20 +104,20 @@ pub(crate) fn authored(desired: &DesiredInstance) -> DesiredInstance {
 /// resource entries and the references written in their settings.
 pub(crate) fn without_providers(
     desired: &mut DesiredInstance,
-    removed: &BTreeSet<(ProviderSection, String)>,
+    removed: &BTreeSet<(ResourceRole, String)>,
 ) {
     if removed.is_empty() {
         return;
     }
     desired
         .providers
-        .retain(|provider| !removed.contains(&(provider.section, provider.name.clone())));
+        .retain(|provider| !removed.contains(&(provider.role, provider.name.clone())));
     let resources: BTreeSet<ResourceId> = desired
         .configuration
         .resource_origins
         .iter()
         .filter(|(_, origin)| {
-            matches!(origin, ResourceOrigin::Provider { section, name } if removed.contains(&(*section, name.clone())))
+            matches!(origin, ResourceOrigin::Provider { role: section, name } if removed.contains(&(*section, name.clone())))
         })
         .map(|(resource, _)| resource.clone())
         .collect();
@@ -141,9 +139,11 @@ pub(crate) fn without_providers(
         .configuration
         .references
         .retain(|site| match &site.address {
-            ReferenceAddress::Provider { section, name, .. } => {
-                !removed.contains(&(*section, name.clone()))
-            }
+            ReferenceAddress::Provider {
+                role: section,
+                name,
+                ..
+            } => !removed.contains(&(*section, name.clone())),
             ReferenceAddress::Resource { resource, .. } => !resources.contains(resource),
             _ => true,
         });

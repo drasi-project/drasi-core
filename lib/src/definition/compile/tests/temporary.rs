@@ -49,7 +49,8 @@ fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_d
         provider: drasi_contracts::resources::ProviderReference::Factory(selector),
         temporary,
         ..
-    } = &desired.topology.resource_configurations[&ResourceId::try_new("storage/scratch").unwrap()]
+    } = &desired.topology.resource_configurations
+        [&ResourceId::try_new("state-store/scratch").unwrap()]
     else {
         panic!("a temporary store is an indexes entry");
     };

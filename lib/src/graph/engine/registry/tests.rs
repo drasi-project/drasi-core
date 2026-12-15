@@ -255,14 +255,14 @@ fn registry_and_inspection_publications_do_not_keep_resource_instances_alive() {
     let mut graph = Graph::builder("registry")
         .declare_resource(ResourceSpecification {
             id: id.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Borrowed,
             binding: "resource".into(),
         })
         .unwrap()
         .provide_resource(
             id.clone(),
-            ResourceHandle::new(ResourceRole::Component, instance),
+            ResourceHandle::new(ResourcePurpose::Component, instance),
         )
         .unwrap()
         .build()

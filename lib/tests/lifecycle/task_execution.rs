@@ -767,7 +767,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
     let gate = Arc::new(Gate::default());
     let shared = Arc::new(7usize);
     let resource = || {
-        ResourceHandle::new(ResourceRole::StateStore, Arc::new(0usize))
+        ResourceHandle::new(ResourcePurpose::State, Arc::new(0usize))
             .with_shared_identity(shared.clone())
     };
     let healthy = TestService::new(
@@ -847,7 +847,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
                     vec![(
                         ResourceSpecification {
                             id: ResourceId::try_new("provider").unwrap(),
-                            role: ResourceRole::StateStore,
+                            purpose: ResourcePurpose::State,
                             ownership: ResourceOwnership::Borrowed,
                             binding: Arc::from("provider"),
                         },

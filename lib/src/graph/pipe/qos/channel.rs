@@ -10,7 +10,7 @@ impl QosChannel {
     /// accepted envelopes (and the producer identity of a source it admits)
     /// survive a process restart.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        ResourceHandle::new(ResourceRole::StateStore, self.clone())
+        ResourceHandle::new(ResourcePurpose::State, self.clone())
             .with_cleanup(self.clone())
             .with_claims(drasi_contracts::storage_claims(self.durability))
     }

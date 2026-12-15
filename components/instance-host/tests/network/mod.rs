@@ -591,7 +591,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         let builder = builder
             .declare_resource(ResourceSpecification {
                 id: upstream.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "upstream".into(),
             })?

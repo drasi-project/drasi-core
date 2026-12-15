@@ -1161,14 +1161,14 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             let graph = graph
                 .declare_resource(ResourceSpecification {
                     id: settings.clone(),
-                    role: ResourceRole::SecretStore,
+                    purpose: ResourcePurpose::SecretStore,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("settings"),
                 })?
                 .provide_resource(
                     settings,
                     ResourceHandle::new(
-                        ResourceRole::SecretStore,
+                        ResourcePurpose::SecretStore,
                         Arc::new(ConfigurationResolverResource(Arc::new(Settings(
                             serde_json::json!(settings_value.password),
                         )))),
@@ -1176,7 +1176,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                 )?
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::Checkpoint,
+                    purpose: ResourcePurpose::Checkpoint,
                     ownership: ResourceOwnership::Borrowed,
                     binding: Arc::from("progress"),
                 })?
@@ -1184,7 +1184,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     resource,
                     // The query's indexes are persistent.
                     ResourceHandle::new(
-                        ResourceRole::Checkpoint,
+                        ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(progress.clone())),
                     )
                     .with_persistence(true),

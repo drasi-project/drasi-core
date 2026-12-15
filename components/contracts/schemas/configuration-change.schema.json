@@ -318,7 +318,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "The resources it depends on, with the role each must have.",
+              "description": "The resources it depends on, with the purpose each must have.",
               "type": "object"
             },
             "entry": {
@@ -1900,10 +1900,10 @@
             "null"
           ]
         },
-        "section": {
+        "role": {
           "allOf": [
             {
-              "$ref": "#/definitions/ProviderSection"
+              "$ref": "#/definitions/ResourceRole"
             }
           ],
           "description": "The section that declares it."
@@ -1925,7 +1925,7 @@
       },
       "required": [
         "name",
-        "section",
+        "role",
         "kind"
       ],
       "type": "object"
@@ -1946,26 +1946,6 @@
         }
       ],
       "description": "A provider entry's reference to a host instance or a factory."
-    },
-    "ProviderSection": {
-      "description": "The section that declares a store or provider. Serialized as its key in a\ndefinition.",
-      "oneOf": [
-        {
-          "const": "stateStores",
-          "description": "`stateStores`.",
-          "type": "string"
-        },
-        {
-          "const": "secretStores",
-          "description": "`secretStores`.",
-          "type": "string"
-        },
-        {
-          "const": "identityProviders",
-          "description": "`identityProviders`.",
-          "type": "string"
-        }
-      ]
     },
     "ProviderSelector": {
       "additionalProperties": false,
@@ -2265,7 +2245,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A stateful component's processing storage. Its store is the entry's\nsingle resource dependency, of role `IndexBackend`.",
+          "description": "A stateful component's processing storage. Its store is the entry's\nsingle resource dependency, of purpose `StateStore`.",
           "properties": {
             "kind": {
               "const": "processing",
@@ -2370,7 +2350,7 @@
               "type": "string"
             },
             "provider": {
-              "description": "The host index provider instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of role `IndexBackend`.",
+              "description": "The host index provider instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of purpose `StateStore`.",
               "type": [
                 "string",
                 "null"
@@ -2551,7 +2531,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The history a `retained` pipe keeps. A durable history is stored in\nthe entry's single resource dependency, a store of role\n`IndexBackend`; a volatile one is kept in memory and has none.",
+          "description": "The history a `retained` pipe keeps. A durable history is stored in\nthe entry's single resource dependency, a store of role\n`StateStore`; a volatile one is kept in memory and has none.",
           "properties": {
             "capacity": {
               "description": "The number of entries kept.",
@@ -2726,17 +2706,17 @@
                   "description": "Its name.",
                   "type": "string"
                 },
-                "section": {
+                "role": {
                   "allOf": [
                     {
-                      "$ref": "#/definitions/ProviderSection"
+                      "$ref": "#/definitions/ResourceRole"
                     }
                   ],
                   "description": "The section that declares it."
                 }
               },
               "required": [
-                "section",
+                "role",
                 "name"
               ],
               "type": "object"
@@ -2847,9 +2827,29 @@
         }
       ]
     },
+    "ResourceRole": {
+      "description": "The role of a resource: a state store, a secret store or an identity\nprovider. A resource has no ports; a definition declares it in its role's\nsection and graph components name the one they use.\n\nThese are the three resource roles of [`Role`]. They are ordered as a\ndefinition writes their sections.",
+      "oneOf": [
+        {
+          "const": "stateStore",
+          "description": "Keeps the state of components: indexed state, key-value state or both.",
+          "type": "string"
+        },
+        {
+          "const": "secretStore",
+          "description": "Supplies secret values to component configuration.",
+          "type": "string"
+        },
+        {
+          "const": "identityProvider",
+          "description": "Supplies identities and credentials to components.",
+          "type": "string"
+        }
+      ]
+    },
     "ResourceSpecificationRecord": {
       "additionalProperties": false,
-      "description": "A declared resource: its role, who owns it, and its binding.",
+      "description": "A declared resource: its purpose, who owns it, and its binding.",
       "properties": {
         "binding": {
           "description": "Its binding name.",
@@ -2859,13 +2859,13 @@
           "description": "Whether the graph owns it or borrows it.",
           "type": "string"
         },
-        "role": {
-          "description": "The role the resource has for the components bound to it.",
+        "purpose": {
+          "description": "What the resource is to the components bound to it.",
           "type": "string"
         }
       },
       "required": [
-        "role",
+        "purpose",
         "ownership",
         "binding"
       ],

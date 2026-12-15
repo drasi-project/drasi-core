@@ -24,8 +24,8 @@ use drasi_plugin_sdk::contracts::{
     Capability, ChangeClass, Claim, ConfigurationRefusal, KindCapabilities,
 };
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderCategory,
-    ProviderCreateRequest, ProviderError, ProviderFactory, ProviderFactoryMetadata, SecretStore,
+    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderCreateRequest,
+    ProviderError, ProviderFactory, ProviderFactoryMetadata, ResourceRole, SecretStore,
     SecretStoreFactory, SecretValue,
 };
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
@@ -74,7 +74,7 @@ impl SecretStoreFactory for FileSecretStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             drasi_plugin_sdk::implementation(FILE_SECRET_STORE),
-            ProviderCategory::SecretStore,
+            ResourceRole::SecretStore,
             CONFIGURATION_VERSION,
             &configuration(),
         )
@@ -188,7 +188,7 @@ mod tests {
             .find(|metadata| metadata.implementation.name.as_ref() == FILE_SECRET_STORE)
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("the plugin publishes the file secret store"))?;
-        assert_eq!(metadata.category, ProviderCategory::SecretStore);
+        assert_eq!(metadata.role, ResourceRole::SecretStore);
         assert_eq!(
             metadata.kind_capabilities,
             KindCapabilities::new().with_provides(Claim::component(Capability::Secrets))

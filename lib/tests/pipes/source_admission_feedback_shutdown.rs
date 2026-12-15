@@ -363,7 +363,7 @@ async fn scenario(
         )
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "journal".into(),
         })
@@ -763,7 +763,7 @@ async fn full_journal_with_independent_subscriber(batched: bool) {
         batch = batch
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: name.into(),
             })

@@ -361,7 +361,7 @@ impl ManagementResourceResolver for Resources {
         assert_eq!(committed.desired.topology.components.len(), 3);
         assert_eq!(committed.desired.topology.resources.len(), 2);
         self.1.fetch_add(1, Ordering::SeqCst);
-        Ok(ResourceHandle::new(specification.role, Arc::new(())))
+        Ok(ResourceHandle::new(specification.purpose, Arc::new(())))
     }
 
     async fn resolve_with_dependencies(
@@ -404,7 +404,7 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
             let id = ResourceId::try_new(name)?;
             topology.resources.push(ResourceSpecification {
                 id: id.clone(),
-                role: ResourceRole::Component,
+                purpose: ResourcePurpose::Component,
                 ownership: ResourceOwnership::Borrowed,
                 binding: name.into(),
             });
@@ -416,7 +416,7 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
         }
         topology.resource_dependencies.insert(
             ResourceId::try_new("second")?,
-            BTreeMap::from([(ResourceId::try_new("first")?, ResourceRole::Component)]),
+            BTreeMap::from([(ResourceId::try_new("first")?, ResourcePurpose::Component)]),
         );
         Ok(topology)
     })

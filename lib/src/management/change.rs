@@ -14,7 +14,7 @@
 //!   its declaration in the graph, its entry, its dependencies, what it was
 //!   generated for, and the store, secret store or identity provider
 //!   declared under that ID (a declared one is keyed by the ID its entry
-//!   has, `storage/<name>`, `secret-store/<name>` or `identity/<name>`, even
+//!   has, `state-store/<name>`, `secret-store/<name>` or `identity-provider/<name>`, even
 //!   while nothing uses it and it has no entry).
 //! - A **component** record holds the component as stored (name, role,
 //!   kind, version, configuration with its derived settings, dependency
@@ -215,10 +215,10 @@ fn apply(
 /// The resource a declared store, secret store or identity provider is
 /// keyed by.
 fn provider_key(provider: &DesiredProvider) -> anyhow::Result<ResourceId> {
-    super::record::provider_resource(provider.section, &provider.name).with_context(|| {
+    super::record::provider_resource(provider.role, &provider.name).with_context(|| {
         format!(
             "{} declares `{}`, which names no resource",
-            provider.section.key(),
+            provider.role.section(),
             provider.name
         )
     })
@@ -269,7 +269,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             specification.id
         );
         record.specification = Some(change::ResourceSpecificationRecord {
-            role: name_of(&specification.role)?,
+            purpose: name_of(&specification.purpose)?,
             ownership: name_of(&specification.ownership)?,
             binding: specification.binding.to_string(),
         });
@@ -298,7 +298,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
         );
         record.declaration = Some(change::ProviderDeclaration {
             name: provider.name.clone(),
-            section: provider.section,
+            role: provider.role,
             kind: provider.kind.clone(),
             version: provider.version.clone(),
             description: provider.description.clone(),
@@ -450,7 +450,11 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             super::ReferenceAddress::Resource { resource, .. } => {
                 entry(&mut resources, resource).references.push(image);
             }
-            super::ReferenceAddress::Provider { section, name, .. } => {
+            super::ReferenceAddress::Provider {
+                role: section,
+                name,
+                ..
+            } => {
                 let id = super::record::provider_resource(*section, name).with_context(|| {
                     format!("the reference of {} names no resource", site.field)
                 })?;
@@ -656,7 +660,7 @@ fn compose(
                 if let Some(specification) = record.specification {
                     desired.topology.resources.push(ResourceSpecification {
                         id: id.clone(),
-                        role: read(&Value::String(specification.role), "resource role")?,
+                        purpose: read(&Value::String(specification.purpose), "resource role")?,
                         ownership: read(
                             &Value::String(specification.ownership),
                             "resource ownership",
@@ -692,7 +696,7 @@ fn compose(
                 if let Some(declaration) = record.declaration {
                     desired.providers.push(DesiredProvider {
                         name: declaration.name,
-                        section: declaration.section,
+                        role: declaration.role,
                         kind: declaration.kind,
                         version: declaration.version,
                         description: declaration.description,
@@ -760,7 +764,7 @@ fn compose(
     topology.subscriptions.sort();
     desired
         .providers
-        .sort_by(|left, right| (left.section, &left.name).cmp(&(right.section, &right.name)));
+        .sort_by(|left, right| (left.role, &left.name).cmp(&(right.role, &right.name)));
     desired.configuration.references = canonical_sites(&sites);
     Ok(desired)
 }
@@ -930,8 +934,11 @@ impl From<&change::ComponentBindings> for ComponentBindings {
 impl From<&ResourceOrigin> for change::ResourceOrigin {
     fn from(origin: &ResourceOrigin) -> Self {
         match origin {
-            ResourceOrigin::Provider { section, name } => Self::Provider {
-                section: *section,
+            ResourceOrigin::Provider {
+                role: section,
+                name,
+            } => Self::Provider {
+                role: *section,
                 name: name.clone(),
             },
             ResourceOrigin::Slot { component, slot } => Self::Slot {
@@ -962,7 +969,13 @@ impl From<&ResourceOrigin> for change::ResourceOrigin {
 impl From<change::ResourceOrigin> for ResourceOrigin {
     fn from(origin: change::ResourceOrigin) -> Self {
         match origin {
-            change::ResourceOrigin::Provider { section, name } => Self::Provider { section, name },
+            change::ResourceOrigin::Provider {
+                role: section,
+                name,
+            } => Self::Provider {
+                role: section,
+                name,
+            },
             change::ResourceOrigin::Slot { component, slot } => Self::Slot { component, slot },
             change::ResourceOrigin::Channel {
                 component,

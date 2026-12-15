@@ -54,7 +54,7 @@ impl drasi_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
         drasi_plugin_sdk::ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new("test.secret-store/memory-secrets", "1")
                 .expect("identity"),
-            drasi_plugin_sdk::ProviderCategory::SecretStore,
+            drasi_plugin_sdk::ResourceRole::SecretStore,
             1,
             &drasi_plugin_sdk::config::Schema::new([]),
         )
@@ -435,7 +435,7 @@ async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_ide
     .with_index_provider("external", provider.clone())?;
     let specification = ResourceSpecification {
         id: resource("indexes"),
-        role: ResourceRole::IndexBackend,
+        purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Borrowed,
         binding: "external".into(),
     };
@@ -471,12 +471,12 @@ fn edit_entry(entry: &mut ResourceEntry, field: &str, value: serde_json::Value) 
 fn add_resource(
     desired: &mut DesiredInstance,
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     recipe: serde_json::Value,
 ) {
     desired.topology.resources.push(ResourceSpecification {
         id: resource(name),
-        role,
+        purpose,
         ownership: ResourceOwnership::Graph,
         binding: name.into(),
     });
@@ -521,7 +521,7 @@ fn definition(
     add_resource(
         &mut desired,
         "credentials",
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         json!({"kind":"secretStore","provider":"secrets"}),
     );
     add_component(
@@ -565,7 +565,7 @@ fn definition(
         add_resource(
             &mut desired,
             "indexes",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             json!({
                 "kind":"indexes", "provider":"disk", "implementation":storage_identity(),
                 "configurationVersion":1
@@ -579,12 +579,12 @@ fn definition(
         add_resource(
             &mut desired,
             "merge-storage",
-            ResourceRole::IndexBackend,
+            ResourcePurpose::StateStore,
             recipe,
         );
         desired.topology.resource_dependencies.insert(
             resource("merge-storage"),
-            BTreeMap::from([(resource("indexes"), ResourceRole::IndexBackend)]),
+            BTreeMap::from([(resource("indexes"), ResourcePurpose::StateStore)]),
         );
     }
     for (from, output, to, from_id, to_id) in [
@@ -602,7 +602,7 @@ fn definition(
             add_resource(
                 &mut desired,
                 &format!("{to}-journal"),
-                ResourceRole::StateStore,
+                ResourcePurpose::State,
                 json!({
                     "kind":"qos", "provider":"disk", "channel":channel.settings(None),
                     "recovery":{"kind":"replay","receiptCapacity":8}
@@ -823,7 +823,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     add_resource(
         &mut resources,
         "credentials",
-        ResourceRole::SecretStore,
+        ResourcePurpose::SecretStore,
         json!({"kind":"secretStore","provider":"secrets"}),
     );
     core.add_components(

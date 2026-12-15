@@ -534,21 +534,21 @@ async fn fixture(
     let mut builder = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal_resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "plugin-input".into(),
         })?
         .provide_resource(journal_resource.clone(), journal.resource())?
         .declare_resource(ResourceSpecification {
             id: query_indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             query_indexes,
             QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 Arc::new(QueryProvider {
                     inner: provider(&path.join("query")),
                     fault: query_fault,
@@ -558,14 +558,14 @@ async fn fixture(
         )?
         .declare_resource(ResourceSpecification {
             id: query_progress.clone(),
-            role: ResourceRole::Checkpoint,
+            purpose: ResourcePurpose::Checkpoint,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-progress".into(),
         })?
         .provide_resource(
             query_progress,
             ResourceHandle::new(
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             ),
         )?
@@ -645,28 +645,28 @@ async fn fixture(
         let storage_resource = match &group {
             Some(group) => group.resource(),
             None => drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
+                ResourcePurpose::StateStore,
                 processor_provider,
             ),
         };
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: storage.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Graph,
                 binding: "processor-storage".into(),
             })?
             .provide_resource(storage.clone(), storage_resource)?
             .declare_resource(ResourceSpecification {
                 id: registry.clone(),
-                role: ResourceRole::Middleware,
+                purpose: ResourcePurpose::Middleware,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "middleware-registry".into(),
             })?
             .provide_resource(
                 registry.clone(),
                 ResourceHandle::new(
-                    ResourceRole::Middleware,
+                    ResourcePurpose::Middleware,
                     Arc::new(QueryMiddlewareResource(Arc::new(
                         drasi_core::middleware::MiddlewareTypeRegistry::new(),
                     ))),
@@ -758,7 +758,7 @@ async fn fixture(
             (
                 QueryInput::Retained(store.clone()),
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(RetainedStoreResource(store)),
                 ),
                 Box::new(RetainedPipeConfig {
@@ -773,7 +773,7 @@ async fn fixture(
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: input_resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "query-input".into(),
             })?

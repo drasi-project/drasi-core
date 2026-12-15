@@ -239,17 +239,17 @@ async fn run(
         for (name, role, handle) in [
             (
                 "postgres-settings",
-                ResourceRole::SecretStore,
+                ResourcePurpose::SecretStore,
                 ResourceHandle::new(
-                    ResourceRole::SecretStore,
+                    ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(PostgresSettings))),
                 ),
             ),
             (
                 "postgres-progress",
-                ResourceRole::Checkpoint,
+                ResourcePurpose::Checkpoint,
                 ResourceHandle::new(
-                    ResourceRole::Checkpoint,
+                    ResourcePurpose::Checkpoint,
                     Arc::new(QuerySourceProgressResource(progress.clone())),
                 ),
             ),
@@ -347,14 +347,14 @@ async fn run(
         batch = batch
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::IndexBackend,
+                purpose: ResourcePurpose::StateStore,
                 ownership: ResourceOwnership::Borrowed,
                 binding: format!("{query_id}-indexes").into(),
             })?
             .provide_resource(
                 indexes,
                 QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                     Arc::new(InMemoryIndexProvider),
                 ),
             )?;

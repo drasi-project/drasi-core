@@ -563,11 +563,11 @@ impl PluginDefinition {
             .map(|provider| {
                 let mut metadata = provider.metadata();
                 anyhow::ensure!(
-                    metadata.category == provider.category(),
-                    "provider factory {} declares category {} but implements {}",
+                    metadata.role == provider.role(),
+                    "provider factory {} declares the role {} but implements {}",
                     metadata.implementation.name,
-                    metadata.category,
-                    provider.category()
+                    metadata.role,
+                    provider.role()
                 );
                 anyhow::ensure!(
                     metadata

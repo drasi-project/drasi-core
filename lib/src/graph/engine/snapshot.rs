@@ -79,7 +79,7 @@ pub struct EdgeSnapshot {
     pub definition: EdgeDefinition,
     pub capabilities: PipeCapabilities,
     pub policy: RelationshipPolicy,
-    pub resources: BTreeMap<ResourceId, ResourceRole>,
+    pub resources: BTreeMap<ResourceId, ResourcePurpose>,
     pub pipe: DesiredPipe,
 }
 
@@ -98,7 +98,7 @@ pub struct GraphSnapshot {
     /// Host-supplied construction recipes. These are privileged configuration,
     /// not properties inferred from arbitrary provider objects.
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
-    pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,
+    pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub unbound_relationships: Arc<[DesiredRelationship]>,
     /// Host-declared control-only adjacency.
     pub control_connections: Arc<[(ComponentId, ComponentId)]>,

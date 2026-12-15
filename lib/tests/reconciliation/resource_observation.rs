@@ -86,12 +86,12 @@ fn graph(names: &[&str]) -> Graph {
 
 fn specification(
     name: &str,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     ownership: ResourceOwnership,
 ) -> ResourceSpecification {
     ResourceSpecification {
         id: resource(name),
-        role,
+        purpose,
         ownership,
         binding: Arc::from(name),
     }
@@ -99,7 +99,7 @@ fn specification(
 
 fn binding(name: &str, handle: ResourceHandle) -> (ResourceSpecification, ResourceHandle) {
     (
-        specification(name, handle.role(), ResourceOwnership::Borrowed),
+        specification(name, handle.purpose(), ResourceOwnership::Borrowed),
         handle,
     )
 }
@@ -108,7 +108,7 @@ struct PluginBinding(Arc<usize>);
 
 fn provider_handle(provider: &Arc<usize>) -> ResourceHandle {
     ResourceHandle::new(
-        ResourceRole::StateStore,
+        ResourcePurpose::State,
         Arc::new(PluginBinding(provider.clone())),
     )
     .with_shared_identity(provider.clone())
@@ -262,7 +262,7 @@ async fn shared_identity_requires_the_same_role_and_concrete_binding_interface()
             vec![binding(
                 "provider",
                 ResourceHandle::new(
-                    ResourceRole::Identity,
+                    ResourcePurpose::Identity,
                     Arc::new(PluginBinding(provider.clone())),
                 )
                 .with_shared_identity(provider.clone()),
@@ -273,7 +273,7 @@ async fn shared_identity_requires_the_same_role_and_concrete_binding_interface()
             "other-interface",
             vec![binding(
                 "provider",
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(OtherBinding))
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(OtherBinding))
                     .with_shared_identity(provider),
             )],
         );
@@ -310,7 +310,7 @@ async fn untagged_handles_use_the_actual_binding_arc_not_wrapper_contents() {
                 name,
                 vec![binding(
                     "store",
-                    ResourceHandle::new(ResourceRole::StateStore, shared.clone()),
+                    ResourceHandle::new(ResourcePurpose::State, shared.clone()),
                 )],
             );
         }
@@ -319,7 +319,7 @@ async fn untagged_handles_use_the_actual_binding_arc_not_wrapper_contents() {
             "separate-binding",
             vec![binding(
                 "store",
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(PluginBinding(provider))),
+                ResourceHandle::new(ResourcePurpose::State, Arc::new(PluginBinding(provider))),
             )],
         );
         let desired = published(&control, revision + 3).await;
@@ -380,7 +380,7 @@ impl<T: Any + Send + Sync> ComponentFactory for BindingProbe<T> {
 async fn probe_binding<T: Any + Send + Sync>(
     control: &GraphControl,
     id: ResourceId,
-    role: ResourceRole,
+    purpose: ResourcePurpose,
     expected: Arc<T>,
 ) {
     let implementation =
@@ -393,7 +393,7 @@ async fn probe_binding<T: Any + Send + Sync>(
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::from([(
                 Arc::from("provider"),
-                ResourceRequirement::exactly_one::<T>(role),
+                ResourceRequirement::exactly_one::<T>(purpose),
             )]),
         },
         expected,
@@ -432,13 +432,13 @@ async fn observing_an_owned_instance_preserves_its_binding_and_cleanup_responsib
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             id.as_str(),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             ResourceOwnership::Graph,
         ))
         .unwrap()
         .provide_resource(
             id.clone(),
-            ResourceHandle::new(ResourceRole::StateStore, original_binding.clone())
+            ResourceHandle::new(ResourcePurpose::State, original_binding.clone())
                 .with_shared_identity(provider.clone())
                 .with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
         )
@@ -465,7 +465,7 @@ async fn observing_an_owned_instance_preserves_its_binding_and_cleanup_responsib
         probe_binding(
             &control,
             id.clone(),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             original_binding,
         )
         .await;
@@ -496,7 +496,7 @@ async fn explicit_rebinding_still_requires_a_new_binding_not_a_new_shared_provid
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             id.as_str(),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             ResourceOwnership::Graph,
         ))
         .unwrap()
@@ -561,7 +561,7 @@ async fn verify_declared_resource_names_do_not_transfer_ownership() {
                 .fixture_service(Box::new(Idle(descriptor("observer"))))
                 .declare_resource(specification(
                     id.as_str(),
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     ownership,
                 ))
                 .unwrap()
@@ -667,7 +667,7 @@ async fn explicitly_rebound_observation_becomes_a_declared_resource() {
             .clone();
         let declaration = specification(
             id.as_str(),
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             ResourceOwnership::Graph,
         );
         let preview = control
@@ -721,7 +721,7 @@ async fn invalid_reports_reject_ownership_transfer_roles_duplicates_and_obsolete
         let report =
             |bindings| control.observe_resources(handle.id(), handle.generation(), bindings);
         let revision = control.desired_snapshot().revision.0;
-        let owned = specification("store", ResourceRole::StateStore, ResourceOwnership::Graph);
+        let owned = specification("store", ResourcePurpose::State, ResourceOwnership::Graph);
         assert!(matches!(
             report(vec![(
                 owned,
@@ -729,8 +729,11 @@ async fn invalid_reports_reject_ownership_transfer_roles_duplicates_and_obsolete
             )]),
             Err(GraphError::Topology { reason, .. }) if reason.contains("cleanup ownership")
         ));
-        let wrong_role =
-            specification("store", ResourceRole::Identity, ResourceOwnership::Borrowed);
+        let wrong_role = specification(
+            "store",
+            ResourcePurpose::Identity,
+            ResourceOwnership::Borrowed,
+        );
         assert!(matches!(
             report(vec![(wrong_role, provider_handle(&provider))]),
             Err(GraphError::Topology { .. })
@@ -980,13 +983,13 @@ async fn weak_graph_publications_do_not_retain_shared_identity_owners() {
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             "provider",
-            ResourceRole::StateStore,
+            ResourcePurpose::State,
             ResourceOwnership::Borrowed,
         ))
         .unwrap()
         .provide_resource(
             resource("provider"),
-            ResourceHandle::new(ResourceRole::StateStore, Arc::new(0usize))
+            ResourceHandle::new(ResourcePurpose::State, Arc::new(0usize))
                 .with_shared_identity(owner),
         )
         .unwrap()

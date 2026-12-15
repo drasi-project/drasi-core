@@ -8,10 +8,10 @@ use super::*;
 pub(super) fn validate_output_snapshots(
     config: &OutputSnapshotsConfig,
     specification: &ResourceSpecification,
-    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    dependencies: &BTreeMap<ResourceId, ResourcePurpose>,
 ) -> Result<()> {
     anyhow::ensure!(
-        specification.role == ResourceRole::OutputCatalogue,
+        specification.purpose == ResourcePurpose::OutputCatalogue,
         "output snapshots require an output-catalogue resource declaration"
     );
     anyhow::ensure!(
@@ -41,7 +41,7 @@ pub(super) fn resolve_output_snapshots(
 ) -> Result<ResourceHandle> {
     validate_output_snapshots(config, specification, &dependency_roles(dependencies))?;
     Ok(ResourceHandle::new(
-        ResourceRole::OutputCatalogue,
+        ResourcePurpose::OutputCatalogue,
         Arc::new(policy(config)?),
     ))
 }

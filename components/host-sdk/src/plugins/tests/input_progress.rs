@@ -157,7 +157,7 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
     ] {
         let handled = reaction_factory(&plugin, ReactionCompletion::Handled);
         let requirement = &handled.descriptor().dependencies["input_progress"];
-        assert_eq!(requirement.role, ResourceRole::Checkpoint);
+        assert_eq!(requirement.purpose, ResourcePurpose::Checkpoint);
         assert_eq!((requirement.minimum, requirement.maximum), (0, Some(1)));
         assert_eq!(
             requirement.concrete_type,
@@ -507,10 +507,10 @@ mod graph_inputs {
                     .dependencies
                     .insert("input_progress".into(), vec![resource.clone()]);
                 let handle = if wrong_type {
-                    ResourceHandle::new(ResourceRole::Checkpoint, owner.clone())
+                    ResourceHandle::new(ResourcePurpose::Checkpoint, owner.clone())
                 } else {
                     ResourceHandle::new(
-                        ResourceRole::Checkpoint,
+                        ResourcePurpose::Checkpoint,
                         Arc::new(QuerySourceProgressResource(owner.clone())),
                     )
                 };
@@ -518,7 +518,7 @@ mod graph_inputs {
                 let graph = Graph::builder(GRAPH)
                     .declare_resource(ResourceSpecification {
                         id: resource.clone(),
-                        role: ResourceRole::Checkpoint,
+                        purpose: ResourcePurpose::Checkpoint,
                         ownership: ResourceOwnership::Borrowed,
                         binding: "input-progress".into(),
                     })?

@@ -11,7 +11,7 @@ use crate::data::{ComponentId, PortId, ResourceId};
 use crate::ImplementationIdentity;
 
 /// Delivery tracking settings. The tracking store is the entry's single
-/// resource dependency, of role `IndexBackend`.
+/// resource dependency, of purpose `StateStore`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -68,7 +68,7 @@ pub struct OutputSnapshots {
 pub const SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
 
 /// One time merge's independent persistent buffer. Its store, `indexes`, is
-/// the entry's single resource dependency, of role `IndexBackend`.
+/// the entry's single resource dependency, of purpose `StateStore`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

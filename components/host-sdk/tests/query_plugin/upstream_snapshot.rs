@@ -116,14 +116,14 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "processing".into(),
             })?
             .provide_resource(
                 resource,
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(plugins::PluginProcessingResource::new(Arc::new(
                         drasi_core::graph::InMemoryIndexProvider,
                     ))),

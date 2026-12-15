@@ -17,53 +17,15 @@
 
 use std::path::PathBuf;
 
-/// Category of a plugin descriptor. The provider categories use
-/// [`drasi_plugin_sdk::ProviderCategory`]'s names and spellings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PluginCategory {
-    Component,
-    BootstrapProvider,
-    SecretStore,
-    Identity,
-    Index,
-}
-
-impl From<drasi_plugin_sdk::ProviderCategory> for PluginCategory {
-    fn from(category: drasi_plugin_sdk::ProviderCategory) -> Self {
-        use drasi_plugin_sdk::ProviderCategory;
-        match category {
-            ProviderCategory::SecretStore => Self::SecretStore,
-            ProviderCategory::Identity => Self::Identity,
-            ProviderCategory::Index => Self::Index,
-        }
-    }
-}
-
-impl PluginCategory {
-    /// The serialized spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Component => "component",
-            Self::BootstrapProvider => "bootstrapProvider",
-            Self::SecretStore => "secretStore",
-            Self::Identity => "identity",
-            Self::Index => "index",
-        }
-    }
-}
-
-impl std::fmt::Display for PluginCategory {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+pub use drasi_contracts::Role;
 
 /// Lightweight representation of a single descriptor kind provided by a plugin.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginKindEntry {
-    pub category: PluginCategory,
+    /// The role the kind implements, one of the eight.
+    pub role: Role,
+    /// The kind, `<publisher>.<role>/<name>`.
     pub kind: String,
     pub config_version: String,
     pub config_schema_name: String,
@@ -129,26 +91,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plugin_category_display_matches_its_serialized_form() {
-        for category in [
-            PluginCategory::Component,
-            PluginCategory::BootstrapProvider,
-            PluginCategory::SecretStore,
-            PluginCategory::Identity,
-            PluginCategory::Index,
-        ] {
-            assert_eq!(
-                serde_json::to_value(category).unwrap(),
-                serde_json::Value::String(category.to_string())
-            );
-        }
-        for provider in [
-            drasi_plugin_sdk::ProviderCategory::SecretStore,
-            drasi_plugin_sdk::ProviderCategory::Identity,
-            drasi_plugin_sdk::ProviderCategory::Index,
-        ] {
-            assert_eq!(PluginCategory::from(provider).as_str(), provider.as_str());
-        }
+    fn a_kind_entry_writes_its_role_as_the_role_is_spelled() {
+        let entry = PluginKindEntry {
+            role: Role::BootstrapProvider,
+            kind: "drasi.bootstrap-provider/postgres".into(),
+            config_version: "1".into(),
+            config_schema_name: "drasi.bootstrap-provider/postgres".into(),
+            display_name: None,
+            description: None,
+            icon: None,
+        };
+        let value = serde_json::to_value(&entry).unwrap();
+        assert_eq!(value["role"], Role::BootstrapProvider.as_str());
+        assert_eq!(value["kind"], "drasi.bootstrap-provider/postgres");
     }
 
     #[test]
@@ -161,7 +116,7 @@ mod tests {
     #[test]
     fn plugin_kind_entry_serde_roundtrip() {
         let entry = PluginKindEntry {
-            category: PluginCategory::Component,
+            role: Role::Source,
             kind: "postgres".to_string(),
             config_version: "1.0.0".to_string(),
             config_schema_name: "PostgresSourceConfig".to_string(),

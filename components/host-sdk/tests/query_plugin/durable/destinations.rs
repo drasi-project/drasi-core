@@ -208,14 +208,14 @@ impl Fixture {
         let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "processing".into(),
             })?
             .provide_resource(
                 indexes,
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                     Arc::new(plugins::PluginProcessingResource::new(provider(
                         &root.join("query"),
                     )?)),
@@ -271,7 +271,7 @@ impl Fixture {
             graph = graph
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: ResourceRole::StateStore,
+                    purpose: ResourcePurpose::State,
                     ownership: ResourceOwnership::Graph,
                     binding: (*name).into(),
                 })?

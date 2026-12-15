@@ -23,7 +23,7 @@ use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginLibrary};
 use drasi_host_sdk::{
     loader::{load_plugin_from_path, scan_plugin_metadata, LoadedPlugin},
     plugin_registry::plugin_id,
-    PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
+    PluginLoader, PluginLoaderConfig, PluginRegistry, Role,
 };
 use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
@@ -236,7 +236,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let secret_id = ResourceId::try_new("capture-secrets")?;
     definition.topology.resources.push(ResourceSpecification {
         id: secret_id.clone(),
-        role: ResourceRole::SecretStore,
+        purpose: ResourcePurpose::SecretStore,
         ownership: ResourceOwnership::Borrowed,
         binding: Arc::from("host.capture-secrets"),
     });
@@ -538,7 +538,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     let graph = Graph::builder("managed-query")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: Arc::from("memory"),
         })?
@@ -704,7 +704,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     assert_eq!(registry.descriptor_count(), 1);
     assert_eq!(kinds.len(), 1);
     for kind in &kinds {
-        assert_eq!(kind.category, PluginCategory::Component);
+        assert_eq!(kind.role, Role::Source);
         assert_eq!(kind.config_version, "1");
         assert_eq!(kind.config_schema_name, kind.kind);
     }
@@ -1264,7 +1264,7 @@ fn storage(root: &Path) -> Arc<RocksDbGraphIndexProvider> {
 }
 /// The resource handle binding `provider` as an index backend.
 fn index_resource(provider: Arc<dyn IndexProvider>) -> ResourceHandle {
-    QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
+    QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone())
         .with_shared_identity(provider)
 }
 async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<TransactionModel> {
@@ -1743,7 +1743,7 @@ async fn restore_retained(recipe: &ResourceEntry) -> Result<ResourceHandle> {
         recipe.retention,
     )?);
     let resource = Arc::new(RetainedStoreResource(store));
-    Ok(ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource))
+    Ok(ResourceHandle::new(ResourcePurpose::State, resource.clone()).with_cleanup(resource))
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1774,7 +1774,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     let mut graph = Graph::builder(definition.graph_id.as_str())
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "rocksdb".into(),
         })?
@@ -1782,14 +1782,14 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         .provide_resource(indexes.clone(), index_resource(restore_indexes(&recipe)?))?
         .declare_resource(ResourceSpecification {
             id: participants.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Borrowed,
             binding: "plugin-participants".into(),
         })?
         .provide_resource(
             participants.clone(),
             ResourceHandle::new(
-                ResourceRole::Component,
+                ResourcePurpose::Component,
                 Arc::new(TransactionalContinuousModelRegistryResource(
                     registry.clone(),
                 )),
@@ -1797,7 +1797,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         )?
         .declare_resource(ResourceSpecification {
             id: retained.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: "delivery".into(),
         })?
@@ -1870,7 +1870,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     bindings.resources.insert(
         participants,
         ResourceHandle::new(
-            ResourceRole::Component,
+            ResourcePurpose::Component,
             Arc::new(TransactionalContinuousModelRegistryResource(registry)),
         ),
     );
@@ -1955,7 +1955,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
     };
     let specification = ResourceSpecification {
         id: ResourceId::try_new("journal")?,
-        role: ResourceRole::StateStore,
+        purpose: ResourcePurpose::State,
         ownership: ResourceOwnership::Graph,
         binding: "host.qos".into(),
     };

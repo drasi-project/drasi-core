@@ -334,7 +334,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     for (name, handle) in [
         (
             "indexes",
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
         ),
         ("input-journal", incoming.resource()),
         ("output-journal", outgoing.resource()),
@@ -343,7 +343,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         batch = batch
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
-                role: handle.role(),
+                purpose: handle.purpose(),
                 ownership: ResourceOwnership::Graph,
                 binding: name.into(),
             })?

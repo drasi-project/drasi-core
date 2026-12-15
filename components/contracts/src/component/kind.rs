@@ -146,6 +146,20 @@ impl Role {
         }
     }
 
+    /// The role as a resource role; `None` for a graph component role.
+    pub fn resource(self) -> Option<ResourceRole> {
+        match self {
+            Self::StateStore => Some(ResourceRole::StateStore),
+            Self::SecretStore => Some(ResourceRole::SecretStore),
+            Self::IdentityProvider => Some(ResourceRole::IdentityProvider),
+            Self::Source
+            | Self::BootstrapProvider
+            | Self::ContinuousModel
+            | Self::Reaction
+            | Self::Service => None,
+        }
+    }
+
     /// The role as a graph component role; `None` for a resource role.
     pub fn component(self) -> Option<ComponentRole> {
         match self {
@@ -187,6 +201,74 @@ impl Role {
 impl fmt::Display for Role {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// The role of a resource: a state store, a secret store or an identity
+/// provider. A resource has no ports; a definition declares it in its role's
+/// section and graph components name the one they use.
+///
+/// These are the three resource roles of [`Role`]. They are ordered as a
+/// definition writes their sections.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ResourceRole {
+    /// Keeps the state of components: indexed state, key-value state or both.
+    StateStore,
+    /// Supplies secret values to component configuration.
+    SecretStore,
+    /// Supplies identities and credentials to components.
+    IdentityProvider,
+}
+
+impl ResourceRole {
+    /// Every resource role.
+    pub const ALL: [Self; 3] = [Self::StateStore, Self::SecretStore, Self::IdentityProvider];
+
+    /// The role among the eight.
+    pub const fn role(self) -> Role {
+        match self {
+            Self::StateStore => Role::StateStore,
+            Self::SecretStore => Role::SecretStore,
+            Self::IdentityProvider => Role::IdentityProvider,
+        }
+    }
+
+    /// The role's spelling in JSON and YAML values, such as `stateStore`.
+    pub fn as_str(self) -> &'static str {
+        self.role().as_str()
+    }
+
+    /// The role's spelling in kinds, package names and resource IDs, such as
+    /// `state-store`.
+    pub fn kebab(self) -> &'static str {
+        self.role().kebab()
+    }
+
+    /// The key of the definition section that declares the role's resources,
+    /// such as `stateStores`.
+    pub fn section(self) -> &'static str {
+        self.role().section()
+    }
+
+    /// The role in words, such as `state store`.
+    pub fn words(self) -> &'static str {
+        self.role().words()
+    }
+}
+
+impl fmt::Display for ResourceRole {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl From<ResourceRole> for Role {
+    fn from(role: ResourceRole) -> Self {
+        role.role()
     }
 }
 

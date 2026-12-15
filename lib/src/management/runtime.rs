@@ -278,11 +278,11 @@ impl ManagedResource {
         &self,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Option<Result<ResourceHandle>> {
-        use crate::graph::{ResourceEntry, ResourceRole};
-        let expect = |role: ResourceRole| {
+        use crate::graph::{ResourceEntry, ResourcePurpose};
+        let expect = |purpose: ResourcePurpose| {
             anyhow::ensure!(
-                dependencies.is_empty() && self.specification.role == role,
-                "a `{}` entry is a {role:?} resource without dependencies",
+                dependencies.is_empty() && self.specification.purpose == purpose,
+                "a `{}` entry is a {purpose:?} resource without dependencies",
                 self.entry.kind_name()
             );
             self.graph.as_ref().ok_or_else(|| {
@@ -295,7 +295,9 @@ impl ManagedResource {
         Some(match &self.entry {
             // A component's queue of scheduled work is DrasiLib's own object.
             ResourceEntry::Scheduling { .. } => {
-                if dependencies.is_empty() && self.specification.role == ResourceRole::FutureQueue {
+                if dependencies.is_empty()
+                    && self.specification.purpose == ResourcePurpose::FutureQueue
+                {
                     Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource())
                 } else {
                     Err(anyhow::anyhow!(
@@ -303,16 +305,16 @@ impl ManagedResource {
                     ))
                 }
             }
-            ResourceEntry::Inspection {} => expect(ResourceRole::Inspection).map(|graph| {
+            ResourceEntry::Inspection {} => expect(ResourcePurpose::Inspection).map(|graph| {
                 ResourceHandle::new(
-                    ResourceRole::Inspection,
+                    ResourcePurpose::Inspection,
                     Arc::new(crate::graph::GraphInspectionResource(
                         graph.inspector.clone(),
                     )),
                 )
             }),
             ResourceEntry::ConfigurationJournal {} => {
-                expect(ResourceRole::Inspection).map(|graph| graph.journal.clone().resource())
+                expect(ResourcePurpose::Inspection).map(|graph| graph.journal.clone().resource())
             }
             ResourceEntry::Indexes {
                 provider: drasi_contracts::resources::ProviderReference::Instance(name),
@@ -321,16 +323,17 @@ impl ManagedResource {
                 temporary: false,
             } => {
                 let provider = self.application_stores.as_ref()?.get(name)?;
-                if dependencies.is_empty() && self.specification.role == ResourceRole::IndexBackend
+                if dependencies.is_empty()
+                    && self.specification.purpose == ResourcePurpose::StateStore
                 {
                     Ok(crate::graph::QueryIndexProviderResource::handle(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                         provider.clone(),
                     )
                     .with_shared_identity(provider.clone()))
                 } else {
                     Err(anyhow::anyhow!(
-                        "the application store `{name}` is an IndexBackend resource without dependencies"
+                        "the application store `{name}` is a state store resource without dependencies"
                     ))
                 }
             }

@@ -269,8 +269,8 @@ pub use metadata::info::{
     BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation,
 };
 pub use metadata::{
-    implementation, Capabilities, FactoryMetadata, HostServices, PluginMetadata, ProviderCategory,
-    ProviderFactoryMetadata,
+    implementation, Capabilities, FactoryMetadata, HostServices, PluginMetadata,
+    ProviderFactoryMetadata, ResourceRole,
 };
 pub use providers::activation_credentials::ActivationCredentialContext;
 pub use providers::identity::{

@@ -195,7 +195,7 @@ pub fn index_resource(
     provider: Arc<dyn drasi_core::graph::IndexProvider>,
 ) -> drasi_lib::graph::ResourceHandle {
     drasi_lib::graph::QueryIndexProviderResource::handle(
-        drasi_lib::graph::ResourceRole::IndexBackend,
+        drasi_lib::graph::ResourcePurpose::StateStore,
         provider.clone(),
     )
     .with_shared_identity(provider)

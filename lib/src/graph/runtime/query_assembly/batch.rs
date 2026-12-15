@@ -250,14 +250,14 @@ impl Runtime {
             .map(|(name, provider)| (name.to_owned(), provider.clone()));
         batch.definition.resources.push(ResourceSpecification {
             id: declaration.clone(),
-            role: ResourceRole::Component,
+            purpose: ResourcePurpose::Component,
             ownership: ResourceOwnership::Graph,
             binding: Arc::from(format!("query-declaration:{}", config.id)),
         });
         batch.bindings.resources.insert(
             declaration.clone(),
             ResourceHandle::new(
-                ResourceRole::Component,
+                ResourcePurpose::Component,
                 Arc::new(QueryDeclaration {
                     id: id.clone(),
                     failure,

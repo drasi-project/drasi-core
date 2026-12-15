@@ -117,10 +117,10 @@ fn factory(kind: &str) -> Arc<dyn ComponentFactory> {
         .clone()
 }
 
-fn resource(id: &str, role: ResourceRole) -> anyhow::Result<ResourceSpecification> {
+fn resource(id: &str, purpose: ResourcePurpose) -> anyhow::Result<ResourceSpecification> {
     Ok(ResourceSpecification {
         id: ResourceId::try_new(id)?,
-        role,
+        purpose,
         ownership: ResourceOwnership::Borrowed,
         binding: id.into(),
     })
@@ -132,14 +132,14 @@ async fn delivery_tracking(store: Arc<dyn IndexProvider>) -> anyhow::Result<Reso
         &host().plugins,
         drasi_continuous_query::default_middleware_registry(),
     )?;
-    let store = QueryIndexProviderResource::handle(ResourceRole::IndexBackend, store);
+    let store = QueryIndexProviderResource::handle(ResourcePurpose::StateStore, store);
     resources
         .resolve_with_dependencies(
             "check-points",
             "graph",
             &ResourceSpecification {
                 ownership: ResourceOwnership::Graph,
-                ..resource("delivery", ResourceRole::IndexBackend)?
+                ..resource("delivery", ResourcePurpose::StateStore)?
             },
             &ResourceEntry::DeliveryReaction(drasi_contracts::resources::DeliveryReaction {
                 max_streams: NonZeroUsize::MIN,
@@ -286,7 +286,7 @@ async fn the_graph_binds_delivery_tracking_only_on_a_persistent_store() -> anyho
         let observed = realize(
             notify.clone(),
             specification,
-            vec![(resource("delivery", ResourceRole::IndexBackend)?, tracking)],
+            vec![(resource("delivery", ResourcePurpose::StateStore)?, tracking)],
             None,
         )
         .await?;
@@ -447,7 +447,7 @@ async fn a_construction_time_declaration_sees_the_bound_identity() -> anyhow::Re
             .dependencies
             .insert("delivery".into(), vec![ResourceId::try_new("delivery")?]);
         let mut resources = vec![(
-            resource("delivery", ResourceRole::IndexBackend)?,
+            resource("delivery", ResourcePurpose::StateStore)?,
             delivery_tracking(Arc::new(drasi_index_rocksdb::testing::provider(
                 directory.path(),
             )))
@@ -458,7 +458,7 @@ async fn a_construction_time_declaration_sees_the_bound_identity() -> anyhow::Re
                 .dependencies
                 .insert("identity".into(), vec![ResourceId::try_new("identity")?]);
             resources.push((
-                resource("identity", ResourceRole::Identity)?,
+                resource("identity", ResourcePurpose::Identity)?,
                 identity().await?,
             ));
         }

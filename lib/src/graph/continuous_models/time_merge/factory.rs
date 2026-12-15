@@ -287,7 +287,7 @@ impl Default for SourceTimeMergeFactory {
                     ResourceRequirement {
                         minimum: 0,
                         ..ResourceRequirement::exactly_one::<SourceTimeMergeStorage>(
-                            ResourceRole::IndexBackend,
+                            ResourcePurpose::StateStore,
                         )
                     },
                 )]),

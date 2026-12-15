@@ -55,7 +55,7 @@ impl PluginComponentFactory {
             descriptor.dependencies.insert(
                 Arc::from("admission"),
                 optional(ResourceRequirement::exactly_one::<QosChannel>(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                 )),
             );
         }
@@ -67,7 +67,7 @@ impl PluginComponentFactory {
                 Arc::from("source_progress"),
                 optional(
                     ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                     ),
                 ),
             );
@@ -82,7 +82,7 @@ impl PluginComponentFactory {
                 "input_progress".into(),
                 optional(ResourceRequirement::exactly_one::<
                     QuerySourceProgressResource,
-                >(ResourceRole::Checkpoint)),
+                >(ResourcePurpose::Checkpoint)),
             );
         }
         if services.activation_credentials || services.credentials {
@@ -90,14 +90,14 @@ impl PluginComponentFactory {
                 "identity".into(),
                 optional(ResourceRequirement::exactly_one::<
                     crate::plugins::IdentityResource,
-                >(ResourceRole::Identity)),
+                >(ResourcePurpose::Identity)),
             );
         }
         if services.delivery_reaction.is_some() {
             descriptor.dependencies.insert(
                 "delivery".into(),
                 ResourceRequirement::exactly_one::<drasi_lib::graph::DeliveryReactionResource>(
-                    ResourceRole::IndexBackend,
+                    ResourcePurpose::StateStore,
                 ),
             );
         }
@@ -106,7 +106,7 @@ impl PluginComponentFactory {
                 "output_snapshots".into(),
                 optional(ResourceRequirement::exactly_one::<
                     crate::plugins::PluginOutputSnapshotsResource,
-                >(ResourceRole::OutputCatalogue)),
+                >(ResourcePurpose::OutputCatalogue)),
             );
         }
         if services.component_state {
@@ -114,7 +114,7 @@ impl PluginComponentFactory {
                 "state".into(),
                 optional(
                     ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                        ResourceRole::IndexBackend,
+                        ResourcePurpose::StateStore,
                     ),
                 ),
             );
@@ -123,7 +123,7 @@ impl PluginComponentFactory {
             descriptor.dependencies.insert(
                 "processing".into(),
                 ResourceRequirement::exactly_one::<crate::plugins::PluginProcessingResource>(
-                    ResourceRole::StateStore,
+                    ResourcePurpose::State,
                 ),
             );
         }

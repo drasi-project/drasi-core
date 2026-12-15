@@ -68,7 +68,7 @@ pub use specification::{
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
     DeclareContext, FactoryDescriptor, ImplementationIdentity, InputBinding, PluginIdentity,
     PortFormatAlternative, PortFormatCatalogue, PortPrimaries, ResourceCleanup,
-    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
+    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourcePurpose, ResourceRequirement,
     ResourceSpecification, PORT_FORMATS_KEY,
 };
 pub use topology::{

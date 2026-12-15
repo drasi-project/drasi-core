@@ -82,7 +82,7 @@ impl SourceTimeMergeStorage {
     /// dependency. Resource names do not prove transaction or storage ownership.
     /// It provides `persistence`: [`Self::new`] refuses a volatile provider.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        ResourceHandle::new(ResourceRole::IndexBackend, self.clone())
+        ResourceHandle::new(ResourcePurpose::StateStore, self.clone())
             .with_cleanup(self.clone())
             .with_persistence(!self.provider.durability().is_volatile())
     }

@@ -142,15 +142,14 @@ fn components(
     let graph = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: ResourceId::try_new("cleanup").expect("resource"),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Graph,
             binding: Arc::from("cleanup"),
         })
         .expect("declaration")
         .provide_resource(
             ResourceId::try_new("cleanup").expect("resource"),
-            ResourceHandle::new(ResourceRole::StateStore, calls.clone())
-                .with_cleanup(calls.clone()),
+            ResourceHandle::new(ResourcePurpose::State, calls.clone()).with_cleanup(calls.clone()),
         )
         .expect("resource")
         .source(

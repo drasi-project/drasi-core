@@ -116,7 +116,7 @@ fn graph(
     let graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "application-input".into(),
         })?
@@ -579,20 +579,20 @@ async fn query_contract() -> Result<()> {
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "application-input".into(),
         })?
         .provide_resource(resource.clone(), journal.resource())?
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-2")
@@ -756,7 +756,7 @@ async fn erasing_removal_contract() -> Result<()> {
             .bind_stream(output, StreamId::try_new("input/out")?)
             .declare_resource(ResourceSpecification {
                 id: journal.clone(),
-                role: ResourceRole::StateStore,
+                purpose: ResourcePurpose::State,
                 ownership: ResourceOwnership::Graph,
                 binding: "application-input".into(),
             })?
@@ -844,7 +844,7 @@ async fn removed_subscriber_contract() -> Result<()> {
         .bind_stream(output.clone(), StreamId::try_new("input/out")?)
         .declare_resource(ResourceSpecification {
             id: journal.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "application-input".into(),
         })?
@@ -1036,27 +1036,27 @@ fn reaction_graph(
     Ok(Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "application-input".into(),
         })?
         .provide_resource(journal.clone(), admission.channel().resource())?
         .declare_resource(ResourceSpecification {
             id: results_id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::State,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-results".into(),
         })?
         .provide_resource(results_id.clone(), results.resource())?
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
             binding: "query-indexes".into(),
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("input")?,

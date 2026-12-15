@@ -365,7 +365,7 @@ impl TopologySource {
                 GraphEntity::Resource(resource) => {
                     let observed = resource.observed.as_ref();
                     elements.insert(key.clone(), self.node(&key, "BundleResource", serde_json::json!({
-                        "id": resource.desired.id.as_str(), "role": state_name(resource.desired.role),
+                        "id": resource.desired.id.as_str(), "role": state_name(resource.desired.purpose),
                         "ownership": state_name(resource.desired.ownership),
                         "realization": observed.map(|state| state_name(state.realization)),
                         "generation": observed.map(|state| state.generation),
@@ -755,7 +755,7 @@ impl Default for TopologySourceFactory {
                 dependencies: BTreeMap::from([(
                     Arc::from("inspection"),
                     ResourceRequirement::exactly_one::<GraphInspectionResource>(
-                        ResourceRole::Inspection,
+                        ResourcePurpose::Inspection,
                     ),
                 )]),
             },
