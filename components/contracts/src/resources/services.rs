@@ -63,8 +63,10 @@ pub struct OutputSnapshots {
     pub max_readers: usize,
 }
 
-/// The kind of the standard time merge storage, which a definition's
-/// `sourceTimeMergeStorage` entries name and the Host SDK provides.
+/// The implementation name of the standard time merge storage, which a
+/// definition's `sourceTimeMergeStorage` entries name and the Host SDK
+/// provides. It is not a kind: the Host compares it, with the configuration
+/// version, with the implementation it supports before it opens the storage.
 pub const SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
 
 /// One time merge's independent persistent buffer. Its store, `stateStore`, is
