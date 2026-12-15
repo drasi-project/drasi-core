@@ -44,13 +44,13 @@ async fn semantics() -> Result<()> {
                 config["stream"] = json!(definition.output_stream);
                 config["outboxCapacity"] = json!(8);
                 config["volatile"] = json!(!persistent);
-                let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
+                let provider: Arc<dyn drasi_core::graph::StateStore> = if persistent {
                     Arc::new(RocksDbGraphIndexProvider::new(
                         directory.path(),
                         drasi_index_rocksdb::testing::options_with_budget(16 << 20),
                     ))
                 } else {
-                    Arc::new(drasi_core::graph::InMemoryIndexProvider)
+                    Arc::new(drasi_core::graph::InMemoryStateStore)
                 };
                 let mut query = factory.create_component_with_processing(
                     definition.id,

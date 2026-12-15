@@ -576,7 +576,7 @@ fn volatile_query(
         configuration(recovery, true),
         scope(),
         &crate::plugins::PluginProcessingResource::new(Arc::new(
-            drasi_core::graph::InMemoryIndexProvider,
+            drasi_core::graph::InMemoryStateStore,
         )),
         Some(owner),
     )?;

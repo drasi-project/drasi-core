@@ -833,11 +833,11 @@ pub(crate) fn make_permanent(
             crate::graph::ResourceEntry::SecretStore {
                 provider: ProviderReference::Factory(selector),
             }
-            | crate::graph::ResourceEntry::Identity {
+            | crate::graph::ResourceEntry::IdentityProvider {
                 provider: ProviderReference::Factory(selector),
                 ..
             }
-            | crate::graph::ResourceEntry::Indexes {
+            | crate::graph::ResourceEntry::StateStore {
                 provider: ProviderReference::Factory(selector),
                 ..
             },

@@ -90,13 +90,13 @@ impl Runtime {
                 "a query cannot subscribe to itself"
             );
             self.config
-                .index_providers
-                .resolve(config.storage_backend.as_ref())?;
+                .state_stores
+                .resolve(config.state_store.as_ref())?;
             let mut builder = PipelineBuilder::new(
                 &publication.desired.id,
                 Arc::from(self.config.id.as_str()),
                 self.middleware.clone(),
-                self.config.index_providers.clone(),
+                self.config.state_stores.clone(),
                 crate::RecoveryPolicy::default(),
                 self.config.global_priority_queue_capacity.unwrap_or(10_000),
             )?
@@ -245,8 +245,8 @@ impl Runtime {
         let valid = failure.is_none() && waiting.is_empty();
         let backend = self
             .config
-            .index_providers
-            .selected(config.storage_backend.as_ref())
+            .state_stores
+            .selected(config.state_store.as_ref())
             .map(|(name, provider)| (name.to_owned(), provider.clone()));
         batch.definition.resources.push(ResourceSpecification {
             id: declaration.clone(),

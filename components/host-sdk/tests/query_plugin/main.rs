@@ -116,7 +116,7 @@ async fn run_query() -> Result<()> {
             graph_id: "query-test".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.start(&crate::hooks::start()).await?;
@@ -773,13 +773,13 @@ async fn graph_query(
     specification
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);
-    let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
+    let provider: Arc<dyn drasi_core::graph::StateStore> = if persistent {
         Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
             drasi_index_rocksdb::testing::options_with_budget(16 << 20),
         ))
     } else {
-        Arc::new(drasi_core::graph::InMemoryIndexProvider)
+        Arc::new(drasi_core::graph::InMemoryStateStore)
     };
     let builder = Graph::builder("plugin-query")
         .declare_resource(ResourceSpecification {

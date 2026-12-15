@@ -125,7 +125,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
                 ResourceHandle::new(
                     ResourcePurpose::State,
                     Arc::new(plugins::PluginProcessingResource::new(Arc::new(
-                        drasi_core::graph::InMemoryIndexProvider,
+                        drasi_core::graph::InMemoryStateStore,
                     ))),
                 ),
             )?;

@@ -120,7 +120,7 @@ impl Application {
         name: ComponentName,
         text: &str,
         bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
-        indexes: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
+        indexes: Option<Arc<dyn drasi_core::graph::StateStore>>,
         input_pipe: Option<DesiredPipe>,
     ) -> Result<QueryOutput> {
         let control = self.core.graph_control()?;
@@ -847,7 +847,7 @@ async fn late_source_case(
 struct CountingIndexes(AtomicUsize);
 
 #[async_trait]
-impl drasi_core::graph::IndexProvider for CountingIndexes {
+impl drasi_core::graph::StateStore for CountingIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -855,7 +855,7 @@ impl drasi_core::graph::IndexProvider for CountingIndexes {
     ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
         self.0.fetch_add(1, Ordering::SeqCst);
-        drasi_core::graph::InMemoryIndexProvider
+        drasi_core::graph::InMemoryStateStore
             .create_indexes(graph, query)
             .await
     }

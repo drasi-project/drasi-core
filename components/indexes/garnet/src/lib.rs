@@ -35,7 +35,7 @@
 //!
 //! let provider = GarnetGraphIndexProvider::new("redis://localhost:6379", false);
 //! let drasi = DrasiLib::builder()
-//!     .with_index_provider("garnet", Arc::new(provider))
+//!     .with_state_store("garnet", Arc::new(provider))
 //!     .build()
 //!     .await?;
 //! ```

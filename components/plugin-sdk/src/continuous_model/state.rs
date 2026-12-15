@@ -32,7 +32,7 @@ use crate::HostProcessingContext;
 
 /// The durable state a continuous model's logic reads and writes in one operation.
 #[async_trait]
-pub trait StateStore: Send + Sync {
+pub trait ModelState: Send + Sync {
     /// Returns the retained image of one input.
     async fn input(&self, reference: &ElementReference) -> Result<Option<Element>>;
     /// Retains an input's complete image.
@@ -70,7 +70,7 @@ pub struct InputChange {
 /// Additions and replacements retain the complete image. A patch applies to
 /// the retained image and fails without one. Deleting an absent input is a
 /// no-op. Scheduled notifications are not input images and are rejected.
-pub async fn apply_inputs<S: StateStore + ?Sized>(
+pub async fn apply_inputs<S: ModelState + ?Sized>(
     store: &S,
     changes: &[SourceChange],
 ) -> Result<Vec<InputChange>> {
@@ -87,7 +87,7 @@ pub async fn apply_inputs_where<S, F>(
     retain: F,
 ) -> Result<Vec<InputChange>>
 where
-    S: StateStore + ?Sized,
+    S: ModelState + ?Sized,
     F: Fn(&Element) -> bool + Sync,
 {
     let mut order = Vec::new();
@@ -160,7 +160,7 @@ where
 }
 
 /// Returns a value from one of the continuous model's private tables.
-pub async fn get_value<V: DeserializeOwned, S: StateStore + ?Sized>(
+pub async fn get_value<V: DeserializeOwned, S: ModelState + ?Sized>(
     store: &S,
     table: &str,
     key: &str,
@@ -176,7 +176,7 @@ pub async fn get_value<V: DeserializeOwned, S: StateStore + ?Sized>(
 }
 
 /// Every entry of one of the continuous model's private tables, ordered by key.
-pub async fn get_values<V: DeserializeOwned, S: StateStore + ?Sized>(
+pub async fn get_values<V: DeserializeOwned, S: ModelState + ?Sized>(
     store: &S,
     table: &str,
 ) -> Result<Vec<(String, V)>> {
@@ -195,7 +195,7 @@ pub async fn get_values<V: DeserializeOwned, S: StateStore + ?Sized>(
 }
 
 /// Stores a value in one of the continuous model's private tables.
-pub async fn set_value<V: Serialize, S: StateStore + ?Sized>(
+pub async fn set_value<V: Serialize, S: ModelState + ?Sized>(
     store: &S,
     table: &str,
     key: &str,
@@ -256,7 +256,7 @@ impl HostState {
 }
 
 #[async_trait]
-impl StateStore for HostState {
+impl ModelState for HostState {
     async fn input(&self, reference: &ElementReference) -> Result<Option<Element>> {
         Ok(self.context()?.get_element(reference).await?)
     }
@@ -339,7 +339,7 @@ mod memory {
     use async_trait::async_trait;
     use drasi_core_types::models::{Element, ElementReference};
 
-    use super::StateStore;
+    use super::ModelState;
 
     #[derive(Default, Clone)]
     struct Data {
@@ -415,7 +415,7 @@ mod memory {
     }
 
     #[async_trait]
-    impl StateStore for MemoryTransaction<'_> {
+    impl ModelState for MemoryTransaction<'_> {
         async fn input(&self, reference: &ElementReference) -> Result<Option<Element>> {
             Ok(self.with(|data| data.inputs.get(reference).cloned()))
         }

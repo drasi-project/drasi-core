@@ -210,8 +210,8 @@ fn test_builder_default_values() {
     let builder = DrasiLibBuilder::new().with_query_factory(crate::graph::test_query_factory());
     assert_eq!(builder.server_id, None);
     assert_eq!(builder.priority_queue_capacity, None);
-    assert!(builder.index_providers.is_empty());
-    assert!(builder.default_index_backend.is_none());
+    assert!(builder.state_stores.is_empty());
+    assert!(builder.default_state_store.is_none());
 }
 
 #[test]
@@ -220,11 +220,11 @@ fn test_builder_fluent_chaining() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("chained")
         .with_priority_queue_capacity(20000)
-        .with_index_provider("mem", Arc::new(drasi_core::graph::InMemoryIndexProvider));
+        .with_state_store("mem", Arc::new(drasi_core::graph::InMemoryStateStore));
 
     assert_eq!(builder.server_id, Some("chained".to_string()));
     assert_eq!(builder.priority_queue_capacity, Some(20000));
-    assert_eq!(builder.index_providers.len(), 1);
+    assert_eq!(builder.state_stores.len(), 1);
 }
 
 #[tokio::test]
@@ -239,13 +239,13 @@ async fn test_builder_default_id_when_none_set() {
 
 #[tokio::test]
 async fn test_builder_query_named_unknown_provider_errors() {
-    use crate::indexes::config::StorageBackendRef;
+    use crate::state_stores::config::StateStoreRef;
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .with_storage_backend(StorageBackendRef::Named("nope".to_string()))
+    .with_state_store(StateStoreRef::Named("nope".to_string()))
     .build();
     let core = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
@@ -257,7 +257,7 @@ async fn test_builder_query_named_unknown_provider_errors() {
         .expect("the instance should admit the query node");
     {
         use crate::graph::{GraphError, RealizationState};
-        use crate::indexes::UnknownIndexProvider;
+        use crate::state_stores::UnknownStateStore;
 
         let handle = core
             .component_by_name(
@@ -267,7 +267,7 @@ async fn test_builder_query_named_unknown_provider_errors() {
         let err = tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
             .await
             .expect("query creation should settle")
-            .expect_err("unknown index provider should fail query creation");
+            .expect_err("unknown state store should fail query creation");
         let GraphError::Reported { cause } = err else {
             panic!("expected a recorded creation failure: {err:?}");
         };
@@ -279,8 +279,8 @@ async fn test_builder_query_named_unknown_provider_errors() {
         };
         assert_eq!(component, handle.id());
         assert!(
-            matches!(source.downcast_ref::<UnknownIndexProvider>(),
-                        Some(UnknownIndexProvider { name }) if name == "nope"),
+            matches!(source.downcast_ref::<UnknownStateStore>(),
+                        Some(UnknownStateStore { name }) if name == "nope"),
             "unexpected backend failure: {source:?}"
         );
         assert_eq!(
@@ -310,23 +310,23 @@ async fn test_builder_query_named_unknown_provider_errors() {
 
 #[tokio::test]
 async fn test_builder_query_named_provider_creates_query() {
-    use crate::indexes::config::StorageBackendRef;
+    use crate::state_stores::config::StateStoreRef;
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .with_storage_backend(StorageBackendRef::Named("mem".to_string()))
+    .with_state_store(StateStoreRef::Named("mem".to_string()))
     .build();
     let core = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
-        .with_index_provider("mem", Arc::new(drasi_core::graph::InMemoryIndexProvider))
+        .with_state_store("mem", Arc::new(drasi_core::graph::InMemoryStateStore))
         .build()
         .await
         .unwrap();
     core.add_continuous_model(query)
         .await
-        .expect("named index provider should resolve");
+        .expect("named state store should resolve");
     let handle = core
         .component_by_name(
             &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
@@ -335,20 +335,20 @@ async fn test_builder_query_named_provider_creates_query() {
     tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
         .await
         .expect("query creation should settle")
-        .expect("query over a named index provider should be created");
+        .expect("query over a named state store should be created");
     core.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn test_with_default_index_provider_sets_default_backend() {
-    // A query with no explicit storage_backend resolves to the default
-    // provider injected via with_default_index_provider.
+async fn test_with_default_state_store_sets_default_backend() {
+    // A query with no explicit state_store resolves to the default
+    // provider injected via with_default_state_store.
     let core = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
-        .with_default_index_provider("rocks", Arc::new(drasi_core::graph::InMemoryIndexProvider))
+        .with_default_state_store("rocks", Arc::new(drasi_core::graph::InMemoryStateStore))
         .build()
         .await
-        .expect("build with default index provider should succeed");
+        .expect("build with default state store should succeed");
     core.add_continuous_model(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -359,8 +359,8 @@ async fn test_with_default_index_provider_sets_default_backend() {
     .await
     .unwrap();
 
-    match core.config.index_providers.default_backend() {
-        Some(crate::indexes::StorageBackendRef::Named(name)) => assert_eq!(name, "rocks"),
+    match core.config.state_stores.default_backend() {
+        Some(crate::state_stores::StateStoreRef::Named(name)) => assert_eq!(name, "rocks"),
         other => panic!("expected default Named(\"rocks\"), got {other:?}"),
     }
     core.shutdown().await.unwrap();
@@ -513,7 +513,7 @@ fn test_query_build_propagates_all_fields() {
     assert_eq!(config.priority_queue_capacity, Some(50000));
     assert!(config.joins.is_none());
     assert!(config.middleware.is_empty());
-    assert!(config.storage_backend.is_none());
+    assert!(config.state_store.is_none());
 }
 
 #[test]
@@ -560,5 +560,5 @@ fn test_query_build_defaults() {
     assert!(config.joins.is_none());
     assert!(config.enable_bootstrap);
     assert_eq!(config.priority_queue_capacity, None);
-    assert!(config.storage_backend.is_none());
+    assert!(config.state_store.is_none());
 }

@@ -51,12 +51,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::plugins::{
-    IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
+    StateStoreRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
 use drasi_host_sdk::PluginRegistry;
 use drasi_lib::application::ApplicationBootstrapProvider;
@@ -184,15 +184,15 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn IndexProvider>> {
+async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn StateStore>> {
     let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = rocksdb
-        .index_providers()
+        .state_stores()
         .first()
         .context("the RocksDB plugin publishes an index provider")?
         .clone();
     entry
-        .create(&IndexProviderRequest {
+        .create(&StateStoreRequest {
             request: ProviderCreateRequest {
                 implementation: entry.metadata().implementation.clone(),
                 configuration_version: entry.metadata().configuration_version,
@@ -212,7 +212,7 @@ async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn IndexProvider>> {
 fn components(
     factories: &FactoryRegistry,
     query_factory: Arc<dyn ComponentFactory>,
-    indexes: &Arc<dyn IndexProvider>,
+    indexes: &Arc<dyn StateStore>,
     journal: &Arc<QosChannel>,
 ) -> Result<ComponentBatch> {
     let source_id = ComponentId::try_new(SOURCE_ID)?;
@@ -270,7 +270,7 @@ fn components(
         (
             "indexes",
             ResourcePurpose::StateStore,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes.clone()),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes.clone()),
         ),
         (
             "bootstrap",

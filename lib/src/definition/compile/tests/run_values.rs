@@ -402,7 +402,7 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     };
     assert_eq!(
         entry(&stored, "state-store/history"),
-        ResourceEntry::MemoryIndexes {
+        ResourceEntry::MemoryStateStore {
             enable_archive: false
         }
     );
@@ -413,11 +413,11 @@ fn a_store_s_config_takes_a_parameter_in_its_declaration_and_its_entry() {
     let resolved = resolve(&stored, &parameters).unwrap().desired;
     assert_eq!(
         entry(&resolved, "state-store/history"),
-        ResourceEntry::MemoryIndexes {
+        ResourceEntry::MemoryStateStore {
             enable_archive: true
         }
     );
-    let ResourceEntry::Indexes {
+    let ResourceEntry::StateStore {
         provider: drasi_contracts::resources::ProviderReference::Factory(selector),
         ..
     } = entry(&resolved, "state-store/main")

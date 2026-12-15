@@ -13,7 +13,7 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -219,7 +219,7 @@ impl Reaction for Alerts {
 
 async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(directory)?;
-    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
         directory,
         RocksIndexOptions::new(
             false,
@@ -334,7 +334,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     for (name, handle) in [
         (
             "indexes",
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
         ),
         ("input-journal", incoming.resource()),
         ("output-journal", outgoing.resource()),

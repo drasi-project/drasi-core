@@ -29,7 +29,7 @@ mod traces {
     use super::*;
     use async_trait::async_trait;
     use drasi_core::{
-        graph::InMemoryIndexProvider,
+        graph::InMemoryStateStore,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::{
@@ -208,9 +208,9 @@ mod traces {
             .expect("declare index resource")
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 ),
             )
             .expect("provide index resource")

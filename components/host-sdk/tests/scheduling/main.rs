@@ -21,7 +21,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::PhysicalClock;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, Transaction, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, Transaction, TransactionDomain},
     interface::{
         FutureQueue, IndexError, IndexSet, OutboxPageLimits, SessionControl, StorageDurability,
     },
@@ -106,7 +106,7 @@ fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
         .context("missing real non-query scheduling factory")
 }
 
-fn provider(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn provider(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         drasi_index_rocksdb::testing::options_with_budget(16 << 20),
@@ -115,7 +115,7 @@ fn provider(path: &Path) -> Result<Arc<dyn IndexProvider>> {
 
 async fn create(
     loaded: bool,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     clock: Arc<Clock>,
     fail_input: bool,
     fail_due: bool,
@@ -396,7 +396,7 @@ struct CommitSignals {
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     signals: Arc<CommitSignals>,
 }
 
@@ -479,7 +479,7 @@ async fn commit_boundary(loaded: bool) -> Result<()> {
 }
 
 #[async_trait]
-impl IndexProvider for ObservedProvider {
+impl StateStore for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,

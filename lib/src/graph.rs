@@ -487,7 +487,7 @@ pub use query::bootstrap::{
     MAX_BOOTSTRAP_STATE_BYTES,
 };
 pub use query::{
-    index_provider_claims, ContinuousQueryDefinition, ContinuousQueryFactory, GraphQueryLanguage,
-    QueryHistoryError, QueryIndexProviderResource, QueryRecoveryView, QueryResultSnapshot,
-    QueryResults,
+    state_store_claims, ContinuousQueryDefinition, ContinuousQueryFactory, GraphQueryLanguage,
+    QueryHistoryError, QueryRecoveryView, QueryResultSnapshot, QueryResults,
+    QueryStateStoreResource,
 };

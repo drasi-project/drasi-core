@@ -4,7 +4,7 @@
 use crate::lifecycle_ctx;
 
 use super::*;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{PluginComponent, PluginSource};
@@ -58,9 +58,9 @@ async fn changes_graph(
         ComponentBatch::GRAPH_ID,
         component_id(46),
     )?);
-    let indexes: Arc<dyn IndexProvider> = match persistent {
+    let indexes: Arc<dyn StateStore> = match persistent {
         Some(path) => libraries::indexes(path)?,
-        None => Arc::new(InMemoryIndexProvider),
+        None => Arc::new(InMemoryStateStore),
     };
     let mut query = PluginQuery {
         instance: INSTANCE.into(),
@@ -694,7 +694,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
                 8,
             )
         }
-        .create(Arc::new(InMemoryIndexProvider))?;
+        .create(Arc::new(InMemoryStateStore))?;
         let results = query.results();
         let (sender, receiver) = tokio::sync::mpsc::channel(1);
         let ingress = Ingress {

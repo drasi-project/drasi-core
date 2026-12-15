@@ -25,7 +25,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     in_memory_index::in_memory_element_index::InMemoryElementIndex,
     interface::ElementIndex,
     middleware::{MiddlewareContainer, MiddlewareTypeRegistry, SourceMiddlewarePipeline},
@@ -41,9 +41,9 @@ use crate::graph::{
     ContinuousModel, DurableMiddlewareOptions, FactoryDescriptor, GraphChangeCodec,
     GraphProducerIdentity, GraphProducerProgress, ImplementationIdentity, InputEnvelope,
     MiddlewareRecoveryError, OutputEnvelope, PipeCapability, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, QueryIndexProviderResource, QueryMiddlewareResource,
-    QuerySourceProgress, QuerySourceProgressResource, ResourceHandle, ResourceId, ResourcePurpose,
-    ResourceRequirement, ResourceSpecification, StreamId, WakeupSource,
+    PortDirection, PortId, QueryMiddlewareResource, QuerySourceProgress,
+    QuerySourceProgressResource, QueryStateStoreResource, ResourceHandle, ResourceId,
+    ResourcePurpose, ResourceRequirement, ResourceSpecification, StreamId, WakeupSource,
 };
 
 /// The middleware model's kind.
@@ -91,7 +91,7 @@ impl MiddlewareModelDefinition {
         self.specify(registry, None, None)
     }
 
-    /// Uses `QueryIndexProviderResource` for the actual persistent index provider.
+    /// Uses `QueryStateStoreResource` for the actual persistent state store.
     /// An optional `source_progress` dependency may name a
     /// `QuerySourceProgressResource` owned by this middleware component.
     pub fn durable_specification(
@@ -421,7 +421,7 @@ impl MiddlewareModel {
     pub async fn new_durable(
         definition: MiddlewareModelDefinition,
         registry: Arc<MiddlewareTypeRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: DurableMiddlewareOptions,
     ) -> anyhow::Result<Self> {
         let scope = options.graph_id.clone();
@@ -431,7 +431,7 @@ impl MiddlewareModel {
     async fn new_durable_scoped(
         definition: MiddlewareModelDefinition,
         registry: Arc<MiddlewareTypeRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: DurableMiddlewareOptions,
         scope: String,
     ) -> anyhow::Result<Self> {
@@ -950,7 +950,7 @@ impl Default for MiddlewareModelFactory {
                         Arc::from("indexes"),
                         ResourceRequirement {
                             minimum: 0,
-                            ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                            ..ResourceRequirement::exactly_one::<QueryStateStoreResource>(
                                 ResourcePurpose::StateStore,
                             )
                         },
@@ -1050,7 +1050,7 @@ impl ComponentFactory for MiddlewareModelFactory {
         let indexes = spec.dependencies.get("indexes").map_or(0, Vec::len);
         anyhow::ensure!(
             if durable { indexes == 1 } else { indexes == 0 },
-            "durable middleware requires exactly one index provider; volatile mode takes none"
+            "durable middleware requires exactly one state store; volatile mode takes none"
         );
         anyhow::ensure!(
             durable
@@ -1078,7 +1078,7 @@ impl ComponentFactory for MiddlewareModelFactory {
             if let Some(handle) = resources.get(id) {
                 anyhow::ensure!(
                     !handle
-                        .get::<QueryIndexProviderResource>()?
+                        .get::<QueryStateStoreResource>()?
                         .0
                         .durability()
                         .is_volatile(),
@@ -1166,7 +1166,7 @@ impl ComponentFactory for MiddlewareModelFactory {
                 )));
             }
             let provider = context
-                .resources::<QueryIndexProviderResource>("indexes")
+                .resources::<QueryStateStoreResource>("indexes")
                 .map_err(ComponentCreationError::terminal)?
                 .pop()
                 .ok_or_else(|| {

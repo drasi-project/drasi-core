@@ -640,7 +640,7 @@ fn apply(
             for resource in resources {
                 match desired.topology.resource_configurations.get_mut(&resource) {
                     // A memory store's one setting is in its entry itself.
-                    Some(g::ResourceEntry::MemoryIndexes { enable_archive })
+                    Some(g::ResourceEntry::MemoryStateStore { enable_archive })
                         if pointer == "/enableArchive" =>
                     {
                         changed |= set(enable_archive, convert(&value)?)?;
@@ -666,11 +666,11 @@ fn selector(
         g::ResourceEntry::SecretStore {
             provider: ProviderReference::Factory(selector),
         }
-        | g::ResourceEntry::Identity {
+        | g::ResourceEntry::IdentityProvider {
             provider: ProviderReference::Factory(selector),
             ..
         }
-        | g::ResourceEntry::Indexes {
+        | g::ResourceEntry::StateStore {
             provider: ProviderReference::Factory(selector),
             ..
         } => Some(selector),

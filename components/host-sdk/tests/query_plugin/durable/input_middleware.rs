@@ -272,7 +272,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
@@ -379,7 +379,7 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
@@ -453,7 +453,7 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             component_id()?,
             configuration,
             scope(1),
-            Arc::new(drasi_core::graph::InMemoryIndexProvider),
+            Arc::new(drasi_core::graph::InMemoryStateStore),
         )?
     };
     query.initialize(&crate::hooks::initialize()).await?;

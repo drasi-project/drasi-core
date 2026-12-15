@@ -14,7 +14,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{BundleResource, InMemoryIndexProvider, IndexBundle, TransactionDomain},
+    graph::{BundleResource, InMemoryStateStore, IndexBundle, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
@@ -211,7 +211,7 @@ impl Subscriber {
 
 /// A durable query's RocksDB indexes whose transactions wait while held.
 struct HeldIndexes {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     held: watch::Sender<bool>,
 }
 
@@ -235,7 +235,7 @@ impl SessionControl for HeldControl {
 }
 
 #[async_trait::async_trait]
-impl IndexProvider for HeldIndexes {
+impl StateStore for HeldIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -387,7 +387,7 @@ fn subscribe(
 ) -> Result<ComponentBatchBuilder> {
     let spec = subscriber.spec;
     let label = spec.label;
-    let (indexes, capabilities): (Arc<dyn IndexProvider>, _) = match spec.storage {
+    let (indexes, capabilities): (Arc<dyn StateStore>, _) = match spec.storage {
         Storage::Durable => (
             Arc::new(HeldIndexes {
                 inner: rocksdb(&directory.join(label))?,
@@ -395,14 +395,14 @@ fn subscribe(
             }),
             true,
         ),
-        Storage::Memory => (Arc::new(InMemoryIndexProvider), false),
+        Storage::Memory => (Arc::new(InMemoryStateStore), false),
     };
     let mut builder = provide(
         builder,
         &format!("indexes-{label}"),
         ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
+        QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     builder = provide(
         builder,
@@ -641,7 +641,7 @@ impl Graph {
             "view",
             ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 rocksdb(&directory.join("view"))?,
             ),

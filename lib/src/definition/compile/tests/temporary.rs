@@ -45,7 +45,7 @@ fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_d
     assert!(refused_at(&error, "stateStores.scratch.temporary").contains("[M1.m]"));
 
     let desired = compile_with_directory(TEMPORARY, Some(Path::new("/tmp/drasi"))).unwrap();
-    let ResourceEntry::Indexes {
+    let ResourceEntry::StateStore {
         provider: drasi_contracts::resources::ProviderReference::Factory(selector),
         temporary,
         ..

@@ -24,7 +24,7 @@ pub(crate) fn delivery_options() -> DeliveryOptions {
     }
 }
 
-fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn rocks(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -688,7 +688,7 @@ impl Source for IdleFeed {
 }
 
 /// The graph refuses, when it binds the edge, to connect an exactly-once
-/// procedure reaction to a query on an in-memory index provider: the edge fails
+/// procedure reaction to a query on an in-memory state store: the edge fails
 /// and the reaction node carries the terminal binding failure while both nodes
 /// stay in the graph. With `deliveryGuarantee: atLeastOnce` the edge binds.
 async fn graph_refuses_volatile_queries(
@@ -723,9 +723,9 @@ async fn graph_refuses_volatile_queries(
             })?
             .provide_resource(
                 resource("memory"),
-                drasi_lib::graph::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 ),
             )?
             .declare_resource(ResourceSpecification {

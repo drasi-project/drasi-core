@@ -23,10 +23,10 @@ use async_trait::async_trait;
 use drasi_contracts::{
     Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
 };
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
-    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole,
+    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderFactory,
+    ProviderFactoryMetadata, ResourceRole, StateStoreFactory, StateStoreRequest,
 };
 use serde_json::Value;
 
@@ -54,7 +54,7 @@ fn plugin_definition(factory: RocksDbIndexesFactory) -> anyhow::Result<PluginDef
     PluginDefinition::new_with_providers(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
-        vec![ProviderFactory::Indexes(Arc::new(factory))],
+        vec![ProviderFactory::StateStore(Arc::new(factory))],
     )
 }
 
@@ -180,7 +180,7 @@ fn settings(configuration: &Value) -> anyhow::Result<Settings> {
 }
 
 #[async_trait]
-impl IndexProviderFactory for RocksDbIndexesFactory {
+impl StateStoreFactory for RocksDbIndexesFactory {
     // INVARIANT: valid RocksDB index provider identity
     #[allow(clippy::expect_used)]
     fn metadata(&self) -> ProviderFactoryMetadata {
@@ -194,7 +194,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
         .with_kind_capabilities(kind_capabilities())
     }
 
-    fn validate(&self, request: &IndexProviderRequest) -> anyhow::Result<()> {
+    fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
         settings(&request.request.configuration).map(|_| ())
     }
 
@@ -206,10 +206,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
         Ok(vec![Claim::component(Capability::Persistence)])
     }
 
-    async fn create(
-        &self,
-        request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
+    async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
         let Settings {
             path,
             archive,
@@ -254,8 +251,8 @@ mod tests {
     use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
-    fn request(configuration: Value, root: Option<PathBuf>) -> IndexProviderRequest {
-        IndexProviderRequest {
+    fn request(configuration: Value, root: Option<PathBuf>) -> StateStoreRequest {
+        StateStoreRequest {
             request: ProviderCreateRequest {
                 implementation: ImplementationIdentity::try_new(ROCKSDB_INDEXES, "1").unwrap(),
                 configuration_version: CONFIGURATION_VERSION,
@@ -270,9 +267,9 @@ mod tests {
         }
     }
 
-    fn factory() -> anyhow::Result<(ProviderFactoryMetadata, Arc<dyn IndexProviderFactory>)> {
+    fn factory() -> anyhow::Result<(ProviderFactoryMetadata, Arc<dyn StateStoreFactory>)> {
         let mut definition = plugin()?;
-        let mut providers = definition.split_index_providers();
+        let mut providers = definition.split_state_stores();
         assert_eq!(providers.len(), 1);
         Ok(providers.remove(0))
     }

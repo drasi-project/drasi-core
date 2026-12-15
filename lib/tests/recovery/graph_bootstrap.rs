@@ -33,7 +33,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -425,9 +425,9 @@ impl PluginQuery {
         let mut resources = vec![(
             "indexes",
             ResourcePurpose::StateStore,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ),
         )];
         if let Some(provider) = self.bootstrap {

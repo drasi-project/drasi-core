@@ -7,7 +7,7 @@
 //! directly with `next()` into a real continuous query plugin instance.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::{
     PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginServices,
 };
@@ -100,7 +100,7 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
 }
 /// An initialized plugin query whose committed input progress is `progress`.
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
-    let provider: Arc<dyn IndexProvider> =
+    let provider: Arc<dyn StateStore> =
         Arc::new(drasi_index_rocksdb::testing::provider(path.join("query")));
     let limits = limits();
     let mut query = query_factory()?.create_component_with_processing_resource(

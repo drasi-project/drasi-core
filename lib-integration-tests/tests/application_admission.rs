@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
@@ -592,7 +592,7 @@ async fn query_contract() -> Result<()> {
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-2")
@@ -1056,7 +1056,7 @@ fn reaction_graph(
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("input")?,

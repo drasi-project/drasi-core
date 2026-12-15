@@ -10,11 +10,11 @@ impl ProcessingBinding {
     /// What the bound processing provider provides: `persistence` exactly
     /// when it is persistent.
     pub(in crate::plugins) fn claims(&self) -> Vec<drasi_lib::graph::Claim> {
-        drasi_lib::graph::index_provider_claims(self.provider.as_ref())
+        drasi_lib::graph::state_store_claims(self.provider.as_ref())
     }
 
     pub(in crate::plugins) fn new(
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         graph: String,
         component: ComponentId,
     ) -> Self {

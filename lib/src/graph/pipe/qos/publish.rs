@@ -157,7 +157,7 @@ impl QosChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::IndexProvider as _;
+    use drasi_core::graph::StateStore as _;
     use std::{path::Path, time::Duration};
 
     const STREAM: &str = "producer/out";

@@ -270,9 +270,9 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             })?
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
+                    Arc::new(drasi_core::graph::InMemoryStateStore),
                 ),
             )?
             .component(

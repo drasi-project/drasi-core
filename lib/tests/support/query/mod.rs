@@ -10,12 +10,12 @@ pub mod plugin_query;
 
 use std::sync::{Arc, OnceLock};
 
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::{
     ComponentFactory, ComponentName, ComponentSpecification, ContinuousQueryDefinition,
-    FactoryRegistry, GraphBuilder, GraphResult, ImplementationIdentity, QueryIndexProviderResource,
-    QueryPublicationMode, ResourceId, ResourceOwnership, ResourcePurpose, ResourceSpecification,
+    FactoryRegistry, GraphBuilder, GraphResult, ImplementationIdentity, QueryPublicationMode,
+    QueryStateStoreResource, ResourceId, ResourceOwnership, ResourcePurpose, ResourceSpecification,
 };
 
 fn plugin() -> &'static Arc<PluginLibrary> {
@@ -92,7 +92,7 @@ pub fn add_query(
     builder: GraphBuilder,
     name: ComponentName,
     definition: &ContinuousQueryDefinition,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     publication: QueryPublicationMode,
 ) -> GraphResult<GraphBuilder> {
     let indexes = ResourceId::try_new(format!("query-indexes/{}", definition.id))?;
@@ -113,7 +113,7 @@ pub fn add_query(
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider),
         )?
         .component(name, specification, query_factory())
         .bind_stream(output, definition.output_stream.clone()))

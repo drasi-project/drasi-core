@@ -7,7 +7,7 @@
 
 use super::*;
 use anyhow::Context as _;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 
 const GRAPH: &str = "plugin-service-bindings";
 const PRODUCER: u128 = 0x5e4;
@@ -120,7 +120,7 @@ fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<PluginLibrary>> {
 
 fn processing() -> Arc<crate::plugins::PluginProcessingResource> {
     Arc::new(crate::plugins::PluginProcessingResource::new(Arc::new(
-        InMemoryIndexProvider,
+        InMemoryStateStore,
     )))
 }
 

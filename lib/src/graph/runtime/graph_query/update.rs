@@ -101,7 +101,7 @@ impl Runtime {
             &publication.desired.id,
             Arc::from(self.config.id.as_str()),
             middleware.0.clone(),
-            self.config.index_providers.clone(),
+            self.config.state_stores.clone(),
             crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )?
@@ -272,12 +272,12 @@ impl Runtime {
             }
         }
         let indexes_id = dependency(original, "indexes")?;
-        if original_config.storage_backend == config.storage_backend
+        if original_config.state_store == config.state_store
             && publication.desired.resources[&indexes_id].ownership == ResourceOwnership::Borrowed
         {
             let provider = publication
                 .resource(&indexes_id)?
-                .get::<QueryIndexProviderResource>()?;
+                .get::<QueryStateStoreResource>()?;
             let publication_mode = match original.configuration.get("publication") {
                 Some(ConfigurationValue::Literal(value)) if value == "nonAtomic" => {
                     QueryPublicationMode::NonAtomic

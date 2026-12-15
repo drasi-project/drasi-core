@@ -30,7 +30,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{InMemoryIndexProvider, IndexProvider},
+    graph::{InMemoryStateStore, StateStore},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{channels::ResultDiff, graph::*};
@@ -368,7 +368,7 @@ struct Observed {
 /// has received `expected` envelopes, then read its results.
 async fn run_query(
     definition: ContinuousQueryDefinition,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     changes: Vec<SourceChange>,
     expected: usize,
 ) -> Observed {
@@ -444,7 +444,7 @@ async fn real_cypher_query_runs_inside_the_graph_with_typed_add_update_delete() 
         output,
     } = run_query(
         definition("MATCH (n:Person) RETURN n.name AS name"),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         vec![person("Alice", false, 1000), person("Alicia", true, 2000), removed],
         3,
     )
@@ -988,7 +988,7 @@ async fn scheduled_result_times_and_provenance() {
         snapshot, output, ..
     } = run_query(
         definition("MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name"),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         vec![person("Alice", false, 1000)],
         1,
     )
@@ -1033,7 +1033,7 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
 #[tokio::test]
 async fn graph_query_atomically_persists_and_recovers_typed_output_without_component_managers() {
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn IndexProvider> =
+    let provider: Arc<dyn StateStore> =
         Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
     let definition = definition("MATCH (n:Person) RETURN n.name AS name");
     let first = run_query(
@@ -1071,7 +1071,7 @@ async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
     gql.language = GraphQueryLanguage::Gql;
     let Observed { output, .. } = run_query(
         gql,
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         vec![person("Alice", false, 1000)],
         1,
     )
@@ -1152,12 +1152,12 @@ mod atomic_failure {
     }
 
     struct Provider {
-        inner: Arc<dyn IndexProvider>,
+        inner: Arc<dyn StateStore>,
         fail: Arc<AtomicBool>,
         calls: Arc<AtomicUsize>,
     }
     #[async_trait]
-    impl IndexProvider for Provider {
+    impl StateStore for Provider {
         async fn create_indexes(
             &self,
             graph: &str,
@@ -1206,7 +1206,7 @@ mod atomic_failure {
     /// fails, returning the query's failure and what its reaction received.
     async fn run_to_end(
         definition: &ContinuousQueryDefinition,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         publication: QueryPublicationMode,
         changes: Vec<SourceChange>,
     ) -> (Option<String>, Vec<ChangeEnvelope>) {
@@ -1269,7 +1269,7 @@ mod atomic_failure {
     async fn query_output_failure_rolls_back_and_fences_before_any_later_input_can_mutate_indexes()
     {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn IndexProvider> =
+        let base: Arc<dyn StateStore> =
             Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
         let calls = Arc::new(AtomicUsize::new(0));
         let provider = Arc::new(Provider {
@@ -1304,7 +1304,7 @@ mod atomic_failure {
     #[tokio::test]
     async fn non_atomic_publication_failure_keeps_a_visible_durable_pending_fence() {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn IndexProvider> =
+        let base: Arc<dyn StateStore> =
             Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
         let provider = Arc::new(Provider {
             inner: base.clone(),

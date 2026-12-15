@@ -4,7 +4,7 @@
 //! Authored real-server gates. Compilation is not qualification.
 
 use super::*;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 
@@ -74,13 +74,13 @@ struct Harness {
 /// The second subscriber's query over `Items`.
 const ITEMS: &str = "MATCH (n:Items) RETURN n.id AS id,n.value AS value";
 impl Harness {
-    async fn new(dynamic: bool, settings: Value, indexes: Arc<dyn IndexProvider>) -> Result<Self> {
+    async fn new(dynamic: bool, settings: Value, indexes: Arc<dyn StateStore>) -> Result<Self> {
         Self::with_second(dynamic, settings, indexes, ITEMS).await
     }
     async fn with_second(
         dynamic: bool,
         settings: Value,
-        indexes: Arc<dyn IndexProvider>,
+        indexes: Arc<dyn StateStore>,
         second: &'static str,
     ) -> Result<Self> {
         let gate = Gate::new();

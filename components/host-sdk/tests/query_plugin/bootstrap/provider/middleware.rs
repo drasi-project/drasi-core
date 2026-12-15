@@ -95,7 +95,7 @@ async fn transformed_bootstrap(
         ComponentId::try_new("3a11845b-6b1d-5d8c-bb88-0d719e15667a")?,
         configuration,
         scope.clone(),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert!(!mapper.descriptor().is_continuous_query());

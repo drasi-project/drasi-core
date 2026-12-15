@@ -33,12 +33,12 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
     let query = component_id(46);
     for (recipe, role, protected) in [
         (
-            json!({"kind":"memoryIndexes"}),
+            json!({"kind":"memoryStateStore"}),
             ResourcePurpose::StateStore,
             false,
         ),
         (
-            json!({"kind":"indexes","provider":"unavailable"}),
+            json!({"kind":"stateStore","provider":"unavailable"}),
             ResourcePurpose::StateStore,
             true,
         ),
@@ -96,7 +96,7 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
-    .with_index_provider(
+    .with_state_store(
         "disk",
         Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     )?;
@@ -179,7 +179,7 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     other.shutdown().await?;
     for handle in [first, second] {
         handle
-            .get::<QueryIndexProviderResource>()?
+            .get::<QueryStateStoreResource>()?
             .0
             .transaction_group()
             .context("shared group")?
@@ -202,7 +202,7 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     assert_eq!(restored.output_journal_identity(), identity);
     restored.shutdown().await?;
     reopened
-        .get::<QueryIndexProviderResource>()?
+        .get::<QueryStateStoreResource>()?
         .0
         .transaction_group()
         .context("shared group")?
@@ -261,7 +261,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
-    .with_index_provider(
+    .with_state_store(
         "disk",
         Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     )?;
@@ -367,8 +367,8 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
     let indexes = |persistent: bool| {
         ResourceHandle::new(
             ResourcePurpose::StateStore,
-            Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
-                drasi_core::graph::InMemoryIndexProvider,
+            Arc::new(drasi_lib::graph::QueryStateStoreResource(Arc::new(
+                drasi_core::graph::InMemoryStateStore,
             ))),
         )
         .with_persistence(persistent)
@@ -381,7 +381,7 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
     let query = component_id(46);
     let recipe = |indexes: &ResourceId| {
         entry(
-            json!({"kind":"sourceProgress","component":query.as_str(),"indexes":indexes.as_str()}),
+            json!({"kind":"sourceProgress","component":query.as_str(),"stateStore":indexes.as_str()}),
         )
     };
     let durable_deps = index_deps(&durable_indexes, true);
@@ -418,11 +418,11 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
     // Durability claims, forged state and a missing or wrong index
     // dependency are all refused.
     for forged in [
-        json!({"kind":"sourceProgress","component":"","indexes":"durable-indexes"}),
+        json!({"kind":"sourceProgress","component":"","stateStore":"durable-indexes"}),
         json!({"kind":"sourceProgress","component":query.as_str()}),
-        json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","persistent":true}),
-        json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","ready":true}),
-        json!({"kind":"sourceProgress","component":query.as_str(),"indexes":"durable-indexes","checkpoints":{}}),
+        json!({"kind":"sourceProgress","component":query.as_str(),"stateStore":"durable-indexes","persistent":true}),
+        json!({"kind":"sourceProgress","component":query.as_str(),"stateStore":"durable-indexes","ready":true}),
+        json!({"kind":"sourceProgress","component":query.as_str(),"stateStore":"durable-indexes","checkpoints":{}}),
         serde_json::to_value(recipe(&volatile_indexes))?,
     ] {
         let Ok(forged) = serde_json::from_value::<ResourceEntry>(forged) else {
@@ -477,9 +477,9 @@ fn declaration(id: &str, purpose: ResourcePurpose) -> Result<ResourceSpecificati
 }
 
 fn memory_store() -> ResourceHandle {
-    QueryIndexProviderResource::handle(
+    QueryStateStoreResource::handle(
         ResourcePurpose::StateStore,
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )
 }
 
@@ -572,15 +572,15 @@ async fn the_configuration_entry_holds_no_secrets() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn application_providers_resolve_the_entries_that_name_them() -> Result<()> {
     let secrets = Arc::new(HostConfigurationResolver::new().with_secret("token", "t0ken"));
-    let indexes: Arc<dyn drasi_core::graph::IndexProvider> =
-        Arc::new(drasi_core::graph::InMemoryIndexProvider);
+    let indexes: Arc<dyn drasi_core::graph::StateStore> =
+        Arc::new(drasi_core::graph::InMemoryStateStore);
     let resolver = host_resources()?
         .with_application_provider("vault", ApplicationProvider::SecretStore(secrets))?
-        .with_application_provider("main", ApplicationProvider::Indexes(indexes.clone()))?;
+        .with_application_provider("main", ApplicationProvider::StateStore(indexes.clone()))?;
     assert!(host_resources()?
         .with_application_provider(
             ENVIRONMENT_RESOLVER,
-            ApplicationProvider::Indexes(indexes.clone())
+            ApplicationProvider::StateStore(indexes.clone())
         )
         .is_err());
     let store = declaration("vault", ResourcePurpose::SecretStore)?;
@@ -610,7 +610,7 @@ async fn application_providers_resolve_the_entries_that_name_them() -> Result<()
             "instance",
             "graph",
             &declaration("main", ResourcePurpose::StateStore)?,
-            &ResourceEntry::Indexes {
+            &ResourceEntry::StateStore {
                 provider: ProviderReference::Instance("main".into()),
                 implementation: None,
                 configuration_version: None,
@@ -619,7 +619,7 @@ async fn application_providers_resolve_the_entries_that_name_them() -> Result<()
         )
         .await?;
     assert!(Arc::ptr_eq(
-        &handle.get::<QueryIndexProviderResource>()?.0,
+        &handle.get::<QueryStateStoreResource>()?.0,
         &indexes
     ));
     Ok(())
@@ -636,11 +636,11 @@ async fn memory_indexes_keep_element_history_when_archive_is_enabled() -> Result
                 "instance",
                 "graph",
                 &specification,
-                &ResourceEntry::MemoryIndexes { enable_archive },
+                &ResourceEntry::MemoryStateStore { enable_archive },
             )
             .await?;
         let indexes = handle
-            .get::<QueryIndexProviderResource>()?
+            .get::<QueryStateStoreResource>()?
             .0
             .create_indexes("graph", &component_id(9))
             .await?;
@@ -666,7 +666,7 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let resolver = host_resources()?;
     let store_id = ResourceId::try_new("state-store/main")?;
-    let store = QueryIndexProviderResource::handle(
+    let store = QueryStateStoreResource::handle(
         ResourcePurpose::StateStore,
         Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     );
@@ -797,7 +797,7 @@ fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
     desired.resources.push(store.clone());
     desired.resource_configurations.insert(
         store.id.clone(),
-        ResourceEntry::Indexes {
+        ResourceEntry::StateStore {
             provider: ProviderReference::Instance("main".into()),
             implementation: None,
             configuration_version: None,

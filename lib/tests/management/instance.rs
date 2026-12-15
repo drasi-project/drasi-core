@@ -785,7 +785,7 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
     )
     .query("MATCH (n) RETURN n")
     .build();
-    query.storage_backend = Some(drasi_lib::indexes::StorageBackendRef::Named(
+    query.state_store = Some(drasi_lib::state_stores::StateStoreRef::Named(
         "missing".into(),
     ));
     let drasi = DrasiLib::builder()

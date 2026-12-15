@@ -53,7 +53,7 @@
 //!     RocksIndexOptions::new(false, false, budget),
 //! );
 //! let drasi = DrasiLib::builder()
-//!     .with_index_provider("rocksdb", Arc::new(provider))
+//!     .with_state_store("rocksdb", Arc::new(provider))
 //!     .build()
 //!     .await?;
 //! ```

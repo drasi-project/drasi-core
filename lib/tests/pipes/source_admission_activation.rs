@@ -6,7 +6,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;

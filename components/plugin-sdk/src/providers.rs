@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Provider factories: secret stores, identity providers and (in-process
-//! only) index providers. A provider is a Host resource that graphs bind by
+//! only) state stores. A provider is a Host resource that graphs bind by
 //! role; it is not a graph component and has no lifecycle hooks, ports or Host
 //! services. Each factory publishes [`ProviderFactoryMetadata`] and is
 //! registered with [`crate::PluginDefinition::with_providers`].
@@ -248,30 +248,30 @@ impl fmt::Display for ProviderError {
 }
 impl std::error::Error for ProviderError {}
 
-/// An in-process index provider construction. `storage_root` is the Host's
+/// An in-process state store construction. `storage_root` is the Host's
 /// storage directory for this provider, when it has one; file-backed
 /// providers resolve relative paths against it.
-#[cfg(feature = "indexes")]
+#[cfg(feature = "state-stores")]
 #[derive(Debug, Clone)]
-pub struct IndexProviderRequest {
+pub struct StateStoreRequest {
     /// The construction request.
     pub request: ProviderCreateRequest,
     /// The Host's storage directory for this provider, if it has one.
     pub storage_root: Option<std::path::PathBuf>,
 }
 
-/// A static-only index provider factory (category `indexes`). It is
+/// A static-only state store factory (category `indexes`). It is
 /// registered through the same plugin definition as other providers but never
 /// crosses the ABI: `ExportedPlugin::new` refuses it, and Host code links it
 /// in process. Because the Host constructs the factory, it may hold Host
 /// objects such as a shared memory budget.
-#[cfg(feature = "indexes")]
+#[cfg(feature = "state-stores")]
 #[async_trait::async_trait]
-pub trait IndexProviderFactory: Send + Sync + 'static {
+pub trait StateStoreFactory: Send + Sync + 'static {
     /// Returns the factory's metadata, category `index`.
     fn metadata(&self) -> ProviderFactoryMetadata;
     /// Validates a request beyond the published schema; pure, no I/O.
-    fn validate(&self, _request: &IndexProviderRequest) -> anyhow::Result<()> {
+    fn validate(&self, _request: &StateStoreRequest) -> anyhow::Result<()> {
         Ok(())
     }
     /// What a store of this `configuration` provides, at itself, beyond what
@@ -287,15 +287,15 @@ pub trait IndexProviderFactory: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
         Ok(Vec::new())
     }
-    /// Creates an index provider.
+    /// Creates a state store.
     ///
     /// # Errors
     ///
     /// Returns an error when the provider cannot be constructed.
     async fn create(
         &self,
-        request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>>;
+        request: &StateStoreRequest,
+    ) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>>;
 }
 
 /// One provider factory of a plugin definition.
@@ -304,10 +304,10 @@ pub enum ProviderFactory {
     /// A secret store factory.
     SecretStore(Arc<dyn crate::providers::secret_store::SecretStoreFactory>),
     /// An identity provider factory.
-    Identity(Arc<dyn crate::providers::identity::IdentityProviderFactory>),
-    /// An in-process index provider factory.
-    #[cfg(feature = "indexes")]
-    Indexes(Arc<dyn IndexProviderFactory>),
+    IdentityProvider(Arc<dyn crate::providers::identity::IdentityProviderFactory>),
+    /// An in-process state store factory.
+    #[cfg(feature = "state-stores")]
+    StateStore(Arc<dyn StateStoreFactory>),
 }
 
 impl ProviderFactory {
@@ -315,9 +315,9 @@ impl ProviderFactory {
     pub fn metadata(&self) -> ProviderFactoryMetadata {
         match self {
             Self::SecretStore(factory) => factory.metadata(),
-            Self::Identity(factory) => factory.metadata(),
-            #[cfg(feature = "indexes")]
-            Self::Indexes(factory) => factory.metadata(),
+            Self::IdentityProvider(factory) => factory.metadata(),
+            #[cfg(feature = "state-stores")]
+            Self::StateStore(factory) => factory.metadata(),
         }
     }
     /// Returns the resource role of the factory's providers.
@@ -325,9 +325,9 @@ impl ProviderFactory {
         use crate::metadata::ResourceRole;
         match self {
             Self::SecretStore(_) => ResourceRole::SecretStore,
-            Self::Identity(_) => ResourceRole::IdentityProvider,
-            #[cfg(feature = "indexes")]
-            Self::Indexes(_) => ResourceRole::StateStore,
+            Self::IdentityProvider(_) => ResourceRole::IdentityProvider,
+            #[cfg(feature = "state-stores")]
+            Self::StateStore(_) => ResourceRole::StateStore,
         }
     }
 }

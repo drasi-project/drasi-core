@@ -35,7 +35,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{BundleResource, InMemoryIndexProvider, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, InMemoryStateStore, IndexBundle, StateStore, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, ElementIndex, ElementStream, IndexError, IndexJoin,
         IndexSet, MiddlewareError, MiddlewareSetupError, OutboxWriter, OutputPartition,
@@ -99,7 +99,7 @@ fn scratch() -> tempfile::TempDir {
         .expect("isolated test storage")
 }
 
-fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
@@ -178,7 +178,7 @@ fn definition() -> MiddlewareModelDefinition {
     }
 }
 async fn open(
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     registry: Arc<MiddlewareTypeRegistry>,
     definition: MiddlewareModelDefinition,
     size: usize,
@@ -272,7 +272,7 @@ fn assert_deleted(output: &ChangeEnvelope, suffix: &str) {
 /// Each call feeds envelopes captured from the middleware through a source
 /// standing in for the middleware component, then reads the query's rows.
 struct QueryProbe {
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     text: String,
     rows: usize,
 }
@@ -494,7 +494,7 @@ impl QueryProbe {
     }
 }
 
-async fn query(provider: Arc<dyn IndexProvider>) -> QueryProbe {
+async fn query(provider: Arc<dyn StateStore>) -> QueryProbe {
     QueryProbe {
         provider,
         text: "MATCH (n:Child) RETURN n.id AS id".into(),
@@ -828,7 +828,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
     assert!(MiddlewareModel::new_durable(
         definition(),
         registry.clone(),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         options(2),
     )
     .await
@@ -1240,9 +1240,9 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
         ),
         (
             indexes_id,
-            drasi_lib::graph::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ),
         ),
     ]);
@@ -1480,11 +1480,11 @@ impl OutboxWriter for Outbox {
     }
 }
 struct InjectingProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     injection: Arc<Injection>,
 }
 #[async_trait]
-impl IndexProvider for InjectingProvider {
+impl StateStore for InjectingProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -1552,7 +1552,7 @@ async fn element_outbox_checkpoint_and_commit_failures_rollback_the_whole_input(
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn StateStore> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1614,7 +1614,7 @@ async fn uncertain_commit_and_interrupted_commit_acknowledgement_recover_exact_o
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn StateStore> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1667,7 +1667,7 @@ async fn failed_delivery_confirmation_and_replay_reservation_retain_pending_outp
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn StateStore> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1958,11 +1958,11 @@ impl drasi_core::graph::BundleCleanup for ShutdownOnly {
     }
 }
 struct IncompleteProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     shape: ResourceShape,
 }
 #[async_trait]
-impl IndexProvider for IncompleteProvider {
+impl StateStore for IncompleteProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -2033,7 +2033,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
         ResourceShape::NoCleanup,
     ] {
         let directory = scratch();
-        let provider: Arc<dyn IndexProvider> = Arc::new(IncompleteProvider {
+        let provider: Arc<dyn StateStore> = Arc::new(IncompleteProvider {
             inner: provider(directory.path()),
             shape,
         });
@@ -2047,7 +2047,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
         .is_err());
     }
     let directory = scratch();
-    let provider: Arc<dyn IndexProvider> = Arc::new(IncompleteProvider {
+    let provider: Arc<dyn StateStore> = Arc::new(IncompleteProvider {
         inner: provider(directory.path()),
         shape: ResourceShape::NoQuiescence,
     });
@@ -2405,7 +2405,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
         (
             provider_id,
             ResourcePurpose::StateStore,
-            drasi_lib::graph::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 provider.clone(),
             ),

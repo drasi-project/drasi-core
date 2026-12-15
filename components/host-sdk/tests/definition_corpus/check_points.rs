@@ -18,7 +18,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_contracts::{Capability, Claim, InstanceClaims, InstanceDeclaration};
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::management::HostManagementResources;
 use drasi_lib::definition::{
     check_creation, compile, CheckContext, CompileContext, GraphDefinition, GraphDefinitionExt,
@@ -127,12 +127,12 @@ fn resource(id: &str, purpose: ResourcePurpose) -> anyhow::Result<ResourceSpecif
 }
 
 /// The delivery tracking the Host resolves over `store`.
-async fn delivery_tracking(store: Arc<dyn IndexProvider>) -> anyhow::Result<ResourceHandle> {
+async fn delivery_tracking(store: Arc<dyn StateStore>) -> anyhow::Result<ResourceHandle> {
     let resources = HostManagementResources::new(
         &host().plugins,
         drasi_continuous_query::default_middleware_registry(),
     )?;
-    let store = QueryIndexProviderResource::handle(ResourcePurpose::StateStore, store);
+    let store = QueryStateStoreResource::handle(ResourcePurpose::StateStore, store);
     resources
         .resolve_with_dependencies(
             "check-points",
@@ -264,10 +264,10 @@ async fn the_graph_binds_delivery_tracking_only_on_a_persistent_store() -> anyho
     let directory = temporary_directory();
     let notify = factory("drasi.reaction/http-delivery");
     for persistent in [false, true] {
-        let store: Arc<dyn IndexProvider> = if persistent {
+        let store: Arc<dyn StateStore> = if persistent {
             Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
         } else {
-            Arc::new(drasi_core::graph::InMemoryIndexProvider)
+            Arc::new(drasi_core::graph::InMemoryStateStore)
         };
         let tracking = delivery_tracking(store).await?;
         assert_eq!(

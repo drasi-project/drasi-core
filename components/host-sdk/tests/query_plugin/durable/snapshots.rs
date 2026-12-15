@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{IndexProvider, Transaction},
+    graph::{StateStore, Transaction},
     interface::RowMutation,
 };
 use std::collections::BTreeMap;

@@ -670,7 +670,7 @@ impl SourceSetup {
                 QuerySourceProgress::port_view(
                     GRAPH,
                     id(source),
-                    store.map(|store| store.clone() as Arc<dyn IndexProvider>),
+                    store.map(|store| store.clone() as Arc<dyn StateStore>),
                 )
                 .expect("view"),
             ),

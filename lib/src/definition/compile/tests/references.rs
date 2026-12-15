@@ -278,13 +278,13 @@ continuousModels:
     };
     assert_eq!(
         entry("state-store/history"),
-        ResourceEntry::MemoryIndexes {
+        ResourceEntry::MemoryStateStore {
             enable_archive: true
         }
     );
     assert_eq!(
         entry("state-store/shared"),
-        ResourceEntry::Indexes {
+        ResourceEntry::StateStore {
             provider: drasi_contracts::resources::ProviderReference::Instance("shared".into()),
             implementation: None,
             configuration_version: None,
@@ -293,7 +293,7 @@ continuousModels:
     );
     assert!(matches!(
         entry("identity-provider/login"),
-        ResourceEntry::Identity { context, .. } if context["tenant"] == "shop"
+        ResourceEntry::IdentityProvider { context, .. } if context["tenant"] == "shop"
     ));
     assert_eq!(
         configuration(&desired, "late")["volatile"],

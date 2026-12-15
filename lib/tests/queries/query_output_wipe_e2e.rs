@@ -18,13 +18,13 @@ use crate::support::{query as query_support, results};
 use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::Result;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_index_rocksdb::{
     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::ComponentStatus;
-use drasi_lib::{DrasiLib, Query, StorageBackendRef};
+use drasi_lib::{DrasiLib, Query, StateStoreRef};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -165,7 +165,7 @@ fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
     .auto_start(true)
     .enable_bootstrap(false)
     .with_outbox_capacity(100)
-    .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
+    .with_state_store(StateStoreRef::Named("rocks".to_string()))
     .build();
     query.id = Some(
         drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
@@ -216,7 +216,7 @@ async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHandle)> {
     let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
-    let rocks: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+    let rocks: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
         tmp.path(),
         RocksIndexOptions::new(
             false,
@@ -229,7 +229,7 @@ async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHa
         .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-e2e")
         .with_components(mock_source)
-        .with_index_provider("rocks", rocks)
+        .with_state_store("rocks", rocks)
         .build_with_queries([persistent_query(query_text)])
         .await?;
     core.start().await?;

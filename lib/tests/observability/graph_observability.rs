@@ -34,7 +34,7 @@ use tracing_subscriber::{layer::Context, prelude::*, registry::LookupSpan, Layer
 #[tokio::test]
 async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() {
     use drasi_core::{
-        graph::InMemoryIndexProvider,
+        graph::InMemoryStateStore,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     struct TestSource(ComponentDescriptor, Option<OutputEnvelope>);
@@ -150,7 +150,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             builder,
             name("query"),
             &definition,
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
             QueryPublicationMode::Atomic,
         )
         .unwrap()
@@ -557,7 +557,7 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
 
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
     use std::num::NonZeroUsize;
     struct Admitted {
         descriptor: ComponentDescriptor,

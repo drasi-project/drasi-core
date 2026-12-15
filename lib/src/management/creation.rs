@@ -114,7 +114,7 @@ fn application_objects(desired: &DesiredInstance, host: &HostFacts) -> Vec<Defin
                 format!("{}.{}.kind", provider.role.section(), provider.name),
                 format!(
                     "store `{0}` requires a store of the program [R3]; the program supplies no \
-                     store `{0}`: supply one (`DrasiLibBuilder::with_index_provider`, or the \
+                     store `{0}`: supply one (`DrasiLibBuilder::with_state_store`, or the \
                      host's resolver), or remove `{0}`",
                     provider.name
                 ),

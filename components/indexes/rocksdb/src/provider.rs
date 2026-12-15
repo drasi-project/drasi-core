@@ -31,7 +31,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::{ComponentId, StorageScope};
@@ -82,7 +82,7 @@ fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
 }
 
 #[async_trait]
-impl IndexProvider for RocksDbGraphIndexProvider {
+impl StateStore for RocksDbGraphIndexProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,
@@ -208,7 +208,7 @@ impl IndexProvider for RocksDbGraphIndexProvider {
 #[cfg(test)]
 mod tests {
     use super::{validate_graph_scope, RocksDbGraphIndexProvider, StorageScope};
-    use drasi_core::graph::{IndexProvider, StorageOwner, StoreInventory};
+    use drasi_core::graph::{StateStore, StorageOwner, StoreInventory};
     use drasi_core_types::ComponentId;
 
     fn owner(value: u128) -> ComponentId {

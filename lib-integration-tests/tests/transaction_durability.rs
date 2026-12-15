@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
     evaluation::variable_value::VariableValue,
-    graph::IndexProvider,
+    graph::StateStore,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -177,7 +177,7 @@ impl TransactionalContinuousModelFactory for ArithmeticFactory {
     }
 }
 
-fn storage(root: &Path) -> Arc<dyn IndexProvider> {
+fn storage(root: &Path) -> Arc<dyn StateStore> {
     lib_integration_tests::rocksdb_indexes(root)
 }
 

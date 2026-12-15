@@ -445,7 +445,7 @@ impl DrasiLib {
 
     /// Returns a builder for a query pipeline in the instance's graph.
     ///
-    /// The builder uses the instance's index providers, default recovery
+    /// The builder uses the instance's state stores, default recovery
     /// policy, queue capacities and registered query factory.
     ///
     /// # Errors
@@ -458,7 +458,7 @@ impl DrasiLib {
             crate::graph::instance::components::INSTANCE_GRAPH_ID,
             std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
-            self.config.index_providers.clone(),
+            self.config.state_stores.clone(),
             crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )

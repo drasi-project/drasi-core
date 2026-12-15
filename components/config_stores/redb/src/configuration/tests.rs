@@ -67,7 +67,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         )])),
     }];
     desired.defaults = Some(drasi_contracts::definition::Defaults {
-        state_store: Some(drasi_contracts::definition::StorageDefault::All(
+        state_store: Some(drasi_contracts::definition::StateStoreDefault::All(
             "main".into(),
         )),
         ..Default::default()

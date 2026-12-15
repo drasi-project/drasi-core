@@ -1262,7 +1262,7 @@ impl DrasiLib {
     /// Returns the immutable runtime configuration the instance was built with.
     ///
     /// It holds the instance settings the builder was given: the instance ID,
-    /// the index providers and the deadlines. For the graph's configuration,
+    /// the state stores and the deadlines. For the graph's configuration,
     /// use [`snapshot_configuration()`](Self::snapshot_configuration).
     ///
     /// # Examples

@@ -4,7 +4,7 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -127,7 +127,7 @@ async fn myisam_rows() -> Result<()> {
                 output_stream: stream(&format!("{name}/out")),
                 outbox_capacity: NonZeroUsize::new(32).unwrap(),
             },
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?
         .configured(QueryRecoveryPolicy::Strict, None)?
         .with_source_progress(owner.clone())?;

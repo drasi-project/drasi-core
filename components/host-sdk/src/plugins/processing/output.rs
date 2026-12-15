@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{BinaryEnvelopeCodec, ChangeEnvelope, GraphProducerProgress};
-use drasi_core::graph::{IndexBundle, IndexProvider, Transaction};
+use drasi_core::graph::{IndexBundle, StateStore, Transaction};
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
 use drasi_lib::graph::{
     OutputBindingError, OutputBindingState, OutputBindings, OutputReservations,
@@ -67,7 +67,7 @@ impl Output {
 
     pub(super) fn bind_owner(
         &self,
-        provider: &Arc<dyn IndexProvider>,
+        provider: &Arc<dyn StateStore>,
         owner: &Arc<Transaction>,
     ) -> Result<()> {
         if self.atomic {

@@ -10,7 +10,7 @@ use drasi_bridge_common::{
     TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport,
 };
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -540,7 +540,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let provider: Arc<dyn IndexProvider> =
+        let provider: Arc<dyn StateStore> =
             Arc::new(drasi_index_rocksdb::testing::provider(directory.join("sender")));
         let indexes = provider.create_indexes("upstream", &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000071").expect("fixture UUID")).await?;
         let codec =

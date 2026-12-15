@@ -23,7 +23,7 @@ use drasi_core::{
         variable_value::VariableValue,
         EvaluationError,
     },
-    graph::{IndexProvider, QueryExecution, QueryExecutionError},
+    graph::{QueryExecution, QueryExecutionError, StateStore},
     interface::{IndexError, ResultKey, ResultOwner},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
@@ -38,7 +38,7 @@ const TEXT: &str = "MATCH (n:Item) RETURN n.key AS key, n.value AS value";
 /// The source and ID of the element that ends every cycle.
 const MARKER: (&str, &str) = ("marker", "0");
 
-fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &std::path::Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
@@ -305,7 +305,7 @@ async fn persistent_mutations_match_independent_model_multi_thread() {
         .unwrap();
 }
 
-async fn core_query(provider: &Arc<dyn IndexProvider>) -> QueryExecution {
+async fn core_query(provider: &Arc<dyn StateStore>) -> QueryExecution {
     let functions = Arc::new(FunctionRegistry::new());
     QueryExecution::try_build(
         QueryBuilder::new(TEXT, Arc::new(CypherParser::new(functions.clone())))

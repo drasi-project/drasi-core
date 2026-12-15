@@ -251,15 +251,14 @@ pub(crate) struct ManagedResource {
     pub(super) temporary: Option<super::temporary::TemporaryStores>,
     /// The graph's own objects; `None` outside an instance.
     pub(super) graph: Option<GraphObjects>,
-    /// The builder's named index providers; `None` outside an instance.
+    /// The builder's named state stores; `None` outside an instance.
     pub(super) application_stores: Option<ApplicationStores>,
 }
 
-/// The index providers the program gave the builder by name
-/// (`DrasiLibBuilder::with_index_provider`). Each supplies the definition's
+/// The state stores the program gave the builder by name
+/// (`DrasiLibBuilder::with_state_store`). Each supplies the definition's
 /// `kind: application` store of its name, ahead of the host's resolver.
-pub(crate) type ApplicationStores =
-    Arc<BTreeMap<String, Arc<dyn drasi_core::graph::IndexProvider>>>;
+pub(crate) type ApplicationStores = Arc<BTreeMap<String, Arc<dyn drasi_core::graph::StateStore>>>;
 
 /// The objects of the running instance that DrasiLib builds its own entries
 /// from: `inspection` from the inspector, `configurationJournal` from the
@@ -316,7 +315,7 @@ impl ManagedResource {
             ResourceEntry::ConfigurationJournal {} => {
                 expect(ResourcePurpose::Inspection).map(|graph| graph.journal.clone().resource())
             }
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 provider: drasi_contracts::resources::ProviderReference::Instance(name),
                 implementation: None,
                 configuration_version: None,
@@ -326,7 +325,7 @@ impl ManagedResource {
                 if dependencies.is_empty()
                     && self.specification.purpose == ResourcePurpose::StateStore
                 {
-                    Ok(crate::graph::QueryIndexProviderResource::handle(
+                    Ok(crate::graph::QueryStateStoreResource::handle(
                         ResourcePurpose::StateStore,
                         provider.clone(),
                     )

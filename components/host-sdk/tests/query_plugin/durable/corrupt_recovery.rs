@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{IndexProvider, Transaction},
+    graph::{StateStore, Transaction},
     interface::RowMutation,
 };
 use drasi_host_sdk::plugins::PluginBootstrapResource;
@@ -19,7 +19,7 @@ enum Damage {
 
 fn query(
     database: &Path,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     generation: u64,
     non_atomic: bool,
     recovery: &str,
@@ -84,7 +84,7 @@ async fn corrupted_state_recovery() -> Result<()> {
             let directory = tempfile::tempdir()?;
             let database = directory.path().join("source.sqlite");
             crate::bootstrap::provider::create_database(&database)?;
-            let (provider, primary, outbox): (Arc<dyn IndexProvider>, _, _) = if non_atomic {
+            let (provider, primary, outbox): (Arc<dyn StateStore>, _, _) = if non_atomic {
                 let provider = Arc::new(super::non_atomic_store::SplitOutputProvider::new(
                     &directory.path().join("state"),
                 )?);

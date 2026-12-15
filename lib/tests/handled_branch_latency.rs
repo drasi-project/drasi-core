@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, observability::*, ComponentName};
@@ -171,7 +171,7 @@ impl WithQuery for GraphBuilder {
             self,
             name("query"),
             &query_definition(),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
             QueryPublicationMode::Atomic,
         )
         .expect("declare handled-latency query")

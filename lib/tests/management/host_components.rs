@@ -836,7 +836,7 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
     let store = tempfile::tempdir()?;
     let core = Application::default()
         .source(definition::builder(DURABLE), "orders")
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
         )

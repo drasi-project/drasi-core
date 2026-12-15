@@ -22,7 +22,7 @@ pub struct PluginLibrary {
     factories: Vec<Arc<PluginComponentFactory>>,
     bootstrap_factories: Vec<Arc<PluginBootstrapFactory>>,
     providers: Vec<Arc<super::ProviderFactoryProxy>>,
-    index_providers: Vec<Arc<super::IndexProviderEntry>>,
+    state_stores: Vec<Arc<super::StateStoreEntry>>,
     info: drasi_plugin_sdk::PluginInfo,
 }
 impl PluginLibrary {
@@ -33,14 +33,12 @@ impl PluginLibrary {
         mut definition: drasi_plugin_sdk::PluginDefinition,
     ) -> Result<Arc<Self>, crate::HostError> {
         let result: anyhow::Result<Arc<Self>> = (move || {
-            // Read before the split so index provider presentations are retained.
+            // Read before the split so state store presentations are retained.
             let info = definition.info().clone();
-            let index_providers: Vec<_> = definition
-                .split_index_providers()
+            let state_stores: Vec<_> = definition
+                .split_state_stores()
                 .into_iter()
-                .map(|(metadata, factory)| {
-                    Arc::new(super::IndexProviderEntry::new(metadata, factory))
-                })
+                .map(|(metadata, factory)| Arc::new(super::StateStoreEntry::new(metadata, factory)))
                 .collect();
             if definition.is_empty() {
                 definition.metadata().validate()?;
@@ -50,7 +48,7 @@ impl PluginLibrary {
                         factories: Vec::new(),
                         bootstrap_factories: Vec::new(),
                         providers: Vec::new(),
-                        index_providers,
+                        state_stores,
                         info,
                     }
                     .validated()?,
@@ -67,7 +65,7 @@ impl PluginLibrary {
                 )?
             };
             let mut plugin = Arc::into_inner(plugin).context("a new plugin has one owner")?;
-            plugin.index_providers = index_providers;
+            plugin.state_stores = state_stores;
             plugin.info = info;
             Ok(Arc::new(plugin.validated()?))
         })();
@@ -131,9 +129,9 @@ impl PluginLibrary {
     pub fn provider_factories(&self) -> &[Arc<super::ProviderFactoryProxy>] {
         &self.providers
     }
-    /// Statically linked index provider factories.
-    pub fn index_providers(&self) -> &[Arc<super::IndexProviderEntry>] {
-        &self.index_providers
+    /// Statically linked state store factories.
+    pub fn state_stores(&self) -> &[Arc<super::StateStoreEntry>] {
+        &self.state_stores
     }
     /// Every provider factory, as registry entries.
     pub fn provider_entries(&self) -> Vec<super::ProviderEntry> {
@@ -142,10 +140,10 @@ impl PluginLibrary {
             .cloned()
             .map(super::ProviderEntry::Plugin)
             .chain(
-                self.index_providers
+                self.state_stores
                     .iter()
                     .cloned()
-                    .map(super::ProviderEntry::Indexes),
+                    .map(super::ProviderEntry::StateStore),
             )
             .collect()
     }
@@ -362,7 +360,7 @@ impl PluginLibrary {
             factories,
             bootstrap_factories,
             providers,
-            index_providers: Vec::new(),
+            state_stores: Vec::new(),
             info,
         };
         Ok(Arc::new(plugin.validated()?))

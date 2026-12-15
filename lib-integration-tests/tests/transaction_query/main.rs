@@ -16,14 +16,14 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
     evaluation::variable_value::VariableValue,
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
 
 mod reliability;
 
-fn provider(root: &Path) -> Arc<dyn IndexProvider> {
+fn provider(root: &Path) -> Arc<dyn StateStore> {
     lib_integration_tests::rocksdb_indexes(root)
 }
 

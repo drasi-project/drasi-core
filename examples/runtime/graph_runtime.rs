@@ -15,7 +15,7 @@
 //! Application components in the DrasiLib-owned ComputationGraph.
 //! Run: cargo run -p drasi-examples --example graph_runtime
 
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
 use drasi_lib::{graph::*, DrasiLib};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
@@ -86,9 +86,9 @@ async fn main() -> anyhow::Result<()> {
             })?
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 ),
             )?
             .component(

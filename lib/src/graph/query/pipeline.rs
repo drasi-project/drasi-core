@@ -15,12 +15,12 @@
 use crate::graph::*;
 use crate::{
     config::{AssignedQueryConfig as QueryConfig, QueryLanguage},
-    indexes::{IndexProviders, StorageBackendRef, StorageBackendSpec},
+    state_stores::{StateStoreRef, StateStoreSpec, StateStores},
     RecoveryPolicy,
 };
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{IndexProvider, TransactionGroup},
+    graph::{StateStore, TransactionGroup},
     interface::{IndexError, StorageDurability},
     middleware::MiddlewareTypeRegistry,
 };
@@ -35,7 +35,7 @@ struct MemoryQueryProvider {
 }
 
 #[async_trait]
-impl IndexProvider for MemoryQueryProvider {
+impl StateStore for MemoryQueryProvider {
     async fn create_indexes(
         &self,
         _graph: &str,
@@ -80,16 +80,16 @@ impl IndexProvider for MemoryQueryProvider {
     }
 }
 
-/// An instance's index provider seen by one of its queries: every graph scope
+/// An instance's state store seen by one of its queries: every graph scope
 /// is nested in the instance's own namespace, so instances can share one
 /// provider without seeing each other's storage.
-struct InstanceIndexProvider {
-    provider: Arc<dyn IndexProvider>,
+struct InstanceStateStore {
+    provider: Arc<dyn StateStore>,
     namespace: String,
 }
 
-impl InstanceIndexProvider {
-    fn new(provider: Arc<dyn IndexProvider>, instance: &str) -> Self {
+impl InstanceStateStore {
+    fn new(provider: Arc<dyn StateStore>, instance: &str) -> Self {
         Self {
             provider,
             namespace: format!("instance.{}", encoded(instance)),
@@ -98,7 +98,7 @@ impl InstanceIndexProvider {
 }
 
 #[async_trait]
-impl IndexProvider for InstanceIndexProvider {
+impl StateStore for InstanceStateStore {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -110,7 +110,7 @@ impl IndexProvider for InstanceIndexProvider {
             .await
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.provider)
     }
 
@@ -133,13 +133,13 @@ pub struct PipelineBuilder {
     instance: Arc<str>,
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
-    indexes: Arc<IndexProviders>,
+    indexes: Arc<StateStores>,
     default_recovery: RecoveryPolicy,
     input_capacity: usize,
     graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
     queries: Vec<QueryConfig>,
-    overrides: BTreeMap<ComponentId, (Arc<dyn IndexProvider>, QueryPublicationMode)>,
+    overrides: BTreeMap<ComponentId, (Arc<dyn StateStore>, QueryPublicationMode)>,
     #[cfg(feature = "test-support")]
     test_control: Option<crate::test_support::QueryTestControl>,
 }
@@ -204,7 +204,7 @@ impl PipelineBuilder {
         graph_id: &str,
         instance: Arc<str>,
         middleware: Arc<MiddlewareTypeRegistry>,
-        indexes: Arc<IndexProviders>,
+        indexes: Arc<StateStores>,
         default_recovery: RecoveryPolicy,
         input_capacity: usize,
     ) -> GraphResult<Self> {
@@ -305,7 +305,7 @@ impl PipelineBuilder {
     pub fn query_provider(
         mut self,
         query: &ComponentId,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         publication: QueryPublicationMode,
     ) -> GraphResult<Self> {
         if self
@@ -386,7 +386,7 @@ impl PipelineBuilder {
             }
             if !self.overrides.contains_key(&query.id) {
                 self.indexes
-                    .resolve(query.storage_backend.as_ref())
+                    .resolve(query.state_store.as_ref())
                     .map_err(|error| invalid(error.to_string()))?;
             }
             prepared.push((id, execution, settings));
@@ -637,58 +637,56 @@ impl PipelineBuilder {
                 None
             };
             let indexes_id = Self::index_resource_id(&config.id)?;
-            let (handle, publication, ownership) = if let Some((provider, publication)) =
-                self.overrides.get(&config.id)
-            {
-                (
-                    crate::graph::QueryIndexProviderResource::handle(
-                        ResourcePurpose::StateStore,
-                        provider.clone(),
-                    ),
-                    *publication,
-                    ResourceOwnership::Borrowed,
-                )
-            } else {
-                match self
-                    .indexes
-                    .resolve(config.storage_backend.as_ref())
-                    .map_err(|error| invalid(error.to_string()))?
-                {
-                    StorageBackendRef::Inline(StorageBackendSpec::Memory { enable_archive }) => (
-                        crate::graph::QueryIndexProviderResource::handle(
+            let (handle, publication, ownership) =
+                if let Some((provider, publication)) = self.overrides.get(&config.id) {
+                    (
+                        crate::graph::QueryStateStoreResource::handle(
                             ResourcePurpose::StateStore,
-                            Arc::new(MemoryQueryProvider { enable_archive }),
+                            provider.clone(),
                         ),
-                        QueryPublicationMode::NonAtomic,
+                        *publication,
                         ResourceOwnership::Borrowed,
-                    ),
-                    StorageBackendRef::Named(name) => {
-                        let provider = self
-                            .indexes
-                            .get(&name)
-                            .cloned()
-                            .ok_or_else(|| invalid(format!("unknown index provider {name}")))?;
-                        // A persistent query publishes its results atomically
-                        // with its input; the provider must prove it.
-                        let publication = if provider.durability().is_volatile() {
-                            QueryPublicationMode::NonAtomic
-                        } else {
-                            QueryPublicationMode::Atomic
-                        };
-                        let provider: Arc<dyn IndexProvider> =
-                            Arc::new(InstanceIndexProvider::new(provider, &self.instance));
-                        (
-                            crate::graph::QueryIndexProviderResource::handle(
+                    )
+                } else {
+                    match self
+                        .indexes
+                        .resolve(config.state_store.as_ref())
+                        .map_err(|error| invalid(error.to_string()))?
+                    {
+                        StateStoreRef::Inline(StateStoreSpec::Memory { enable_archive }) => (
+                            crate::graph::QueryStateStoreResource::handle(
                                 ResourcePurpose::StateStore,
-                                provider.clone(),
-                            )
-                            .with_shared_identity(provider),
-                            publication,
+                                Arc::new(MemoryQueryProvider { enable_archive }),
+                            ),
+                            QueryPublicationMode::NonAtomic,
                             ResourceOwnership::Borrowed,
-                        )
+                        ),
+                        StateStoreRef::Named(name) => {
+                            let provider =
+                                self.indexes.get(&name).cloned().ok_or_else(|| {
+                                    invalid(format!("unknown state store {name}"))
+                                })?;
+                            // A persistent query publishes its results atomically
+                            // with its input; the provider must prove it.
+                            let publication = if provider.durability().is_volatile() {
+                                QueryPublicationMode::NonAtomic
+                            } else {
+                                QueryPublicationMode::Atomic
+                            };
+                            let provider: Arc<dyn StateStore> =
+                                Arc::new(InstanceStateStore::new(provider, &self.instance));
+                            (
+                                crate::graph::QueryStateStoreResource::handle(
+                                    ResourcePurpose::StateStore,
+                                    provider.clone(),
+                                )
+                                .with_shared_identity(provider),
+                                publication,
+                                ResourceOwnership::Borrowed,
+                            )
+                        }
                     }
-                }
-            };
+                };
             let index_claims = handle.claims().to_vec();
             builder = builder
                 .declare_resource(ResourceSpecification {

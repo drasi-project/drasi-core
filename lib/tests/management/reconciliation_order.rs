@@ -611,7 +611,7 @@ async fn instance_with(
         } else {
             Arc::new(definition::host_resources())
         })
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
         )

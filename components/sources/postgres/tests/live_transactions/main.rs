@@ -14,7 +14,7 @@
 
 use anyhow::{Context, Result};
 use direct::DirectSource;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_index_rocksdb::{
     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -415,7 +415,7 @@ impl PluginQuery {
 
     /// The query component. The settings are checked together when the query
     /// starts, so a recovery policy may wait for its bootstrap provider.
-    pub(crate) fn create(self, provider: Arc<dyn IndexProvider>) -> Result<Query> {
+    pub(crate) fn create(self, provider: Arc<dyn StateStore>) -> Result<Query> {
         let (proxy, rejected) = match self.construct(&provider) {
             Ok(proxy) => (Some(proxy), None),
             Err(error) => (None, Some(error)),
@@ -431,7 +431,7 @@ impl PluginQuery {
 
     fn construct(
         &self,
-        provider: &Arc<dyn IndexProvider>,
+        provider: &Arc<dyn StateStore>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
         let factory = plugin
@@ -485,7 +485,7 @@ impl PluginQuery {
 /// reach the plugin component itself.
 pub(crate) struct Query {
     spec: PluginQuery,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::plugins::PluginComponentProxy>,
@@ -634,7 +634,7 @@ impl QueryResults {
     }
 }
 
-fn rocksdb(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn rocksdb(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(

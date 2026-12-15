@@ -15,7 +15,7 @@
 
 use anyhow::{bail, ensure, Context, Result};
 use drasi_plugin_sdk::continuous_model::{
-    apply_inputs_where, get_values, set_value, InputChange, StateStore,
+    apply_inputs_where, get_values, set_value, InputChange, ModelState,
 };
 use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::types::models::{
@@ -766,7 +766,7 @@ impl State {
 
     /// Rebuild the in-memory structures from the stored state. Retained state
     /// must satisfy the configuration, including its limits.
-    pub(crate) async fn open<S: StateStore + ?Sized>(store: &S, engine: &Engine) -> Result<Self> {
+    pub(crate) async fn open<S: ModelState + ?Sized>(store: &S, engine: &Engine) -> Result<Self> {
         let mut state = Self::new(engine.config.sets.len());
         let inputs: BTreeMap<RefKey, Element> = store
             .inputs()
@@ -841,7 +841,7 @@ impl State {
 }
 
 /// Store a prepared batch's memberships and records.
-async fn persist<S: StateStore + ?Sized>(store: &S, delta: &Delta, namespace: &str) -> Result<()> {
+async fn persist<S: ModelState + ?Sized>(store: &S, delta: &Delta, namespace: &str) -> Result<()> {
     for (key, memberships) in &delta.stored_memberships {
         let key = input_key(key)?;
         match memberships {
@@ -870,7 +870,7 @@ fn lock(state: &Mutex<State>) -> Result<std::sync::MutexGuard<'_, State>> {
 ///
 /// The in-memory structures change last. If the surrounding operation still
 /// fails, the runtime fences the continuous model and reopens the stored state.
-pub(crate) async fn transform<S: StateStore + ?Sized>(
+pub(crate) async fn transform<S: ModelState + ?Sized>(
     store: &S,
     state: &Mutex<State>,
     engine: &Engine,

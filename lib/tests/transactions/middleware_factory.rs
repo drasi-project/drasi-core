@@ -557,7 +557,7 @@ async fn evaluate(
         builder,
         ComponentName::try_new("query").expect("name"),
         &definition,
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
         QueryPublicationMode::Atomic,
     )
     .expect("query")

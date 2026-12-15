@@ -343,7 +343,7 @@ async fn graph_with_options(
         "view",
         ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        drasi_lib::graph::QueryIndexProviderResource::handle(
+        drasi_lib::graph::QueryStateStoreResource::handle(
             ResourcePurpose::StateStore,
             Arc::new(drasi_index_rocksdb::testing::provider(
                 indexes.join("source-view"),
@@ -388,17 +388,14 @@ async fn graph_with_options(
     let query_factory = super::query_factory();
     for name in &names {
         let indexes_id = format!("{name}-indexes");
-        let indexes: Arc<dyn IndexProvider> =
+        let indexes: Arc<dyn StateStore> =
             Arc::new(drasi_index_rocksdb::testing::provider(indexes.join(name)));
         builder = provide(
             builder,
             &indexes_id,
             ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
-            drasi_lib::graph::QueryIndexProviderResource::handle(
-                ResourcePurpose::StateStore,
-                indexes,
-            ),
+            drasi_lib::graph::QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
         )?;
         let mut query = query_factory.specification_from_config(id(name), json!({
             "query":"MATCH (n:items) RETURN n.id AS id,n.value AS value",

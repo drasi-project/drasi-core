@@ -208,7 +208,7 @@ fn queue_identity_conflicts_are_explicit_and_unbinding_allows_reuse() {
 
 #[tokio::test]
 async fn paged_retained_reconstruction_restores_current_depth_not_historical_counters() {
-    use drasi_core::{graph::IndexProvider, interface::OutboxPageLimits};
+    use drasi_core::{graph::StateStore, interface::OutboxPageLimits};
     let directory = tempfile::TempDir::new().unwrap();
     let open = || async {
         let provider = drasi_index_rocksdb::testing::provider(directory.path());

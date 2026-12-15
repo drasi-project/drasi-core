@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{BundleCleanup, IndexBundle, IndexProvider},
+    graph::{BundleCleanup, IndexBundle, StateStore},
     interface::{IndexError, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +43,7 @@ impl BundleCleanup for GatedCleanup {
 }
 
 #[async_trait]
-impl IndexProvider for GatedProvider {
+impl StateStore for GatedProvider {
     async fn create_indexes(
         &self,
         graph: &str,

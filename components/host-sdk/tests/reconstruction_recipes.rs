@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleCleanup, IndexBundle, IndexProvider},
+    graph::{BundleCleanup, IndexBundle, StateStore},
     interface::IndexError,
     models::{ElementMetadata, ElementReference, SourceChange},
 };
@@ -365,7 +365,7 @@ impl ComponentFactory for Factory {
 }
 
 struct CountedProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     open: Arc<AtomicUsize>,
 }
 
@@ -393,7 +393,7 @@ impl BundleCleanup for CountedCleanup {
 }
 
 #[async_trait]
-impl IndexProvider for CountedProvider {
+impl StateStore for CountedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -413,7 +413,7 @@ impl IndexProvider for CountedProvider {
     }
 }
 
-fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn IndexProvider> {
+fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn StateStore> {
     Arc::new(CountedProvider {
         inner: Arc::new(drasi_index_rocksdb::testing::provider(path)),
         open,
@@ -428,25 +428,25 @@ fn storage_identity() -> ImplementationIdentity {
 #[tokio::test]
 async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_identity() -> Result<()>
 {
-    let provider: Arc<dyn IndexProvider> = Arc::new(drasi_core::graph::InMemoryIndexProvider);
+    let provider: Arc<dyn StateStore> = Arc::new(drasi_core::graph::InMemoryStateStore);
     let resolver = HostManagementResources::new(
         &PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
-    .with_index_provider("external", provider.clone())?;
+    .with_state_store("external", provider.clone())?;
     let specification = ResourceSpecification {
         id: resource("indexes"),
         purpose: ResourcePurpose::StateStore,
         ownership: ResourceOwnership::Borrowed,
         binding: "external".into(),
     };
-    let mut recipe = json!({"kind":"indexes","provider":"external"});
+    let mut recipe = json!({"kind":"stateStore","provider":"external"});
     let handle = resolver
         .resolve("instance", "graph", &specification, &entry(recipe.clone()))
         .await?;
     assert!(Arc::ptr_eq(
         &provider,
-        &handle.get::<QueryIndexProviderResource>()?.0
+        &handle.get::<QueryStateStoreResource>()?.0
     ));
     recipe["implementation"] = serde_json::to_value(storage_identity())?;
     recipe["configurationVersion"] = 1.into();
@@ -568,7 +568,7 @@ fn definition(
             "indexes",
             ResourcePurpose::StateStore,
             json!({
-                "kind":"indexes", "provider":"disk", "implementation":storage_identity(),
+                "kind":"stateStore", "provider":"disk", "implementation":storage_identity(),
                 "configurationVersion":1
             }),
         );
@@ -727,7 +727,7 @@ fn factories(source: Option<Arc<Factory>>, reaction: Arc<Factory>) -> Result<Fac
 async fn instance(
     factories: FactoryRegistry,
     secrets: MemorySecrets,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
     instance_for("recipe-instance", factories, secrets, provider).await
 }
@@ -736,11 +736,14 @@ async fn instance_for(
     name: &str,
     factories: FactoryRegistry,
     secrets: MemorySecrets,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
-    let resources = host_resources(secrets)
-        .await?
-        .with_versioned_index_provider("disk", storage_identity(), 1, provider)?;
+    let resources = host_resources(secrets).await?.with_versioned_state_store(
+        "disk",
+        storage_identity(),
+        1,
+        provider,
+    )?;
     Ok(DrasiLib::builder()
         .with_id(name)
         .with_component_factories(factories)
@@ -1261,13 +1264,13 @@ impl BundleCleanup for EmptyCleanup {
 struct InvalidPersistentProvider(Arc<AtomicUsize>);
 
 #[async_trait]
-impl IndexProvider for InvalidPersistentProvider {
+impl StateStore for InvalidPersistentProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
     ) -> std::result::Result<IndexBundle, IndexError> {
-        let indexes = drasi_core::graph::InMemoryIndexProvider
+        let indexes = drasi_core::graph::InMemoryStateStore
             .create_indexes(graph, component)
             .await?;
         self.0.fetch_add(1, Ordering::SeqCst);
@@ -1292,8 +1295,8 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
     let reaction = Factory::new(false, fixtures);
     let resources = host_resources(MemorySecrets::default().with_secret("token", "resolved-token"))
         .await?
-        .with_index_provider("disk", provider(directory.path(), open.clone()))?
-        .with_versioned_index_provider(
+        .with_state_store("disk", provider(directory.path(), open.clone()))?
+        .with_versioned_state_store(
             "invalid",
             storage_identity(),
             1,

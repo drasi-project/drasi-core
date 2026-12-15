@@ -9,7 +9,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use drasi_core::graph::{IndexProvider, StoreInventory};
+use drasi_core::graph::{StateStore, StoreInventory};
 use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::ComponentId;

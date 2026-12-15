@@ -4,7 +4,7 @@
 use super::*;
 use drasi_lib::{
     graph::{
-        ConfigurationResolverResource, QueryIndexProviderResource, ResourceId, ResourceOwnership,
+        ConfigurationResolverResource, QueryStateStoreResource, ResourceId, ResourceOwnership,
         ResourcePurpose, ResourceSpecification,
     },
     management::ManagementResourceResolver,
@@ -121,7 +121,9 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             "providers",
             "graph",
             &specification("identity", ResourcePurpose::Identity),
-            &serde_json::from_value(serde_json::json!({"kind":"identity","provider":"identity"}))?,
+            &serde_json::from_value(
+                serde_json::json!({"kind":"identityProvider","provider":"identity"}),
+            )?,
         )
         .await?;
     let credentials = identity
@@ -137,11 +139,11 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
             "providers",
             "graph",
             &specification("indexes", ResourcePurpose::StateStore),
-            &serde_json::from_value(serde_json::json!({"kind":"indexes","provider":"local"}))?,
+            &serde_json::from_value(serde_json::json!({"kind":"stateStore","provider":"local"}))?,
         )
         .await?;
     assert!(!indexes
-        .get::<QueryIndexProviderResource>()?
+        .get::<QueryStateStoreResource>()?
         .0
         .durability()
         .is_volatile());

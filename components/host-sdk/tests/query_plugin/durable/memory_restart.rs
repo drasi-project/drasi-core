@@ -300,7 +300,7 @@ async fn reset_epochs_continue_above_the_floor() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(snapshot.clone())))?;

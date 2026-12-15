@@ -6,25 +6,25 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_core::graph::{InMemoryIndexProvider, IndexBundle, IndexProvider};
+use drasi_core::graph::{InMemoryStateStore, IndexBundle, StateStore};
 use drasi_core::interface::{IndexError, IndexSet, NoOpSessionControl, StorageDurability};
 
 /// The provider of a memory store: volatile in-process indexes, keeping each
 /// element's history when `enable_archive` is set.
-pub(super) fn provider(enable_archive: bool) -> Arc<dyn IndexProvider> {
+pub(super) fn provider(enable_archive: bool) -> Arc<dyn StateStore> {
     if enable_archive {
-        Arc::new(ArchivedMemoryIndexProvider)
+        Arc::new(ArchivedMemoryStateStore)
     } else {
-        Arc::new(InMemoryIndexProvider)
+        Arc::new(InMemoryStateStore)
     }
 }
 
 /// Volatile in-process indexes whose element index keeps history for
 /// past-value functions.
-struct ArchivedMemoryIndexProvider;
+struct ArchivedMemoryStateStore;
 
 #[async_trait]
-impl IndexProvider for ArchivedMemoryIndexProvider {
+impl StateStore for ArchivedMemoryStateStore {
     async fn create_indexes(
         &self,
         _graph_id: &str,

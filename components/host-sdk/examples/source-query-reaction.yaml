@@ -2966,9 +2966,9 @@ topology:
     source-progress/f94576f1-6a16-8e5b-866a-b5db62fe1281:
       kind: sourceProgress
       component: f94576f1-6a16-8e5b-866a-b5db62fe1281
-      indexes: state-store/memory
+      stateStore: state-store/memory
     state-store/memory:
-      kind: memoryIndexes
+      kind: memoryStateStore
   resource_dependencies:
     processing/8cec0eb1-30d7-8580-a49c-46bd93b5dce5:
       state-store/memory: StateStore

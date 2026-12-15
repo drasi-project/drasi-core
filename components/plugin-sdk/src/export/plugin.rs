@@ -32,7 +32,7 @@ impl ExportedPlugin {
     /// # Errors
     ///
     /// Returns an error when the metadata is invalid or too large, the plugin
-    /// publishes an index provider (which cannot be loaded dynamically), the
+    /// publishes a state store (which cannot be loaded dynamically), the
     /// data schemas cannot form a codec, or the configuration descriptions or
     /// presentation do not match the factories.
     pub fn new(definition: PluginDefinition) -> anyhow::Result<Self> {

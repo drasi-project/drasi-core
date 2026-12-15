@@ -145,7 +145,7 @@ async fn draining_replacement() -> TestResult<()> {
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn StateStore> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -230,7 +230,7 @@ async fn draining_replacement() -> TestResult<()> {
             })?
             .provide_resource(
                 indexes,
-                drasi_lib::graph::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
                     provider,
                 ),

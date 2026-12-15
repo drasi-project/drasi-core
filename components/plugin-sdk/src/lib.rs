@@ -11,7 +11,7 @@
 //! factories. A component [`Factory`] constructs sources, continuous models
 //! (including queries), reactions or services; a [`BootstrapFactory`]
 //! constructs bootstrap providers; a [`ProviderFactory`] constructs secret
-//! stores, identity providers or index providers. A plugin depends on this SDK
+//! stores, identity providers or state stores. A plugin depends on this SDK
 //! alone: shared messages and codecs are [`contracts`], graph and result values
 //! are [`types`]. `use drasi_plugin_sdk::prelude::*;` imports the items most
 //! plugins use ([`prelude`]).
@@ -278,11 +278,11 @@ pub use providers::identity::{
     CredentialService, Credentials, IdentityProvider, IdentityProviderFactory,
 };
 pub use providers::secret_store::{SecretStore, SecretStoreFactory, SecretValue};
-#[cfg(feature = "indexes")]
-pub use providers::{IndexProviderFactory, IndexProviderRequest};
 pub use providers::{
     ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory, ProviderScope,
 };
+#[cfg(feature = "state-stores")]
+pub use providers::{StateStoreFactory, StateStoreRequest};
 pub use services::admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
 pub use services::component_state::{
     ComponentStateService, StateFailure, StateFailureKind, StateMutation,

@@ -4,7 +4,7 @@
 //! Static and dynamically loaded SQLite source/bootstrap qualification.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
+use drasi_core::graph::{InMemoryStateStore, StateStore};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_index_rocksdb::{
     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -342,7 +342,7 @@ async fn plain_graph(
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?;
         query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
@@ -907,7 +907,7 @@ async fn transaction_graph(
             })?
             .provide_resource(
                 view.clone(),
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
                     Arc::new(RocksDbGraphIndexProvider::new(
                         indexes.join("source-view"),
@@ -978,7 +978,7 @@ async fn transaction_graph(
     let mut handled = Vec::new();
     for (name, owner) in names.iter().zip(&owners) {
         let live = EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in"));
-        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+        let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
             indexes.join(name),
             RocksIndexOptions::new(
                 false,

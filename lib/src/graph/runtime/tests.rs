@@ -87,7 +87,7 @@ struct PluginServiceFactory {
     descriptor: FactoryDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
-    index_providers: Vec<Arc<dyn drasi_core::graph::IndexProvider>>,
+    state_stores: Vec<Arc<dyn drasi_core::graph::StateStore>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,14 +117,14 @@ impl ComponentFactory for PluginServiceFactory {
         {
             return Err(ComponentCreationError::terminal(PluginCreationFailure));
         }
-        if !self.index_providers.is_empty() {
+        if !self.state_stores.is_empty() {
             let provided = context
-                .resources::<crate::graph::QueryIndexProviderResource>("indexes")
+                .resources::<crate::graph::QueryStateStoreResource>("indexes")
                 .map_err(ComponentCreationError::terminal)?;
-            if provided.len() != self.index_providers.len()
+            if provided.len() != self.state_stores.len()
                 || provided
                     .iter()
-                    .zip(&self.index_providers)
+                    .zip(&self.state_stores)
                     .any(|(actual, expected)| !Arc::ptr_eq(&actual.0, expected))
             {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
@@ -1371,7 +1371,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
 
 #[tokio::test]
 async fn query_validation_failures_remain_on_declared_nodes() {
-    use crate::indexes::StorageBackendRef;
+    use crate::state_stores::StateStoreRef;
 
     let mut syntax = config(
         drasi_core_types::ComponentName::try_new("syntax").expect("fixture component name"),
@@ -1390,7 +1390,7 @@ async fn query_validation_failures_remain_on_declared_nodes() {
             .expect("fixture component name"),
         None,
     );
-    unknown_backend.storage_backend = Some(StorageBackendRef::Named("missing-backend".into()));
+    unknown_backend.state_store = Some(StateStoreRef::Named("missing-backend".into()));
     let invalid = [(syntax, ""), (unknown_backend, "missing-backend")];
     let core = builder()
         .build_with_queries(
@@ -1923,13 +1923,13 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
 }
 
 #[tokio::test]
-async fn configured_index_providers_are_borrowed_resources_with_the_original_handles() {
-    let primary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
+async fn configured_state_stores_are_borrowed_resources_with_the_original_handles() {
+    let primary: Arc<dyn drasi_core::graph::StateStore> = Arc::new(DeferredPersistentProvider);
+    let secondary: Arc<dyn drasi_core::graph::StateStore> = Arc::new(DeferredPersistentProvider);
     let core = builder()
         .with_allow_external_component_ids(true)
-        .with_default_index_provider("primary", primary.clone())
-        .with_index_provider("archive / secondary", secondary.clone())
+        .with_default_state_store("primary", primary.clone())
+        .with_state_store("archive / secondary", secondary.clone())
         .build()
         .await
         .unwrap();
@@ -1974,7 +1974,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
                 ResourceRequirement {
                     minimum: 2,
                     maximum: Some(2),
-                    ..ResourceRequirement::exactly_one::<crate::graph::QueryIndexProviderResource>(
+                    ..ResourceRequirement::exactly_one::<crate::graph::QueryStateStoreResource>(
                         ResourcePurpose::StateStore,
                     )
                 },
@@ -1982,7 +1982,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
         },
         starts: Arc::new(AtomicUsize::new(0)),
         stops: Arc::new(AtomicUsize::new(0)),
-        index_providers: vec![primary, secondary],
+        state_stores: vec![primary, secondary],
     });
     let spec = ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(779), vec![])
@@ -2012,14 +2012,14 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
 
 #[tokio::test]
 async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfiguration() {
-    let primary: Arc<dyn drasi_core::graph::IndexProvider> =
-        Arc::new(drasi_core::graph::InMemoryIndexProvider);
-    let secondary: Arc<dyn drasi_core::graph::IndexProvider> =
-        Arc::new(drasi_core::graph::InMemoryIndexProvider);
+    let primary: Arc<dyn drasi_core::graph::StateStore> =
+        Arc::new(drasi_core::graph::InMemoryStateStore);
+    let secondary: Arc<dyn drasi_core::graph::StateStore> =
+        Arc::new(drasi_core::graph::InMemoryStateStore);
     let core = builder()
-        .with_default_index_provider("primary", primary.clone())
-        .with_index_provider("alias", primary.clone())
-        .with_index_provider("secondary", secondary)
+        .with_default_state_store("primary", primary.clone())
+        .with_state_store("alias", primary.clone())
+        .with_state_store("secondary", secondary)
         .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
@@ -2049,7 +2049,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
     let bound = publication
         .resource(&primary_id)
         .unwrap()
-        .get::<crate::graph::QueryIndexProviderResource>()
+        .get::<crate::graph::QueryStateStoreResource>()
         .unwrap();
     assert!(Arc::ptr_eq(&bound.0, &primary));
     assert_eq!(
@@ -2070,8 +2070,9 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         None,
     );
-    replacement.storage_backend =
-        Some(crate::indexes::StorageBackendRef::Named("secondary".into()));
+    replacement.state_store = Some(crate::state_stores::StateStoreRef::Named(
+        "secondary".into(),
+    ));
     // Moving the query to another index store is a state change: the query
     // is built again over the new store, with its data reset (7.3).
     core.update_continuous_model_by_name(
@@ -2140,10 +2141,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     let core = builder()
         .with_graph_source("input")
         .with_component_fixture(source.with_plugin(plugin.clone()))
-        .with_default_index_provider(
-            "primary",
-            Arc::new(drasi_core::graph::InMemoryIndexProvider),
-        )
+        .with_default_state_store("primary", Arc::new(drasi_core::graph::InMemoryStateStore))
         .build_with_queries([
             config(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -2420,7 +2418,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
         },
         starts: starts.clone(),
         stops: Arc::new(AtomicUsize::new(0)),
-        index_providers: Vec::new(),
+        state_stores: Vec::new(),
     });
     for (id, component_id, fail) in [
         ("plugin-ready", crate::test_fixtures::component_id(1), false),
@@ -3232,14 +3230,14 @@ async fn service_logs_use_the_standard_instance_and_component_keys() {
 
 struct DeferredPersistentProvider;
 #[async_trait]
-impl drasi_core::graph::IndexProvider for DeferredPersistentProvider {
+impl drasi_core::graph::StateStore for DeferredPersistentProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
     ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
-        drasi_core::graph::InMemoryIndexProvider
+        drasi_core::graph::InMemoryStateStore
             .create_indexes(graph, component)
             .await
     }
@@ -3260,7 +3258,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     // source without admission at binding (M1.a).
     let core = builder()
         .with_component_fixture(graph_source_fixture("source", true))
-        .with_default_index_provider("persistent", Arc::new(DeferredPersistentProvider))
+        .with_default_state_store("persistent", Arc::new(DeferredPersistentProvider))
         .build_with_queries([query_config])
         .await
         .unwrap();

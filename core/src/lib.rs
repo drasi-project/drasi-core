@@ -25,7 +25,7 @@
 //! - [`interface`] defines the element, result and future-queue index
 //!   traits, with [`in_memory_index`] as their reference implementation;
 //! - [`middleware`] runs source-change middleware before evaluation;
-//! - [`graph`] holds the index providers and transactions that graph hosts
+//! - [`graph`] holds the state stores and transactions that graph hosts
 //!   such as DrasiLib use to run queries;
 //! - [`models`] re-exports the shared element and change models of
 //!   `drasi-core-types`.

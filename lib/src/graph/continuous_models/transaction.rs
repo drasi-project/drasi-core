@@ -24,7 +24,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::{graph::IndexProvider, middleware::MiddlewareTypeRegistry};
+use drasi_core::{graph::StateStore, middleware::MiddlewareTypeRegistry};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -578,7 +578,7 @@ impl LinearTransaction {
     pub(crate) async fn new(
         definition: TransactionModelDefinition,
         registry: Arc<TransactionalContinuousModelRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> anyhow::Result<Self> {
         let scope = definition.graph_id.clone();
         Self::new_scoped(definition, registry, provider, scope).await
@@ -587,7 +587,7 @@ impl LinearTransaction {
     async fn new_scoped(
         definition: TransactionModelDefinition,
         registry: Arc<TransactionalContinuousModelRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         scope: String,
     ) -> anyhow::Result<Self> {
         let prepared = Prepared::new(&definition, &registry)?;
@@ -971,7 +971,7 @@ impl TransactionModel {
     pub async fn new(
         definition: TransactionModelDefinition,
         registry: Arc<TransactionalContinuousModelRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             body: Box::new(LinearTransaction::new(definition, registry, provider).await?),
@@ -981,7 +981,7 @@ impl TransactionModel {
     async fn new_scoped(
         definition: TransactionModelDefinition,
         registry: Arc<TransactionalContinuousModelRegistry>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         scope: String,
     ) -> anyhow::Result<Self> {
         Ok(Self {
@@ -1187,7 +1187,7 @@ impl Default for TransactionModelFactory {
                     ),
                     (
                         Arc::from("indexes"),
-                        ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                        ResourceRequirement::exactly_one::<QueryStateStoreResource>(
                             ResourcePurpose::StateStore,
                         ),
                     ),
@@ -1337,7 +1337,7 @@ impl ComponentFactory for TransactionModelFactory {
             if let Some(handle) = resources.get(id) {
                 anyhow::ensure!(
                     !handle
-                        .get::<QueryIndexProviderResource>()?
+                        .get::<QueryStateStoreResource>()?
                         .0
                         .durability()
                         .is_volatile(),
@@ -1366,7 +1366,7 @@ impl ComponentFactory for TransactionModelFactory {
                     anyhow::anyhow!("missing transactional continuous model registry")
                 })?;
             let provider = context
-                .resources::<QueryIndexProviderResource>("indexes")?
+                .resources::<QueryStateStoreResource>("indexes")?
                 .pop()
                 .ok_or_else(|| anyhow::anyhow!("missing shared transaction storage"))?;
             let mut model = TransactionModel::new_scoped(

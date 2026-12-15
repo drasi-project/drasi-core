@@ -85,7 +85,7 @@ async fn resolve_shared_qos(
         resource.purpose() == ResourcePurpose::StateStore,
         "shared QoS storage dependency has the wrong role"
     );
-    let provider = resource.get::<QueryIndexProviderResource>()?;
+    let provider = resource.get::<QueryStateStoreResource>()?;
     let group = provider
         .0
         .transaction_group()
@@ -112,7 +112,7 @@ fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
 }
 
 /// A `deliveryReaction` entry needs a graph-owned index-backend declaration
-/// and exactly one index-provider dependency.
+/// and exactly one state-store dependency.
 fn validate_delivery_reaction(
     config: &DeliveryReactionConfig,
     specification: &ResourceSpecification,
@@ -129,7 +129,7 @@ fn validate_delivery_reaction(
             && dependencies
                 .values()
                 .all(|purpose| *purpose == ResourcePurpose::StateStore),
-        "delivery reaction requires exactly one index-provider dependency"
+        "delivery reaction requires exactly one state-store dependency"
     );
     Ok(())
 }
@@ -148,7 +148,7 @@ fn resolve_delivery_reaction(
         .values()
         .next()
         .context("missing delivery reaction indexes")?;
-    let provider = dependency.get::<QueryIndexProviderResource>()?.0.clone();
+    let provider = dependency.get::<QueryStateStoreResource>()?.0.clone();
     anyhow::ensure!(
         provider.transaction_group().is_none(),
         "delivery reaction requires its own progress transaction, not a producer's shared group"
@@ -224,7 +224,7 @@ fn validate_journal_storage(
     } else if named {
         anyhow::ensure!(
             dependencies.is_empty(),
-            "a `{kind}` entry stored in a host index provider takes no resource dependencies"
+            "a `{kind}` entry stored in a host state store takes no resource dependencies"
         );
     } else {
         anyhow::ensure!(
@@ -232,21 +232,21 @@ fn validate_journal_storage(
                 && dependencies
                     .values()
                     .all(|purpose| *purpose == ResourcePurpose::StateStore),
-            "a durable `{kind}` entry requires a host index provider or exactly one state store dependency"
+            "a durable `{kind}` entry requires a host state store or exactly one state store dependency"
         );
     }
     Ok(())
 }
 
-/// The index provider of an entry's single store dependency.
+/// The state store of an entry's single store dependency.
 fn store_provider(
     dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-) -> Result<Arc<dyn drasi_core::graph::IndexProvider>> {
+) -> Result<Arc<dyn drasi_core::graph::StateStore>> {
     let store = dependencies
         .values()
         .next()
         .context("the journal's store dependency is unavailable")?;
-    Ok(store.get::<QueryIndexProviderResource>()?.0.clone())
+    Ok(store.get::<QueryStateStoreResource>()?.0.clone())
 }
 
 fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> RetentionPolicy {
@@ -276,7 +276,7 @@ pub fn linked_middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTyp
 /// dependencies do not belong in drasi-lib.
 ///
 /// Named host instances of providers (secret stores, identity providers and
-/// index providers) are constructed eagerly by [`Self::with_provider_instance`]
+/// state stores) are constructed eagerly by [`Self::with_provider_instance`]
 /// or supplied built by [`Self::with_application_provider`], and share one
 /// namespace; entries name them as `"provider": "<name>"`.
 pub struct HostManagementResources {
@@ -303,7 +303,7 @@ impl HostManagementResources {
         })
     }
 
-    /// The directory under which file-backed index providers store data:
+    /// The directory under which file-backed state stores store data:
     /// `<root>/<instance name>` for a host instance and
     /// `<root>/<instance>/<graph>/<resource>` for a graph-owned provider.
     pub fn with_storage_root(mut self, root: impl Into<std::path::PathBuf>) -> Self {
@@ -381,10 +381,10 @@ impl HostManagementResources {
     }
 
     /// Register an external index implementation for durable QoS journal entries.
-    pub fn with_index_provider(
+    pub fn with_state_store(
         self,
         name: impl Into<String>,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<Self> {
         self.register_indexes(name.into(), provider, None)
     }
@@ -394,12 +394,12 @@ impl HostManagementResources {
     /// `configurationVersion`; mismatches fail resource construction without
     /// discarding the accepted declaration. Unversioned registrations remain
     /// supported but cannot satisfy a version-pinned entry.
-    pub fn with_versioned_index_provider(
+    pub fn with_versioned_state_store(
         self,
         name: impl Into<String>,
         implementation: ImplementationIdentity,
         configuration_version: u32,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<Self> {
         implementation.validate()?;
         anyhow::ensure!(
@@ -416,22 +416,22 @@ impl HostManagementResources {
     fn register_indexes(
         mut self,
         name: String,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
         identity: Option<(ImplementationIdentity, u32)>,
     ) -> Result<Self> {
         self.check_instance_name(&name)
-            .context("duplicate managed index provider")?;
+            .context("duplicate managed state store")?;
         self.instances
-            .insert(name, ProviderInstance::of_indexes(identity, provider));
+            .insert(name, ProviderInstance::of_state_store(identity, provider));
         Ok(self)
     }
 
-    /// A named host index provider, registered directly or constructed from
-    /// an index provider plugin by [`with_provider_instance`](Self::with_provider_instance).
+    /// A named host state store, registered directly or constructed from
+    /// a state store plugin by [`with_provider_instance`](Self::with_provider_instance).
     ///
-    /// A host passes it to `DrasiLibBuilder::with_index_provider` so DrasiLib
-    /// queries can select it by name as their storage backend.
-    pub fn index_provider(&self, name: &str) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
+    /// A host passes it to `DrasiLibBuilder::with_state_store` so DrasiLib
+    /// queries can select it by name as their state store.
+    pub fn state_store(&self, name: &str) -> Option<&Arc<dyn drasi_core::graph::StateStore>> {
         self.instances.get(name).and_then(ProviderInstance::indexes)
     }
 
@@ -593,7 +593,7 @@ impl HostManagementResources {
             .instances
             .get(name)
             .filter(|instance| instance.indexes().is_some())
-            .context("managed index provider is not registered")?;
+            .context("managed state store is not registered")?;
         match (implementation, configuration_version) {
             (None, None) => {}
             (Some(implementation), Some(version)) if version > 0 => {
@@ -606,7 +606,7 @@ impl HostManagementResources {
                                 && actual.version == implementation.version
                                 && *actual_version == version
                         }),
-                    "managed index provider implementation or configuration version mismatch"
+                    "managed state store implementation or configuration version mismatch"
                 );
             }
             _ => anyhow::bail!(
@@ -648,8 +648,8 @@ impl HostManagementResources {
         let channel = if definition.durable {
             let indexes = match provider {
                 Some(name) => self
-                    .index_provider(name)
-                    .context("durable QoS requires a registered index provider")?
+                    .state_store(name)
+                    .context("durable QoS requires a registered state store")?
                     .clone(),
                 None => store_provider(dependencies)?,
             };
@@ -736,8 +736,8 @@ impl HostManagementResources {
             "shared storage requires a graph-owned index-backend declaration"
         );
         let provider = self
-            .index_provider(provider)
-            .context("shared storage index provider is not registered")?;
+            .state_store(provider)
+            .context("shared storage state store is not registered")?;
         let scope = format!("shared/{}/{instance}/{graph}", instance.len());
         let indexes = provider.create_indexes(&scope, component).await?;
         Ok(SharedStorageGroup::new(graph, component.clone(), indexes)?.resource())
@@ -747,17 +747,17 @@ impl HostManagementResources {
     /// recovery domain is protected until retirement.
     fn persistent(&self, entry: &ResourceEntry) -> bool {
         match entry {
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 temporary: true, ..
             } => false,
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 provider: ProviderReference::Instance(provider),
                 ..
             } => self
                 .instances
                 .get(provider)
                 .is_none_or(ProviderInstance::may_retain_data),
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 provider: ProviderReference::Factory(selector),
                 ..
             } => providers::selector_entry(selector, &self.providers).map_or(true, |entry| {
@@ -923,7 +923,7 @@ impl ConfigurationResolver for HostConfigurationResolver {
 
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
-    /// The instances that hold an index provider, with what each provides:
+    /// The instances that hold a state store, with what each provides:
     /// application providers (`with_application_provider`) and provider
     /// instances the host built.
     fn application_stores(
@@ -951,7 +951,7 @@ impl ManagementResourceResolver for HostManagementResources {
             .context("managed resource entry is unavailable")?;
         match entry {
             ResourceEntry::SecretStore { .. }
-            | ResourceEntry::Identity { .. }
+            | ResourceEntry::IdentityProvider { .. }
             | ResourceEntry::OutputSnapshots(_) => Ok(ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Preserve,
@@ -986,8 +986,8 @@ impl ManagementResourceResolver for HostManagementResources {
                 ResourceEntry::OutputSnapshots(config) => {
                     plugin_services::validate_output_snapshots(config, resource, &dependencies)?
                 }
-                ResourceEntry::SourceProgress { indexes, .. } => {
-                    validate_source_progress(resource, indexes, &dependencies)?
+                ResourceEntry::SourceProgress { state_store, .. } => {
+                    validate_source_progress(resource, state_store, &dependencies)?
                 }
                 ResourceEntry::Processing { .. } => validate_store_entry(
                     entry.kind_name(),
@@ -1001,7 +1001,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     provider,
                     &dependencies,
                 )?,
-                ResourceEntry::Identity { provider, context } => {
+                ResourceEntry::IdentityProvider { provider, context } => {
                     self.validate_provider(
                         resource,
                         crate::plugins::ResourceRole::IdentityProvider,
@@ -1013,7 +1013,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     }
                     .validate()?;
                 }
-                ResourceEntry::Indexes {
+                ResourceEntry::StateStore {
                     provider,
                     implementation,
                     configuration_version,
@@ -1108,11 +1108,18 @@ impl ManagementResourceResolver for HostManagementResources {
             ResourceEntry::OutputSnapshots(config) => {
                 plugin_services::resolve_output_snapshots(config, specification, dependencies)?
             }
-            ResourceEntry::SourceProgress { component, indexes } => {
-                validate_source_progress(specification, indexes, &dependency_roles(dependencies))?;
+            ResourceEntry::SourceProgress {
+                component,
+                state_store,
+            } => {
+                validate_source_progress(
+                    specification,
+                    state_store,
+                    &dependency_roles(dependencies),
+                )?;
                 let claims = dependencies
-                    .get(indexes)
-                    .context("source progress index dependency is unavailable")?
+                    .get(state_store)
+                    .context("source progress state store dependency is unavailable")?
                     .claims()
                     .to_vec();
                 ResourceHandle::new(
@@ -1130,7 +1137,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     specification,
                     dependencies,
                 )?;
-                let provider = store.get::<QueryIndexProviderResource>()?.0.clone();
+                let provider = store.get::<QueryStateStoreResource>()?.0.clone();
                 ResourceHandle::new(
                     ResourcePurpose::State,
                     Arc::new(
@@ -1151,7 +1158,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
                 .await?
             }
-            ResourceEntry::Identity { provider, context } => {
+            ResourceEntry::IdentityProvider { provider, context } => {
                 self.resolve_provider(
                     (instance, graph),
                     specification,
@@ -1162,7 +1169,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
                 .await?
             }
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 provider,
                 implementation,
                 configuration_version,
@@ -1184,9 +1191,9 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
                 .await?
             }
-            ResourceEntry::MemoryIndexes { enable_archive } => {
+            ResourceEntry::MemoryStateStore { enable_archive } => {
                 no_dependencies()?;
-                drasi_lib::graph::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
                     memory::provider(*enable_archive),
                 )

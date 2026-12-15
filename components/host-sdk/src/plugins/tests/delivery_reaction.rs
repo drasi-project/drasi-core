@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{IndexProvider, Transaction},
+    graph::{StateStore, Transaction},
     interface::FailureMode,
     models::ElementValue,
 };
@@ -118,7 +118,7 @@ pub(in crate::plugins) fn options() -> DeliveryOptions {
         receipts_per_stream: NonZeroUsize::new(2).unwrap(),
     }
 }
-pub(in crate::plugins) fn provider(path: &Path) -> anyhow::Result<Arc<dyn IndexProvider>> {
+pub(in crate::plugins) fn provider(path: &Path) -> anyhow::Result<Arc<dyn StateStore>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         drasi_index_rocksdb::testing::options_with_budget(16 << 20),
@@ -141,7 +141,7 @@ pub(in crate::plugins) async fn initialized_delivery_reaction(
     id: ComponentId,
     configuration: serde_json::Value,
     scope: sdk::wire::Scope,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     options: DeliveryOptions,
 ) -> anyhow::Result<PluginDeliveryReactionProxy> {
     let mut delivery_reaction = factory
@@ -195,7 +195,7 @@ fn effects(path: &Path) -> anyhow::Result<(usize, usize, usize)> {
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?)
 }
-async fn count(provider: &dyn IndexProvider) -> anyhow::Result<Option<ElementValue>> {
+async fn count(provider: &dyn StateStore) -> anyhow::Result<Option<ElementValue>> {
     let delivery_reaction = id(423);
     let transaction =
         Transaction::try_new(provider.create_indexes(GRAPH, &delivery_reaction).await?)?;
@@ -739,9 +739,9 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
             })?
             .provide_resource(
                 memory,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
+                    Arc::new(drasi_core::graph::InMemoryStateStore),
                 ),
             )?
             .source(
@@ -901,7 +901,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
-    .with_index_provider("disk", provider(directory.path())?)?;
+    .with_state_store("disk", provider(directory.path())?)?;
     let indexes = ResourceSpecification {
         id: ResourceId::try_new("indexes")?,
         purpose: ResourcePurpose::StateStore,
@@ -927,7 +927,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
                 instance,
                 GRAPH,
                 &indexes,
-                &serde_json::from_value(json!({"kind":"indexes","provider":"disk"}))?,
+                &serde_json::from_value(json!({"kind":"stateStore","provider":"disk"}))?,
             )
             .await?;
         let binding = resolver
@@ -972,7 +972,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     closed: Arc<AtomicUsize>,
     weakened: std::sync::atomic::AtomicBool,
     hold: Arc<std::sync::atomic::AtomicBool>,
@@ -1000,7 +1000,7 @@ impl drasi_core::graph::BundleCleanup for ObservedCleanup {
     }
 }
 #[async_trait]
-impl IndexProvider for ObservedProvider {
+impl StateStore for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,

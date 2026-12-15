@@ -4,7 +4,7 @@
 use super::*;
 use crate::plugins::processing::ProcessingBinding;
 use drasi_core::{
-    graph::{BundleCleanup, InMemoryIndexProvider, IndexBundle, IndexProvider, Transaction},
+    graph::{BundleCleanup, InMemoryStateStore, IndexBundle, StateStore, Transaction},
     interface::{
         ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet, OutboxPageLimits, PushType,
         RowMutation,
@@ -280,7 +280,7 @@ async fn indexed_processing_trims_large_output_after_projection_without_invalida
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_rejects_atomic_state_on_an_unqualified_bundle() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
@@ -611,7 +611,7 @@ unsafe extern "C" fn begin_unpolled(
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
@@ -733,15 +733,13 @@ impl ElementIndex for UnsupportedElementIndex {
 
 struct UnsupportedProvider;
 #[async_trait]
-impl IndexProvider for UnsupportedProvider {
+impl StateStore for UnsupportedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
     ) -> IndexResult<IndexBundle> {
-        let indexes = InMemoryIndexProvider
-            .create_indexes(graph, component)
-            .await?;
+        let indexes = InMemoryStateStore.create_indexes(graph, component).await?;
         let original = indexes.indexes();
         let set = IndexSet {
             element_index: Arc::new(UnsupportedElementIndex),
@@ -819,7 +817,7 @@ impl BundleCleanup for Delayed {
 }
 
 #[async_trait]
-impl IndexProvider for Delayed {
+impl StateStore for Delayed {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -828,9 +826,7 @@ impl IndexProvider for Delayed {
         self.opened.notify_one();
         self.release.notified().await;
         // The returned resource uses the same cleanup owner observed by this test.
-        let indexes = InMemoryIndexProvider
-            .create_indexes(graph, component)
-            .await?;
+        let indexes = InMemoryStateStore.create_indexes(graph, component).await?;
         Ok(indexes)
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
@@ -840,7 +836,7 @@ impl IndexProvider for Delayed {
 
 struct DelayedProvider(Arc<Delayed>);
 #[async_trait]
-impl IndexProvider for DelayedProvider {
+impl StateStore for DelayedProvider {
     async fn create_indexes(
         &self,
         graph: &str,

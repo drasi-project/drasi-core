@@ -586,12 +586,12 @@ pub enum Guarantee {
     ExternalEffects,
 }
 
-/// A store's entry: an index provider, `memory` or `application`.
+/// A store's entry: a state store, `memory` or `application`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StoreEntry {
-    /// An index provider kind, `memory` or `application`.
+    /// A state store kind, `memory` or `application`.
     pub kind: String,
     /// The provider's version, as for a component.
     #[serde(default, skip_serializing_if = "Option::is_none")]

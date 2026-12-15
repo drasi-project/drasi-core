@@ -45,7 +45,7 @@ use super::registry::{ProviderDescriptor, ProviderRegistry};
 use super::settings::Settings;
 use super::{
     ComponentEntry, DefinitionError, DefinitionIssue, DerivedSetting, GraphDefinition, RoleSection,
-    StorageDefault, DERIVED_KEYWORD,
+    StateStoreDefault, DERIVED_KEYWORD,
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::references::{self, Run};
@@ -987,8 +987,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
         let location = Location::root().key("defaults");
         let mut named = Vec::new();
         match &defaults.state_store {
-            Some(StorageDefault::All(store)) => named.push((location.key("stateStore"), store)),
-            Some(StorageDefault::ByRole(roles)) => {
+            Some(StateStoreDefault::All(store)) => named.push((location.key("stateStore"), store)),
+            Some(StateStoreDefault::ByRole(roles)) => {
                 for (key, store) in [
                     ("sources", &roles.sources),
                     ("bootstrapProviders", &roles.bootstrap_providers),
@@ -1037,8 +1037,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .as_ref()
             .and_then(|defaults| defaults.state_store.as_ref());
         match defaults {
-            Some(StorageDefault::All(store)) => store.clone(),
-            Some(StorageDefault::ByRole(roles)) => match section {
+            Some(StateStoreDefault::All(store)) => store.clone(),
+            Some(StateStoreDefault::ByRole(roles)) => match section {
                 RoleSection::Sources => roles.sources.clone(),
                 RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
                 RoleSection::ContinuousModels => roles.continuous_models.clone(),

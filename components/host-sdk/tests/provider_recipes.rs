@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::{IndexBundle, IndexProvider, StorageDurability};
+use drasi_core::graph::{IndexBundle, StateStore, StorageDurability};
 use drasi_host_sdk::{
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
     plugins::{self, PluginLibrary, ResourceRole},
@@ -620,7 +620,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
         )
         .await?;
     let indexes = specification("indexes", ResourcePurpose::StateStore);
-    let owned = json!({"kind":"indexes","provider":{
+    let owned = json!({"kind":"stateStore","provider":{
         "kind":ROCKSDB_INDEXES,"configurationVersion":1,
         "configuration":{"path":{"Literal":"query"}}}});
     let empty = DesiredInstance::default().topology;
@@ -645,7 +645,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
         let handle = resolver
             .resolve("instance", "graph", &indexes, &entry(&owned))
             .await?;
-        let provider = handle.get::<QueryIndexProviderResource>()?.0.clone();
+        let provider = handle.get::<QueryStateStoreResource>()?.0.clone();
         assert!(!provider.durability().is_volatile());
         let bundle = provider.create_indexes("graph", &query).await?;
         let index = bundle.indexes().element_index.clone();
@@ -674,7 +674,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
         .exists());
 
     // The instance form keeps its pins; the factory form has none.
-    let pinned = json!({"kind":"indexes","provider":"disk",
+    let pinned = json!({"kind":"stateStore","provider":"disk",
         "implementation":{"name":ROCKSDB_INDEXES,"version":"1",
             "plugin":{"id":"drasi-index-rocksdb","version":env!("CARGO_PKG_VERSION")}},
         "configurationVersion":1});
@@ -682,7 +682,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
         .resolve("instance", "graph", &indexes, &entry(&pinned))
         .await
         .err();
-    let unpinned = json!({"kind":"indexes","provider":"disk"});
+    let unpinned = json!({"kind":"stateStore","provider":"disk"});
     resolver
         .resolve("instance", "graph", &indexes, &entry(&unpinned))
         .await?;
@@ -711,13 +711,13 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
 struct DeclaredStore(StorageDurability);
 
 #[async_trait]
-impl IndexProvider for DeclaredStore {
+impl StateStore for DeclaredStore {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &ComponentId,
     ) -> std::result::Result<IndexBundle, drasi_core::interface::IndexError> {
-        drasi_core::graph::InMemoryIndexProvider
+        drasi_core::graph::InMemoryStateStore
             .create_indexes(graph, component)
             .await
     }
@@ -758,28 +758,28 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         )?
         .with_application_provider(
             "program-memory",
-            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(
-                drasi_core::graph::InMemoryIndexProvider,
+            drasi_host_sdk::management::ApplicationProvider::StateStore(Arc::new(
+                drasi_core::graph::InMemoryStateStore,
             )),
         )?
         .with_application_provider(
             "program-disk",
-            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(DeclaredStore(
+            drasi_host_sdk::management::ApplicationProvider::StateStore(Arc::new(DeclaredStore(
                 StorageDurability::LOCAL_PROCESS_RESTART,
             ))),
         )?
         .with_application_provider(
             "program-unknown",
-            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(DeclaredStore(
+            drasi_host_sdk::management::ApplicationProvider::StateStore(Arc::new(DeclaredStore(
                 StorageDurability::UNKNOWN,
             ))),
         )?
-        .with_index_provider(
+        .with_state_store(
             "registered",
             Arc::new(DeclaredStore(StorageDurability::LOCAL_PROCESS_RESTART)),
         )?;
     let rocksdb = |path: &str, temporary: bool| {
-        json!({"kind":"indexes","temporary":temporary,"provider":{
+        json!({"kind":"stateStore","temporary":temporary,"provider":{
             "kind":ROCKSDB_INDEXES,"configurationVersion":1,
             "configuration":{"path":{"Literal":path}}}})
     };
@@ -802,18 +802,18 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         ),
         (
             ResourcePurpose::Identity,
-            json!({"kind":"identity","provider":"login"}),
+            json!({"kind":"identityProvider","provider":"login"}),
             identity_claims.clone(),
         ),
         (
             ResourcePurpose::Identity,
-            json!({"kind":"identity","provider":{"kind":TEST_IDENTITY,
+            json!({"kind":"identityProvider","provider":{"kind":TEST_IDENTITY,
                 "configurationVersion":1,"configuration":{}}}),
             identity_claims,
         ),
         (
             ResourcePurpose::StateStore,
-            json!({"kind":"indexes","provider":"disk"}),
+            json!({"kind":"stateStore","provider":"disk"}),
             persistence.clone(),
         ),
         (
@@ -828,22 +828,22 @@ async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
         ),
         (
             ResourcePurpose::StateStore,
-            json!({"kind":"indexes","provider":"program-memory"}),
+            json!({"kind":"stateStore","provider":"program-memory"}),
             Vec::new(),
         ),
         (
             ResourcePurpose::StateStore,
-            json!({"kind":"indexes","provider":"program-disk"}),
+            json!({"kind":"stateStore","provider":"program-disk"}),
             persistence.clone(),
         ),
         (
             ResourcePurpose::StateStore,
-            json!({"kind":"indexes","provider":"program-unknown"}),
+            json!({"kind":"stateStore","provider":"program-unknown"}),
             Vec::new(),
         ),
         (
             ResourcePurpose::StateStore,
-            json!({"kind":"indexes","provider":"registered"}),
+            json!({"kind":"stateStore","provider":"registered"}),
             persistence,
         ),
     ];

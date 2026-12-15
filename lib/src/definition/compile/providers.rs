@@ -80,7 +80,7 @@ impl Compiler<'_, '_> {
                 Store {
                     volatile: true,
                     resource,
-                    entry: g::ResourceEntry::MemoryIndexes {
+                    entry: g::ResourceEntry::MemoryStateStore {
                         enable_archive: false,
                     },
                 },
@@ -256,7 +256,7 @@ impl Compiler<'_, '_> {
                 Store {
                     volatile: true,
                     resource,
-                    entry: g::ResourceEntry::MemoryIndexes { enable_archive },
+                    entry: g::ResourceEntry::MemoryStateStore { enable_archive },
                 },
             );
             self.record(provider, None, config);
@@ -292,7 +292,7 @@ impl Compiler<'_, '_> {
                 resource,
                 g::ResourcePurpose::Identity,
                 provider.name,
-                g::ResourceEntry::Identity {
+                g::ResourceEntry::IdentityProvider {
                     provider: reference,
                     context: provider.context.cloned().unwrap_or_default(),
                 },
@@ -352,7 +352,7 @@ impl Compiler<'_, '_> {
                     Store {
                         volatile,
                         resource,
-                        entry: g::ResourceEntry::Indexes {
+                        entry: g::ResourceEntry::StateStore {
                             provider: reference,
                             implementation: None,
                             configuration_version: None,

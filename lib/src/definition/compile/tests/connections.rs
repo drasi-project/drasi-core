@@ -380,7 +380,7 @@ continuousModels:
     );
     assert!(matches!(
         desired.topology.resource_configurations[&store],
-        ResourceEntry::Indexes { .. }
+        ResourceEntry::StateStore { .. }
     ));
     assert_eq!(
         desired.configuration.resource_origins[&channel],

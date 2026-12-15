@@ -88,7 +88,7 @@ fn the_complete_example_reads_every_section() {
     assert_eq!(definition.version, GRAPH_DEFINITION_VERSION);
     assert_eq!(
         definition.defaults.clone().unwrap().state_store,
-        Some(StorageDefault::All("main".into()))
+        Some(StateStoreDefault::All("main".into()))
     );
     let orders = &definition.sources["orders"];
     assert_eq!(
@@ -220,9 +220,9 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     .unwrap();
     assert_eq!(
         definition.defaults.clone().unwrap().state_store,
-        Some(StorageDefault::ByRole(RoleStorage {
+        Some(StateStoreDefault::ByRole(StateStoreByRole {
             continuous_models: Some("main".into()),
-            ..RoleStorage::default()
+            ..StateStoreByRole::default()
         }))
     );
     assert_eq!(

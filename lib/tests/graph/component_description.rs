@@ -776,11 +776,11 @@ async fn a_declaration_outside_the_kinds_lists_fails_creation() {
     }
 }
 
-/// A query's outputs follow its index provider's declared durability: an
+/// A query's outputs follow its state store's declared durability: an
 /// in-memory query cannot feed an exactly-once subscriber, and an
 /// at-least-once subscriber accepts it.
 #[tokio::test(flavor = "current_thread")]
-async fn queries_declare_through_their_index_provider() {
+async fn queries_declare_through_their_state_store() {
     for (delivery, compatible) in [("exactlyOnce", false), ("atLeastOnce", true)] {
         let fixture = Fixture::new();
         let queries = query_support::query_factory();
@@ -819,9 +819,9 @@ async fn queries_declare_through_their_index_provider() {
             .expect("declare")
             .provide_resource(
                 memory,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
+                    Arc::new(drasi_core::graph::InMemoryStateStore),
                 ),
             )
             .expect("provide")

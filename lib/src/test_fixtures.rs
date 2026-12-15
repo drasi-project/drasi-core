@@ -65,7 +65,7 @@ pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) 
     .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
-/// A RocksDB index provider at `path` with a bounded memory budget.
+/// A RocksDB state store at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(
     path: impl Into<std::path::PathBuf>,
 ) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {

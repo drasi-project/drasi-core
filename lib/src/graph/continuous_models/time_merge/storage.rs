@@ -36,14 +36,14 @@ impl Drop for SourceTimeMergeStorageLease {
 
 /// Graph-owned persistent storage for one source-time merger.
 ///
-/// The actual index provider is a separate declared resource dependency. This
+/// The actual state store is a separate declared resource dependency. This
 /// owner retains an acquired transaction even when component construction fails
 /// or is cancelled; graph resource cleanup must complete before replacement.
 pub struct SourceTimeMergeStorage {
     instance: Arc<str>,
     graph: Arc<str>,
     component: ComponentId,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     state: Mutex<StorageState>,
     closed: AtomicBool,
     leased: AtomicBool,
@@ -57,7 +57,7 @@ impl SourceTimeMergeStorage {
         instance: impl Into<Arc<str>>,
         graph: impl Into<Arc<str>>,
         component: ComponentId,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> anyhow::Result<Arc<Self>> {
         let instance = instance.into();
         let graph = graph.into();
@@ -106,7 +106,7 @@ impl SourceTimeMergeStorage {
         Ok(())
     }
 
-    pub(super) fn provider(&self) -> &Arc<dyn IndexProvider> {
+    pub(super) fn provider(&self) -> &Arc<dyn StateStore> {
         &self.provider
     }
 
@@ -180,7 +180,7 @@ impl ResourceCleanup for SourceTimeMergeStorage {
 mod tests {
     use super::*;
     use drasi_core::{
-        graph::{BundleCleanup, InMemoryIndexProvider, IndexBundle},
+        graph::{BundleCleanup, InMemoryStateStore, IndexBundle},
         interface::IndexError,
     };
     use std::{result::Result, sync::atomic::AtomicUsize};
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl IndexProvider for Provider {
+    impl StateStore for Provider {
         async fn create_indexes(
             &self,
             graph: &str,
@@ -215,7 +215,7 @@ mod tests {
             self.opens.fetch_add(1, Ordering::SeqCst);
             self.entered.notify_one();
             self.release.notified().await;
-            Ok(InMemoryIndexProvider
+            Ok(InMemoryStateStore
                 .create_indexes(graph, component)
                 .await?
                 .with_cleanup(Arc::new(Cleanup(self.cleanups.clone()))))

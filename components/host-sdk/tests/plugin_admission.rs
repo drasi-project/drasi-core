@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};

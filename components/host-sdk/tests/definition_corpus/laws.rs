@@ -498,7 +498,7 @@ async fn seeded_instance(
         if is_application_kind(&store.kind) {
             resources = resources.with_application_provider(
                 name,
-                ApplicationProvider::Indexes(std::sync::Arc::new(
+                ApplicationProvider::StateStore(std::sync::Arc::new(
                     drasi_index_rocksdb::testing::provider(directory.join(name)),
                 )),
             )?;

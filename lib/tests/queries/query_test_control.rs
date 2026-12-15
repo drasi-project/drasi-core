@@ -257,7 +257,7 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
 mod controlled {
     use super::*;
     use drasi_core::{
-        graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+        graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
         interface::{
             FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
         },
@@ -265,9 +265,7 @@ mod controlled {
     use drasi_index_rocksdb::{
         provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
-    use drasi_lib::{
-        graph::QueryPublicationMode, test_support::QueryTestControl, StorageBackendRef,
-    };
+    use drasi_lib::{graph::QueryPublicationMode, test_support::QueryTestControl, StateStoreRef};
     use std::sync::atomic::{AtomicU8, Ordering};
     use tokio::sync::Notify;
 
@@ -280,7 +278,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         source: &Input,
         control: &QueryTestControl,
         text: &str,
-        provider: Option<Arc<dyn IndexProvider>>,
+        provider: Option<Arc<dyn StateStore>>,
         small_output: bool,
     ) -> Result<(DrasiLib, results::Subscription)> {
         let mut query = query(
@@ -301,8 +299,8 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
             .with_id("timing-tests")
             .with_components(source.component());
         if let Some(provider) = provider {
-            query = query.with_storage_backend(StorageBackendRef::Named("store".into()));
-            builder = builder.with_index_provider("store", provider);
+            query = query.with_state_store(StateStoreRef::Named("store".into()));
+            builder = builder.with_state_store("store", provider);
         }
         let core = builder
             .with_query_test_control_by_name(
@@ -663,7 +661,7 @@ datetime.realtime().epochMillis AS logicalTime";
     /// Inject faults into the query's index session and future queue while
     /// keeping its checkpoint and output writers in the same transaction.
     #[async_trait]
-    impl IndexProvider for Storage {
+    impl StateStore for Storage {
         async fn create_indexes(
             &self,
             graph: &str,
@@ -838,7 +836,7 @@ datetime.realtime().epochMillis AS logicalTime";
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
             .with_components(source.component())
-            .with_index_provider("store", Storage::new(directory.path(), fault.clone())?)
+            .with_state_store("store", Storage::new(directory.path(), fault.clone())?)
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("failed").expect("fixture component name"),
                 failed.clone(),
@@ -854,7 +852,7 @@ datetime.realtime().epochMillis AS logicalTime";
                         .expect("fixture component name"),
                     EXPIRY,
                 )
-                .with_storage_backend(StorageBackendRef::Named("store".into()))
+                .with_state_store(StateStoreRef::Named("store".into()))
                 .build(),
                 query(
                     drasi_core_types::ComponentName::try_new("healthy")

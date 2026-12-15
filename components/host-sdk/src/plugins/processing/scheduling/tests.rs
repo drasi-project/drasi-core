@@ -12,7 +12,7 @@ use std::{
 use anyhow::Context;
 use drasi_contracts::{PhysicalClock, PortId, ScheduledRequest, ScheduledWork};
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
 use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
@@ -268,7 +268,7 @@ async fn scheduled_rollback_and_completion_multi_thread() -> anyhow::Result<()> 
 async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() -> anyhow::Result<()>
 {
     let memory = ProcessingBinding::new(
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),

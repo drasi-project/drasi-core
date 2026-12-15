@@ -324,7 +324,7 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
     )?
     .with_application_provider(
         "main",
-        ApplicationProvider::Indexes(Arc::new(drasi_index_rocksdb::testing::provider(
+        ApplicationProvider::StateStore(Arc::new(drasi_index_rocksdb::testing::provider(
             directory.path(),
         ))),
     )?;
@@ -576,14 +576,14 @@ continuousModels:
     let (builders, hosts) = (tempfile::tempdir()?, tempfile::tempdir()?);
     let host = definition::host_resources().with_application_provider(
         "main",
-        drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(
+        drasi_host_sdk::management::ApplicationProvider::StateStore(Arc::new(
             drasi_index_rocksdb::testing::provider(hosts.path()),
         )),
     )?;
     let core = application
         .source(definition::builder(GRAPH), "orders")
         .with_management_resources(Arc::new(host))
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(builders.path())),
         )
@@ -600,7 +600,7 @@ continuousModels:
 }
 
 #[tokio::test]
-async fn the_builders_index_provider_supplies_an_application_store() -> anyhow::Result<()> {
+async fn the_builders_state_store_supplies_an_application_store() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(60), builder_supplied_store())
         .await
         .context("the query on the builder's store did not start in time")?

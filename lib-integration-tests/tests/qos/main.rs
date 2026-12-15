@@ -7,7 +7,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -1643,7 +1643,7 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
 /// replay after reopen.
 #[tokio::test]
 async fn synced_rocksdb_admission_replays_after_reopen() -> Result<()> {
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
     use drasi_core::interface::StorageDurability;
     use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 

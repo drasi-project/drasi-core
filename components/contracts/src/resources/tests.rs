@@ -13,25 +13,25 @@ fn component() -> ComponentId {
 fn entries_are_tagged_by_their_camel_case_kind() {
     let entries = [
         (
-            ResourceEntry::MemoryIndexes {
+            ResourceEntry::MemoryStateStore {
                 enable_archive: false,
             },
-            json!({"kind": "memoryIndexes"}),
+            json!({"kind": "memoryStateStore"}),
         ),
         (
-            ResourceEntry::MemoryIndexes {
+            ResourceEntry::MemoryStateStore {
                 enable_archive: true,
             },
-            json!({"kind": "memoryIndexes", "enableArchive": true}),
+            json!({"kind": "memoryStateStore", "enableArchive": true}),
         ),
         (
-            ResourceEntry::Indexes {
+            ResourceEntry::StateStore {
                 provider: ProviderReference::Instance("disk".into()),
                 implementation: None,
                 configuration_version: Some(2),
                 temporary: true,
             },
-            json!({"kind": "indexes", "provider": "disk", "configurationVersion": 2,
+            json!({"kind": "stateStore", "provider": "disk", "configurationVersion": 2,
                 "temporary": true}),
         ),
         (
@@ -80,7 +80,7 @@ fn entries_are_tagged_by_their_camel_case_kind() {
 fn unknown_fields_and_kinds_are_refused() {
     for refused in [
         json!({"kind": "configuration", "secrets": {"token": "literal"}}),
-        json!({"kind": "memoryIndexes", "archive": true}),
+        json!({"kind": "memoryStateStore", "archive": true}),
         json!({"kind": "deliveryReaction", "maxStreams": 1, "receiptsPerStream": 1, "extra": 1}),
         json!({"kind": "qos", "channel": {"stream": "s", "capacity": 1, "durable": false,
             "retention": "backpressure", "limit": 1}}),

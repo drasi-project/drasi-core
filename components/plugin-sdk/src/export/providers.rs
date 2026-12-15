@@ -72,10 +72,10 @@ unsafe fn creation(
     request.validate(metadata).map_err(invalid)?;
     match factory {
         ProviderFactory::SecretStore(factory) => factory.validate(&request),
-        ProviderFactory::Identity(factory) => factory.validate(&request),
-        #[cfg(feature = "indexes")]
-        ProviderFactory::Indexes(_) => {
-            return Err(Failure::protocol("index providers are in-process only"))
+        ProviderFactory::IdentityProvider(factory) => factory.validate(&request),
+        #[cfg(feature = "state-stores")]
+        ProviderFactory::StateStore(_) => {
+            return Err(Failure::protocol("state stores are in-process only"))
         }
     }
     .map_err(invalid)?;
@@ -111,12 +111,12 @@ unsafe extern "C" fn create(
             ProviderFactory::SecretStore(factory) => {
                 Instance::SecretStore(factory.create(&request).map_err(invalid)?)
             }
-            ProviderFactory::Identity(factory) => {
+            ProviderFactory::IdentityProvider(factory) => {
                 Instance::Identity(factory.create(&request).map_err(invalid)?)
             }
-            #[cfg(feature = "indexes")]
-            ProviderFactory::Indexes(_) => {
-                return Err(Failure::protocol("index providers are in-process only"))
+            #[cfg(feature = "state-stores")]
+            ProviderFactory::StateStore(_) => {
+                return Err(Failure::protocol("state stores are in-process only"))
             }
         };
         let provider = Arc::new(Provider {

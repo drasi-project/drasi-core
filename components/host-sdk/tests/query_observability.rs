@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
@@ -116,7 +116,7 @@ fn create(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::graph::IndexProvider>,
+    provider: Arc<dyn drasi_core::graph::StateStore>,
     volatile: bool,
 ) -> Result<PluginComponentProxy> {
     create_with_text(
@@ -133,7 +133,7 @@ fn create_with_text(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::graph::IndexProvider>,
+    provider: Arc<dyn drasi_core::graph::StateStore>,
     volatile: bool,
     text: &str,
 ) -> Result<PluginComponentProxy> {
@@ -167,7 +167,7 @@ async fn counts_and_idle_work(instance: &str, profile: TelemetryProfile) -> Resu
         &plugin,
         &execution,
         instance,
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         true,
     )?;
     query.initialize(&hooks::initialize()).await?;
@@ -282,7 +282,7 @@ async fn standalone_volatile_evaluation_does_not_invent_storage_commit() -> Resu
         &plugin,
         &execution,
         "standalone-volatile",
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         true,
     )?;
     query.initialize(&hooks::initialize()).await?;
@@ -335,7 +335,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
         drasi_plugin_sdk::wire::Scope { instance_id: instance.into(), graph_id: "query-observations".into(), generation: 1 },
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
     ))?;
     let bootstrap = Arc::new(Bootstrap(std::sync::atomic::AtomicUsize::new(0)));
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(
@@ -408,7 +408,7 @@ async fn real_scheduled_work(instance: &str) -> Result<()> {
     let graph = graph(&metrics, instance, TelemetryProfile::Debug)?;
     let execution = binding(&graph, instance)?;
     let mut query = create_with_text(
-        &plugin, &execution, instance, Arc::new(InMemoryIndexProvider), true,
+        &plugin, &execution, instance, Arc::new(InMemoryStateStore), true,
         "MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({seconds: 1})) RETURN n.value AS value",
     )?;
     query.initialize(&hooks::initialize()).await?;
@@ -829,7 +829,7 @@ mod traces {
                 ComponentId::try_new(QUERY_ID)?,
                 serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
                 drasi_plugin_sdk::wire::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ))?;
             query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
                 Bootstrap(std::sync::atomic::AtomicUsize::new(0)),
@@ -991,7 +991,7 @@ mod traces {
                     ResourceHandle::new(
                         ResourcePurpose::State,
                         Arc::new(plugins::PluginProcessingResource::new(Arc::new(
-                            InMemoryIndexProvider,
+                            InMemoryStateStore,
                         ))),
                     ),
                 )?
@@ -1125,7 +1125,7 @@ mod traces {
                 &plugin,
                 &execution,
                 instance,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
                 true,
             )?;
             query.initialize(&hooks::initialize()).await?;

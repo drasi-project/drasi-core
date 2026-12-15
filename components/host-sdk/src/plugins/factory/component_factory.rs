@@ -293,7 +293,7 @@ impl ComponentFactory for PluginComponentFactory {
         let source_progress = if self.metadata.capabilities.services.source_progress {
             let store = if bound("source_progress") {
                 context
-                    .resources::<QueryIndexProviderResource>("source_progress")
+                    .resources::<QueryStateStoreResource>("source_progress")
                     .map_err(ComponentCreationError::terminal)?
                     .into_iter()
                     .next()
@@ -468,7 +468,7 @@ impl ComponentFactory for PluginComponentFactory {
         request.update_directive = directive;
         let state = if bound("state") {
             let provider = context
-                .resources::<drasi_lib::graph::QueryIndexProviderResource>("state")
+                .resources::<drasi_lib::graph::QueryStateStoreResource>("state")
                 .map_err(ComponentCreationError::terminal)?
                 .into_iter()
                 .next()

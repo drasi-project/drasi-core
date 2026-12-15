@@ -17,7 +17,7 @@ use axum::{
 use drasi_contracts::{InputBinding, OutputAliases};
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
@@ -1292,9 +1292,9 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             })?
             .provide_resource(
                 indexes,
-                drasi_lib::graph::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 ),
             )?
             .component(

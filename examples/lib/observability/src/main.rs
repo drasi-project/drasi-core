@@ -9,7 +9,7 @@ mod scenarios;
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::ComponentRole;
@@ -353,9 +353,9 @@ async fn run(
             })?
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 ),
             )?;
         batch = batch

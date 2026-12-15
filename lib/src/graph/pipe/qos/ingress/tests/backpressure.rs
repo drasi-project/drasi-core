@@ -3,7 +3,7 @@
 
 use super::super::*;
 use drasi_core::{
-    graph::{BundleResource, IndexProvider, TransactionDomain},
+    graph::{BundleResource, StateStore, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };

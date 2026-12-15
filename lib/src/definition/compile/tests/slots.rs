@@ -114,7 +114,7 @@ fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
         topology.resource_configurations[&progress],
         ResourceEntry::SourceProgress {
             component: totals.clone(),
-            indexes: main.clone()
+            state_store: main.clone()
         }
     );
     assert_eq!(
@@ -204,7 +204,7 @@ continuousModels:
     );
     assert_eq!(
         desired.topology.resource_configurations[&resource("state-store/memory")],
-        ResourceEntry::MemoryIndexes {
+        ResourceEntry::MemoryStateStore {
             enable_archive: false
         }
     );

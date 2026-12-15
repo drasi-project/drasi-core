@@ -335,7 +335,7 @@ async fn query_topology(
         builder,
         ComponentName::try_new("query").expect("component name"),
         &definition,
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
         QueryPublicationMode::Atomic,
     )
     .expect("query declaration")

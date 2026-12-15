@@ -5,7 +5,7 @@ use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{InMemoryIndexProvider, Transaction},
+    graph::{InMemoryStateStore, Transaction},
     interface::CheckpointKey,
 };
 use drasi_lib::ComponentName;
@@ -215,7 +215,7 @@ async fn configuration_changes_and_volatile_producers_are_rejected() {
     assert!(SourceTimeMergeModel::new_durable(
         definition(),
         schema(),
-        Arc::new(InMemoryIndexProvider)
+        Arc::new(InMemoryStateStore)
     )
     .await
     .is_err());

@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, management::*, test_support::results, DrasiLib};
@@ -52,7 +52,7 @@ fn effect_sequences(root: &Path, instance: &str) -> Result<Vec<u64>> {
 
 struct Resources {
     root: PathBuf,
-    indexes: BTreeMap<String, Arc<dyn IndexProvider>>,
+    indexes: BTreeMap<String, Arc<dyn StateStore>>,
     configuration: Arc<RedbConfigurationStore>,
     channels: Mutex<BTreeMap<String, Weak<QosChannel>>>,
 }
@@ -62,7 +62,7 @@ impl Resources {
         let indexes = ["left", "right"]
             .into_iter()
             .map(|instance| {
-                let provider: Arc<dyn IndexProvider> =
+                let provider: Arc<dyn StateStore> =
                     lib_integration_tests::rocksdb_indexes(root.join("indexes").join(instance));
                 (instance.to_owned(), provider)
             })
@@ -226,7 +226,7 @@ impl ItemLogSourceFactory {
                 ),
                 (
                     Arc::from("source_progress"),
-                    ResourceRequirement::exactly_one::<drasi_lib::graph::QueryIndexProviderResource>(
+                    ResourceRequirement::exactly_one::<drasi_lib::graph::QueryStateStoreResource>(
                         ResourcePurpose::StateStore,
                     ),
                 ),
@@ -270,7 +270,7 @@ impl ComponentFactory for ItemLogSourceFactory {
                 .pop()
                 .context("item log")?;
             let store = context
-                .resources::<drasi_lib::graph::QueryIndexProviderResource>("source_progress")?
+                .resources::<drasi_lib::graph::QueryStateStoreResource>("source_progress")?
                 .pop()
                 .context("source progress storage")?;
             let progress = QuerySourceProgress::port_view(
@@ -328,7 +328,7 @@ impl ManagementResourceResolver for Resources {
                 ResourcePurpose::State,
                 Arc::new(ItemLog(self.log(instance))),
             ),
-            "indexes" => drasi_lib::graph::QueryIndexProviderResource::handle(
+            "indexes" => drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 self.indexes[instance].clone(),
             ),

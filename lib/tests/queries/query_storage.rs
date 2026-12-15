@@ -21,7 +21,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -150,7 +150,7 @@ struct Run {
 /// published `expected` envelopes or failed, then read its row count.
 async fn run(
     graph: &str,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     publication: QueryPublicationMode,
     text: &str,
     inputs: Vec<ChangeEnvelope>,
@@ -245,7 +245,7 @@ async fn run(
     }
 }
 
-fn rocks(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+fn rocks(path: &std::path::Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 

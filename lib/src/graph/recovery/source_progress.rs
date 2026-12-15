@@ -227,7 +227,7 @@ pub struct QuerySourceProgress {
 /// that keeps it across a crash, and the subscribers the graph found on its
 /// edges.
 struct PortViewBinding {
-    store: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
+    store: Option<Arc<dyn drasi_core::graph::StateStore>>,
     subscribers: std::sync::RwLock<BTreeMap<ComponentId, Arc<QuerySourceProgress>>>,
 }
 
@@ -284,7 +284,7 @@ impl QuerySourceProgress {
     pub fn port_view(
         graph_id: impl Into<Arc<str>>,
         producer: ComponentId,
-        store: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
+        store: Option<Arc<dyn drasi_core::graph::StateStore>>,
     ) -> crate::graph::Result<Self> {
         let mut view = Self::new(graph_id, producer)?;
         view.port = Some(PortViewBinding {
@@ -299,7 +299,7 @@ impl QuerySourceProgress {
         self.port.is_some()
     }
 
-    pub(in crate::graph) fn port_store(&self) -> Option<Arc<dyn drasi_core::graph::IndexProvider>> {
+    pub(in crate::graph) fn port_store(&self) -> Option<Arc<dyn drasi_core::graph::StateStore>> {
         self.port.as_ref().and_then(|port| port.store.clone())
     }
 

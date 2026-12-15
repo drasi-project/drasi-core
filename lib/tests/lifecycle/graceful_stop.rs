@@ -322,7 +322,7 @@ mod durable {
     use super::*;
     use drasi_core::{
         evaluation::functions::FunctionRegistry,
-        graph::{IndexProvider, QueryExecution},
+        graph::{QueryExecution, StateStore},
         query::QueryBuilder,
     };
     use drasi_query_cypher::CypherParser;

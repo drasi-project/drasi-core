@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{BundleCleanup, BundleResource, IndexBundle, IndexProvider, Transaction},
+    graph::{BundleCleanup, BundleResource, IndexBundle, StateStore, Transaction},
     interface::{
         CheckpointStore, IndexError, IndexSet, OutboxPageLimits, OutboxWriter, StorageDurability,
     },
@@ -95,7 +95,7 @@ fn index_error(error: impl Into<anyhow::Error>) -> IndexError {
 }
 
 #[async_trait]
-impl IndexProvider for SplitOutputProvider {
+impl StateStore for SplitOutputProvider {
     async fn create_indexes(
         &self,
         graph: &str,

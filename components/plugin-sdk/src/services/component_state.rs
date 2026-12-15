@@ -5,7 +5,7 @@
 //! component_state`), for sources and reactions that keep their own resume or
 //! deduplication state across restarts.
 //!
-//! The Host stores the state in its index provider. A source with durable
+//! The Host stores the state in its state store. A source with durable
 //! admission keeps it with its admission journal and can commit changes with
 //! an admitted event ([`crate::HostAdmission::admit_with_state`]), so state
 //! and input never diverge after a crash. Each [`ComponentStateService::commit`]

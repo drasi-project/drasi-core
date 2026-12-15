@@ -72,7 +72,7 @@ impl Drop for QosRetirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
 
     #[tokio::test(flavor = "current_thread")]
     async fn standalone_retirement_resolves_waiting_writers_and_receivers() {

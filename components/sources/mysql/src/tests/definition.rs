@@ -25,7 +25,7 @@ async fn instance(storage: &std::path::Path) -> anyhow::Result<DrasiLib> {
         .with_component_factories(registry)
         .with_management_resources(Arc::new(resources))
         .with_definition_yaml("version: 1\ninstance: {allowExternalComponentIds: true}\n")
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(storage)),
         )

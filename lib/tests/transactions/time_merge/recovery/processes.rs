@@ -3,7 +3,7 @@
 
 use super::persistent_faults::process::{write_boundary, OwnedChild, WATCHDOG};
 use super::*;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_lib::{ComponentName, DrasiLib};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::atomic::AtomicBool};

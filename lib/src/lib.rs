@@ -35,7 +35,7 @@
 //! | Supply query storage | [`indexes`] |
 //!
 //! Sources, reactions, bootstrap providers, continuous models, secret stores,
-//! identity providers and index providers are plugins. A plugin implements
+//! identity providers and state stores are plugins. A plugin implements
 //! the traits in the [plugin SDK](https://docs.rs/drasi-plugin-sdk), not this
 //! crate's graph-owning traits; its shared messages and codecs come from
 //! [`drasi_contracts`] and its values from `drasi-core-types`. The Host SDK
@@ -61,7 +61,7 @@
 //! call wins whatever the order of the other calls. [`DrasiLibBuilder::with_query`],
 //! [`DrasiLibBuilder::with_components`] and
 //! [`DrasiLibBuilder::with_component_batch_factory`] add to the instance
-//! instead, and [`DrasiLibBuilder::with_index_provider`] adds or replaces the
+//! instead, and [`DrasiLibBuilder::with_state_store`] adds or replaces the
 //! provider of one name.
 //!
 //! DrasiLib has no built-in query evaluator. A graph definition
@@ -301,7 +301,7 @@ pub mod config;
 /// Source-data schema discovery types (not configuration schemas).
 pub mod schema;
 
-pub mod indexes;
+pub mod state_stores;
 
 /// Processing-time metadata carried with envelopes.
 pub use drasi_core_types::profiling;
@@ -369,8 +369,8 @@ pub use schema::{
     PropertySchema, PropertyType, RelationSchema, SourceSchema,
 };
 
-/// A query's storage selection: a named index provider or inline storage.
-pub use indexes::{StorageBackendRef, StorageBackendSpec};
+/// A query's storage selection: a named state store or inline storage.
+pub use state_stores::{StateStoreRef, StateStoreSpec};
 
 // ============================================================================
 // Builder Types (for fluent configuration)

@@ -59,7 +59,7 @@ pub use output::{
 };
 pub use state::{
     apply_inputs, apply_inputs_where, get_value, get_values, set_value, HostState, InputChange,
-    StateStore,
+    ModelState,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use state::{MemoryState, MemoryTransaction};

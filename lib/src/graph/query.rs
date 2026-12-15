@@ -26,7 +26,7 @@ pub(in crate::graph) mod scheduling;
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 pub use drasi_query_common::ContinuousQueryDefinition;
 use drasi_query_common::{parser, QueryExecutionSettingsExt};
 
@@ -79,23 +79,23 @@ pub(crate) fn progress_identity(
     }
 }
 
-pub struct QueryIndexProviderResource(pub Arc<dyn IndexProvider>);
+pub struct QueryStateStoreResource(pub Arc<dyn StateStore>);
 
-/// What an index provider provides, for the resource handle that binds it:
+/// What a state store provides, for the resource handle that binds it:
 /// `persistence` exactly when it guarantees that committed data survives a
 /// process restart ([`drasi_contracts::storage_claims`]); a provider that
 /// declares no durability provides nothing.
-pub fn index_provider_claims(provider: &dyn IndexProvider) -> Vec<drasi_contracts::Claim> {
+pub fn state_store_claims(provider: &dyn StateStore) -> Vec<drasi_contracts::Claim> {
     drasi_contracts::storage_claims(provider.durability())
 }
 
-impl QueryIndexProviderResource {
+impl QueryStateStoreResource {
     /// A resource handle binding `provider`, declaring what it provides.
     pub fn handle(
         purpose: super::ResourcePurpose,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> super::ResourceHandle {
-        let claims = index_provider_claims(provider.as_ref());
+        let claims = state_store_claims(provider.as_ref());
         super::ResourceHandle::new(purpose, Arc::new(Self(provider))).with_claims(claims)
     }
 }
@@ -272,7 +272,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         Arc::from("backend"),
                         ResourceRequirement {
                             minimum: 0,
-                            ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                            ..ResourceRequirement::exactly_one::<QueryStateStoreResource>(
                                 ResourcePurpose::StateStore,
                             )
                         },
@@ -300,7 +300,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             // Failed declarations can precede index resolution.
                             minimum: 0,
-                            ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                            ..ResourceRequirement::exactly_one::<QueryStateStoreResource>(
                                 ResourcePurpose::StateStore,
                             )
                         },
@@ -478,7 +478,7 @@ impl super::QueryAuthoring for ContinuousQueryFactory {
 
 #[async_trait]
 impl ComponentFactory for ContinuousQueryFactory {
-    /// Outputs follow what the bound index provider provides.
+    /// Outputs follow what the bound state store provides.
     ///
     /// The query commits its source checkpoints in that provider, so a bound
     /// `source_progress` resource that provides `persistence` over an index
@@ -545,7 +545,7 @@ impl ComponentFactory for ContinuousQueryFactory {
                     resources,
                     "backend",
                     declaration.backend.as_ref(),
-                    |provider: &QueryIndexProviderResource| &provider.0,
+                    |provider: &QueryStateStoreResource| &provider.0,
                 )?;
             }
         }
@@ -553,7 +553,7 @@ impl ComponentFactory for ContinuousQueryFactory {
             spec.dependencies
                 .get("indexes")
                 .is_some_and(|resources| resources.len() == 1),
-            "query construction requires one index provider"
+            "query construction requires one state store"
         );
         self.validate_resources(spec, declarations, resources)?;
         {

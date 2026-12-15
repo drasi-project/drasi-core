@@ -140,9 +140,9 @@ impl Run {
             if is_application_kind(&store.kind) {
                 resources = resources.with_application_provider(
                     name,
-                    ApplicationProvider::Indexes(Arc::new(drasi_index_rocksdb::testing::provider(
-                        self.directory.path().join(name),
-                    ))),
+                    ApplicationProvider::StateStore(Arc::new(
+                        drasi_index_rocksdb::testing::provider(self.directory.path().join(name)),
+                    )),
                 )?;
             }
         }

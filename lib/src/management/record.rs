@@ -29,14 +29,14 @@ pub(crate) fn provider_dependencies(
 ) -> std::collections::BTreeMap<ResourceId, crate::graph::ResourcePurpose> {
     use crate::graph::ResourceEntry;
     use drasi_contracts::resources::ProviderReference;
-    let (ResourceEntry::Indexes {
+    let (ResourceEntry::StateStore {
         provider: ProviderReference::Factory(selector),
         ..
     }
     | ResourceEntry::SecretStore {
         provider: ProviderReference::Factory(selector),
     }
-    | ResourceEntry::Identity {
+    | ResourceEntry::IdentityProvider {
         provider: ProviderReference::Factory(selector),
         ..
     }) = entry

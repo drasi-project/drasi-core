@@ -12,8 +12,8 @@ default = []
 # Conformance helpers for native component tests; never enabled by plugin libraries.
 test-support = ["dep:rcgen", "dep:time"]
 otel-context = ["drasi-contracts/otel-context"]
-# In-process index provider factories (static-only); links drasi-core.
-indexes = ["dep:drasi-core"]
+# In-process state store factories (static-only); links drasi-core.
+state-stores = ["dep:drasi-core"]
 
 [dependencies]
 drasi-plugin-abi = { workspace = true }

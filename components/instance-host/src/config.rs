@@ -182,9 +182,9 @@ pub struct HostConfig {
     #[serde(default)]
     pub configuration_store: Option<ConfigurationStorage>,
     /// Named host provider instances (secret stores, identity providers and
-    /// index providers), constructed before the graph. Secret stores are
+    /// state stores), constructed before the graph. Secret stores are
     /// constructed first; others may reference them by name. File-backed
-    /// index providers store data under `stateDir/indexes/<name>`.
+    /// state stores store data under `stateDir/indexes/<name>`.
     #[serde(default)]
     pub providers: BTreeMap<String, drasi_host_sdk::management::ProviderSelector>,
     /// Required for graphs containing inter-instance data endpoints.

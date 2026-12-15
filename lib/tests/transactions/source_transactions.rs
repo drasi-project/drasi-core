@@ -22,7 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{InMemoryIndexProvider, IndexProvider},
+    graph::{InMemoryStateStore, StateStore},
     interface::{
         ElementIndex, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -61,7 +61,7 @@ fn execution(count: usize) -> QueryExecutionSettings {
     }
 }
 
-fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &Path) -> Arc<dyn StateStore> {
     Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
@@ -406,7 +406,7 @@ async fn increasing_transaction_limit_resumes_without_losing_committed_state_or_
 async fn transaction_mode_rejects_non_atomic_resources_and_unframed_input() {
     let directory = tempfile::tempdir().expect("directory");
     let unsuitable: [&dyn Fn() -> plugin_query::Bindings; 2] = [
-        &|| bindings(directory.path(), &execution(2)).provider(Arc::new(InMemoryIndexProvider)),
+        &|| bindings(directory.path(), &execution(2)).provider(Arc::new(InMemoryStateStore)),
         &|| bindings(directory.path(), &execution(2)).publication(QueryPublicationMode::NonAtomic),
     ];
     for resources in unsuitable {

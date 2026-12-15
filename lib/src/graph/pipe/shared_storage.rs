@@ -5,7 +5,7 @@ use std::{result::Result, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{IndexBundle, IndexProvider, TransactionGroup},
+    graph::{IndexBundle, StateStore, TransactionGroup},
     interface::{IndexError, StorageDurability},
 };
 
@@ -46,13 +46,10 @@ impl SharedStorageGroup {
 
     /// Bind this as the producer's state store resource with graph ownership.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        let provider: Arc<dyn IndexProvider> = self.clone();
-        crate::graph::QueryIndexProviderResource::handle(
-            ResourcePurpose::StateStore,
-            provider.clone(),
-        )
-        .with_shared_identity(provider)
-        .with_cleanup(self.clone())
+        let provider: Arc<dyn StateStore> = self.clone();
+        crate::graph::QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone())
+            .with_shared_identity(provider)
+            .with_cleanup(self.clone())
     }
 
     pub async fn channel(
@@ -86,7 +83,7 @@ impl SharedStorageGroup {
 }
 
 #[async_trait]
-impl IndexProvider for SharedStorageGroup {
+impl StateStore for SharedStorageGroup {
     async fn create_indexes(
         &self,
         graph_id: &str,

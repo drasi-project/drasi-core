@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{
@@ -155,9 +155,9 @@ fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> Graph
         .unwrap()
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ),
         )
         .unwrap();

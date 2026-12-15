@@ -5,7 +5,7 @@ use super::*;
 use crate::graph::Endpoint as GraphEndpoint;
 use drasi_core::{
     evaluation::context::QueryPartEvaluationContext,
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use std::{path::Path, time::Duration};

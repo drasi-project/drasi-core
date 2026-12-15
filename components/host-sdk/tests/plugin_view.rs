@@ -4,7 +4,7 @@
 //! Build `drasi-continuous-view --features dynamic-plugin` first.
 //! This test loads the real library; it has no Rust dependency on the view crate.
 //! The view runs on the shared stateful continuous model runtime; with an in-memory
-//! index provider it uses the runtime's volatile profile.
+//! state store it uses the runtime's volatile profile.
 
 #[path = "common/hooks.rs"]
 mod hooks;
@@ -63,7 +63,7 @@ fn create(factory: &PluginComponentFactory, configuration: Value) -> Result<Plug
             graph_id: "graph".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )
 }
 

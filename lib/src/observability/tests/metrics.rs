@@ -3,7 +3,7 @@
 
 use super::super::*;
 use drasi_contracts::ComponentRole;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 
@@ -106,7 +106,7 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
 #[tokio::test(start_paused = true)]
 async fn query_observes_only_evaluation_and_actual_session_commit() {
     use drasi_core::{
-        graph::{IndexBundle, IndexProvider, Transaction},
+        graph::{IndexBundle, StateStore, Transaction},
         interface::{IndexError, IndexSet, SessionControl},
     };
 
@@ -145,7 +145,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
         .unwrap();
     assert!(QueryTransactionScope::current().is_none());
     let observer = observer.unwrap();
-    let memory = InMemoryIndexProvider
+    let memory = InMemoryStateStore
         .create_indexes("plugin", &crate::test_fixtures::named_component_id("query"))
         .await
         .unwrap();
@@ -635,7 +635,7 @@ async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
     owner.scope(async {
         let mut query = ContinuousQueryModel::new(
             query_definition("MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({ seconds: 5 })) RETURN n.name AS name"),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         ).await.unwrap();
         query.start(&lifecycle_contexts::start()).await.unwrap();
         assert!(query.on_wakeup().await.unwrap().is_empty());
@@ -694,7 +694,7 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
             ])));
             let mut query = ContinuousQueryModel::new(
                 query_definition("MATCH (n:Item) RETURN n.name AS name"),
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             )
             .await
             .unwrap()
@@ -720,7 +720,7 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
 async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     use crate::graph::*;
     let directory = tempfile::tempdir().unwrap();
-    let provider = || -> Arc<dyn drasi_core::graph::IndexProvider> {
+    let provider = || -> Arc<dyn drasi_core::graph::StateStore> {
         Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
     };
     let metrics = RecordingMetrics::default();

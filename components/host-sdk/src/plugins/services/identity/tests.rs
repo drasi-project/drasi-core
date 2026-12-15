@@ -107,9 +107,9 @@ impl Provider {
             sdk::PluginDefinition::new_with_providers(
                 "controlled-identity",
                 "1",
-                vec![sdk::ProviderFactory::Identity(Arc::new(ControlledFactory(
-                    self.clone(),
-                )))],
+                vec![sdk::ProviderFactory::IdentityProvider(Arc::new(
+                    ControlledFactory(self.clone()),
+                ))],
             )
             .unwrap(),
         )
@@ -852,7 +852,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         ownership: ResourceOwnership::Graph,
         binding: "database-identity".into(),
     };
-    let recipe = entry(json!({"kind":"identity","provider":{
+    let recipe = entry(json!({"kind":"identityProvider","provider":{
         "kind":TEST_IDENTITY,"configurationVersion":1,
         "configuration":{"username":{"Reference":{
             "resource":"store","key":"secret:database-user","secret":true}}}
@@ -921,7 +921,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
                 "instance",
                 "graph",
                 &specification,
-                &entry(json!({"kind":"identity","provider":"test-identity","context":{"scope":"pinned"}})),
+                &entry(json!({"kind":"identityProvider","provider":"test-identity","context":{"scope":"pinned"}})),
             )
             .await?;
         assert!(!instance.has_cleanup());
@@ -976,7 +976,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         assert!(factory.validate(&component).is_err());
     }
 
-    let selector = |kind: &str, version: u32| json!({"kind":"identity","provider":{"kind":kind,"configurationVersion":version}});
+    let selector = |kind: &str, version: u32| json!({"kind":"identityProvider","provider":{"kind":kind,"configurationVersion":version}});
     let mut wrong_role = specification.clone();
     wrong_role.purpose = ResourcePurpose::Checkpoint;
     let mut borrowed = specification.clone();
@@ -996,15 +996,15 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         (&specification, selector(FILE_SECRET_STORE, 1)),
         (
             &specification,
-            json!({"kind":"identity","provider":"missing"}),
+            json!({"kind":"identityProvider","provider":"missing"}),
         ),
         (
             &specification,
-            json!({"kind":"identity","provider":"secrets"}),
+            json!({"kind":"identityProvider","provider":"secrets"}),
         ),
         (
             &specification,
-            json!({"kind":"identity","provider":"test-identity","context":oversized}),
+            json!({"kind":"identityProvider","provider":"test-identity","context":oversized}),
         ),
         (
             &specification,

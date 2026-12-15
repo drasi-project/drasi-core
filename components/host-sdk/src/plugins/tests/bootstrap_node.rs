@@ -223,7 +223,7 @@ pub(crate) async fn run(
         })?
         .provide_resource(
             indexes_id,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
         )?
         .component(name("provider")?, provider, node)
         .component(name("query")?, query, query_factory())

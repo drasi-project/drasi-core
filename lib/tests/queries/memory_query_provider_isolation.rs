@@ -17,7 +17,7 @@ use std::{
 use async_trait::async_trait;
 
 use drasi_core::{
-    graph::{InMemoryIndexProvider, IndexProvider},
+    graph::{InMemoryStateStore, StateStore},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -129,7 +129,7 @@ fn change(
 async fn measure(
     id: ComponentId,
     name: &str,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
 ) -> anyhow::Result<Value> {
     assert!(
         provider.durability().is_volatile(),
@@ -288,7 +288,7 @@ async fn bare_memory_provider_processes_validated_context_updates() -> anyhow::R
         &measure(
             fixture_support::component_id(1),
             "bare-memory",
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )
         .await?,
     )

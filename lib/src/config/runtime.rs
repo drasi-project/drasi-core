@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use super::{ComponentId, ComponentName};
 use crate::component_events::ComponentStatus;
-use crate::indexes::IndexProviders;
+use crate::state_stores::StateStores;
 
 /// Identity, current name and status from one coherent inventory publication.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,8 +158,8 @@ pub struct RuntimeConfig {
     pub id: String,
     /// Immutable component identity-admission policy.
     pub allow_external_component_ids: bool,
-    /// Index providers registered on the instance, for query storage
-    pub index_providers: Arc<IndexProviders>,
+    /// State stores registered on the instance, for query storage
+    pub state_stores: Arc<StateStores>,
     /// Original global priority queue capacity (before applying to queries)
     pub global_priority_queue_capacity: Option<usize>,
     /// Per-component activation deadline in milliseconds, if set; `None` keeps
@@ -183,7 +183,7 @@ impl std::fmt::Debug for RuntimeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RuntimeConfig")
             .field("id", &self.id)
-            .field("index_providers", &self.index_providers)
+            .field("state_stores", &self.state_stores)
             .field(
                 "global_priority_queue_capacity",
                 &self.global_priority_queue_capacity,
@@ -203,18 +203,18 @@ impl std::fmt::Debug for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// Create a new RuntimeConfig with the instance's index providers.
+    /// Create a new RuntimeConfig with the instance's state stores.
     ///
     /// Queries naming a registered provider keep their storage there. Without
     /// any provider, queries use in-memory storage.
-    pub fn new(config: super::schema::DrasiLibConfig, index_providers: IndexProviders) -> Self {
+    pub fn new(config: super::schema::DrasiLibConfig, state_stores: StateStores) -> Self {
         // Preserve original global defaults for config snapshot round-tripping
         let global_priority_queue_capacity = config.priority_queue_capacity;
 
         Self {
             id: config.id,
             allow_external_component_ids: config.allow_external_component_ids,
-            index_providers: Arc::new(index_providers),
+            state_stores: Arc::new(state_stores),
             global_priority_queue_capacity,
             activation_timeout_ms: config.activation_timeout_ms,
             startup_timeout_ms: config.startup_timeout_ms,
@@ -229,6 +229,6 @@ impl RuntimeConfig {
 
 impl From<super::schema::DrasiLibConfig> for RuntimeConfig {
     fn from(config: super::schema::DrasiLibConfig) -> Self {
-        Self::new(config, IndexProviders::default())
+        Self::new(config, StateStores::default())
     }
 }

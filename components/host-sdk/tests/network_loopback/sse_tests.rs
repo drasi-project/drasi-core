@@ -367,9 +367,9 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     (
                         indexes_id,
                         ResourcePurpose::StateStore,
-                        drasi_lib::graph::QueryIndexProviderResource::handle(
+                        drasi_lib::graph::QueryStateStoreResource::handle(
                             ResourcePurpose::StateStore,
-                            Arc::new(InMemoryIndexProvider),
+                            Arc::new(InMemoryStateStore),
                         ),
                     ),
                     (

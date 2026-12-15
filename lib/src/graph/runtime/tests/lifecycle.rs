@@ -1285,7 +1285,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
             },
             starts: starts.clone(),
             stops: stops.clone(),
-            index_providers: Vec::new(),
+            state_stores: Vec::new(),
         });
         for (name, id) in [("before-start", 1), ("after-start", 2)] {
             let descriptor =

@@ -265,7 +265,7 @@ async fn keepers(yaml: &str) -> anyhow::Result<Keepers> {
     let core = DrasiLib::builder()
         .with_component_factories(factories)
         .with_management_resources(Arc::new(Unprotected(definition::host_resources())))
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
         )

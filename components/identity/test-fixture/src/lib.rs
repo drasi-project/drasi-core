@@ -76,7 +76,9 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![ProviderFactory::Identity(Arc::new(TestIdentityFactory))],
+        vec![ProviderFactory::IdentityProvider(Arc::new(
+            TestIdentityFactory,
+        ))],
     )
 }
 

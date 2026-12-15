@@ -174,7 +174,7 @@ impl RecoveryTransitionRequired {
         allow_pending: bool,
     ) -> anyhow::Result<PreparedRecoveryTransition> {
         use crate::graph::{
-            DeliveryReactionResource, ProcessingRecovery, QosChannel, QueryIndexProviderResource,
+            DeliveryReactionResource, ProcessingRecovery, QosChannel, QueryStateStoreResource,
             ResourcePurpose,
         };
         let resources = previous
@@ -240,7 +240,7 @@ impl RecoveryTransitionRequired {
                                 "delivery reaction retirement requires a standalone delivery owner");
                             delivery_reaction.provider.clone()
                         } else {
-                            resource.get::<QueryIndexProviderResource>()?.0.clone()
+                            resource.get::<QueryStateStoreResource>()?.0.clone()
                         };
                         if let Some(group) = provider.transaction_group() {
                             prepared.groups.push(group.freeze_for_retirement()?);

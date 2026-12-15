@@ -109,7 +109,7 @@ fn store(kind: &str) -> ProviderFactory {
 }
 
 fn identity(kind: &str) -> ProviderFactory {
-    ProviderFactory::Identity(Arc::new(EchoFactory(metadata(
+    ProviderFactory::IdentityProvider(Arc::new(EchoFactory(metadata(
         kind,
         ResourceRole::IdentityProvider,
     ))))
@@ -248,39 +248,39 @@ fn provider_fingerprints_follow_the_change_marks() {
     );
 }
 
-#[cfg(feature = "indexes")]
+#[cfg(feature = "state-stores")]
 #[test]
-fn index_providers_are_static_only() -> anyhow::Result<()> {
+fn state_stores_are_static_only() -> anyhow::Result<()> {
     struct Indexes(ProviderFactoryMetadata);
     #[async_trait]
-    impl crate::IndexProviderFactory for Indexes {
+    impl crate::StateStoreFactory for Indexes {
         fn metadata(&self) -> ProviderFactoryMetadata {
             self.0.clone()
         }
         async fn create(
             &self,
-            _: &crate::IndexProviderRequest,
-        ) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {
-            Ok(Arc::new(drasi_core::graph::InMemoryIndexProvider))
+            _: &crate::StateStoreRequest,
+        ) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>> {
+            Ok(Arc::new(drasi_core::graph::InMemoryStateStore))
         }
     }
     let declaration = metadata("test.state-store/indexes", ResourceRole::StateStore);
-    let indexes = || ProviderFactory::Indexes(Arc::new(Indexes(declaration.clone())));
+    let indexes = || ProviderFactory::StateStore(Arc::new(Indexes(declaration.clone())));
     let error = ExportedPlugin::new(definition(vec![
         indexes(),
         store("test.secret-store/store"),
     ])?)
     .err()
-    .expect("index providers cannot be exported");
+    .expect("state stores cannot be exported");
     assert!(error.to_string().contains("static-only"));
     let mut mixed = definition(vec![indexes(), store("test.secret-store/store")])?;
-    let split = mixed.split_index_providers();
+    let split = mixed.split_state_stores();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].0.role, ResourceRole::StateStore);
     assert_eq!(mixed.provider_metadata().len(), 1);
     ExportedPlugin::new(mixed)?;
     let mut only = definition(vec![indexes()])?;
-    only.split_index_providers();
+    only.split_state_stores();
     assert!(only.is_empty());
     Ok(())
 }

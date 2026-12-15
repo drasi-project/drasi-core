@@ -823,7 +823,7 @@ async fn failed_and_cancelled_handlers_fence_progress_until_owned_cleanup_multi_
 mod query_row_provenance {
     use super::*;
     use drasi_core::{
-        graph::InMemoryIndexProvider,
+        graph::InMemoryStateStore,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
 
@@ -1017,7 +1017,7 @@ mod query_row_provenance {
                 output_stream: stream("query"),
                 outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
             },
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
             QueryPublicationMode::Atomic,
         )?
         .build()?;

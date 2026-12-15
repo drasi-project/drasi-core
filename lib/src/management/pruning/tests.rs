@@ -13,7 +13,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{IndexBundle, IndexProvider, StorageOwner, StoreInventory},
+    graph::{IndexBundle, StateStore, StorageOwner, StoreInventory},
     interface::IndexError,
 };
 use tokio::sync::{watch, Mutex};
@@ -52,7 +52,7 @@ impl Faulty {
 }
 
 #[async_trait]
-impl IndexProvider for Faulty {
+impl StateStore for Faulty {
     async fn create_indexes(
         &self,
         graph_id: &str,
@@ -112,7 +112,7 @@ async fn instance(store: &Arc<Faulty>, yaml: &str, names: &[&str]) -> (DrasiLib,
     let handles = Handles::default();
     let mut builder = DrasiLib::builder()
         .with_id("pruned")
-        .with_index_provider("data", store.clone() as Arc<dyn IndexProvider>)
+        .with_state_store("data", store.clone() as Arc<dyn StateStore>)
         .with_definition_yaml(yaml);
     for name in names {
         builder = builder.with_application_component(name, source(&handles));
@@ -141,7 +141,7 @@ fn id_of(core: &DrasiLib, name: &str) -> ComponentId {
 }
 
 /// Gives `owner` component state in `store`, as a stateful component would.
-async fn give_state(store: &dyn IndexProvider, owner: &ComponentId) {
+async fn give_state(store: &dyn StateStore, owner: &ComponentId) {
     let state = ComponentState::open(store, GRAPH, owner).await.unwrap();
     state
         .commit(vec![StateMutation::put("cursor", b"7".to_vec())])
@@ -431,9 +431,9 @@ async fn a_volatile_store_keeps_nothing_to_prune() {
     let handles = Handles::default();
     let core = DrasiLib::builder()
         .with_id("pruned")
-        .with_index_provider(
+        .with_state_store(
             "data",
-            Arc::new(drasi_core::graph::InMemoryIndexProvider) as Arc<dyn IndexProvider>,
+            Arc::new(drasi_core::graph::InMemoryStateStore) as Arc<dyn StateStore>,
         )
         .with_definition_yaml(definition(&["app"]))
         .with_application_component("app", source(&handles))

@@ -517,7 +517,7 @@
         "stateStore": {
           "description": "The state store of every component that names none. Default\n`memory`.",
           "else": {
-            "$ref": "#/definitions/StorageDefault"
+            "$ref": "#/definitions/StateStoreDefault"
           },
           "if": {
             "type": "null"
@@ -1640,48 +1640,6 @@
         }
       ]
     },
-    "RoleStorage": {
-      "additionalProperties": false,
-      "description": "The default store of each role section.",
-      "properties": {
-        "bootstrapProviders": {
-          "description": "The store of bootstrap providers.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "continuousModels": {
-          "description": "The store of continuous models.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reactions": {
-          "description": "The store of reactions.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "services": {
-          "description": "The store of services.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sources": {
-          "description": "The store of sources.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "Sampling": {
       "description": "`always`, `never`, or a fraction of root traces from 0 to 1.",
       "else": {
@@ -1868,6 +1826,61 @@
       ],
       "type": "object"
     },
+    "StateStoreByRole": {
+      "additionalProperties": false,
+      "description": "The default store of each role section.",
+      "properties": {
+        "bootstrapProviders": {
+          "description": "The store of bootstrap providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "continuousModels": {
+          "description": "The store of continuous models.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "description": "The store of reactions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services": {
+          "description": "The store of services.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "description": "The store of sources.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StateStoreDefault": {
+      "description": "The store of every role, or one per role section.",
+      "else": {
+        "$ref": "#/definitions/StateStoreByRole"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
     "StateTransfer": {
       "description": "`stream`, or `{temporaryFile: {maxFileBytes}}`.",
       "else": {
@@ -1890,22 +1903,9 @@
         }
       ]
     },
-    "StorageDefault": {
-      "description": "The store of every role, or one per role section.",
-      "else": {
-        "$ref": "#/definitions/RoleStorage"
-      },
-      "if": {
-        "type": "string"
-      },
-      "then": {
-        "minLength": 1,
-        "type": "string"
-      }
-    },
     "StoreEntry": {
       "additionalProperties": false,
-      "description": "A store's entry: an index provider, `memory` or `application`.",
+      "description": "A store's entry: a state store, `memory` or `application`.",
       "properties": {
         "config": {
           "additionalProperties": true,
@@ -1923,7 +1923,7 @@
           ]
         },
         "kind": {
-          "description": "An index provider kind, `memory` or `application`.",
+          "description": "A state store kind, `memory` or `application`.",
           "type": "string"
         },
         "temporary": {

@@ -12,7 +12,7 @@ use crate::test_fixtures::replayable_source::{
     position, position_value, ReplayLog, ReplayableSource,
 };
 use drasi_core::{
-    graph::{IndexBundle, IndexProvider},
+    graph::{IndexBundle, StateStore},
     in_memory_index::{
         in_memory_element_index::InMemoryElementIndex, in_memory_future_queue::InMemoryFutureQueue,
         in_memory_result_index::InMemoryResultIndex,
@@ -265,7 +265,7 @@ fn a_saved_view_round_trips_and_refuses_another_version() {
 struct Kept(std::sync::Mutex<BTreeMap<(String, ComponentId), Arc<InMemoryElementIndex>>>);
 
 #[async_trait::async_trait]
-impl IndexProvider for Kept {
+impl StateStore for Kept {
     async fn create_indexes(
         &self,
         scope: &str,
@@ -321,7 +321,7 @@ fn port_view(store: &Arc<Kept>) -> PortView {
         QuerySourceProgress::port_view(
             GRAPH,
             id(SOURCE),
-            Some(store.clone() as Arc<dyn IndexProvider>),
+            Some(store.clone() as Arc<dyn StateStore>),
         )
         .expect("view"),
     );
@@ -772,7 +772,7 @@ fn graph(
         QuerySourceProgress::port_view(
             GRAPH,
             id(SOURCE),
-            Some(store.clone() as Arc<dyn IndexProvider>),
+            Some(store.clone() as Arc<dyn StateStore>),
         )
         .expect("view"),
     );

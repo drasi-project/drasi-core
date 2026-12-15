@@ -50,7 +50,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::models::{
@@ -185,7 +185,7 @@ fn scope() -> drasi_plugin_sdk::wire::Scope {
     }
 }
 
-fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn rocks(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -224,7 +224,7 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
 
 async fn subscriber(
     case: &Case,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
 ) -> Result<PluginDeliveryReactionProxy> {
     let mut subscriber = factory(case.kind)?
         .create_delivery_reaction(
@@ -286,12 +286,12 @@ impl SessionControl for ExitControl {
 }
 
 struct ExitProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     exit: Arc<ExitAt>,
 }
 
 #[async_trait]
-impl IndexProvider for ExitProvider {
+impl StateStore for ExitProvider {
     async fn create_indexes(
         &self,
         graph: &str,

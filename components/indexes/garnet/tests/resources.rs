@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use drasi_core::{
-    graph::{IndexBundle, IndexProvider},
+    graph::{IndexBundle, StateStore},
     interface::{
         CheckpointKey, IndexBackendPlugin, OutboxWriter, OutputPartition, RowMutation,
         SessionGuard, StorageScope,

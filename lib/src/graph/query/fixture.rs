@@ -20,7 +20,7 @@ use bytes::Bytes;
 use chrono::Utc;
 use drasi_contracts::FutureWakeup;
 use drasi_core::{
-    graph::{IndexProvider, QueryExecution},
+    graph::{QueryExecution, StateStore},
     interface::{IndexError, SourceCheckpoint},
 };
 use drasi_query_common::{parser, query_builder, QueryExecutionSettingsExt, QueryOperation};
@@ -138,7 +138,7 @@ pub(crate) struct ContinuousQueryModel {
     definition: ContinuousQueryDefinition,
     projector: crate::graph::ResultNodeProjector,
     descriptor: ComponentDescriptor,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     query: Option<QueryExecution>,
     recovery_contract: crate::graph::ComponentRecovery,
     results: QueryOutputOwner,
@@ -195,7 +195,7 @@ pub(crate) struct ContinuousQueryModel {
 }
 
 impl ContinuousQueryModel {
-    /// What this query declares for its index provider.
+    /// What this query declares for its state store.
     fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
         super::indexed_declaration(
             self.descriptor(),
@@ -206,14 +206,14 @@ impl ContinuousQueryModel {
 
     pub(crate) async fn new(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> anyhow::Result<Self> {
         Self::new_with_options(definition, provider, QueryOptions::default()).await
     }
 
     pub(crate) async fn new_with_options(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: QueryOptions,
     ) -> anyhow::Result<Self> {
         Self::new_configured(
@@ -228,7 +228,7 @@ impl ContinuousQueryModel {
 
     pub(crate) async fn new_configured(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: QueryOptions,
         execution: QueryExecutionSettings,
         middleware: Option<Arc<drasi_core::middleware::MiddlewareTypeRegistry>>,
@@ -237,7 +237,7 @@ impl ContinuousQueryModel {
     }
     async fn construct(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: QueryOptions,
         execution: QueryExecutionSettings,
         middleware: Option<Arc<drasi_core::middleware::MiddlewareTypeRegistry>>,
@@ -1351,7 +1351,7 @@ impl Component for ContinuousQueryModel {
         Some(self.snapshot_server.clone())
     }
 
-    /// Outputs follow what its index provider provides.
+    /// Outputs follow what its state store provides.
     fn description(&self) -> crate::graph::ComponentDescription {
         let mut description = self.declaration().relations;
         description.local_seed = self.local_seed;

@@ -4,13 +4,13 @@
 use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex, Weak};
 
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 
 use super::{DeliveryOptions, DeliveryRunner};
 
 /// A delivery binding; ordinary reactions do not acquire this service.
 pub struct DeliveryReactionResource {
-    pub provider: Arc<dyn IndexProvider>,
+    pub provider: Arc<dyn StateStore>,
     pub options: DeliveryOptions,
 }
 
@@ -26,7 +26,7 @@ struct State {
 /// The graph must also freeze its stopped generation, excluding reconstruction.
 /// This view retains neither storage nor a replacement delivery runner.
 pub struct DeliveryRetirementState {
-    provider: Weak<dyn IndexProvider>,
+    provider: Weak<dyn StateStore>,
     state: Mutex<State>,
 }
 
@@ -37,7 +37,7 @@ impl std::fmt::Debug for DeliveryRetirementState {
 }
 
 impl DeliveryRetirementState {
-    pub fn new(provider: &Arc<dyn IndexProvider>) -> Arc<Self> {
+    pub fn new(provider: &Arc<dyn StateStore>) -> Arc<Self> {
         Arc::new(Self {
             provider: Arc::downgrade(provider),
             state: Mutex::new(State::default()),
@@ -79,7 +79,7 @@ impl DeliveryRetirementState {
 
     pub(crate) fn freeze(
         self: &Arc<Self>,
-        provider: &Arc<dyn IndexProvider>,
+        provider: &Arc<dyn StateStore>,
         allow_pending: bool,
     ) -> anyhow::Result<Option<DeliveryRetirement>> {
         if !self.provider.ptr_eq(&Arc::downgrade(provider)) {

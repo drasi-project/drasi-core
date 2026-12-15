@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{position_policy_fixture as fixture, *};
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use std::sync::{atomic::AtomicBool, OnceLock};
 
 const GRAPH: &str = "plugin-input-progress";
@@ -104,7 +104,7 @@ fn plugin_query(
             graph_id: owner.graph_id().into(),
             generation: 1,
         },
-        &crate::plugins::PluginProcessingResource::new(Arc::new(InMemoryIndexProvider)),
+        &crate::plugins::PluginProcessingResource::new(Arc::new(InMemoryStateStore)),
         Some(owner),
     )
 }

@@ -5,7 +5,7 @@ use std::{any::Any, num::NonZeroUsize, result::Result, sync::Arc};
 
 use crate::config::AssignedQueryConfig as QueryConfig;
 use crate::graph::*;
-use drasi_core::{graph::IndexProvider, middleware::MiddlewareTypeRegistry};
+use drasi_core::{graph::StateStore, middleware::MiddlewareTypeRegistry};
 use drasi_query_common::QueryExecutionSettingsExt;
 
 /// The field of a declared query's specification that holds its DrasiLib
@@ -54,7 +54,7 @@ pub struct QueryConstruction {
     /// Owner-accepted reconstruction intent, never an authoring configuration flag.
     pub update_directive: Option<ComponentUpdateDirective>,
     pub definition: ContinuousQueryDefinition,
-    pub provider: Arc<dyn IndexProvider>,
+    pub provider: Arc<dyn StateStore>,
     pub execution: QueryExecutionSettings,
     pub options: QueryOptions,
     pub middleware: Option<Arc<MiddlewareTypeRegistry>>,
@@ -142,8 +142,8 @@ impl QueryConstruction {
         let declared =
             crate::graph::query::query_declaration(&context.specification, &context.bound_claims());
         let provider =
-            optional::<QueryIndexProviderResource>(&context, "indexes")?.ok_or_else(|| {
-                ComponentCreationError::terminal(anyhow::anyhow!("missing index provider"))
+            optional::<QueryStateStoreResource>(&context, "indexes")?.ok_or_else(|| {
+                ComponentCreationError::terminal(anyhow::anyhow!("missing state store"))
             })?;
         let config = context.configuration();
         let text = config

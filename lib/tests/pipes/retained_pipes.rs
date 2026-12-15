@@ -711,7 +711,7 @@ async fn cancellation_revokes_admitted_sends_and_acks_before_the_store_mutation(
 mod durable {
     use super::*;
     use drasi_core::{
-        graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+        graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
         interface::{CheckpointKey, IndexError, IndexSet, OutputPartition, SessionControl},
     };
     use std::result::Result;

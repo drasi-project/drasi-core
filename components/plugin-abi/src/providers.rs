@@ -15,7 +15,7 @@
 //! (when OPEN ran) before `release`.
 //!
 //! Each category defines its own REQUEST payloads in its versioned module
-//! ([`crate::secret_store`], [`crate::identity`]). Index providers are
+//! ([`crate::secret_store`], [`crate::identity`]). State stores are
 //! in-process only and have no entry here.
 //!
 //! Failures use the base JSON failure form. Category failures carry

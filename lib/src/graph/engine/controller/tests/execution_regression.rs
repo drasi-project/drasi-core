@@ -85,7 +85,7 @@ impl Reaction for ProgressResultsReaction {
 
 async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
     use anyhow::Context;
-    use drasi_core::graph::InMemoryIndexProvider;
+    use drasi_core::graph::InMemoryStateStore;
 
     for mode in ["cancelled", "failed", "timed-out", "normal-failed"] {
         let graph_id = "cleanup-progress-owners";
@@ -113,7 +113,7 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
                     output_stream: StreamId::try_new(format!("{}/out", owner.component_id()))?,
                     outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
                 },
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             )
             .await?
             .with_source_progress(owner.clone())?;

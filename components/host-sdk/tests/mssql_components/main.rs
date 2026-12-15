@@ -21,7 +21,7 @@ mod subscribers;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use database::Database;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -362,7 +362,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         dynamic,
         "plugin-mssql",
         &db.settings(),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         &[
             Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
             Subscriber::new(
@@ -515,7 +515,7 @@ async fn subscribed_graph(dynamic: bool) -> Result<()> {
         dynamic,
         "plugin-mssql-no-io",
         &unreachable_settings(),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         &[
             Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
             Subscriber::new(

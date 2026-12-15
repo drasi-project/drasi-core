@@ -1231,7 +1231,7 @@
         "stateStore": {
           "description": "The state store of every component that names none. Default\n`memory`.",
           "else": {
-            "$ref": "#/definitions/StorageDefault"
+            "$ref": "#/definitions/StateStoreDefault"
           },
           "if": {
             "type": "null"
@@ -2188,7 +2188,7 @@
               "type": "boolean"
             },
             "kind": {
-              "const": "memoryIndexes",
+              "const": "memoryStateStore",
               "type": "string"
             }
           },
@@ -2199,7 +2199,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A declared store: index storage from a named host provider or a\nprovider factory the graph constructs.",
+          "description": "A declared state store, from a named host provider or a provider\nfactory the graph constructs.",
           "properties": {
             "configurationVersion": {
               "description": "The configuration version a host provider instance must have.",
@@ -2221,7 +2221,7 @@
               "then": true
             },
             "kind": {
-              "const": "indexes",
+              "const": "stateStore",
               "type": "string"
             },
             "provider": {
@@ -2301,7 +2301,7 @@
               "type": "object"
             },
             "kind": {
-              "const": "identity",
+              "const": "identityProvider",
               "type": "string"
             },
             "provider": {
@@ -2350,7 +2350,7 @@
               "type": "string"
             },
             "provider": {
-              "description": "The host index provider instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of purpose `StateStore`.",
+              "description": "The host state store instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of purpose `StateStore`.",
               "type": [
                 "string",
                 "null"
@@ -2381,19 +2381,19 @@
               "description": "The component whose input positions are saved.",
               "type": "string"
             },
-            "indexes": {
-              "description": "The component's index resource, which is the entry's only\ndependency and decides its durability.",
-              "type": "string"
-            },
             "kind": {
               "const": "sourceProgress",
+              "type": "string"
+            },
+            "stateStore": {
+              "description": "The component's state store resource, which is the entry's only\ndependency and decides its durability.",
               "type": "string"
             }
           },
           "required": [
             "kind",
             "component",
-            "indexes"
+            "stateStore"
           ],
           "type": "object"
         },
@@ -2511,12 +2511,12 @@
               ],
               "description": "The storage implementation the host must provide."
             },
-            "indexes": {
-              "description": "The store the buffer is kept in.",
-              "type": "string"
-            },
             "kind": {
               "const": "sourceTimeMergeStorage",
+              "type": "string"
+            },
+            "stateStore": {
+              "description": "The store the buffer is kept in.",
               "type": "string"
             }
           },
@@ -2525,7 +2525,7 @@
             "implementation",
             "configurationVersion",
             "component",
-            "indexes"
+            "stateStore"
           ],
           "type": "object"
         },
@@ -2613,7 +2613,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Storage shared by a producer and its QoS journals in one transaction\ngroup, from a named host index provider.",
+          "description": "Storage shared by a producer and its QoS journals in one transaction\ngroup, from a named host state store.",
           "properties": {
             "component": {
               "description": "The producer that owns the group.",
@@ -2624,7 +2624,7 @@
               "type": "string"
             },
             "provider": {
-              "description": "The host index provider instance.",
+              "description": "The host state store instance.",
               "type": "string"
             }
           },
@@ -2871,48 +2871,6 @@
       ],
       "type": "object"
     },
-    "RoleStorage": {
-      "additionalProperties": false,
-      "description": "The default store of each role section.",
-      "properties": {
-        "bootstrapProviders": {
-          "description": "The store of bootstrap providers.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "continuousModels": {
-          "description": "The store of continuous models.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reactions": {
-          "description": "The store of reactions.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "services": {
-          "description": "The store of services.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sources": {
-          "description": "The store of sources.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "Sampling": {
       "description": "`always`, `never`, or a fraction of root traces from 0 to 1.",
       "else": {
@@ -3047,10 +3005,52 @@
       },
       "type": "object"
     },
-    "StorageDefault": {
+    "StateStoreByRole": {
+      "additionalProperties": false,
+      "description": "The default store of each role section.",
+      "properties": {
+        "bootstrapProviders": {
+          "description": "The store of bootstrap providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "continuousModels": {
+          "description": "The store of continuous models.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "description": "The store of reactions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services": {
+          "description": "The store of services.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "description": "The store of sources.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StateStoreDefault": {
       "description": "The store of every role, or one per role section.",
       "else": {
-        "$ref": "#/definitions/RoleStorage"
+        "$ref": "#/definitions/StateStoreByRole"
       },
       "if": {
         "type": "string"

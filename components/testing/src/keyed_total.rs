@@ -42,8 +42,8 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     continuous_model::{
-        self, derive_output, ContinuousModelLogic, HostState, Observations, QueryObservationPhase,
-        StateStore, StatefulContinuousModel,
+        self, derive_output, ContinuousModelLogic, HostState, ModelState, Observations,
+        QueryObservationPhase, StatefulContinuousModel,
     },
     update_planning::{self, inputs_changed},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},

@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_host_sdk::plugins::PluginComponentFactory;
 
 const JOIN_QUERY: &str = "MATCH (o:orders)-[:PLACED_BY]->(c:customers) RETURN o.id AS order_id, o.amount AS amount, c.name AS customer";
@@ -96,7 +96,7 @@ async fn joins_rows() -> Result<()> {
                     "volatile": true, "joins": joins,
                 }),
                 scope(1),
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             )?;
         query.initialize(&crate::hooks::initialize()).await?;
         query.start(&crate::hooks::start()).await?;
@@ -441,7 +441,7 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
             component_id()?,
             json!({"query":JOIN_QUERY, "volatile":true, "bootstrap":true, "joins":join_settings()}),
             scope(1),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
@@ -564,7 +564,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
                 component_id()?,
                 json!({"query":JOIN_QUERY, "volatile":true, "joins":joins}),
                 scope(1),
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             )
             .is_err());
     }

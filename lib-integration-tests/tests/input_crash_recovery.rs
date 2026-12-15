@@ -18,7 +18,7 @@ mod persistent_faults;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
@@ -204,13 +204,13 @@ impl OutboxWriter for ArmingOutbox {
 }
 
 struct QueryProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     fault: Arc<Fault>,
     mode: u8,
 }
 
 #[async_trait]
-impl IndexProvider for QueryProvider {
+impl StateStore for QueryProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -547,7 +547,7 @@ async fn fixture(
         })?
         .provide_resource(
             query_indexes,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 Arc::new(QueryProvider {
                     inner: provider(&path.join("query")),
@@ -644,7 +644,7 @@ async fn fixture(
         };
         let storage_resource = match &group {
             Some(group) => group.resource(),
-            None => drasi_lib::graph::QueryIndexProviderResource::handle(
+            None => drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 processor_provider,
             ),

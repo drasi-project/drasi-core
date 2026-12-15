@@ -458,7 +458,7 @@ async fn expect_suffix(
     expect_return(graph, layout, label, work, 0, end).await
 }
 
-fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
+fn rocks(path: PathBuf) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -605,9 +605,9 @@ fn branch(
     )?);
     let progress = format!("{label}-progress");
     let indexes = format!("{label}-indexes");
-    let (capabilities, provider): (_, Arc<dyn IndexProvider>) = match subscriber.kind {
+    let (capabilities, provider): (_, Arc<dyn StateStore>) = match subscriber.kind {
         Kind::Durable => (true, rocks(layout.directory.join("indexes").join(label))?),
-        Kind::Memory => (false, Arc::new(InMemoryIndexProvider)),
+        Kind::Memory => (false, Arc::new(InMemoryStateStore)),
     };
     let builder = offer(
         builder,
@@ -623,7 +623,7 @@ fn branch(
         builder,
         &indexes,
         ResourcePurpose::StateStore,
-        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
+        QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider),
     )?;
     let factory = query_factory();
     let mut configuration = json!({
@@ -714,7 +714,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         ComponentBatch::builder(),
         "view",
         ResourcePurpose::StateStore,
-        QueryIndexProviderResource::handle(
+        QueryStateStoreResource::handle(
             ResourcePurpose::StateStore,
             rocks(layout.directory.join("view"))?,
         ),

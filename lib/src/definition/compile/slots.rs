@@ -575,7 +575,7 @@ impl Compiler<'_, '_> {
                     resource.as_str(),
                     g::ResourceEntry::SourceProgress {
                         component: id.clone(),
-                        indexes,
+                        state_store: indexes,
                     },
                     origin(),
                 );
@@ -698,7 +698,7 @@ impl Compiler<'_, '_> {
                             .map_err(|_| ())?,
                             configuration_version: 1,
                             component: id.clone(),
-                            indexes,
+                            state_store: indexes,
                         },
                     ),
                     origin(),

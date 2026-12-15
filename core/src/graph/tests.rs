@@ -377,7 +377,7 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
         declared.durability(),
         StorageDurability::LOCAL_PROCESS_RESTART
     );
-    let resources = InMemoryIndexProvider
+    let resources = InMemoryStateStore
         .create_indexes(
             "graph",
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
@@ -1042,7 +1042,7 @@ async fn transaction_group_atomic_rejection_does_not_fence_healthy_members() {
 
 #[tokio::test]
 async fn transaction_group_registration_is_bounded_and_cannot_wrap_an_existing_group() {
-    let resources = InMemoryIndexProvider
+    let resources = InMemoryStateStore
         .create_indexes(
             "graph",
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")

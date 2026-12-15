@@ -201,7 +201,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
             output_stream: StreamId::try_new("query/out").unwrap(),
             outbox_capacity: NonZeroUsize::new(16).unwrap(),
         },
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )
     .await
     .unwrap();

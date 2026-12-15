@@ -14,46 +14,46 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 
-use super::{StorageBackendRef, StorageBackendSpec};
+use super::{StateStoreRef, StateStoreSpec};
 
-/// A query names an index provider that is not registered on its instance.
+/// A query names a state store that is not registered on its instance.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "index provider '{name}' is not registered on this instance; register it with \
-     DrasiLibBuilder::with_index_provider(\"{name}\", ...)"
+    "state store '{name}' is not registered on this instance; register it with \
+     DrasiLibBuilder::with_state_store(\"{name}\", ...)"
 )]
-pub struct UnknownIndexProvider {
+pub struct UnknownStateStore {
     pub name: String,
 }
 
-/// The index providers registered on an instance, by name, and the storage
+/// The state stores registered on an instance, by name, and the storage
 /// of queries that do not select one.
 #[derive(Clone, Default)]
-pub struct IndexProviders {
-    providers: BTreeMap<String, Arc<dyn IndexProvider>>,
-    default: Option<StorageBackendRef>,
+pub struct StateStores {
+    providers: BTreeMap<String, Arc<dyn StateStore>>,
+    default: Option<StateStoreRef>,
 }
 
-impl std::fmt::Debug for IndexProviders {
+impl std::fmt::Debug for StateStores {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("IndexProviders")
+        f.debug_struct("StateStores")
             .field("providers", &self.providers.keys().collect::<Vec<_>>())
             .field("default", &self.default)
             .finish()
     }
 }
 
-impl IndexProviders {
+impl StateStores {
     pub fn new(
-        providers: impl IntoIterator<Item = (String, Arc<dyn IndexProvider>)>,
-        default: Option<StorageBackendRef>,
-    ) -> Result<Self, UnknownIndexProvider> {
+        providers: impl IntoIterator<Item = (String, Arc<dyn StateStore>)>,
+        default: Option<StateStoreRef>,
+    ) -> Result<Self, UnknownStateStore> {
         let providers: BTreeMap<_, _> = providers.into_iter().collect();
-        if let Some(StorageBackendRef::Named(name)) = &default {
+        if let Some(StateStoreRef::Named(name)) = &default {
             if !providers.contains_key(name) {
-                return Err(UnknownIndexProvider { name: name.clone() });
+                return Err(UnknownStateStore { name: name.clone() });
             }
         }
         Ok(Self { providers, default })
@@ -61,7 +61,7 @@ impl IndexProviders {
 
     /// The distinct registered providers. A provider registered under several
     /// names appears once, under the first of its names in order.
-    pub fn providers(&self) -> impl Iterator<Item = (&str, &Arc<dyn IndexProvider>)> {
+    pub fn providers(&self) -> impl Iterator<Item = (&str, &Arc<dyn StateStore>)> {
         self.providers
             .iter()
             .enumerate()
@@ -79,9 +79,9 @@ impl IndexProviders {
     /// [`providers`](Self::providers), when it selects one.
     pub fn selected(
         &self,
-        requested: Option<&StorageBackendRef>,
-    ) -> Option<(&str, &Arc<dyn IndexProvider>)> {
-        let StorageBackendRef::Named(name) = requested.or(self.default.as_ref())? else {
+        requested: Option<&StateStoreRef>,
+    ) -> Option<(&str, &Arc<dyn StateStore>)> {
+        let StateStoreRef::Named(name) = requested.or(self.default.as_ref())? else {
             return None;
         };
         let selected = self.providers.get(name)?;
@@ -89,12 +89,12 @@ impl IndexProviders {
             .find(|(_, provider)| Arc::ptr_eq(provider, selected))
     }
 
-    pub fn get(&self, name: &str) -> Option<&Arc<dyn IndexProvider>> {
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn StateStore>> {
         self.providers.get(name)
     }
 
-    /// The storage applied to queries with no `storage_backend`, if any.
-    pub fn default_backend(&self) -> Option<&StorageBackendRef> {
+    /// The storage applied to queries with no `state_store`, if any.
+    pub fn default_backend(&self) -> Option<&StateStoreRef> {
         self.default.as_ref()
     }
 
@@ -102,18 +102,18 @@ impl IndexProviders {
     /// default, else volatile memory. A named provider must be registered.
     pub fn resolve(
         &self,
-        requested: Option<&StorageBackendRef>,
-    ) -> Result<StorageBackendRef, UnknownIndexProvider> {
+        requested: Option<&StateStoreRef>,
+    ) -> Result<StateStoreRef, UnknownStateStore> {
         let backend =
             requested
                 .or(self.default.as_ref())
                 .cloned()
-                .unwrap_or(StorageBackendRef::Inline(StorageBackendSpec::Memory {
+                .unwrap_or(StateStoreRef::Inline(StateStoreSpec::Memory {
                     enable_archive: false,
                 }));
-        if let StorageBackendRef::Named(name) = &backend {
+        if let StateStoreRef::Named(name) = &backend {
             if !self.providers.contains_key(name) {
-                return Err(UnknownIndexProvider { name: name.clone() });
+                return Err(UnknownStateStore { name: name.clone() });
             }
         }
         Ok(backend)

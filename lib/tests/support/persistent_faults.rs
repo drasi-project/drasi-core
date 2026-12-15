@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use std::{
@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-pub fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+pub fn provider(path: &Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
@@ -74,12 +74,12 @@ impl SessionControl for FaultSession {
 }
 
 pub struct FaultProvider {
-    pub inner: Arc<dyn IndexProvider>,
+    pub inner: Arc<dyn StateStore>,
     pub fault: Arc<Fault>,
 }
 
 #[async_trait]
-impl IndexProvider for FaultProvider {
+impl StateStore for FaultProvider {
     async fn create_indexes(
         &self,
         graph: &str,

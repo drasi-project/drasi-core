@@ -9,7 +9,7 @@
 //! graph refuses it at bind (`CatchUpUnavailable`), alone.
 
 use super::*;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 
 /// One subscriber of the `items` source: a query over `Items` reading its
@@ -85,7 +85,7 @@ pub(crate) async fn graph(
     dynamic: bool,
     instance: &str,
     settings: &Value,
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     subscribers: &[Subscriber],
     extend: impl FnOnce(ComponentBatchBuilder) -> Result<ComponentBatchBuilder>,
 ) -> Result<Subscribed> {
@@ -117,7 +117,7 @@ pub(crate) async fn graph(
         "indexes",
         ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
+        QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     let provider = Arc::new(PluginBootstrapNodeFactory::new(bootstrap));
     let provider_specification =

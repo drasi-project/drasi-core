@@ -369,7 +369,7 @@ async fn retirement_releases_bytes_but_cancelled_publication_does_not_consume_th
 
 mod durable {
     use super::*;
-    use drasi_core::graph::{IndexBundle, IndexProvider};
+    use drasi_core::graph::{IndexBundle, StateStore};
     use drasi_core::interface::{OutboxPageLimits, OutputPartition};
     use std::path::Path;
 

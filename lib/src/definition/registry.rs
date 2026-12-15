@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::{ResourceRole, LOCATION_KEYWORD};
 use crate::graph as g;
 
-/// A provider factory the host offers: an index provider for stores, a
+/// A provider factory the host offers: a state store for stores, a
 /// secret store or an identity provider. DrasiLib validates a declared
 /// provider's `config` against its schema and reads what a store provides
 /// from its kind's lists.

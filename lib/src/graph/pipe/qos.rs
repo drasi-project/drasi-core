@@ -819,7 +819,7 @@ pub(crate) async fn stage_admission_journal(
 
 #[cfg(test)]
 mod storage_tests {
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn unread_admitted_writes_are_seen_in_storage() -> anyhow::Result<()> {

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 
 mod rebuild_crash;
 
@@ -40,7 +40,7 @@ impl Child {
 
     async fn with_indexes(
         graph: &Graph,
-        indexes: Arc<dyn IndexProvider>,
+        indexes: Arc<dyn StateStore>,
         input: BootstrapInput,
         query_text: &str,
         recovery: &str,
@@ -61,7 +61,7 @@ impl Child {
     /// total through unchanged.
     async fn stateful_with_indexes(
         graph: &Graph,
-        indexes: Arc<dyn IndexProvider>,
+        indexes: Arc<dyn StateStore>,
         input: BootstrapInput,
         recovery: &str,
         (crate_name, implementation, settings): (&str, &str, serde_json::Value),
@@ -86,7 +86,7 @@ impl Child {
 
     async fn with_component(
         graph: &Graph,
-        indexes: Arc<dyn IndexProvider>,
+        indexes: Arc<dyn StateStore>,
         input: BootstrapInput,
         factory: Arc<PluginComponentFactory>,
         configuration: serde_json::Value,
@@ -315,7 +315,7 @@ impl Middle {
         }
     }
 
-    async fn child(self, graph: &Graph, indexes: Arc<dyn IndexProvider>) -> Result<Child> {
+    async fn child(self, graph: &Graph, indexes: Arc<dyn StateStore>) -> Result<Child> {
         self.child_with(graph, indexes, BootstrapInput::Edge, "autoReset")
             .await
     }
@@ -323,7 +323,7 @@ impl Middle {
     async fn child_with(
         self,
         graph: &Graph,
-        indexes: Arc<dyn IndexProvider>,
+        indexes: Arc<dyn StateStore>,
         input: BootstrapInput,
         recovery: &str,
     ) -> Result<Child> {
@@ -373,7 +373,7 @@ async fn add_leaf(graph: &Graph, middle: &Child) -> Result<ComponentHandle> {
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     let leaf = graph
         .core

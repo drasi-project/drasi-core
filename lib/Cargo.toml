@@ -70,8 +70,8 @@ drasi-query-gql.workspace = true
 # Note: Index providers (RocksDB, Garnet) are plugins and NOT direct dependencies.
 # Users who need persistent storage should:
 #   1. Add drasi-index-rocksdb or drasi-index-garnet
-#   2. Create its IndexProvider (directly or from its provider plugin)
-#   3. Pass it to DrasiLib::builder().with_index_provider(...)
+#   2. Create its StateStore (directly or from its provider plugin)
+#   3. Pass it to DrasiLib::builder().with_state_store(...)
 
 bytes = { version = "1", features = ["serde"] }
 tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros", "fs", "io-util"] }

@@ -683,7 +683,7 @@ async fn finite_sources_drain_timer_on_multi_thread() {
 #[tokio::test(start_paused = true)]
 async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() {
     use drasi_core::{
-        graph::InMemoryIndexProvider,
+        graph::InMemoryStateStore,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::channels::{SourceEvent, SourceEventWrapper};
@@ -790,7 +790,7 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
         builder,
         ComponentName::try_new("query").unwrap(),
         &definition,
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
         QueryPublicationMode::Atomic,
     )
     .unwrap()

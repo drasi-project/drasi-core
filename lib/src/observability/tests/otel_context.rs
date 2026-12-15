@@ -6,7 +6,7 @@
 use super::super::*;
 use crate::graph::*;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use opentelemetry::trace::TracerProvider;
@@ -423,7 +423,7 @@ async fn query_phase_detail_is_debug_only_bounded_and_keeps_output_parentage() {
         let spans = record_filtered(profile, true, async {
             let mut query = ContinuousQueryModel::new(
                 definition("MATCH (a:Item), (b:Item) RETURN a.name AS first, b.name AS second"),
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             )
             .await
             .unwrap();
@@ -640,7 +640,7 @@ async fn query_phase_enabled_overhead_characterization() {
             let spans = record_filtered(TelemetryProfile::Debug, enabled, async {
                 let mut query = ContinuousQueryModel::new(
                     definition("MATCH (n:Item) RETURN n.name AS name"),
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 )
                 .await
                 .unwrap();
@@ -697,7 +697,7 @@ async fn scheduled_work_is_a_new_attempt_even_without_output_and_empty_probes_ar
     let spans = record(async {
         let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) WITH n, drasi.trueNowOrLater(datetime.realtime().epochMillis >= n.report_time + 1000, n.report_time + 1000) AS expired RETURN n.name AS name"),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         ).await.unwrap();
         query.start(&lifecycle_contexts::start()).await.unwrap();
         assert!(query.on_wakeup().await.unwrap().is_empty());
@@ -866,7 +866,7 @@ async fn prepared_input_replay_is_not_bootstrap_and_does_not_duplicate_processin
         });
         let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )
         .await
         .unwrap()
@@ -986,7 +986,7 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
     let spans = record(async {
         let mut query = ContinuousQueryModel::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )
         .await
         .unwrap()

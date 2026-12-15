@@ -31,7 +31,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{CheckpointKey, IndexError, IndexSet, SessionControl},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -98,7 +98,7 @@ fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("nonzero")
 }
 
-fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &std::path::Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
@@ -397,7 +397,7 @@ fn values(envelope: &ChangeEnvelope, property: &str) -> Vec<i64> {
 async fn open(
     definition: TransactionModelDefinition,
     registry: Arc<TransactionalContinuousModelRegistry>,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
 ) -> TransactionModel {
     let mut subject = TransactionModel::new(definition, registry, provider)
         .await
@@ -453,11 +453,11 @@ impl SessionControl for CountSession {
     }
 }
 struct CountProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     counts: Arc<Counts>,
 }
 #[async_trait]
-impl IndexProvider for CountProvider {
+impl StateStore for CountProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -819,7 +819,7 @@ async fn failed_commit_rolls_back_but_cancelled_commit_confirmation_recovers_sav
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn StateStore> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -891,7 +891,7 @@ async fn output_bindings_commit_with_the_existing_owner_and_resume_without_recom
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn StateStore> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -1075,7 +1075,7 @@ async fn output_bindings_crash_child() {
     let directory = std::path::PathBuf::from(std::env::var(BINDING_CRASH_ROOT).unwrap());
     let before = std::env::var(BINDING_CRASH_BEFORE).unwrap() == "true";
     let counts = Arc::new(Counts::default());
-    let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
+    let provider: Arc<dyn StateStore> = Arc::new(CountProvider {
         inner: provider(&directory),
         counts: counts.clone(),
     });
@@ -1256,7 +1256,7 @@ async fn construction_rejects_empty_duplicate_unregistered_and_non_atomic_defini
     assert!(TransactionModel::new(
         valid,
         registry,
-        Arc::new(drasi_core::graph::InMemoryIndexProvider)
+        Arc::new(drasi_core::graph::InMemoryStateStore)
     )
     .await
     .is_err());
@@ -1394,7 +1394,7 @@ impl ContinuousModel for ReplayRelay {
 }
 
 async fn replay_contract_builder(
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     store: Arc<IndexedEnvelopeStore>,
     progress: Arc<QuerySourceProgress>,
     stateless: bool,
@@ -1959,7 +1959,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .expect("declare")
         .provide_resource(
             indexes.clone(),
-            drasi_lib::graph::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
                 provider.clone(),
             ),
@@ -2660,7 +2660,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
 
     let output = evaluate(
         &query_definition,
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
         vec![input(1, 3)],
     )
     .await;
@@ -2752,7 +2752,7 @@ impl Reaction for ForwardReaction {
 /// envelope per input.
 async fn evaluate(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     inputs: Vec<InputEnvelope>,
 ) -> Vec<ChangeEnvelope> {
     let expected = inputs.len();

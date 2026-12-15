@@ -12,7 +12,7 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
@@ -423,9 +423,9 @@ async fn graph() -> anyhow::Result<()> {
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ),
         )?
         .component(

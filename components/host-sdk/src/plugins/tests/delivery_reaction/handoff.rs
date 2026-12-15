@@ -55,11 +55,11 @@ impl SessionControl for FaultControl {
     }
 }
 struct FaultProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     boundary: Arc<Boundary>,
 }
 #[async_trait]
-impl IndexProvider for FaultProvider {
+impl StateStore for FaultProvider {
     async fn create_indexes(
         &self,
         graph: &str,

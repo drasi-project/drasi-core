@@ -133,7 +133,7 @@ async fn run(graph: &str, directory: &Path) -> Result<Run> {
     let core = application
         .reaction(builder, "watch")
         .with_predictable_component_ids(true)
-        .with_index_provider(
+        .with_state_store(
             "main",
             Arc::new(drasi_index_rocksdb::testing::provider(directory)),
         )

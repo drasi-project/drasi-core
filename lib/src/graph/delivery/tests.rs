@@ -12,7 +12,7 @@ use crate::graph::{
 };
 use drasi_contracts::DeliveryPosition;
 use drasi_core::{
-    graph::{BundleResource, IndexProvider, TransactionDomain},
+    graph::{BundleResource, StateStore, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -305,9 +305,9 @@ async fn retirement_requires_loaded_completion_and_excludes_reopening() -> anyho
         [(false, 0, false), (true, 0, false), (true, 3, false), (true, 3, true)]
     {
         let directory = tempfile::tempdir()?;
-        let provider: Arc<dyn IndexProvider> =
+        let provider: Arc<dyn StateStore> =
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
-        let foreign: Arc<dyn IndexProvider> =
+        let foreign: Arc<dyn StateStore> =
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
         let subscriber_id = crate::test_fixtures::component_id(423);
         let mut delivery = DeliveryRunner::new(
@@ -587,7 +587,7 @@ async fn uncertain_progress_commits_reconstruct_without_skipping_unfinished_effe
 ) -> anyhow::Result<()> {
     for after in [false, true] {
         let directory = tempfile::tempdir()?;
-        let provider: Arc<dyn IndexProvider> =
+        let provider: Arc<dyn StateStore> =
             crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
         let subscriber_id = crate::test_fixtures::component_id(423);
         let original = provider.create_indexes("delivery", &subscriber_id).await?;

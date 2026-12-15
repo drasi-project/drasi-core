@@ -2075,7 +2075,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
 /// with its state, and begins a new one when it starts on a store without
 /// that state.
 async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
-    let provider: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(
+    let provider: Arc<dyn drasi_core::graph::StateStore> = Arc::new(
         drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             store,
             drasi_index_rocksdb::RocksIndexOptions::new(
@@ -2091,9 +2091,9 @@ async fn persistent_query_incarnation(store: &std::path::Path) -> u64 {
             allow_external_component_ids: true,
             ..Default::default()
         },
-        crate::indexes::IndexProviders::new(
+        crate::state_stores::StateStores::new(
             [("persistent".into(), provider)],
-            Some(crate::indexes::StorageBackendRef::Named(
+            Some(crate::state_stores::StateStoreRef::Named(
                 "persistent".into(),
             )),
         )
@@ -2172,7 +2172,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let directory = tempfile::tempdir().unwrap();
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(MarkInputFactory));
-    let provider: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(
+    let provider: Arc<dyn drasi_core::graph::StateStore> = Arc::new(
         drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             directory.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(
@@ -2188,9 +2188,9 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
             allow_external_component_ids: true,
             ..Default::default()
         },
-        crate::indexes::IndexProviders::new(
+        crate::state_stores::StateStores::new(
             [("persistent".into(), provider)],
-            Some(crate::indexes::StorageBackendRef::Named(
+            Some(crate::state_stores::StateStoreRef::Named(
                 "persistent".into(),
             )),
         )

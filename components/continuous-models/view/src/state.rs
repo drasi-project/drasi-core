@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
-use drasi_plugin_sdk::continuous_model::{self, StateStore};
+use drasi_plugin_sdk::continuous_model::{self, ModelState};
 use drasi_plugin_sdk::contracts::ElementImage;
 use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ fn key(reference: &ElementReference) -> Result<String> {
 /// Every staged write belongs to the caller's operation: an error leaves the
 /// committed state untouched.
 pub(super) async fn transform(
-    store: &dyn StateStore,
+    store: &dyn ModelState,
     changes: &[SourceChange],
     mapper: &dyn Mapper,
 ) -> Result<Vec<SourceChange>> {
@@ -158,7 +158,7 @@ pub(super) async fn transform(
 
 /// Returns the committed emission of `output`, read once per batch.
 async fn committed(
-    store: &dyn StateStore,
+    store: &dyn ModelState,
     previous: &mut HashMap<ElementReference, Option<Emission>>,
     output: &ElementReference,
 ) -> Result<Option<Emission>> {

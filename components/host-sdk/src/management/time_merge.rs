@@ -10,18 +10,18 @@ pub const HOST_SOURCE_TIME_MERGE_STORAGE: &str =
 /// The `sourceTimeMergeStorage` entry of the Host's implementation for one
 /// merger's independent persistent storage owner.
 ///
-/// Declare `indexes` as this resource's sole `StateStore` dependency, and bind
+/// Declare `state_store` as this resource's sole `StateStore` dependency, and bind
 /// this graph-owned resource to the merger's `storage` slot. The provider is the
 /// actual declared handle, not a second open inferred from a path or name.
 pub fn source_time_merge_storage(
     component: ComponentId,
-    indexes: ResourceId,
+    state_store: ResourceId,
 ) -> Result<SourceTimeMergeStorageConfig> {
     Ok(SourceTimeMergeStorageConfig {
         implementation: ImplementationIdentity::try_new(HOST_SOURCE_TIME_MERGE_STORAGE, "1")?,
         configuration_version: 1,
         component,
-        indexes,
+        state_store,
     })
 }
 
@@ -34,12 +34,13 @@ pub(super) fn validate(
         specification.purpose == ResourcePurpose::StateStore
             && specification.ownership == ResourceOwnership::Graph
             && config.configuration_version > 0
-            && config.indexes != specification.id,
-        "time merge storage requires a graph-owned index-backend declaration"
+            && config.state_store != specification.id,
+        "time merge storage requires a graph-owned state store declaration"
     );
     anyhow::ensure!(
-        dependencies == &BTreeMap::from([(config.indexes.clone(), ResourcePurpose::StateStore)]),
-        "time merge storage must declare exactly its actual index-provider dependency"
+        dependencies
+            == &BTreeMap::from([(config.state_store.clone(), ResourcePurpose::StateStore)]),
+        "time merge storage must declare exactly its actual state-store dependency"
     );
     Ok(())
 }
@@ -81,16 +82,17 @@ pub(super) fn resolve(
     dependencies: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> Result<ResourceHandle> {
     validate(config, specification, &dependency_roles(dependencies))?;
-    let supported = source_time_merge_storage(config.component.clone(), config.indexes.clone())?;
+    let supported =
+        source_time_merge_storage(config.component.clone(), config.state_store.clone())?;
     anyhow::ensure!(
         config.implementation == supported.implementation
             && config.configuration_version == supported.configuration_version,
         "unsupported time merge storage implementation or configuration version"
     );
     let provider = dependencies
-        .get(&config.indexes)
-        .context("time merge index provider is unavailable")?
-        .get::<QueryIndexProviderResource>()?;
+        .get(&config.state_store)
+        .context("time merge state store is unavailable")?
+        .get::<QueryStateStoreResource>()?;
     Ok(SourceTimeMergeStorage::new(
         instance,
         graph,

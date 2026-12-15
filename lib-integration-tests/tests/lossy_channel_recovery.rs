@@ -12,11 +12,11 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins::{
-    IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
+    PluginLibrary, ProviderCreateRequest, ProviderScope, StateStoreRequest,
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationReaction};
 use drasi_lib::graph::*;
@@ -87,15 +87,15 @@ impl Source for Restartable {
     }
 }
 
-async fn indexes(root: &Path) -> Result<Arc<dyn IndexProvider>> {
+async fn indexes(root: &Path) -> Result<Arc<dyn StateStore>> {
     let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = plugin
-        .index_providers()
+        .state_stores()
         .first()
-        .context("RocksDB index provider factory")?
+        .context("RocksDB state store factory")?
         .clone();
     entry
-        .create(&IndexProviderRequest {
+        .create(&StateStoreRequest {
             request: ProviderCreateRequest {
                 implementation: entry.metadata().implementation.clone(),
                 configuration_version: entry.metadata().configuration_version,
@@ -112,7 +112,7 @@ async fn indexes(root: &Path) -> Result<Arc<dyn IndexProvider>> {
 }
 
 /// A persistent channel that keeps only its two newest entries: lossy.
-async fn channel(provider: &dyn IndexProvider) -> Result<Arc<QosChannel>> {
+async fn channel(provider: &dyn StateStore) -> Result<Arc<QosChannel>> {
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(GraphChangeCodec::schema())?;
     Ok(QosChannel::persistent(
@@ -212,7 +212,7 @@ async fn scenario(policy: &str) -> Result<()> {
         (
             "indexes",
             ResourcePurpose::StateStore,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
         ),
         (
             "bootstrap",

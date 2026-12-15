@@ -405,7 +405,7 @@ pub trait ManagementResourceResolver: Send + Sync {
     /// `indexes` entry naming a host instance, which is what a definition's
     /// `kind: application` store compiles to. A start refuses a
     /// configuration with an application store that neither this resolver
-    /// nor the builder's index providers supply (R3). The default supplies
+    /// nor the builder's state stores supply (R3). The default supplies
     /// none; wrappers must forward it.
     fn application_stores(&self) -> BTreeMap<String, Vec<drasi_contracts::Claim>> {
         BTreeMap::new()
@@ -539,7 +539,7 @@ pub(crate) struct ManagementOptions {
     pub(crate) outcome: SeedOutcome,
     /// The constructors of application components.
     pub(crate) applications: crate::application::ApplicationComponents,
-    /// The builder's named index providers, which supply the definition's
+    /// The builder's named state stores, which supply the definition's
     /// `kind: application` stores of the same names.
     pub(crate) application_stores: runtime::ApplicationStores,
     /// The host that runs the child instances of isolation groups (4.6).
@@ -1247,7 +1247,7 @@ mod tests {
     /// Every authored fact of 5.2 that has a new home.
     fn authored() -> DesiredInstance {
         use drasi_contracts::definition::{
-            Delivery, Publication, StorageDefault, TelemetryEntry, TelemetryProfileName,
+            Delivery, Publication, StateStoreDefault, TelemetryEntry, TelemetryProfileName,
         };
         let environment = ResourceId::try_new("environment").unwrap();
         let store = ResourceId::try_new("main-indexes").unwrap();
@@ -1333,7 +1333,7 @@ mod tests {
             },
         ];
         desired.defaults = Some(Defaults {
-            state_store: Some(StorageDefault::All("main".into())),
+            state_store: Some(StateStoreDefault::All("main".into())),
             identity: Some("db-login".into()),
             ..Default::default()
         });

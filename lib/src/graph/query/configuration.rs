@@ -16,7 +16,7 @@ pub(crate) struct QueryDeclaration {
     pub(crate) id: crate::graph::ComponentId,
     pub(crate) failure: Option<Arc<crate::graph::GraphError>>,
     pub(crate) waiting: Vec<crate::graph::DependencyWait>,
-    pub(crate) backend: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
+    pub(crate) backend: Option<Arc<dyn drasi_core::graph::StateStore>>,
     #[cfg(feature = "test-support")]
     pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
 }
@@ -115,7 +115,7 @@ pub(crate) fn query_configuration(
         joins: (!execution.joins.is_empty()).then(|| execution.joins.clone()),
         enable_bootstrap: bootstrap,
         priority_queue_capacity: None,
-        storage_backend: None,
+        state_store: None,
         recovery_policy,
         outbox_capacity: definition.outbox_capacity.get(),
         bootstrap_timeout_ms: 300_000,

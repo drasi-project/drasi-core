@@ -228,7 +228,7 @@ fn factory(spec: &ComponentSpecification, fail: bool) -> Arc<ServiceFactory> {
                 .map(|slot| {
                     (
                         slot.clone(),
-                        ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                        ResourceRequirement::exactly_one::<QueryStateStoreResource>(
                             ResourcePurpose::StateStore,
                         ),
                     )
@@ -266,7 +266,7 @@ impl ComponentFactory for ServiceFactory {
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         if context.specification.dependencies.contains_key("indexes") {
             let providers = context
-                .resources::<QueryIndexProviderResource>("indexes")
+                .resources::<QueryStateStoreResource>("indexes")
                 .map_err(ComponentCreationError::terminal)?;
             assert_eq!(providers.len(), 1);
         }
@@ -1911,14 +1911,14 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
             id: resource("source"),
             purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Borrowed,
-            binding: Arc::from("index-provider"),
+            binding: Arc::from("state-store"),
         })
         .expect("declare indexes")
         .provide_resource(
             resource("source"),
-            drasi_lib::graph::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(drasi_core::graph::InMemoryIndexProvider),
+                Arc::new(drasi_core::graph::InMemoryStateStore),
             ),
         )
         .expect("provide indexes")

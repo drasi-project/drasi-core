@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
+use drasi_core::graph::{InMemoryStateStore, StateStore};
 use drasi_lib::graph::*;
 
 pub struct Bindings {
-    pub provider: Arc<dyn IndexProvider>,
+    pub provider: Arc<dyn StateStore>,
     pub publication: QueryPublicationMode,
     pub progress: Option<Arc<QuerySourceProgress>>,
     pub bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
@@ -22,7 +22,7 @@ pub struct Bindings {
 impl Default for Bindings {
     fn default() -> Self {
         Self {
-            provider: Arc::new(InMemoryIndexProvider),
+            provider: Arc::new(InMemoryStateStore),
             publication: QueryPublicationMode::Atomic,
             progress: None,
             bootstrap: None,
@@ -34,7 +34,7 @@ impl Default for Bindings {
 }
 
 impl Bindings {
-    pub fn provider(mut self, provider: Arc<dyn IndexProvider>) -> Self {
+    pub fn provider(mut self, provider: Arc<dyn StateStore>) -> Self {
         self.provider = provider;
         self
     }
@@ -118,7 +118,7 @@ pub fn add(
         .clone()
         .unwrap_or_else(super::query_factory);
     let indexes = resource("query-indexes", definition)?;
-    let handle = QueryIndexProviderResource::handle(ResourcePurpose::StateStore, bindings.provider);
+    let handle = QueryStateStoreResource::handle(ResourcePurpose::StateStore, bindings.provider);
     let capabilities = handle.claims().to_vec();
     builder = builder
         .declare_resource(ResourceSpecification {

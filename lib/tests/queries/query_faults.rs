@@ -22,7 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, FutureElementRef, FutureQueue, IndexError, IndexSet,
         LiveResultsWriter, OutboxPageLimits, OutputPartition, PushType, RowMutation,
@@ -256,7 +256,7 @@ impl LiveResultsWriter for Live {
 }
 
 struct Provider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     fault: Arc<Injection>,
 }
 
@@ -318,7 +318,7 @@ impl FutureQueue for SchedulingQueue {
     }
 }
 #[async_trait]
-impl IndexProvider for Provider {
+impl StateStore for Provider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -371,7 +371,7 @@ impl IndexProvider for Provider {
         self.inner.durability()
     }
 }
-fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &std::path::Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 fn definition(temporal: bool) -> ContinuousQueryDefinition {
@@ -654,7 +654,7 @@ fn never() -> impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static {
     |_| false
 }
 
-fn injected(base: &Arc<dyn IndexProvider>, fault: &Arc<Injection>) -> plugin_query::Bindings {
+fn injected(base: &Arc<dyn StateStore>, fault: &Arc<Injection>) -> plugin_query::Bindings {
     plugin_query::Bindings::default().provider(Arc::new(Provider {
         inner: base.clone(),
         fault: fault.clone(),
@@ -692,7 +692,7 @@ struct Stored {
     due: Option<u64>,
 }
 
-async fn stored(base: &Arc<dyn IndexProvider>) -> anyhow::Result<Stored> {
+async fn stored(base: &Arc<dyn StateStore>) -> anyhow::Result<Stored> {
     let stored = base.create_indexes("faults", &query_id()).await?;
     let checkpoints = stored.checkpoint_store().unwrap();
     let state = Stored {

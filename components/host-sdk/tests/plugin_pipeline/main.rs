@@ -13,7 +13,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -544,7 +544,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         })?
         .resource_configuration(
             indexes,
-            ResourceEntry::MemoryIndexes {
+            ResourceEntry::MemoryStateStore {
                 enable_archive: false,
             },
         )?
@@ -1262,9 +1262,9 @@ fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbG
 fn storage(root: &Path) -> Arc<RocksDbGraphIndexProvider> {
     Arc::new(rocksdb(root, false, false))
 }
-/// The resource handle binding `provider` as an index backend.
-fn index_resource(provider: Arc<dyn IndexProvider>) -> ResourceHandle {
-    QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone())
+/// The resource handle binding `provider` as a state store.
+fn index_resource(provider: Arc<dyn StateStore>) -> ResourceHandle {
+    QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone())
         .with_shared_identity(provider)
 }
 async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<TransactionModel> {
@@ -1407,7 +1407,7 @@ struct FaultProvider {
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl IndexProvider for FaultProvider {
+impl StateStore for FaultProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,
@@ -1946,7 +1946,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
-    .with_index_provider("persistent", storage(root.path()))?;
+    .with_state_store("persistent", storage(root.path()))?;
     let definition = QosChannelDefinition {
         stream: stream("counter/out"),
         capacity: NonZeroUsize::new(8).unwrap(),

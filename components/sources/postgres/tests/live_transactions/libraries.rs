@@ -104,7 +104,7 @@ pub(super) fn scope(graph: &str) -> Scope {
     }
 }
 
-pub(super) fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+pub(super) fn indexes(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(

@@ -11,7 +11,7 @@ use drasi_contracts::{
     delivery, output::identity as output_identity, DeliveryGuarantee, FailureKind,
 };
 use drasi_core::{
-    graph::{BundleCleanup, IndexBundle, IndexProvider},
+    graph::{BundleCleanup, IndexBundle, StateStore},
     interface::StorageDurability,
 };
 use drasi_lib::graph::*;
@@ -32,7 +32,7 @@ pub struct PluginDeliveryReactionProxy {
     mode: DeliveryReactionMode,
     scope: DeliveryScope,
     graph: String,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     schemas: Vec<Arc<Schema>>,
     /// Identity codec for at-least-once delivery, which bypasses the runner.
     codec: EnvelopeCodec,
@@ -115,7 +115,7 @@ impl PluginDeliveryReactionProxy {
         extension: PluginDeliveryReaction,
         mode: DeliveryReactionMode,
         scope: Scope,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
         options: DeliveryOptions,
         schemas: Vec<Arc<Schema>>,
     ) -> anyhow::Result<Self> {

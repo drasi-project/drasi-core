@@ -25,7 +25,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::IndexError;
 
-/// Stored accumulator values shared by evaluators and index providers.
+/// Stored accumulator values shared by evaluators and state stores.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ValueAccumulator {
     /// A running sum.

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use super::QueryInputConfig;
-use crate::indexes::StorageBackendRef;
+use crate::state_stores::StateStoreRef;
 use crate::RecoveryPolicy;
 pub use drasi_contracts::{
     ComponentId, ComponentName, ComponentReference, QueryJoinConfig, QueryJoinKeyConfig,
@@ -261,7 +261,7 @@ pub struct $name {
     /// Storage backend for this query (default: in-memory)
     /// Can reference a named backend or provide inline configuration
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage_backend: Option<StorageBackendRef>,
+    pub state_store: Option<StateStoreRef>,
     /// Recovery policy when a source cannot honor a requested resume position.
     /// `None` inherits the global default (itself defaulting to `Strict`).
     /// See [`RecoveryPolicy`].
@@ -328,7 +328,7 @@ query_configuration!(
 /// - **joins**: Optional synthetic join definitions
 /// - **enableBootstrap**: Process initial data (default: true)
 /// - **priorityQueueCapacity**: Out-of-order event queue size (overrides global)
-/// - **storageBackend**, **recoveryPolicy**, **outboxCapacity**,
+/// - **stateStore**, **recoveryPolicy**, **outboxCapacity**,
 ///   **bootstrapTimeoutMs** (milliseconds) and **bootstrapProvider**: see the fields
 ///
 /// Keys are camelCase; unknown keys are refused.
@@ -476,7 +476,7 @@ macro_rules! query_configuration_methods {
                     joins: self.joins,
                     enable_bootstrap: self.enable_bootstrap,
                     priority_queue_capacity: self.priority_queue_capacity,
-                    storage_backend: self.storage_backend,
+                    state_store: self.state_store,
                     recovery_policy: self.recovery_policy,
                     outbox_capacity: self.outbox_capacity,
                     bootstrap_timeout_ms: self.bootstrap_timeout_ms,
@@ -572,7 +572,7 @@ impl QuerySettings {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            storage_backend: self.storage_backend,
+            state_store: self.state_store,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,
@@ -600,7 +600,7 @@ impl AssignedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            storage_backend: self.storage_backend,
+            state_store: self.state_store,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,
@@ -631,7 +631,7 @@ impl AssignedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            storage_backend: self.storage_backend,
+            state_store: self.state_store,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,
@@ -669,7 +669,7 @@ impl ResolvedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            storage_backend: self.storage_backend,
+            state_store: self.state_store,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,

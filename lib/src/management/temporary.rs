@@ -140,7 +140,7 @@ impl TemporaryStores {
         resource: &ResourceId,
         entry: &ResourceEntry,
     ) -> anyhow::Result<ResourceEntry> {
-        let ResourceEntry::Indexes {
+        let ResourceEntry::StateStore {
             provider,
             implementation,
             configuration_version,
@@ -190,7 +190,7 @@ impl TemporaryStores {
             Arc::from(key),
             ConfigurationValue::Literal(serde_json::Value::from(path)),
         );
-        Ok(ResourceEntry::Indexes {
+        Ok(ResourceEntry::StateStore {
             provider: ProviderReference::Factory(selector),
             implementation: implementation.clone(),
             configuration_version: *configuration_version,

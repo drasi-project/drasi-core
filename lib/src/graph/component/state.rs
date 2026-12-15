@@ -3,7 +3,7 @@
 
 //! Durable, component-scoped key-value state for sources and reactions.
 //!
-//! State lives in an index provider, never in a separate store.
+//! State lives in a state store, never in a separate store.
 //! A component with durable admission keeps it in its admission journal's
 //! storage, so a state change can commit in the same transaction as an
 //! admitted event ([`crate::graph::SourceAdmission::admit_with_state`]). Other
@@ -14,7 +14,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use drasi_core::{
-    graph::{IndexProvider, StorageDurability, Transaction},
+    graph::{StateStore, StorageDurability, Transaction},
     interface::{ElementIndex, IndexError},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue},
 };
@@ -187,7 +187,7 @@ pub struct ComponentState {
 impl ComponentState {
     /// State in its own `component-state.<graph>` scope of `provider`.
     pub async fn open(
-        provider: &dyn IndexProvider,
+        provider: &dyn StateStore,
         graph: &str,
         component: &ComponentId,
     ) -> anyhow::Result<Self> {
@@ -197,7 +197,7 @@ impl ComponentState {
     /// State in the `<scope>.<graph>` scope of `provider`, for graph-owned
     /// records kept apart from a component's own state.
     pub(crate) async fn open_scope(
-        provider: &dyn IndexProvider,
+        provider: &dyn StateStore,
         scope: &str,
         graph: &str,
         component: &ComponentId,
@@ -302,11 +302,11 @@ impl ComponentState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::InMemoryIndexProvider;
+    use drasi_core::graph::InMemoryStateStore;
 
     async fn state() -> ComponentState {
         ComponentState::open(
-            &InMemoryIndexProvider,
+            &InMemoryStateStore,
             "graph",
             &crate::test_fixtures::component_id(1),
         )

@@ -182,7 +182,7 @@ impl PipeProvider for QosPipeConfig {
                 let provider = resources
                     .get(storage)
                     .ok_or_else(|| backend("shared QoS storage resource is unavailable"))?
-                    .get::<crate::graph::QueryIndexProviderResource>()
+                    .get::<crate::graph::QueryStateStoreResource>()
                     .map_err(|error| PipeError::Backend(error.into()))?;
                 let store = channel.storage()?.ok_or(PipeError::Closed)?;
                 if !provider

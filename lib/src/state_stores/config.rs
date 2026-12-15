@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// Inline storage for one query.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-pub enum StorageBackendSpec {
+pub enum StateStoreSpec {
     /// Volatile in-process indexes owned by the query.
     #[serde(rename = "memory")]
     Memory {
@@ -27,13 +27,13 @@ pub enum StorageBackendSpec {
     },
 }
 
-/// The storage a query uses: an index provider registered on the instance,
+/// The storage a query uses: a state store registered on the instance,
 /// by name, or inline storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum StorageBackendRef {
+pub enum StateStoreRef {
     Named(String),
-    Inline(StorageBackendSpec),
+    Inline(StateStoreSpec),
 }
 
 #[cfg(test)]
@@ -42,11 +42,11 @@ mod tests {
 
     #[test]
     fn named_and_inline_memory_storage_round_trip() {
-        let memory: StorageBackendRef =
+        let memory: StateStoreRef =
             yaml_serde::from_str("kind: memory\nenableArchive: true").unwrap();
         assert_eq!(
             memory,
-            StorageBackendRef::Inline(StorageBackendSpec::Memory {
+            StateStoreRef::Inline(StateStoreSpec::Memory {
                 enable_archive: true
             })
         );
@@ -54,9 +54,9 @@ mod tests {
             serde_json::to_value(&memory).unwrap(),
             serde_json::json!({"kind": "memory", "enableArchive": true})
         );
-        let named: StorageBackendRef = serde_json::from_value(serde_json::json!("rocks")).unwrap();
-        assert_eq!(named, StorageBackendRef::Named("rocks".into()));
-        assert!(serde_json::from_value::<StorageBackendRef>(
+        let named: StateStoreRef = serde_json::from_value(serde_json::json!("rocks")).unwrap();
+        assert_eq!(named, StateStoreRef::Named("rocks".into()));
+        assert!(serde_json::from_value::<StateStoreRef>(
             serde_json::json!({"kind": "rocksdb", "path": "/data"})
         )
         .is_err());

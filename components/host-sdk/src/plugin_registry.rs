@@ -198,7 +198,7 @@ impl PluginRegistry {
     }
 
     /// Returns every registered provider factory: secret stores, identity
-    /// providers and in-process index providers.
+    /// providers and in-process state stores.
     ///
     /// Identities are unique across plugins.
     ///

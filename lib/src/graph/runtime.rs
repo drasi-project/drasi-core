@@ -308,7 +308,7 @@ impl Runtime {
                     .cleanup_timeout_ms
                     .map_or(DEFAULT_CLEANUP_TIMEOUT, std::time::Duration::from_millis),
             );
-        for (name, provider) in self.config.index_providers.providers() {
+        for (name, provider) in self.config.state_stores.providers() {
             // Provider names are configuration keys, not validated graph identifiers.
             let id = index_resource_id(name)?;
             builder = builder
@@ -320,10 +320,7 @@ impl Runtime {
                 })?
                 .provide_resource(
                     id,
-                    QueryIndexProviderResource::handle(
-                        ResourcePurpose::StateStore,
-                        provider.clone(),
-                    ),
+                    QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
                 )?;
         }
         let mut graph = builder.build()?;
@@ -441,7 +438,7 @@ impl Runtime {
         declared: &BTreeSet<&str>,
     ) -> anyhow::Result<BTreeSet<ResourceId>> {
         let mut resources = BTreeSet::new();
-        for (name, _) in self.config.index_providers.providers() {
+        for (name, _) in self.config.state_stores.providers() {
             resources.insert(index_resource_id(name)?);
         }
         for (id, specification) in &publication.desired.specifications {

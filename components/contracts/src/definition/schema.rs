@@ -77,9 +77,9 @@ impl JsonSchema for BootstrapEntry {
     }
 }
 
-impl JsonSchema for StorageDefault {
+impl JsonSchema for StateStoreDefault {
     fn schema_name() -> Cow<'static, str> {
-        Cow::Borrowed("StorageDefault")
+        Cow::Borrowed("StateStoreDefault")
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
@@ -88,7 +88,7 @@ impl JsonSchema for StorageDefault {
             "The store of every role, or one per role section.",
             "string",
             scalar,
-            generator.subschema_for::<RoleStorage>().to_value(),
+            generator.subschema_for::<StateStoreByRole>().to_value(),
         )
     }
 }

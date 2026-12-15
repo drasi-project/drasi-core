@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
@@ -84,7 +84,7 @@ fn partition(graph_id: &str) -> Result<StorageScope, IndexError> {
 }
 
 #[async_trait]
-impl IndexProvider for GarnetGraphIndexProvider {
+impl StateStore for GarnetGraphIndexProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,

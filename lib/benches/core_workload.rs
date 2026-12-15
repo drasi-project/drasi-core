@@ -16,7 +16,7 @@ use std::{
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{InMemoryIndexProvider, IndexProvider},
+    graph::{InMemoryStateStore, StateStore},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
@@ -552,7 +552,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
     } else {
         None
     };
-    let provider: Arc<dyn IndexProvider> = if let Some(directory) = &directory {
+    let provider: Arc<dyn StateStore> = if let Some(directory) = &directory {
         Arc::new(
             drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                 directory.path(),
@@ -564,7 +564,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
             ),
         )
     } else {
-        Arc::new(InMemoryIndexProvider)
+        Arc::new(InMemoryStateStore)
     };
     let factory = query_plugin()?.query_factory()?;
     let (input, receiver) = mpsc::channel(options.window);
@@ -613,7 +613,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
             })?
             .provide_resource(
                 indexes,
-                QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone()),
+                QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
             )?;
         builder = builder
             .component(ComponentName::try_new(id.as_str())?, query, factory.clone())

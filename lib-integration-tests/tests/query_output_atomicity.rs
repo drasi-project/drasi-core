@@ -35,7 +35,7 @@ use drasi_lib::graph::{
 };
 use drasi_lib::test_support::results;
 use drasi_lib::{channels::ResultDiff, ComponentStatus};
-use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StorageBackendRef};
+use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StateStoreRef};
 use lib_integration_tests::BuildWithQueries as _;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -294,9 +294,9 @@ async fn build_feed_core(
     let core = lib_integration_tests::query_builder()
         .with_id("query-output-atomicity")
         .with_components(source)
-        .with_index_provider(
+        .with_state_store(
             "rocks",
-            Arc::new(index_observation::ObservedIndexProvider::new(
+            Arc::new(index_observation::ObservedStateStore::new(
                 lib_integration_tests::rocksdb_indexes(paths),
                 paths,
                 drasi_core::ComponentId::try_new(QUERY_UUID)?,
@@ -310,7 +310,7 @@ async fn build_feed_core(
                 .auto_start(true)
                 .enable_bootstrap(false)
                 .with_outbox_capacity(32)
-                .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
+                .with_state_store(StateStoreRef::Named("rocks".to_string()))
                 .with_recovery_policy(RecoveryPolicy::Strict)
                 .build()],
         )

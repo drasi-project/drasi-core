@@ -73,7 +73,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, ElementIndex, ElementStream, IndexError, IndexSet,
         OutputPartition, SessionControl, SourceCheckpoint,
@@ -785,12 +785,12 @@ impl CheckpointStore for FaultCheckpoints {
 /// The query's RocksDB indexes with the child's commit and element-write
 /// exit points.
 struct FaultIndexes {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     faults: Arc<Faults>,
 }
 
 #[async_trait]
-impl IndexProvider for FaultIndexes {
+impl StateStore for FaultIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -1212,9 +1212,9 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     let provider_specification =
         provider.specification_from_config(id("provider"), json!({}).into())?;
 
-    let rocks: Arc<dyn IndexProvider> =
+    let rocks: Arc<dyn StateStore> =
         Arc::new(drasi_index_rocksdb::testing::provider(&case.indexes));
-    let indexes: Arc<dyn IndexProvider> = match &faults {
+    let indexes: Arc<dyn StateStore> = match &faults {
         Some(faults) => Arc::new(FaultIndexes {
             inner: rocks,
             faults: faults.clone(),
@@ -1226,7 +1226,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         "indexes",
         ResourcePurpose::StateStore,
         ResourceOwnership::Borrowed,
-        QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
+        QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
     )?;
     let query_factory = query_factory_for_builder()?;
     let mut query = query_factory.specification_from_config(

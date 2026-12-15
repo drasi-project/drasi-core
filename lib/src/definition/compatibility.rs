@@ -570,11 +570,11 @@ impl<'d, 'c> Matcher<'d, 'c> {
         let claims = match topology.resource_configurations.get(id) {
             None => Some(Vec::new()),
             Some(entry) => match entry {
-                g::ResourceEntry::MemoryIndexes { .. } => Some(Vec::new()),
-                g::ResourceEntry::Indexes {
+                g::ResourceEntry::MemoryStateStore { .. } => Some(Vec::new()),
+                g::ResourceEntry::StateStore {
                     temporary: true, ..
                 } => Some(Vec::new()),
-                g::ResourceEntry::Indexes { provider, .. } => {
+                g::ResourceEntry::StateStore { provider, .. } => {
                     match self.desired.configuration.resource_origins.get(id) {
                         Some(crate::management::ResourceOrigin::Provider { name, .. }) => self
                             .providers
@@ -595,7 +595,7 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 g::ResourceEntry::SecretStore { .. } => {
                     Some(vec![Claim::component(Capability::Secrets)])
                 }
-                g::ResourceEntry::Identity { .. } => {
+                g::ResourceEntry::IdentityProvider { .. } => {
                     Some(vec![Claim::component(Capability::Identity)])
                 }
                 g::ResourceEntry::Qos {
@@ -1490,8 +1490,8 @@ impl<'d, 'c> Matcher<'d, 'c> {
                     .as_ref()
                     .and_then(|defaults| defaults.state_store.as_ref())
                 {
-                    Some(super::StorageDefault::All(store)) => Some(store.clone()),
-                    Some(super::StorageDefault::ByRole(roles)) => match section {
+                    Some(super::StateStoreDefault::All(store)) => Some(store.clone()),
+                    Some(super::StateStoreDefault::ByRole(roles)) => match section {
                         RoleSection::Sources => roles.sources.clone(),
                         RoleSection::BootstrapProviders => roles.bootstrap_providers.clone(),
                         RoleSection::ContinuousModels => roles.continuous_models.clone(),
@@ -1709,10 +1709,10 @@ impl<'d, 'c> Matcher<'d, 'c> {
             .as_ref()
             .and_then(|defaults| defaults.state_store.as_ref())
         {
-            Some(super::StorageDefault::All(_)) if !named => {
+            Some(super::StateStoreDefault::All(_)) if !named => {
                 Location::root().key("defaults").key("stateStore")
             }
-            Some(super::StorageDefault::ByRole(_)) if !named => {
+            Some(super::StateStoreDefault::ByRole(_)) if !named => {
                 let section = RoleSection::of(known.component.role);
                 Location::root()
                     .key("defaults")

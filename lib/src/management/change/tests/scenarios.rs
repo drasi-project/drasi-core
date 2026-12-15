@@ -77,7 +77,7 @@ fn store_in_use(key: RecordKey) -> Expected {
         .field(
             "/entry",
             Value::Null,
-            json!({"kind": "indexes", "provider": {
+            json!({"kind": "stateStore", "provider": {
                 "configuration": {"path": {"Literal": "/data"}},
                 "configurationVersion": 1,
                 "kind": "test.state-store/indexes",
@@ -894,7 +894,7 @@ fn a_component_s_store_moves_its_slot_entries() {
         vec![
             moved(generated(&base, "processing", "totals")),
             moved(generated(&base, "source-progress", "totals")).field(
-                "/entry/indexes",
+                "/entry/stateStore",
                 json!("state-store/memory"),
                 json!("state-store/main"),
             ),
@@ -1669,7 +1669,7 @@ fn secret_stores_and_identity_providers_change_their_entries() {
         &second,
         vec![added(resource("identity-provider/backup"))
             .with("/declaration/name", json!("backup"))
-            .with("/entry/kind", json!("identity"))
+            .with("/entry/kind", json!("identityProvider"))
             .with("/specification/purpose", json!("Identity"))],
     );
     let removed = apply(&second, STORES);
@@ -1865,12 +1865,12 @@ fn a_default_store_moves_every_component_that_names_none() {
             moved(generated(&base, "delivery", "alerts")),
             moved(generated(&base, "processing", "totals")),
             moved(generated(&base, "source-progress", "totals")).field(
-                "/entry/indexes",
+                "/entry/stateStore",
                 json!("state-store/memory"),
                 json!("state-store/main"),
             ),
             store_in_use(resource("state-store/main")),
-            deleted(resource("state-store/memory")).with("/entry/kind", json!("memoryIndexes")),
+            deleted(resource("state-store/memory")).with("/entry/kind", json!("memoryStateStore")),
             updated(component(&base, "alerts")).field(
                 "/dependencies/state/0",
                 json!("state-store/memory"),

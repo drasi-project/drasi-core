@@ -1042,7 +1042,7 @@ async fn positions_if_stored(
     graph: &str,
     query: &ComponentId,
 ) -> Result<Option<usize>> {
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
     fn find(directory: &std::path::Path, suffix: &str) -> Option<std::path::PathBuf> {
         for entry in std::fs::read_dir(directory).ok()?.flatten() {
             let path = entry.path();

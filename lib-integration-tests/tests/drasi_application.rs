@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{
@@ -111,9 +111,9 @@ async fn scenario() -> Result<()> {
         })?
         .provide_resource(
             indexes,
-            QueryIndexProviderResource::handle(
+            QueryStateStoreResource::handle(
                 ResourcePurpose::StateStore,
-                Arc::new(InMemoryIndexProvider),
+                Arc::new(InMemoryStateStore),
             ),
         )?
         .declare_resource(ResourceSpecification {

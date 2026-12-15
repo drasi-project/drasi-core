@@ -684,7 +684,7 @@ struct LiveQuerySettings {
 /// component operations reach the plugin component itself.
 pub(crate) struct LiveQuery {
     settings: LiveQuerySettings,
-    provider: std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
+    provider: std::sync::Arc<dyn drasi_core::graph::StateStore>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::plugins::PluginComponentProxy>,
@@ -698,7 +698,7 @@ pub(crate) struct LiveQuery {
 impl LiveQuery {
     pub(crate) fn new(
         definition: drasi_lib::graph::ContinuousQueryDefinition,
-        provider: std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: std::sync::Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<Self> {
         let settings = LiveQuerySettings {
             instance: definition.graph_id.clone(),
@@ -721,7 +721,7 @@ impl LiveQuery {
 
     fn construct(
         settings: &LiveQuerySettings,
-        provider: &std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: &std::sync::Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         use drasi_lib::graph::{GraphQueryLanguage, QueryRecoveryPolicy};
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(

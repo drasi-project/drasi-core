@@ -46,14 +46,14 @@ fn is_false(value: &bool) -> bool {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ResourceEntry {
     /// A volatile in-process memory store.
-    MemoryIndexes {
+    MemoryStateStore {
         /// Keep each element's history, which past-value functions need.
         #[serde(default, skip_serializing_if = "is_false")]
         enable_archive: bool,
     },
-    /// A declared store: index storage from a named host provider or a
-    /// provider factory the graph constructs.
-    Indexes {
+    /// A declared state store, from a named host provider or a provider
+    /// factory the graph constructs.
+    StateStore {
         /// The host provider instance or provider factory.
         provider: ProviderReference,
         /// The implementation a host provider instance must have.
@@ -80,7 +80,7 @@ pub enum ResourceEntry {
         provider: ProviderReference,
     },
     /// A declared identity provider.
-    Identity {
+    IdentityProvider {
         /// The host provider instance or provider factory.
         provider: ProviderReference,
         /// Properties fixed by the operator; they override properties that
@@ -95,7 +95,7 @@ pub enum ResourceEntry {
     Qos {
         /// The channel's stream and retention settings.
         channel: QosChannelSettings,
-        /// The host index provider instance that stores a durable channel.
+        /// The host state store instance that stores a durable channel.
         /// Without one, a durable channel is stored in the entry's single
         /// resource dependency, a store of purpose `StateStore`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,10 +109,10 @@ pub enum ResourceEntry {
         /// The component whose input positions are saved.
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         component: ComponentId,
-        /// The component's index resource, which is the entry's only
+        /// The component's state store resource, which is the entry's only
         /// dependency and decides its durability.
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        indexes: ResourceId,
+        state_store: ResourceId,
     },
     /// Delivery tracking for a reaction.
     DeliveryReaction(DeliveryReaction),
@@ -148,9 +148,9 @@ pub enum ResourceEntry {
         component: ComponentId,
     },
     /// Storage shared by a producer and its QoS journals in one transaction
-    /// group, from a named host index provider.
+    /// group, from a named host state store.
     SharedStorage {
-        /// The host index provider instance.
+        /// The host state store instance.
         provider: String,
         /// The producer that owns the group.
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
@@ -222,11 +222,11 @@ impl ResourceEntry {
     /// The entry's kind: its serialized `kind` tag, or a custom entry's name.
     pub fn kind_name(&self) -> &str {
         match self {
-            Self::MemoryIndexes { .. } => "memoryIndexes",
-            Self::Indexes { .. } => "indexes",
+            Self::MemoryStateStore { .. } => "memoryStateStore",
+            Self::StateStore { .. } => "stateStore",
             Self::Processing { .. } => "processing",
             Self::SecretStore { .. } => "secretStore",
-            Self::Identity { .. } => "identity",
+            Self::IdentityProvider { .. } => "identityProvider",
             Self::Configuration {} => "configuration",
             Self::Qos { .. } => "qos",
             Self::SourceProgress { .. } => "sourceProgress",

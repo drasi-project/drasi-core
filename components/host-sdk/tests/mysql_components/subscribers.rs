@@ -450,7 +450,7 @@ fn source_settings(port: u16) -> Value {
     })
 }
 
-fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
+fn rocks(path: PathBuf) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -700,14 +700,14 @@ async fn build_at(
     for (name, handle) in [
         ("indexes", rocks(layout.directory.join("indexes"))?),
         ("view", rocks(layout.directory.join("view"))?),
-        ("memory", Arc::new(InMemoryIndexProvider) as Arc<_>),
+        ("memory", Arc::new(InMemoryStateStore) as Arc<_>),
     ] {
         builder = provide(
             builder,
             name,
             ResourcePurpose::StateStore,
             ResourceOwnership::Borrowed,
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, handle),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, handle),
         )?;
     }
     let mut source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;

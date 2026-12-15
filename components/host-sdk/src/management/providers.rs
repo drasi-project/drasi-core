@@ -10,7 +10,7 @@ use crate::plugins::{
     purpose_role, role_purpose, IdentityResource, ProviderCreateRequest, ProviderEntry,
     ProviderProxy, ProviderRegistry, ProviderScope, ResourceRole, SecretStoreResolver,
 };
-use drasi_plugin_sdk::IndexProviderRequest;
+use drasi_plugin_sdk::StateStoreRequest;
 
 /// The reserved resolver host instance configuration may reference for
 /// environment values (`env:NAME`, `env-json:NAME`).
@@ -136,22 +136,22 @@ pub(super) async fn construct(
                         provider, resource,
                     )?))
                 }
-                ResourceRole::IdentityProvider => InstanceResource::Identity(provider),
+                ResourceRole::IdentityProvider => InstanceResource::IdentityProvider(provider),
                 ResourceRole::StateStore => {
-                    anyhow::bail!("index providers are in-process only")
+                    anyhow::bail!("state stores are in-process only")
                 }
             };
             (resource, Vec::new())
         }
-        ProviderEntry::Indexes(factory) => {
+        ProviderEntry::StateStore(factory) => {
             let provider = factory
-                .create(&IndexProviderRequest {
+                .create(&StateStoreRequest {
                     request,
                     storage_root,
                 })
                 .await?;
-            let provided = drasi_lib::graph::index_provider_claims(provider.as_ref());
-            (InstanceResource::Indexes(provider), provided)
+            let provided = drasi_lib::graph::state_store_claims(provider.as_ref());
+            (InstanceResource::StateStore(provider), provided)
         }
     };
     Ok(ProviderInstance {
@@ -230,12 +230,12 @@ fn environment_only(configuration: &BTreeMap<Arc<str>, ConfigurationValue>) -> R
 /// [`HostManagementResources::with_application_provider`]: the object of a
 /// store, secret store or identity provider declared `kind: application`.
 pub enum ApplicationProvider {
-    /// A store's index provider.
-    Indexes(Arc<dyn drasi_core::graph::IndexProvider>),
+    /// A store's state store.
+    StateStore(Arc<dyn drasi_core::graph::StateStore>),
     /// A secret store, resolving `secret:NAME` and `secret-json:NAME` keys.
     SecretStore(Arc<dyn ConfigurationResolver>),
     /// An identity provider.
-    Identity(Arc<ProviderProxy>),
+    IdentityProvider(Arc<ProviderProxy>),
 }
 
 /// A constructed provider: a named host instance or a graph-owned resource.
@@ -252,21 +252,21 @@ pub(super) enum InstanceResource {
     SecretStore(Arc<SecretStoreResolver>),
     /// A secret store the program built; the host keeps owning it.
     ApplicationSecretStore(Arc<dyn ConfigurationResolver>),
-    Identity(Arc<ProviderProxy>),
-    Indexes(Arc<dyn drasi_core::graph::IndexProvider>),
+    IdentityProvider(Arc<ProviderProxy>),
+    StateStore(Arc<dyn drasi_core::graph::StateStore>),
 }
 
 impl ProviderInstance {
-    /// The host instance of an index provider the host built itself, which
+    /// The host instance of a state store the host built itself, which
     /// provides what its declared durability supports.
-    pub(super) fn of_indexes(
+    pub(super) fn of_state_store(
         identity: Option<(ImplementationIdentity, u32)>,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
     ) -> Self {
         Self {
             identity,
-            claims: drasi_lib::graph::index_provider_claims(provider.as_ref()),
-            resource: InstanceResource::Indexes(provider),
+            claims: drasi_lib::graph::state_store_claims(provider.as_ref()),
+            resource: InstanceResource::StateStore(provider),
         }
     }
 
@@ -276,18 +276,20 @@ impl ProviderInstance {
     pub(super) fn application(provider: ApplicationProvider) -> Result<Self> {
         use drasi_lib::graph::{Capability, Claim};
         let (resource, claims) = match provider {
-            ApplicationProvider::Indexes(provider) => return Ok(Self::of_indexes(None, provider)),
+            ApplicationProvider::StateStore(provider) => {
+                return Ok(Self::of_state_store(None, provider))
+            }
             ApplicationProvider::SecretStore(resolver) => (
                 InstanceResource::ApplicationSecretStore(resolver),
                 vec![Claim::component(Capability::Secrets)],
             ),
-            ApplicationProvider::Identity(provider) => {
+            ApplicationProvider::IdentityProvider(provider) => {
                 anyhow::ensure!(
                     provider.role() == ResourceRole::IdentityProvider,
                     "an application identity provider must be an identity provider"
                 );
                 (
-                    InstanceResource::Identity(provider),
+                    InstanceResource::IdentityProvider(provider),
                     vec![Claim::component(Capability::Identity)],
                 )
             }
@@ -304,14 +306,14 @@ impl ProviderInstance {
             InstanceResource::SecretStore(_) | InstanceResource::ApplicationSecretStore(_) => {
                 ResourceRole::SecretStore
             }
-            InstanceResource::Identity(_) => ResourceRole::IdentityProvider,
-            InstanceResource::Indexes(_) => ResourceRole::StateStore,
+            InstanceResource::IdentityProvider(_) => ResourceRole::IdentityProvider,
+            InstanceResource::StateStore(_) => ResourceRole::StateStore,
         }
     }
 
-    pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
+    pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::StateStore>> {
         match &self.resource {
-            InstanceResource::Indexes(provider) => Some(provider),
+            InstanceResource::StateStore(provider) => Some(provider),
             _ => None,
         }
     }
@@ -322,7 +324,7 @@ impl ProviderInstance {
     /// stays protected until it is retired.
     pub(super) fn may_retain_data(&self) -> bool {
         match &self.resource {
-            InstanceResource::Indexes(provider) => !provider.durability().is_volatile(),
+            InstanceResource::StateStore(provider) => !provider.durability().is_volatile(),
             _ => false,
         }
     }
@@ -362,16 +364,13 @@ impl ProviderInstance {
                 )
                 .with_shared_identity(resolver.clone())
             }
-            InstanceResource::Identity(provider) => cleanup(
+            InstanceResource::IdentityProvider(provider) => cleanup(
                 Arc::new(IdentityResource::new(provider.clone(), context.clone())?).resource(),
                 provider,
             ),
-            InstanceResource::Indexes(provider) => {
-                anyhow::ensure!(
-                    context.is_empty(),
-                    "an index provider has no identity context"
-                );
-                QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider.clone())
+            InstanceResource::StateStore(provider) => {
+                anyhow::ensure!(context.is_empty(), "a state store has no identity context");
+                QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone())
                     .with_shared_identity(provider.clone())
             }
         };

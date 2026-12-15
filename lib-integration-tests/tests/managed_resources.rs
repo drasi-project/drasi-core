@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, management::*, DrasiLib};
@@ -37,7 +37,7 @@ fn topology_component_id(name: &str) -> ComponentId {
 }
 
 struct Journals {
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     latest: Mutex<Option<Weak<QosChannel>>>,
     fail: AtomicBool,
     crash: std::sync::atomic::AtomicUsize,

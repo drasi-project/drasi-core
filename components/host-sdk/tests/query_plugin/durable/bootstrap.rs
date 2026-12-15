@@ -135,7 +135,7 @@ async fn volatile_file_bootstrap() -> Result<()> {
         component_id()?,
         json!({"query": TEXT, "bootstrap": true, "volatile": true}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_provider(
@@ -211,7 +211,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
@@ -256,7 +256,7 @@ async fn memory_file_query(
         component_id()?,
         json!({"query": query, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     component.initialize(&crate::hooks::initialize()).await?;
     component.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;

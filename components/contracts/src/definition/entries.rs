@@ -183,7 +183,7 @@ pub struct Defaults {
     /// The state store of every component that names none. Default
     /// `memory`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state_store: Option<StorageDefault>,
+    pub state_store: Option<StateStoreDefault>,
     /// The identity provider of every component that takes credentials and
     /// names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,27 +208,27 @@ pub struct Defaults {
 /// The default store: one name, or one per role section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
-pub enum StorageDefault {
+pub enum StateStoreDefault {
     /// The store of every role.
     All(String),
     /// The store of each role section that names one.
-    ByRole(RoleStorage),
+    ByRole(StateStoreByRole),
 }
 
-impl<'de> Deserialize<'de> for StorageDefault {
+impl<'de> Deserialize<'de> for StateStoreDefault {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Visitor;
         impl<'de> de::Visitor<'de> for Visitor {
-            type Value = StorageDefault;
+            type Value = StateStoreDefault;
             fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
                 formatter.write_str("a store name or a store per role section")
             }
             fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                Ok(StorageDefault::All(value.to_owned()))
+                Ok(StateStoreDefault::All(value.to_owned()))
             }
             fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                RoleStorage::deserialize(de::value::MapAccessDeserializer::new(map))
-                    .map(StorageDefault::ByRole)
+                StateStoreByRole::deserialize(de::value::MapAccessDeserializer::new(map))
+                    .map(StateStoreDefault::ByRole)
             }
         }
         deserializer.deserialize_any(Visitor)
@@ -239,7 +239,7 @@ impl<'de> Deserialize<'de> for StorageDefault {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RoleStorage {
+pub struct StateStoreByRole {
     /// The store of sources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sources: Option<String>,

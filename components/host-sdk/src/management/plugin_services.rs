@@ -49,8 +49,8 @@ pub(super) fn resolve_output_snapshots(
 pub(super) fn delivery_reaction_provider(
     instance: &str,
     graph: &str,
-    provider: Arc<dyn drasi_core::graph::IndexProvider>,
-) -> Arc<dyn drasi_core::graph::IndexProvider> {
+    provider: Arc<dyn drasi_core::graph::StateStore>,
+) -> Arc<dyn drasi_core::graph::StateStore> {
     Arc::new(DeliveryReactionProvider {
         provider,
         graph: graph.into(),
@@ -62,13 +62,13 @@ pub(super) fn delivery_reaction_provider(
 }
 
 struct DeliveryReactionProvider {
-    provider: Arc<dyn drasi_core::graph::IndexProvider>,
+    provider: Arc<dyn drasi_core::graph::StateStore>,
     scope: String,
     graph: String,
 }
 
 #[async_trait]
-impl drasi_core::graph::IndexProvider for DeliveryReactionProvider {
+impl drasi_core::graph::StateStore for DeliveryReactionProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -85,7 +85,7 @@ impl drasi_core::graph::IndexProvider for DeliveryReactionProvider {
         }
         self.provider.create_indexes(&self.scope, component).await
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::StateStore>> {
         Some(&self.provider)
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {

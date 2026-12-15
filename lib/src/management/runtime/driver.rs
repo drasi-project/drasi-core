@@ -89,7 +89,7 @@ impl Driver {
         for (name, provider) in self.application_stores.iter() {
             host = host.with_application_store(
                 name.clone(),
-                crate::graph::index_provider_claims(provider.as_ref()),
+                crate::graph::state_store_claims(provider.as_ref()),
             );
         }
         host

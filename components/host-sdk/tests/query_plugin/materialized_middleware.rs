@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::graph::InMemoryIndexProvider;
+use drasi_core::graph::InMemoryStateStore;
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::wire::Scope;
 use tokio::sync::mpsc;
@@ -126,7 +126,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
             json!({"query":format!("MATCH (n:{label}) RETURN n.value AS value"),
                 "stream":stream, "volatile":true, "bootstrap":bootstrap}),
             scope.clone(),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?;
         Ok(ComponentAddition::new(
             name(name_)?,
@@ -182,7 +182,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
                     mapper_id,
                     mapper_configuration,
                     scope.clone(),
-                    Arc::new(InMemoryIndexProvider),
+                    Arc::new(InMemoryStateStore),
                 )?,
             )),
         )

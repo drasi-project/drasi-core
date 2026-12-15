@@ -17,7 +17,7 @@ use std::{
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -401,7 +401,7 @@ fn transaction_input(sequence: u64) -> Result<ChangeEnvelope> {
         )?)
 }
 
-fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+fn provider(path: &Path) -> Arc<dyn StateStore> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 

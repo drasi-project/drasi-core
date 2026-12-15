@@ -348,7 +348,7 @@ pub struct OutputBindingState {
 }
 
 struct StandaloneOwner {
-    provider: Weak<dyn drasi_core::graph::IndexProvider>,
+    provider: Weak<dyn drasi_core::graph::StateStore>,
     transaction: Weak<drasi_core::graph::Transaction>,
     /// The owner closed its transaction at a clean stop with no scheduled
     /// work.
@@ -371,7 +371,7 @@ impl OutputBindingState {
 
     pub fn bind_standalone_owner(
         &self,
-        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: &Arc<dyn drasi_core::graph::StateStore>,
         transaction: Weak<drasi_core::graph::Transaction>,
     ) -> Result<(), OutputBindingError> {
         if provider.transaction_group().is_none() {
@@ -418,7 +418,7 @@ impl OutputBindingState {
     /// interrupted one.
     pub(crate) fn standalone_drained(
         &self,
-        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: &Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<bool, OutputBindingError> {
         let drained = self
             .standalone
@@ -436,7 +436,7 @@ impl OutputBindingState {
     /// transaction, as a stopped producer does.
     pub(crate) fn standalone_closed(
         &self,
-        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: &Arc<dyn drasi_core::graph::StateStore>,
     ) -> Result<bool, OutputBindingError> {
         Ok(self
             .standalone
@@ -450,7 +450,7 @@ impl OutputBindingState {
 
     pub(crate) fn freeze_standalone(
         &self,
-        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: &Arc<dyn drasi_core::graph::StateStore>,
     ) -> anyhow::Result<Option<drasi_core::graph::TransactionRetirement>> {
         let owner = self.standalone.lock_checked("output binding standalone")?;
         let Some(owner) = owner
@@ -547,13 +547,11 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn standalone_retirement_matches_actual_provider_not_its_path() {
-        use drasi_core::graph::{IndexProvider, Transaction};
+        use drasi_core::graph::{StateStore, Transaction};
 
         let directory = tempfile::tempdir().unwrap();
-        let provider: Arc<dyn IndexProvider> =
-            crate::test_fixtures::rocks_provider(directory.path());
-        let foreign: Arc<dyn IndexProvider> =
-            crate::test_fixtures::rocks_provider(directory.path());
+        let provider: Arc<dyn StateStore> = crate::test_fixtures::rocks_provider(directory.path());
+        let foreign: Arc<dyn StateStore> = crate::test_fixtures::rocks_provider(directory.path());
         let query_id = crate::test_fixtures::component_id(46);
         let transaction = Arc::new(
             Transaction::try_new(provider.create_indexes("graph", &query_id).await.unwrap())

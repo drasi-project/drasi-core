@@ -83,29 +83,29 @@ impl ContinuousQueryModel {
             let baseline = marker(false)?;
             query
                 .resource_transaction(|| async {
-                    crate::indexes::check_clear(
+                    crate::state_stores::check_clear(
                         id,
                         "clear element index",
                         resources.indexes().element_index.clear().await,
                     )?;
-                    crate::indexes::check_clear(
+                    crate::state_stores::check_clear(
                         id,
                         "clear archive index",
                         resources.indexes().archive_index.clear().await,
                     )?;
-                    crate::indexes::check_clear(
+                    crate::state_stores::check_clear(
                         id,
                         "clear result index",
                         resources.indexes().result_index.clear().await,
                     )?;
-                    crate::indexes::check_clear(
+                    crate::state_stores::check_clear(
                         id,
                         "clear future queue",
                         query.future_queue().clear().await,
                     )?;
                     if let Some(store) = resources.checkpoint_store() {
                         store.clear_checkpoints().await.map_err(|error| {
-                            crate::indexes::operation_error(id, "clear checkpoints", error)
+                            crate::state_stores::operation_error(id, "clear checkpoints", error)
                         })?;
                         store.stage_result_sequence(&output, 0).await?;
                     }
@@ -428,22 +428,22 @@ impl ContinuousQueryModel {
         };
         query
             .resource_transaction(|| async {
-                crate::indexes::check_clear(
+                crate::state_stores::check_clear(
                     &self.definition.id,
                     "clear element index",
                     resources.indexes().element_index.clear().await,
                 )?;
-                crate::indexes::check_clear(
+                crate::state_stores::check_clear(
                     &self.definition.id,
                     "clear archive index",
                     resources.indexes().archive_index.clear().await,
                 )?;
-                crate::indexes::check_clear(
+                crate::state_stores::check_clear(
                     &self.definition.id,
                     "clear result index",
                     resources.indexes().result_index.clear().await,
                 )?;
-                crate::indexes::check_clear(
+                crate::state_stores::check_clear(
                     &self.definition.id,
                     "clear future queue",
                     query.future_queue().clear().await,

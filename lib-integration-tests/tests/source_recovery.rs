@@ -15,7 +15,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};

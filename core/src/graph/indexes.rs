@@ -206,7 +206,7 @@ impl IndexBundle {
 }
 
 /// One owner's data in a store: the graph scope it was created in (the
-/// `graph_id` given to [`IndexProvider::create_indexes`]) and its owner.
+/// `graph_id` given to [`StateStore::create_indexes`]) and its owner.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StorageOwner {
     pub scope: String,
@@ -227,13 +227,13 @@ pub enum StoreInventory {
     Unlisted,
 }
 
-/// An index provider for graph hosts: it constructs a component's isolated
+/// A state store for graph hosts: it constructs a component's isolated
 /// index bundle in a graph scope.
 ///
 /// An [`IndexBackendPlugin`](crate::interface::IndexBackendPlugin) is never
 /// inferred to implement this interface or to support atomic query output.
 #[async_trait]
-pub trait IndexProvider: Send + Sync {
+pub trait StateStore: Send + Sync {
     /// Construct isolated resources for one component in the supplied graph scope.
     /// The component exclusively owns the returned bundle.
     async fn create_indexes(
@@ -249,7 +249,7 @@ pub trait IndexProvider: Send + Sync {
 
     /// The actual prerequisite of a namespace-only wrapper. This is a declared
     /// ownership link, never a matching path or a shared transaction guarantee.
-    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         None
     }
 
@@ -288,10 +288,10 @@ pub trait BundleCleanup: Send + Sync {
 
 /// Explicit volatile provider for the parallel graph; no durable/atomic claim.
 #[derive(Default)]
-pub struct InMemoryIndexProvider;
+pub struct InMemoryStateStore;
 
 #[async_trait]
-impl IndexProvider for InMemoryIndexProvider {
+impl StateStore for InMemoryStateStore {
     async fn create_indexes(
         &self,
         _graph_id: &str,

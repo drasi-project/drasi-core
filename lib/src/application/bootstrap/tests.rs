@@ -7,7 +7,7 @@ use crate::graph::{
     GraphQueryLanguage, StreamId, SubscriberBootstrapProvider,
 };
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use std::{future::Future, num::NonZeroUsize, sync::Arc, time::Duration};
@@ -212,7 +212,7 @@ fn a_query_receives_the_application_snapshot() {
                 output_stream: StreamId::try_new("people/out").unwrap(),
                 outbox_capacity: NonZeroUsize::new(16).unwrap(),
             },
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )
         .await
         .unwrap()

@@ -268,8 +268,8 @@ fn a_durable_time_merge_keeps_its_buffer_on_its_store() {
         drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE
     );
     assert_eq!(
-        desired.topology.resource_configurations[&storage.indexes].kind_name(),
-        "indexes"
+        desired.topology.resource_configurations[&storage.state_store].kind_name(),
+        "stateStore"
     );
 
     // A volatile store keeps no buffer, and its subscribers need no qos pipes.
@@ -349,7 +349,10 @@ fn a_middleware_model_is_durable_exactly_with_a_durable_store() {
         bound(&desired, "cleaned", "middleware"),
         &ResourceEntry::Middleware {}
     );
-    assert_eq!(bound(&desired, "cleaned", "indexes").kind_name(), "indexes");
+    assert_eq!(
+        bound(&desired, "cleaned", "indexes").kind_name(),
+        "stateStore"
+    );
     assert!(matches!(
         bound(&desired, "cleaned", "source_progress"),
         ResourceEntry::SourceProgress { component, .. } if component == &cleaned
@@ -442,7 +445,7 @@ fn a_transaction_resolves_each_step_among_the_registered_factories() {
     );
     assert_eq!(
         bound(&desired, "normalize", "indexes").kind_name(),
-        "indexes"
+        "stateStore"
     );
 
     // A step keeps its ID while its name stays in the list, wherever it is.

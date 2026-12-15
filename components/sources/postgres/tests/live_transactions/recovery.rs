@@ -444,7 +444,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .clone();
         let store = ResourceHandle::new(
             ResourcePurpose::StateStore,
-            Arc::new(QueryIndexProviderResource(super::rocksdb(
+            Arc::new(QueryStateStoreResource(super::rocksdb(
                 &directory.path().join(case.to_string()),
             )?)),
         );

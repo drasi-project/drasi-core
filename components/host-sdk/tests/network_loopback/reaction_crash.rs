@@ -7,7 +7,7 @@
 //! redelivers nothing.
 
 use super::*;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_core::models::{ElementMetadata, ElementReference};
 use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use std::{io::Write, num::NonZeroUsize};

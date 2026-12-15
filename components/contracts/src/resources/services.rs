@@ -67,7 +67,7 @@ pub struct OutputSnapshots {
 /// `sourceTimeMergeStorage` entries name and the Host SDK provides.
 pub const SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
 
-/// One time merge's independent persistent buffer. Its store, `indexes`, is
+/// One time merge's independent persistent buffer. Its store, `stateStore`, is
 /// the entry's single resource dependency, of purpose `StateStore`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,5 +82,5 @@ pub struct SourceTimeMergeStorage {
     pub component: ComponentId,
     /// The store the buffer is kept in.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
-    pub indexes: ResourceId,
+    pub state_store: ResourceId,
 }

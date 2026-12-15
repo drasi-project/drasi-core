@@ -21,7 +21,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{InMemoryIndexProvider, IndexBundle, IndexProvider},
+    graph::{InMemoryStateStore, IndexBundle, StateStore},
     interface::{
         ElementIndex, IndexError, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -212,7 +212,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
 
 fn bindings(
     factory: Arc<dyn ComponentFactory>,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     settings: &QueryExecutionSettings,
 ) -> plugin_query::Bindings {
     plugin_query::Bindings::default()
@@ -388,7 +388,7 @@ async fn query_executes_synthetic_joins_and_the_configured_source_middleware_pip
         &config,
         bindings(
             query_factory(Some(calls.clone())),
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
             &settings,
         ),
         vec![order()],
@@ -414,14 +414,14 @@ async fn query_executes_synthetic_joins_and_the_configured_source_middleware_pip
 
 struct CountingProvider(Arc<AtomicUsize>);
 #[async_trait]
-impl IndexProvider for CountingProvider {
+impl StateStore for CountingProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         query: &drasi_core_types::ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        InMemoryIndexProvider.create_indexes(graph, query).await
+        InMemoryStateStore.create_indexes(graph, query).await
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         drasi_core::interface::StorageDurability::VOLATILE
@@ -479,7 +479,7 @@ async fn recovery_detects_changed_join_or_middleware_configuration() {
         provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
         temp.path(),
         RocksIndexOptions::new(
             false,

@@ -56,12 +56,12 @@ impl Middle {
 }
 
 struct HeldProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     gate: Arc<CommitGate>,
 }
 
 #[async_trait]
-impl IndexProvider for HeldProvider {
+impl StateStore for HeldProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -76,7 +76,7 @@ impl IndexProvider for HeldProvider {
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.inner)
     }
 }
@@ -212,7 +212,7 @@ async fn rebuild_exit_child() -> Result<()> {
         checkpoint: (!fanout).then(|| (metadata_checkpoint("\0continuous-model:emission:v1"), 1)),
         ..Default::default()
     });
-    let mut indexes: Arc<dyn IndexProvider> = provider(&root.join("middle"))?;
+    let mut indexes: Arc<dyn StateStore> = provider(&root.join("middle"))?;
     if !fanout {
         indexes = Arc::new(HeldProvider {
             inner: indexes,

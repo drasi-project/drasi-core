@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
+    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -90,12 +90,12 @@ impl ElementIndex for ObservedElements {
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn IndexProvider>,
+    inner: Arc<dyn StateStore>,
     calls: Arc<Calls>,
 }
 
 #[async_trait]
-impl IndexProvider for ObservedProvider {
+impl StateStore for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
@@ -148,7 +148,7 @@ impl IndexProvider for ObservedProvider {
         self.inner.durability()
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn StateStore>> {
         Some(&self.inner)
     }
 }

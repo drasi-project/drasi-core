@@ -149,7 +149,7 @@ pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
         .with_component_factories(query_registry())
 }
 
-/// A RocksDB index provider at `path`: the provider the `drasi.state-store/rocksdb`
+/// A RocksDB state store at `path`: the provider the `drasi.state-store/rocksdb`
 /// plugin factory creates.
 pub fn rocksdb_indexes(
     path: impl Into<std::path::PathBuf>,
@@ -162,11 +162,11 @@ pub fn rocksdb_indexes(
     )
 }
 
-/// A RocksDB index provider under `root`, constructed as a host does: from
+/// A RocksDB state store under `root`, constructed as a host does: from
 /// the `drasi.state-store/rocksdb` provider plugin, through the Host SDK.
 pub async fn rocksdb_provider_instance(
     root: impl Into<std::path::PathBuf>,
-) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {
+) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>> {
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_index_rocksdb::provider::plugin()?,
@@ -185,16 +185,16 @@ pub async fn rocksdb_provider_instance(
     )
     .await?;
     resources
-        .index_provider("indexes")
+        .state_store("indexes")
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("the RocksDB provider instance is not an index provider"))
+        .ok_or_else(|| anyhow::anyhow!("the RocksDB provider instance is not a state store"))
 }
 
-/// The resource handle binding `provider` as a graph's index backend.
+/// The resource handle binding `provider` as a graph's state store.
 pub fn index_resource(
-    provider: Arc<dyn drasi_core::graph::IndexProvider>,
+    provider: Arc<dyn drasi_core::graph::StateStore>,
 ) -> drasi_lib::graph::ResourceHandle {
-    drasi_lib::graph::QueryIndexProviderResource::handle(
+    drasi_lib::graph::QueryStateStoreResource::handle(
         drasi_lib::graph::ResourcePurpose::StateStore,
         provider.clone(),
     )

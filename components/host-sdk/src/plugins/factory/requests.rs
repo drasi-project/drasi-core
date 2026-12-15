@@ -65,11 +65,9 @@ impl PluginComponentFactory {
         if services.source_progress {
             descriptor.dependencies.insert(
                 Arc::from("source_progress"),
-                optional(
-                    ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                        ResourcePurpose::StateStore,
-                    ),
-                ),
+                optional(ResourceRequirement::exactly_one::<QueryStateStoreResource>(
+                    ResourcePurpose::StateStore,
+                )),
             );
         }
         if services.delivery_reaction.is_none()
@@ -112,11 +110,9 @@ impl PluginComponentFactory {
         if services.component_state {
             descriptor.dependencies.insert(
                 "state".into(),
-                optional(
-                    ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
-                        ResourcePurpose::StateStore,
-                    ),
-                ),
+                optional(ResourceRequirement::exactly_one::<QueryStateStoreResource>(
+                    ResourcePurpose::StateStore,
+                )),
             );
         }
         if metadata.capabilities.indexed_processing {

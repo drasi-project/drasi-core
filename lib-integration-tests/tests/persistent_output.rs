@@ -24,7 +24,7 @@ use drasi_lib::{
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
     test_support::results::{self, QueryResults},
-    DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
+    DrasiLib, Query, RecoveryPolicy, StateStoreRef,
 };
 use lib_integration_tests::BuildWithQueries as _;
 use std::{
@@ -162,7 +162,7 @@ fn config_named(name: drasi_core::ComponentName, text: &str, capacity: usize) ->
         .enable_bootstrap(false)
         .auto_start(true)
         .with_outbox_capacity(capacity)
-        .with_storage_backend(StorageBackendRef::Named("rocks".into()))
+        .with_state_store(StateStoreRef::Named("rocks".into()))
         .with_recovery_policy(RecoveryPolicy::Strict)
         .build()
 }
@@ -179,7 +179,7 @@ async fn build(
         .with_id(instance)
         .with_allow_external_component_ids(true)
         .with_components(source)
-        .with_index_provider(
+        .with_state_store(
             "rocks",
             lib_integration_tests::rocksdb_indexes(root.join("indexes")),
         )

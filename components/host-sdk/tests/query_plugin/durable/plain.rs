@@ -209,10 +209,10 @@ async fn builder(
     )
     .await?;
     let provider = resources
-        .index_provider("persistent")
+        .state_store("persistent")
         .context("the RocksDB provider instance")?
         .clone();
-    Ok(builder.with_default_index_provider("persistent", provider))
+    Ok(builder.with_default_state_store("persistent", provider))
 }
 
 async fn configured_query_factory(volatile: bool) -> Result<()> {

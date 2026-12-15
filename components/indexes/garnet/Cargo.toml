@@ -43,7 +43,7 @@ ordered-float = "3.7.0"
 tracing = "0.1.37"
 prost = "0.14"
 anyhow = "1.0"
-drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
+drasi-plugin-sdk = { workspace = true, features = ["state-stores"] }
 drasi-contracts = { workspace = true }
 
 [dev-dependencies]

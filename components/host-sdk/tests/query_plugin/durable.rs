@@ -423,7 +423,7 @@ async fn indexed_persistence_rejects_unqualified_storage() -> Result<()> {
         component_id()?,
         json!({"query":QUERY}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
     query.initialize(&crate::hooks::initialize()).await?;
     assert!(query.start(&crate::hooks::start()).await.is_err());

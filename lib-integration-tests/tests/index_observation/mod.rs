@@ -15,7 +15,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{IndexBundle, IndexProvider},
+    graph::{IndexBundle, StateStore},
     interface::{CheckpointKey, CheckpointStore, IndexError, SourceCheckpoint},
 };
 use drasi_lib::graph::PortId;
@@ -66,18 +66,14 @@ struct IndexLocation {
 
 /// Records the storage scope the runtime opens a query's indexes in, so a
 /// test can reopen the same storage after the runtime stops.
-pub struct ObservedIndexProvider {
-    inner: Arc<dyn IndexProvider>,
+pub struct ObservedStateStore {
+    inner: Arc<dyn StateStore>,
     location: PathBuf,
     query_id: drasi_core::ComponentId,
 }
 
-impl ObservedIndexProvider {
-    pub fn new(
-        inner: Arc<dyn IndexProvider>,
-        root: &Path,
-        query_id: drasi_core::ComponentId,
-    ) -> Self {
+impl ObservedStateStore {
+    pub fn new(inner: Arc<dyn StateStore>, root: &Path, query_id: drasi_core::ComponentId) -> Self {
         Self {
             inner,
             location: root.join("observed-query-index.json"),
@@ -87,7 +83,7 @@ impl ObservedIndexProvider {
 }
 
 #[async_trait]
-impl IndexProvider for ObservedIndexProvider {
+impl StateStore for ObservedStateStore {
     async fn create_indexes(
         &self,
         graph: &str,

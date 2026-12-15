@@ -21,7 +21,7 @@ drasi-core = { workspace = true }
 drasi-core-types = { workspace = true }
 drasi-query-common = { workspace = true }
 drasi-plugin-abi = { workspace = true }
-drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
+drasi-plugin-sdk = { workspace = true, features = ["state-stores"] }
 drasi-contracts = { workspace = true }
 # No features: the middleware kinds are those the build enables, for example
 # through the query plugin's `middleware-*` features.

@@ -12,7 +12,7 @@ impl PluginComponentFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
         options: DeliveryOptions,
         inputs: Vec<InputBinding>,
     ) -> anyhow::Result<crate::plugins::PluginDeliveryReactionProxy> {
@@ -30,7 +30,7 @@ impl PluginComponentFactory {
         &self,
         request: CreateRequest,
         mut bindings: Bindings,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
         options: DeliveryOptions,
     ) -> anyhow::Result<crate::plugins::PluginDeliveryReactionProxy> {
         let scope = request
@@ -124,14 +124,14 @@ impl PluginComponentFactory {
         )
     }
 
-    /// Construct a continuous model with the actual graph-owned index provider.
+    /// Construct a continuous model with the actual graph-owned state store.
     /// Index resources are acquired on start and retained through cleanup.
     pub fn create_component_with_processing(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+        provider: Arc<dyn drasi_core::graph::StateStore>,
     ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_processing_resource(
             id,

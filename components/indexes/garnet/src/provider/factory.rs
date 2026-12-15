@@ -20,10 +20,10 @@ use async_trait::async_trait;
 use drasi_contracts::{
     Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
 };
-use drasi_core::{graph::IndexProvider, interface::StorageDurability};
+use drasi_core::{graph::StateStore, interface::StorageDurability};
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
-    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole,
+    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderFactory,
+    ProviderFactoryMetadata, ResourceRole, StateStoreFactory, StateStoreRequest,
 };
 use serde_json::Value;
 
@@ -39,7 +39,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
-        vec![ProviderFactory::Indexes(Arc::new(GarnetIndexesFactory))],
+        vec![ProviderFactory::StateStore(Arc::new(GarnetIndexesFactory))],
     )
 }
 
@@ -111,7 +111,7 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurab
 }
 
 #[async_trait]
-impl IndexProviderFactory for GarnetIndexesFactory {
+impl StateStoreFactory for GarnetIndexesFactory {
     // INVARIANT: valid Garnet index provider identity
     #[allow(clippy::expect_used)]
     fn metadata(&self) -> ProviderFactoryMetadata {
@@ -129,7 +129,7 @@ impl IndexProviderFactory for GarnetIndexesFactory {
         )
     }
 
-    fn validate(&self, request: &IndexProviderRequest) -> anyhow::Result<()> {
+    fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
         settings(&request.request.configuration).map(|_| ())
     }
 
@@ -141,10 +141,7 @@ impl IndexProviderFactory for GarnetIndexesFactory {
         Ok(drasi_contracts::storage_claims(durability))
     }
 
-    async fn create(
-        &self,
-        request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
+    async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
         let (connection, archive, durability) = settings(&request.request.configuration)?;
         Ok(Arc::new(
             GarnetGraphIndexProvider::new(connection, archive).with_durability(durability),
@@ -159,8 +156,8 @@ mod tests {
     use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
-    fn request(configuration: Value) -> IndexProviderRequest {
-        IndexProviderRequest {
+    fn request(configuration: Value) -> StateStoreRequest {
+        StateStoreRequest {
             request: ProviderCreateRequest {
                 implementation: ImplementationIdentity::try_new(GARNET_INDEXES, "1").unwrap(),
                 configuration_version: CONFIGURATION_VERSION,

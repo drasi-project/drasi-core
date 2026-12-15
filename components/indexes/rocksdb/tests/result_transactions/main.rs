@@ -23,9 +23,9 @@ use drasi_core::{
         variable_value::VariableValue,
     },
     graph::{
-        AtomicResultTransaction, BundleResource, IndexBundle, IndexProvider, QueryExecution,
-        QueryExecutionError, Transaction, TransactionDomain, TransactionGroup,
-        TransactionGroupContext, TransactionGroupMutation,
+        AtomicResultTransaction, BundleResource, IndexBundle, QueryExecution, QueryExecutionError,
+        StateStore, Transaction, TransactionDomain, TransactionGroup, TransactionGroupContext,
+        TransactionGroupMutation,
     },
     interface::{
         CheckpointStore, IndexBackendPlugin, IndexError, IndexSet, LiveResultsWriter, OutboxWriter,

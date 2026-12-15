@@ -362,7 +362,7 @@ async fn delivery_channels(
         channels.push(channel);
     }
     Ok((
-        drasi_lib::graph::QueryIndexProviderResource::handle(ResourcePurpose::StateStore, provider),
+        drasi_lib::graph::QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider),
         channels
             .try_into()
             .map_err(|_| anyhow::anyhow!("expected two journals"))?,

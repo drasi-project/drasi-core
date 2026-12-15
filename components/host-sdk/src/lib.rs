@@ -35,7 +35,7 @@
 //!   [`drasi_lib::DrasiLibBuilder::with_query_factory`], and the bootstrap
 //!   and provider registries.
 //! - [`management::HostManagementResources`] constructs the named provider
-//!   instances (secret stores, identity providers, index providers) and
+//!   instances (secret stores, identity providers, state stores) and
 //!   resolves the resource recipes of managed definitions
 //!   ([`drasi_lib::DrasiLibBuilder::with_management_resources`]).
 //! - [`PluginLifecycleManager`] loads plugins at run time and broadcasts

@@ -102,7 +102,7 @@ async fn graph_mode(
     .component(name("procedures"), reaction, reaction_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
     // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(
         directory.path().join("queries"),
     ));
     let mut rows = Vec::new();

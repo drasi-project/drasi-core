@@ -89,8 +89,8 @@ use crate::config::{
     QueryResultConfig,
 };
 use crate::error::{DrasiError, Result};
-use crate::indexes::IndexProvider;
 use crate::lib_core::DrasiLib;
+use crate::state_stores::StateStore;
 use crate::{ComponentId, ComponentName};
 use drasi_contracts::PortId;
 use drasi_core::models::SourceMiddlewareConfig;
@@ -127,7 +127,7 @@ pub use plugins::PluginSet;
 /// [`with_source`](Self::with_source),
 /// [`with_continuous_model`](Self::with_continuous_model) and
 /// [`with_reaction`](Self::with_reaction) add entries to the graph
-/// definition, and `with_index_provider` adds or replaces the provider of
+/// definition, and `with_state_store` adds or replaces the provider of
 /// one name.
 /// [`with_plugins`](Self::with_plugins) supplies the factory registry,
 /// provider registry and management resources, each only where its own
@@ -209,8 +209,8 @@ pub struct DrasiLibBuilder {
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
-    index_providers: HashMap<String, Arc<dyn IndexProvider>>,
-    default_index_backend: Option<crate::indexes::StorageBackendRef>,
+    state_stores: HashMap<String, Arc<dyn StateStore>>,
+    default_state_store: Option<crate::state_stores::StateStoreRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
     component_batch_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
     definition: Option<DefinitionSource>,
@@ -627,8 +627,8 @@ impl DrasiLibBuilder {
             query_factory: None,
             #[cfg(feature = "test-support")]
             query_test_controls: Vec::new(),
-            index_providers: HashMap::new(),
-            default_index_backend: None,
+            state_stores: HashMap::new(),
+            default_state_store: None,
             component_batches: Vec::new(),
             component_batch_factories: Vec::new(),
             definition: None,
@@ -686,14 +686,14 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Registers a named index provider for query storage.
+    /// Registers a named state store for query storage.
     ///
-    /// Index providers are static-only plugins: the host constructs the
+    /// State stores are static-only plugins: the host constructs the
     /// provider from a provider plugin's factory (for example
     /// `drasi_index_rocksdb::provider::plugin()`, through the Host SDK's
     /// provider registry) or directly, and registers it here under a name. A
-    /// query selects it by that name through its `storage_backend`
-    /// ([`crate::indexes::StorageBackendRef::Named`]). Each query uses its own
+    /// query selects it by that name through its `state_store`
+    /// ([`crate::state_stores::StateStoreRef::Named`]). Each query uses its own
     /// namespace of the provider, scoped by instance, graph and query.
     ///
     /// The provider also supplies a graph definition's store of the same
@@ -720,30 +720,30 @@ impl DrasiLibBuilder {
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
     /// let core = DrasiLib::builder()
-    ///     .with_index_provider("rocks", Arc::new(provider))
+    ///     .with_state_store("rocks", Arc::new(provider))
     ///     .build()
     ///     .await?;
     /// # core.shutdown().await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub fn with_index_provider(
+    pub fn with_state_store(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> Self {
-        self.index_providers.insert(name.into(), provider);
+        self.state_stores.insert(name.into(), provider);
         self
     }
 
-    /// Registers an index provider and makes it the default storage of queries
-    /// that do not specify a `storage_backend`.
+    /// Registers a state store and makes it the default storage of queries
+    /// that do not specify a `state_store`.
     ///
-    /// This is equivalent to [`with_index_provider`](Self::with_index_provider)
+    /// This is equivalent to [`with_state_store`](Self::with_state_store)
     /// followed by marking that named provider as the default: every query whose
-    /// `storage_backend` is `None` uses this provider instead of in-memory
+    /// `state_store` is `None` uses this provider instead of in-memory
     /// indexes. Queries may still opt out per-query by setting an
-    /// explicit `storage_backend` (e.g. an inline `Memory` backend).
+    /// explicit `state_store` (e.g. an inline `Memory` backend).
     ///
     /// Calling this more than once replaces the default with the most recent name.
     ///
@@ -762,22 +762,22 @@ impl DrasiLibBuilder {
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
     /// let core = DrasiLib::builder()
-    ///     .with_default_index_provider("rocks", Arc::new(provider))
+    ///     .with_default_state_store("rocks", Arc::new(provider))
     ///     .build()
     ///     .await?;
-    /// // All queries without an explicit storage_backend now persist to RocksDB.
+    /// // All queries without an explicit state_store now persist to RocksDB.
     /// # core.shutdown().await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub fn with_default_index_provider(
+    pub fn with_default_state_store(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> Self {
         let name = name.into();
-        self.index_providers.insert(name.clone(), provider);
-        self.default_index_backend = Some(crate::indexes::StorageBackendRef::Named(name));
+        self.state_stores.insert(name.clone(), provider);
+        self.default_state_store = Some(crate::state_stores::StateStoreRef::Named(name));
         self
     }
 
@@ -953,11 +953,11 @@ impl DrasiLibBuilder {
         let providers = builder.provider_registry.clone().unwrap_or_default();
         let applications = builder.applications.names();
         let snapshot_inputs = builder.applications.snapshot_inputs();
-        // A named index provider supplies the definition's application store
+        // A named state store supplies the definition's application store
         // of its name, ahead of the host's resolver.
         management.application_stores = Arc::new(
             builder
-                .index_providers
+                .state_stores
                 .iter()
                 .map(|(name, provider)| (name.clone(), provider.clone()))
                 .collect(),
@@ -978,7 +978,7 @@ impl DrasiLibBuilder {
         for (name, provider) in management.application_stores.iter() {
             host = host.with_application_store(
                 name.clone(),
-                crate::graph::index_provider_claims(provider.as_ref()),
+                crate::graph::state_store_claims(provider.as_ref()),
             );
         }
         let opened = crate::management::seed::open(
@@ -1179,13 +1179,13 @@ impl DrasiLibBuilder {
         config.validate()?;
 
         // A default must name a registered provider.
-        let index_providers = crate::indexes::IndexProviders::new(
-            std::mem::take(&mut self.index_providers),
-            self.default_index_backend.take(),
+        let state_stores = crate::state_stores::StateStores::new(
+            std::mem::take(&mut self.state_stores),
+            self.default_state_store.take(),
         )
         .map_err(|error| DrasiError::validation(error.to_string()).with_cause(error))?;
 
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new(config, index_providers));
+        let runtime_config = Arc::new(crate::config::RuntimeConfig::new(config, state_stores));
         let telemetry = self
             .telemetry
             .resolve("__drasi_lib_runtime__", Some(&runtime_config.id))
@@ -1309,7 +1309,7 @@ pub struct Query {
     joins: Option<Vec<QueryJoinConfig>>,
     enable_bootstrap: bool,
     priority_queue_capacity: Option<usize>,
-    storage_backend: Option<crate::indexes::StorageBackendRef>,
+    state_store: Option<crate::state_stores::StateStoreRef>,
     recovery_policy: Option<crate::RecoveryPolicy>,
     outbox_capacity: usize,
     bootstrap_timeout_ms: u64,
@@ -1331,7 +1331,7 @@ impl Query {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            storage_backend: None,
+            state_store: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
             bootstrap_timeout_ms: 300_000,
@@ -1353,7 +1353,7 @@ impl Query {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            storage_backend: None,
+            state_store: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
             bootstrap_timeout_ms: 300_000,
@@ -1480,11 +1480,11 @@ impl Query {
         self
     }
 
-    /// Sets the query's storage: a named index provider or inline storage.
+    /// Sets the query's storage: a named state store or inline storage.
     ///
     /// Default: the instance's default provider, else in-memory storage.
-    pub fn with_storage_backend(mut self, backend: crate::indexes::StorageBackendRef) -> Self {
-        self.storage_backend = Some(backend);
+    pub fn with_state_store(mut self, backend: crate::state_stores::StateStoreRef) -> Self {
+        self.state_store = Some(backend);
         self
     }
 
@@ -1527,7 +1527,7 @@ impl Query {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            storage_backend: self.storage_backend,
+            state_store: self.state_store,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,

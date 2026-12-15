@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
     __host::transport::{
         checked_table, take_reply, take_status, Failure, OperationFuture, ReceivedBytes,
     },
-    IndexProviderFactory, IndexProviderRequest,
+    StateStoreFactory, StateStoreRequest,
 };
 use std::{
     collections::BTreeMap,
@@ -336,7 +336,7 @@ impl ProviderProxy {
                 abi::identity::MAX_CREDENTIAL_PAYLOAD_BYTES,
             ),
             ResourceRole::StateStore => {
-                return Err(Failure::protocol("index providers have no requests"))
+                return Err(Failure::protocol("state stores have no requests"))
             }
         };
         if payload.len() > request_limit {
@@ -423,23 +423,23 @@ impl Drop for ProviderProxy {
     }
 }
 
-/// A statically linked index provider factory.
-pub struct IndexProviderEntry {
+/// A statically linked state store factory.
+pub struct StateStoreEntry {
     metadata: ProviderFactoryMetadata,
-    factory: Arc<dyn IndexProviderFactory>,
+    factory: Arc<dyn StateStoreFactory>,
 }
 
-impl IndexProviderEntry {
+impl StateStoreEntry {
     pub(crate) fn new(
         metadata: ProviderFactoryMetadata,
-        factory: Arc<dyn IndexProviderFactory>,
+        factory: Arc<dyn StateStoreFactory>,
     ) -> Self {
         Self { metadata, factory }
     }
     pub fn metadata(&self) -> &ProviderFactoryMetadata {
         &self.metadata
     }
-    pub fn validate(&self, request: &IndexProviderRequest) -> anyhow::Result<()> {
+    pub fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
         request.request.validate(&self.metadata)?;
         self.factory.validate(request)
     }
@@ -453,8 +453,8 @@ impl IndexProviderEntry {
     }
     pub async fn create(
         &self,
-        request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {
+        request: &StateStoreRequest,
+    ) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>> {
         self.validate(request)?;
         self.factory.create(request).await
     }
@@ -466,15 +466,15 @@ pub enum ProviderEntry {
     /// A secret store or identity provider reached through the providers
     /// extension (statically linked or loaded).
     Plugin(Arc<ProviderFactoryProxy>),
-    /// An in-process index provider.
-    Indexes(Arc<IndexProviderEntry>),
+    /// An in-process state store.
+    StateStore(Arc<StateStoreEntry>),
 }
 
 impl ProviderEntry {
     pub fn metadata(&self) -> &ProviderFactoryMetadata {
         match self {
             Self::Plugin(factory) => factory.metadata(),
-            Self::Indexes(factory) => factory.metadata(),
+            Self::StateStore(factory) => factory.metadata(),
         }
     }
 
@@ -482,7 +482,7 @@ impl ProviderEntry {
     pub fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
         match self {
             Self::Plugin(factory) => factory.validate(request),
-            Self::Indexes(factory) => factory.validate(&IndexProviderRequest {
+            Self::StateStore(factory) => factory.validate(&StateStoreRequest {
                 request: request.clone(),
                 storage_root: None,
             }),
@@ -602,7 +602,7 @@ impl ProviderRegistry {
                 )),
                 kind_capabilities: metadata.kind_capabilities.clone(),
                 declare: match entry {
-                    ProviderEntry::Indexes(factory) => {
+                    ProviderEntry::StateStore(factory) => {
                         let factory = factory.clone();
                         Some(drasi_lib::definition::ProviderDeclare::new(
                             move |configuration| factory.declare(configuration),

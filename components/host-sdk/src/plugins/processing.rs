@@ -17,7 +17,7 @@ use std::{
 
 use drasi_core::{
     evaluation::functions::aggregation::ValueAccumulator,
-    graph::{IndexBundle, IndexProvider, QueryExecutionError, Transaction},
+    graph::{IndexBundle, QueryExecutionError, StateStore, Transaction},
     interface::{
         ElementStream, IndexError, IndexJoin, OutboxPageLimits, PushType, ResultKey, ResultOwner,
         RowMutation,
@@ -79,13 +79,13 @@ impl Drop for CleanupAttempt {
 /// A provider owned by the graph, never a provider or storage pointer supplied
 /// by the plugin library.
 pub struct PluginProcessingResource {
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     publication: drasi_lib::graph::QueryPublicationMode,
     scheduling_clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
 }
 
 impl PluginProcessingResource {
-    pub fn new(provider: Arc<dyn IndexProvider>) -> Self {
+    pub fn new(provider: Arc<dyn StateStore>) -> Self {
         Self {
             provider,
             publication: drasi_lib::graph::QueryPublicationMode::Atomic,
@@ -98,7 +98,7 @@ impl PluginProcessingResource {
         self
     }
 
-    pub fn provider(&self) -> &Arc<dyn IndexProvider> {
+    pub fn provider(&self) -> &Arc<dyn StateStore> {
         &self.provider
     }
 
@@ -166,7 +166,7 @@ impl State {
 
 pub(super) struct ProcessingBinding {
     state: Arc<State>,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     graph: String,
     component: ComponentId,
     opening: Mutex<Option<Opening>>,

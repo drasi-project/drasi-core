@@ -22,7 +22,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -341,13 +341,13 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
     }
 }
 
-/// A persistent plugin query over the RocksDB index provider plugin recovers
+/// A persistent plugin query over the RocksDB state store plugin recovers
 /// its rows and checkpoints on reopen: the replayed input is deduplicated by
 /// its committed source checkpoint and only the later input is evaluated.
 #[tokio::test]
 async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
     use drasi_host_sdk::plugins::{
-        IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
+        PluginLibrary, ProviderCreateRequest, ProviderScope, StateStoreRequest,
     };
     let directory = tempfile::tempdir().expect("temp");
     let plugin = PluginLibrary::from_definition(
@@ -355,12 +355,12 @@ async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
     )
     .expect("RocksDB plugin");
     let entry = plugin
-        .index_providers()
+        .state_stores()
         .first()
-        .expect("RocksDB index provider factory")
+        .expect("RocksDB state store factory")
         .clone();
     let provider = entry
-        .create(&IndexProviderRequest {
+        .create(&StateStoreRequest {
             request: ProviderCreateRequest {
                 implementation: entry.metadata().implementation.clone(),
                 configuration_version: entry.metadata().configuration_version,
@@ -374,7 +374,7 @@ async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
             storage_root: Some(directory.path().into()),
         })
         .await
-        .expect("RocksDB index provider");
+        .expect("RocksDB state store");
     let resources = provider
         .create_indexes("recovery", &fixture_support::component_id(46))
         .await
@@ -538,7 +538,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() 
                 specification.dependencies.insert(Arc::from("bootstrap"), vec![bootstrap.clone()]);
                 first = first.declare_resource(ResourceSpecification {
                     id: indexes.clone(), purpose: ResourcePurpose::StateStore, ownership: ResourceOwnership::Borrowed, binding: Arc::from(indexes.as_str()),
-                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourcePurpose::StateStore, Arc::new(InMemoryIndexProvider)))?
+                })?.provide_resource(indexes, drasi_lib::graph::QueryStateStoreResource::handle(ResourcePurpose::StateStore, Arc::new(InMemoryStateStore)))?
                     .declare_resource(ResourceSpecification {
                         id: bootstrap.clone(), purpose: ResourcePurpose::Bootstrap, ownership: ResourceOwnership::Borrowed, binding: Arc::from(bootstrap.as_str()),
                     })?.provide_resource(bootstrap, ResourceHandle::new(ResourcePurpose::Bootstrap,

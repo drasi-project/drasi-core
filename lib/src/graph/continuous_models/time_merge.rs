@@ -16,7 +16,7 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use drasi_core::graph::{IndexProvider, Transaction};
+use drasi_core::graph::{StateStore, Transaction};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{sync::watch, time::Instant};
@@ -221,7 +221,7 @@ impl SourceTimeMergeModel {
     pub async fn new_durable(
         definition: SourceTimeMergeDefinition,
         schema: Arc<Schema>,
-        provider: Arc<dyn IndexProvider>,
+        provider: Arc<dyn StateStore>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !provider.durability().is_volatile() && provider.transaction_group().is_none(),

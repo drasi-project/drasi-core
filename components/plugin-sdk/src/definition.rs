@@ -388,7 +388,7 @@ impl PluginDefinition {
     }
 
     /// Constructs a library that only publishes provider factories (secret
-    /// stores, identity providers or in-process index providers).
+    /// stores, identity providers or in-process state stores).
     pub fn new_with_providers(
         id: impl Into<Arc<str>>,
         version: impl Into<Arc<str>>,
@@ -691,15 +691,15 @@ impl PluginDefinition {
             && self.providers.is_empty()
     }
 
-    /// Takes out the in-process index providers, with their declarations, so a
+    /// Takes out the in-process state stores, with their declarations, so a
     /// Host can link them directly; the rest of the definition stays
     /// exportable. Hosts call this before `ExportedPlugin::new`.
-    #[cfg(feature = "indexes")]
-    pub fn split_index_providers(
+    #[cfg(feature = "state-stores")]
+    pub fn split_state_stores(
         &mut self,
     ) -> Vec<(
         crate::metadata::ProviderFactoryMetadata,
-        Arc<dyn crate::providers::IndexProviderFactory>,
+        Arc<dyn crate::providers::StateStoreFactory>,
     )> {
         let mut indexes = Vec::new();
         let mut providers = Vec::new();
@@ -709,7 +709,7 @@ impl PluginDefinition {
             .zip(std::mem::take(&mut self.provider_metadata))
         {
             match provider {
-                crate::providers::ProviderFactory::Indexes(factory) => {
+                crate::providers::ProviderFactory::StateStore(factory) => {
                     indexes.push((declaration, factory))
                 }
                 provider => {

@@ -7,7 +7,7 @@
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
+use drasi_core::graph::{InMemoryStateStore, StateStore};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -306,7 +306,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 /// transactions and initialized from `bootstrap`.
 fn plugin_query(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
@@ -319,7 +319,7 @@ fn plugin_query(
 /// input) instead of a bound provider, so it can also catch up.
 fn plugin_query_bootstrapped(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
@@ -546,7 +546,7 @@ async fn tracked_graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(path));
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(path));
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in names.into_iter().zip(&owners) {
@@ -904,7 +904,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
     // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(
         path.path().join("queries"),
     ));
     let mut results = Vec::new();

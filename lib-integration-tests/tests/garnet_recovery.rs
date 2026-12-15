@@ -17,7 +17,7 @@
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::IndexProvider,
+    graph::StateStore,
     interface::OutputPartition,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -77,7 +77,7 @@ type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 /// A started persistent query from the continuous query plugin, bootstrapped
 /// from [`Bootstrap`], with its activation continuation completed.
 async fn query(
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     graph: &str,
     changed: bool,
     recovery: QueryRecoveryPolicy,
@@ -142,7 +142,7 @@ async fn results(query: &Query, after: Option<u64>) -> Result<QueryRecoveryView>
         .await?)
 }
 
-async fn exercise(provider: Arc<dyn IndexProvider>, graph: &str) -> Result<()> {
+async fn exercise(provider: Arc<dyn StateStore>, graph: &str) -> Result<()> {
     {
         let mut query = query(provider.clone(), graph, false, QueryRecoveryPolicy::Strict).await?;
         ensure!(transform(&mut query, 2).await?.len() == 1);

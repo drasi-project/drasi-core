@@ -700,7 +700,7 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
 
 mod persistent {
     use super::*;
-    use drasi_core::graph::{IndexBundle, IndexProvider};
+    use drasi_core::graph::{IndexBundle, StateStore};
     use std::path::Path;
 
     async fn indexes(path: &Path) -> Result<IndexBundle> {

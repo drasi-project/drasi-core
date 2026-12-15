@@ -2074,7 +2074,7 @@ mod tests {
                 ("joins", "Option < Vec < QueryJoinConfig > >"),
                 ("enable_bootstrap", "bool"),
                 ("priority_queue_capacity", "Option < usize >"),
-                ("storage_backend", "Option < StorageBackendRef >"),
+                ("state_store", "Option < StateStoreRef >"),
                 ("recovery_policy", "Option < RecoveryPolicy >"),
                 ("outbox_capacity", "usize"),
                 ("bootstrap_timeout_ms", "u64"),

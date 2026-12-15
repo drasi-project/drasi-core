@@ -6,7 +6,7 @@
 //!
 //! At every start, once the configuration is known and reconciled, the
 //! instance lists the owners of data in each persistent store it declares
-//! ([`IndexProvider::inventory`]) and of external state its kinds keep
+//! ([`StateStore::inventory`]) and of external state its kinds keep
 //! ([`OwnedStateInventory`]), and a background task erases the data of
 //! owners no component of the configuration has. Start-up never waits for
 //! it; [`crate::DrasiLib::pruning_status`] reports what it found and did.
@@ -26,7 +26,7 @@
 //! dropped quietly (spec 7.5: an operator removes them with `retire`).
 //!
 //! **Erasing.** A store erases an owner's partitions
-//! ([`IndexProvider::erase_owner`]); a kind erases its external state with
+//! ([`StateStore::erase_owner`]); a kind erases its external state with
 //! the erase its components run on deletion, reached through a live
 //! component of the kind. One entry at a time; an owner leaves the record
 //! only once everything it held is gone, so a crash part-way through is
@@ -39,7 +39,7 @@ use std::{
 
 use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
-use drasi_core::graph::{IndexProvider, StorageOwner, StoreInventory};
+use drasi_core::graph::{StateStore, StorageOwner, StoreInventory};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Mutex};
 
@@ -294,7 +294,7 @@ impl LiveOwners {
 /// One persistent store of the configuration.
 struct Store {
     id: ResourceId,
-    provider: Arc<dyn IndexProvider>,
+    provider: Arc<dyn StateStore>,
     /// The store's handle when the run constructed it, to close after.
     constructed: Option<crate::graph::ResourceHandle>,
 }
@@ -472,7 +472,7 @@ fn store_entry(
             configuration: provider.config.clone().unwrap_or_default(),
         })
     };
-    Some(crate::graph::ResourceEntry::Indexes {
+    Some(crate::graph::ResourceEntry::StateStore {
         provider: reference,
         implementation: None,
         configuration_version: None,
@@ -539,7 +539,7 @@ async fn persistent_stores(
                 }
             }
         };
-        let provider = match handle.get::<crate::graph::QueryIndexProviderResource>() {
+        let provider = match handle.get::<crate::graph::QueryStateStoreResource>() {
             Ok(provider) if !provider.0.durability().is_volatile() => provider.0.clone(),
             _ => {
                 if constructed {
@@ -569,7 +569,7 @@ async fn close_stores(stores: &[Store]) {
 }
 
 async fn open_record(
-    store: &dyn IndexProvider,
+    store: &dyn StateStore,
     instance_id: &str,
     graph_id: &str,
 ) -> anyhow::Result<(ComponentState, OwnerRecord)> {
@@ -648,7 +648,7 @@ async fn update_records(
 
 /// Whether erasing the partition would drop accepted data.
 async fn kept(
-    provider: &dyn IndexProvider,
+    provider: &dyn StateStore,
     entry: &StorageOwner,
 ) -> anyhow::Result<Option<KeptReason>> {
     let indexes = provider.create_indexes(&entry.scope, &entry.owner).await?;

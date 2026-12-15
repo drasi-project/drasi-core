@@ -313,7 +313,7 @@ mod durable {
 
     use super::*;
     use async_trait::async_trait;
-    use drasi_core::graph::IndexProvider;
+    use drasi_core::graph::StateStore;
     use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 

@@ -9,7 +9,7 @@
 //! and writes through the source's authenticated REST API.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_host_sdk::plugins::{
     PluginBootstrapFactory, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
     PluginServices,
@@ -198,7 +198,7 @@ impl Query {
     }
 
     fn create(&self) -> Result<PluginComponentProxy> {
-        let provider: Arc<dyn IndexProvider> =
+        let provider: Arc<dyn StateStore> =
             Arc::new(drasi_index_rocksdb::testing::provider(&self.path));
         query_factory()?.create_component_with_processing_resource(
             self.owner.component_id().clone(),

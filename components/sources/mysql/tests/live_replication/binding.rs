@@ -7,7 +7,7 @@ use crate::lifecycle_ctx;
 
 use super::*;
 use anyhow::Result;
-use drasi_core::graph::IndexProvider;
+use drasi_core::graph::StateStore;
 use drasi_lib::graph::*;
 use std::{path::Path, sync::Arc};
 
@@ -38,7 +38,7 @@ fn resource(
         .provide_resource(id, handle)?)
 }
 
-fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn indexes(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -62,8 +62,8 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         drop(owner);
         let handle = ResourceHandle::new(
             ResourcePurpose::StateStore,
-            Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
-                drasi_core::graph::InMemoryIndexProvider,
+            Arc::new(drasi_lib::graph::QueryStateStoreResource(Arc::new(
+                drasi_core::graph::InMemoryStateStore,
             ))),
         );
         let handle = match claims {

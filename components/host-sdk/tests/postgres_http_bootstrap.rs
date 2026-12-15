@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
-use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
+use drasi_core::graph::{InMemoryStateStore, StateStore};
 use drasi_host_sdk::plugins::{self, PluginBootstrapNodeFactory, PluginLibrary};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -418,7 +418,7 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
-fn rocksdb(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+fn rocksdb(path: &Path) -> Result<Arc<dyn StateStore>> {
     Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
@@ -454,7 +454,7 @@ fn query(
     text: &str,
     joins: Value,
     inputs: &[&str],
-    indexes: Arc<dyn IndexProvider>,
+    indexes: Arc<dyn StateStore>,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<ComponentBatchBuilder> {
     let capabilities = !indexes.durability().is_volatile();
@@ -467,7 +467,7 @@ fn query(
         })?
         .provide_resource(
             resource(&format!("{label}-indexes")),
-            QueryIndexProviderResource::handle(ResourcePurpose::StateStore, indexes),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes),
         )?
         .declare_resource(ResourceSpecification {
             id: resource(&format!("{label}-progress")),
@@ -633,7 +633,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                 "view",
                 ResourcePurpose::StateStore,
                 ResourceOwnership::Borrowed,
-                QueryIndexProviderResource::handle(
+                QueryStateStoreResource::handle(
                     ResourcePurpose::StateStore,
                     rocksdb(&directory.path().join("view"))?,
                 ),
@@ -705,7 +705,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                 {"label": "stocks", "property": "symbol"},
                 {"label": "stock_prices", "property": "symbol"}]}]),
             &["stocks", "price-feed"],
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
             joined.clone(),
         )?;
         let core = DrasiLib::builder()
