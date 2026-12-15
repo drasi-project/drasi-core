@@ -2,7 +2,7 @@
 
 This file is in the root of the `drasi-core` repository for now.
 
-The kernel part of the naming and taxonomy proposal (CW-161, SW-62) is implemented in `drasi-core` on branch `agentofreality-parallel-computation-graph-recovery`, and pushed to GitHub on 2026-12-15. This page says what changed, what each plugin still needs, what the documents still say, and which decisions are open.
+The kernel part of the naming and taxonomy proposal is implemented in `drasi-core` on branch `agentofreality-parallel-computation-graph-recovery`, and pushed to GitHub on 2026-12-15. This page says what changed, what each plugin still needs, what the documents still say, and which decisions are open. The work that is left is in the backlogs: CW-173 to CW-178 in `lib/docs/computation-graph-remaining-work.md`, and SW-62 in `docs/remaining-work.md` of `drasi-server`.
 
 "Kernel" here means `core`, `core-types`, `lib` (DrasiLib), `components/contracts`, `components/plugin-sdk`, `components/plugin-abi`, `components/host-sdk`, `components/instance-host`, `components/testing`, `components/config_stores`, `lib-integration-tests` and `xtask`.
 
@@ -21,10 +21,14 @@ The kernel part of the naming and taxonomy proposal (CW-161, SW-62) is implement
 | `26afbcfd4` | Components require `indexedState` or `keyValueState` of the stores they use |
 | `9014350b5` | Five `AGENTS.md` files follow the naming and storage-service changes |
 | `d4d91ae3a` | The plugin publication workflow runs on pushes to `main-cg`, not this branch |
+| `e3387c0de` | `as_continuous_query` is `with_continuous_query` |
+| `f9aaf44fd` | A published plugin's metadata has `package` and `name`, and the annotation `io.drasi.plugin.name` |
+| `0f2f2b87a` | `StateStore::provider_dependency` is `state_store_dependency` |
+| `bc4b334f0` | CW-161 replaced in the backlog by the open work (CW-173 to CW-178) |
 
 ## Test status
 
-The last full gate run was on the tree of the last code commit, `26afbcfd4`. One code comment was reworded after the run; the format check and a build of the Host SDK were rerun after that.
+The last full gate run was on 2026-12-15, on the tree of the last code commit, `0f2f2b87a`.
 
 | Gate | Result |
 |---|---|
@@ -32,17 +36,18 @@ The last full gate run was on the tree of the last code commit, `26afbcfd4`. One
 | Foundation crates | 749 of 749 |
 | `make build-test-plugins` | Pass |
 | Workspace tests | 6,067 of 6,068 |
-| Host SDK tests | 916 of 917 |
+| Host SDK tests | 915 of 917 |
 | Host SDK with `otel-context` | 26 of 26 |
 | Host SDK without default features | 7 of 7 |
 | Doctests | Pass |
 
-Two tests fail, and neither is caused by this work:
+Three tests fail. Two failed in the same way before this work. The third failed once, and I did not find its cause:
 
+- `drasi-host-sdk::sqlite_components components::coordinated::subscribers::sqlite_subscribers_are_independent_multi_thread_static_and_dynamic` failed once, in the run of 2026-12-15: with `dynamic=true`, one subscriber did not receive the last two changes within the test's wait. It passed in the ten earlier full runs of this work, and in 5 of 5 runs on its own on the same tree. The commits since the previous full run rename two methods and the published plugin's metadata fields, and none of them is on this test's path. It is not in the list of intermittent tests (CW-124).
 - `drasi-host-sdk::migration crash::migration_crash_recovers_without_loss_or_duplication` failed the same way before this work, at `3a2920674`.
 - `drasi-mysql-common capture::connection::tests::require_without_a_ca_verifies_the_server_certificate` is intermittent on this Mac. The client checks the server certificate against the system trust store inside a five-second limit, and the test timed out in every full run during this work. It passes when rerun, sometimes on the second attempt. It passed in the full run at `3a2920674`, and this work changed only a comment in its crate.
 
-Each stage was committed after a full gate run. Where a run found failures that the stage had caused, I fixed them and reran the affected checks, not always the whole run. For example, stage 4's run found a lint in a test fixture, and I reran the format check and clippy but not the test suites; stage 6's run found one Host SDK test that expected a store to provide only `persistence`, and I reran its test program (8 of 8). The last stage's first run found 24 Host SDK tests that built a resource by hand without its store's claims, and one lint; I fixed them and ran the whole gate again. That second run is the one above, and it vouches for the whole tree.
+Each stage was committed after a full gate run, except the three code commits of 2026-12-15 (`e3387c0de`, `f9aaf44fd`, `0f2f2b87a`), which share the one run above. Where a run found failures that the stage had caused, I fixed them and reran the affected checks, not always the whole run. For example, stage 4's run found a lint in a test fixture, and I reran the format check and clippy but not the test suites; stage 6's run found one Host SDK test that expected a store to provide only `persistence`, and I reran its test program (8 of 8). The last stage's first run found 24 Host SDK tests that built a resource by hand without its store's claims, and one lint; I fixed them and ran the whole gate again. That second run is the one above, and it vouches for the whole tree.
 
 Container tests that are ignored by default were not run.
 
@@ -150,7 +155,7 @@ The section `storage` is `stateStores`. The field `storage` is `stateStore` on c
 
 - Events, logs, the graph view and inspection report `role` (a `ComponentRole`) and `kind` (the kind string). `ComponentEvent { role, kind }`, `LogMessage.role`, `ComponentLogKey.role`, `ComponentNode { role, kind }`, `ComponentEntity.kind`, `ComponentConflict.role`.
 - Runtime information and snapshots: `source_type`, `reaction_type` and `model_type` are `kind`. The `semantic_kind` fields are gone.
-- A Continuous Query is a continuous model whose descriptor carries a flag: `ComponentDescriptor::as_continuous_query()`, `is_continuous_query()`, JSON key `continuous_query` (written only when true). A plugin declares it with `Capabilities { continuous_query: true }`, and only a continuous model may.
+- A Continuous Query is a continuous model whose descriptor carries a flag: `ComponentDescriptor::with_continuous_query()` (first named `as_continuous_query`), `is_continuous_query()`, JSON key `continuous_query` (written only when true). A plugin declares it with `Capabilities { continuous_query: true }`, and only a continuous model may.
 - Log subscription takes a `ComponentRole`. A query's logs are under `ContinuousModel`.
 - Telemetry: metric labels `component_role` and `component_kind` (the kind string, or `none`). The operation span attribute `component_kind` holds the kind string, and the `implementation` attribute is removed. The log-routing span field `component_type` is `component_role`.
 - The frame a host sends to create a plugin component no longer carries a semantic kind.
@@ -172,6 +177,7 @@ The section `storage` is `stateStores`. The field `storage` is `stateStore` on c
 | DrasiLib `StorageDefault`, `RoleStorage` | `StateStoreDefault`, `StateStoreByRole` |
 | Stored resource entry kinds `indexes`, `memoryIndexes`, `identity` | `stateStore`, `memoryStateStore`, `identityProvider` |
 | Stored fields `SourceProgress.indexes`, `SourceTimeMergeStorage.indexes` | `stateStore` |
+| `StateStore::provider_dependency` (the store a wrapping store is built over) | `state_store_dependency` |
 
 ### 6. Capabilities
 
@@ -193,6 +199,7 @@ The section `storage` is `stateStores`. The field `storage` is `stateStore` on c
 - `[package.metadata.drasi-plugin]` names the published plugin name with the key `name`. It was `kind`. xtask refuses the old key. 36 manifests changed: 35 in the workspace and the GPU cluster lab's plugin.
 - One new check: a package named `drasi-<role>-<name>`, the role written as in a kind, may provide kinds of that role only. It runs wherever factory metadata is validated: when the SDK builds a plugin definition and when a host reads a library's metadata. The functions are `drasi_contracts::package_role` and `check_package_role`.
 - The mock plugin provides a source and a bootstrap provider, so its package is `drasi-mock` (it was `drasi-source-mock`), its library `drasi_mock` and its shared library `libdrasi_mock`. Its folder is still `components/sources/mock`.
+- A published plugin's `metadata.json` has `package` (the Cargo package name) and `name` (the published name). They were `name` and `kind`. The OCI annotation `io.drasi.plugin.kind` is `io.drasi.plugin.name`, and xtask's publication report has `package` and `name`. The repository path `<registry>/plugin/<name>` and the directory tag `plugin.<name>` keep their shape. A host does not read a plugin published before this change, so every plugin must be published again. The signature repair script and its data are unchanged, because they describe artifacts published in the earlier format.
 
 ## Which slot requires which storage service
 
@@ -297,6 +304,8 @@ A handle for a state store itself already carries them when it is built with `Qu
 
 ## Left for the plugin agents
 
+Tracked as CW-173 in `lib/docs/computation-graph-remaining-work.md`.
+
 Each plugin crate already builds and passes its tests against the new kernel. I changed only what that needed: kind strings, renamed SDK identifiers, the metadata key, and the two stores' capability lists. What remains in each plugin:
 
 - **Package and folder names** (proposal decisions 5 and 7). Role words are written in full: `drasi-bootstrap-<x>` becomes `drasi-bootstrap-provider-<x>`, `drasi-continuous-<x>` becomes `drasi-continuous-model-<x>`, `drasi-identity-<x>` becomes `drasi-identity-provider-<x>`, `drasi-index-<x>` becomes `drasi-state-store-<x>`. The mock plugin's folder becomes `components/mock`. Until a package is renamed, the new check reads no role from its name, so it passes.
@@ -306,7 +315,7 @@ Each plugin crate already builds and passes its tests against the new kernel. I 
 
 ## Left for the documentation agents
 
-I did not edit any `.md` file, the developer guide, `docs/reference`, the glossary or the identifier grammar.
+Tracked as CW-174. I did not edit the developer guide, `docs/reference`, the glossary, the identifier grammar or any plugin's documents.
 
 - Every table above is a change the documents do not yet show.
 - `lib/docs/developer-guide/stockroom` is a separate workspace and was not changed. Its `check_book.py` will fail against the new kernel.
@@ -323,19 +332,28 @@ In the developer guide's file I changed only the role words (state store, identi
 
 ## Not built against the new kernel
 
-- `drasi-server` and `test-infra` depend on `drasi-core` by path. They will not build until updated. `drasi-server` reads `source_type`, `reaction_type`, `model_type` and `semantic_kind`.
+Tracked as CW-175, and for Drasi Server as SW-62 in `docs/remaining-work.md` of `drasi-server`.
+
+- `drasi-server` and `test-infra` depend on `drasi-core` by path. They will not build until updated. `drasi-server` uses `ComponentSemanticKind` (32 uses in 8 files under `src/`) and reads `source_type` and `semantic_kind`.
 - `examples/lib/observability` has its own lock file and was not compiled. Its `src/index.html`, `test_dashboard.js`, `README.md` and `WALKTHROUGH.md` use the old telemetry names.
 - `examples/lib/gpu-cluster-lab` compares role strings with `"continuousQuery"` in `embedded/control/main.rs` and `shared/crates/control/src/readiness.rs`.
 
-## Open decisions
+## Names kept on purpose
 
-1. **Two gaps in the storage-service requirements.** A declared (`QueryConfig`) query states no requirement of its `indexes` slot, and shared storage (`sharedStorage` entries and the shared `qos` group) is not checked for `indexedState`. Both are explained under "Which slot requires which storage service" (Difference 1 and Difference 2). No store on this branch can be refused by either. To give the declared query form the requirement, DrasiLib would first have to describe the store of a process-local batch to the definition check.
-2. **`as_continuous_query(self)`** breaks Rust's convention that `as_` methods borrow. `with_continuous_query()` would follow it. A test fixture needed a lint exception for this reason.
-3. **The published artifact still calls the plugin name `kind`**: the `kind` field of `metadata.json`, the OCI annotation `io.drasi.plugin.kind`, the registry path `<registry>/plugin/<kind>` and the directory tag `type.kind`. `metadata.json` already has a `name` field holding the package name, so a rename needs a new field name.
-4. **The `Provider*` family** (`ProviderFactory`, `ProviderFactoryMetadata`, `ProviderReference`, `ProviderRegistry`, `ProviderError`) and the plugin ABI's `providers::category` constants keep their names. The proposal retires "provider" as a standalone word but lists only `ProviderCategory` and `ProviderSection`.
-5. **Slot names** `indexes` and `storage`, the `StateStore` trait method `provider_dependency`, and `core`'s `IndexBackendPlugin`, `IndexBundle`, `create_indexes` and `IndexError` keep their names. They are not in the proposal's list.
-6. **`drasi.host/source-time-merge-storage`**, a custom resource kind, is not a component or store kind and has no place in the new format yet.
-7. **The backlogs.** CW-161 and SW-62 are not rewritten. I asked earlier and have no answer, so they are untouched.
-8. `DrasiError::ComponentNotFound.component_type` holds the role string under its old field name.
-9. **The key-value interface** a key-value-only store would implement. The proposal leaves it until such a store is added. `delivery` and `input_progress` require only `keyValueState`, so that interface must carry the delivery ledger and the saved input positions, with an all-or-nothing commit of several keys. Both are written today through the same interface as a query's indexes.
-10. **The owner record** DrasiLib keeps in every persistent declared store for orphan pruning. It is key-value state, written through the same interface as component state, and no slot carries it.
+These were decided on 2026-12-15. Do not rename them as part of the taxonomy work.
+
+- **The `Provider*` types** (18 public types in the kernel, among them `ProviderFactory`, `ProviderFactoryMetadata`, `ProviderReference`, `ProviderRegistry`, `ProviderHandle` and `ProviderEntry`), the plugin ABI's `providers` extension and its exported symbol. "Provider" alone is retired in definitions, messages and documents, and stays in these type names. The natural replacement, `Resource*`, is taken: `ProviderHandle` and `ProviderEntry` would collide with `ResourceHandle` and `ResourceEntry`, and the graph uses "resource" for everything bound to a slot.
+- **Core's index names**: `IndexBundle`, `create_indexes`, `IndexError` and `IndexBackendPlugin`. They name the query engine's indexes, and the proposal uses them to define `indexedState`.
+
+## Decisions still open
+
+Two decisions of 2026-12-15 were not carried out, because the code showed that what was accepted does not work as described. Both wait for a new answer.
+
+1. **The slot names `indexes` and `storage`.** The accepted change was to rename both to `state_store`. The definition compiler chooses what to bind to a slot from the slot's name (`Binding::of` in `lib/src/definition/compile/slots.rs`): `indexes` is bound to the store itself when it is durable, and the time merge's `storage` to a `sourceTimeMergeStorage` entry kept in the store. One name cannot mean both. A slot named `state_store` would also sit beside the existing slot `state`, which is bound to the store itself too. The other slot names say what the component keeps there (`state`, `source_progress`, `delivery`, `processing`), and `indexes` follows that pattern. Outside core and the state store crates, the string `indexes` is a slot name in at least 68 places and may be one in 43 more, in about 55 files, some of them container tests that were not run.
+2. **`drasi.host/source-time-merge-storage`.** The accepted change was to remove the field that holds it. The Host reads the field: it refuses to open a time merge's storage whose stored implementation name or version is not the one it supports (`resolve` in `components/host-sdk/src/management/time_merge.rs`), and a Host SDK test covers the refusal. The name is an implementation name, not a kind.
+
+## Deferred or tracked elsewhere
+
+- The two gaps in the storage-service requirements (Difference 1 and Difference 2 above) are CW-176.
+- `DrasiError::ComponentNotFound.component_type` is CW-177.
+- What a key-value-only state store needs, including the owner record kept for orphan pruning, is CW-178.
