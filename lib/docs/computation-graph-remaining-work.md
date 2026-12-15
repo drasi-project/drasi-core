@@ -28,13 +28,13 @@ after the Continuous Model rename):
 | Priority | Open work |
 |---|---|
 | **High: silent data loss** | Re-reading producers: [CW-121](#cw-121), [CW-122](#cw-122), [CW-123](#cw-123). |
-| **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
+| **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4); the plugin and component taxonomy, whose kernel part is done: [CW-173](#cw-173) plugin names, [CW-174](#cw-174) documents, [CW-175](#cw-175) examples and consumers. |
 | **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
 | **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
-| **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
-| **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and the [plugin and component taxonomy](#cw-161) (on hold). |
-| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) to [CW-164](#cw-164), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
+| **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87), [CW-176](#cw-176) two storage-service requirements not yet stated, [CW-177](#cw-177) the `component_type` field. |
+| **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and [CW-178](#cw-178) what a key-value-only state store needs. |
+| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) and [CW-162](#cw-162) to [CW-164](#cw-164), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
 
 **How to read it:**
 
@@ -66,8 +66,8 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
-| Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149) |
-| Open user decisions | [`DrasiError` variants](#cw-160), [plugin and component taxonomy](#cw-161) (on hold), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
+| Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149), [taxonomy: plugin names](#cw-173), [taxonomy: documents](#cw-174), [taxonomy: examples and consumers](#cw-175), [storage-service gaps](#cw-176), [`component_type`](#cw-177), [key-value-only store](#cw-178) (deferred) |
+| Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
@@ -382,42 +382,6 @@ are no users.
 
 **Done when:** the decision is recorded in `lib/AGENTS.md` with its reason,
 and, for B, the enum is `#[non_exhaustive]`.
-
-<a id="cw-161"></a>
-
-### Settle the plugin and component taxonomy (CW-161)
-
-**Kind:** Decision (user). **Area:** Contracts, plugin SDK, Host SDK,
-Server. **Priority:** Medium. **Effort:** Depends on the answer.
-**Status:** USER-DEFERRED (on hold since 8 December 2026: "don't start any
-changes to the plugin/component taxonomy and naming until we have this
-cleared up").
-
-The owner's model: a plugin is a package that defines one or more
-components; a component is anything configured into a graph or a DrasiLib
-instance, with a type (source, continuous model, reaction, bootstrap
-provider, identity provider, …) and a kind (`drasi.postgres/changes`). The
-Continuous Model rename settled the type names (`ComponentRole` is
-camelCase, `continuousModel`). These questions are open:
-
-- **A. Kind format** when one plugin has several kinds of one type, and for
-  third-party publishers (`<publisher>.<type>/<name>`?). Today kinds are
-  `drasi.<family>/<name>` (`drasi.postgres/coordinated-changes-bootstrap`,
-  `drasi.network/grpc-delivery`).
-- **B. State store versus index provider.** This branch has one `storage`
-  entry, served by an index provider, that holds query indexes and all
-  processing state; `main` keeps them separate. Split them (a new component
-  type and its design) or keep one and name it.
-- **C. `role` in the Server's `/status` and `/runtime`**, and how stores and
-  bootstrap providers are classified there.
-
-**What each changes for a user:** A changes every kind string in
-definitions and plugin packages; B changes the `storage` section of a
-definition and which plugins a user installs; C changes the Server's API
-responses.
-
-**Done when:** each question is answered and the follow-up work is entered
-here as new entries.
 
 <a id="cw-162"></a>
 
@@ -1210,6 +1174,181 @@ to migrate: keep the stored format version where it is, as the rename did.
 **Done when:** a check over both committed schemas finds no PascalCase enum
 value or key, the stored record serializes camelCase (a golden test), and
 the lib has no second copy of the contracts record types.
+
+<a id="cw-173"></a>
+
+### Finish the plugin and component taxonomy in the plugins (CW-173)
+
+**Kind:** Decision to implement (the taxonomy proposal, decided 14 December
+2026). **Area:** Every plugin crate under `components/`.
+**Priority:** High (a decision already made). **Effort:** Medium.
+
+The kernel part is done: kinds are written `<publisher>.<role>/<name>`,
+state stores have one role, and a published plugin has a `name`.
+`taxonomy-kernel-handover.md` in the repository root lists every change.
+Each plugin builds and passes its tests against the kernel. Its own names
+do not follow the proposal yet.
+
+**What remains:**
+
+- **Package and folder names**, with role words written in full:
+  `drasi-bootstrap-<x>` becomes `drasi-bootstrap-provider-<x>`,
+  `drasi-continuous-<x>` becomes `drasi-continuous-model-<x>`,
+  `drasi-identity-<x>` becomes `drasi-identity-provider-<x>` and
+  `drasi-index-<x>` becomes `drasi-state-store-<x>`. The mock plugin's
+  folder becomes `components/mock`.
+- **The metadata `name` value** of each plugin: the package name without
+  `drasi-`.
+- **Each plugin's own type and constant names.** The state stores still say
+  index provider (`RocksDbIndexProvider`, `RocksDbGraphIndexProvider`,
+  `RocksDbIndexesFactory`, `ROCKSDB_INDEXES`, the Garnet equivalents and
+  `components/indexes/common`). Kernel tests and examples that name them
+  change with them.
+- **Each plugin's own documents:** `README.md`, `CONFIGURATION.md`,
+  `DESIGN.md`, the `STANDARD.md` files and `components/PLUGINS.md`.
+  `components/indexes/STANDARD.md` still names `provider_dependency`, which
+  is now `state_store_dependency`.
+- **Publish every plugin again.** A published plugin's `metadata.json` now
+  has `package` and `name`, and its annotation is `io.drasi.plugin.name`. A
+  host built from this branch does not read a plugin published before that.
+
+**Done when:** every package under `components/` whose name carries a role
+writes it as a kind does, `cargo run -p xtask -- list-plugins` shows each
+`name` as its package name without `drasi-`, and no plugin's code or
+documents say index provider, index backend or `drasi.<family>/<name>`.
+
+<a id="cw-174"></a>
+
+### Make the documents follow the taxonomy (CW-174)
+
+**Kind:** Decision to implement (the taxonomy proposal, decided 14 December
+2026). **Area:** The glossary, the identifier grammar, the technical
+reference, the developer guide and Stockroom. **Priority:** High (a decision
+already made). **Effort:** Medium. Part of the same documents as
+[CW-168](#cw-168).
+
+No document was changed with the kernel.
+`taxonomy-kernel-handover.md` has a table for each change.
+
+**What remains:**
+
+- The glossary and the identifier grammar are rewritten from the proposal:
+  five terms (plugin, kind, role, component, publisher) and the kind format.
+- The capability reference gains `indexedState` and `keyValueState`, the
+  changed M1.h wording, and which slot requires which storage service. The
+  plugin catalogue shows the new entries in each kind's lists.
+- The developer guide and Stockroom use the new kinds, the `stateStores`
+  section and the state store names. Stockroom is a separate workspace and
+  does not build against the kernel; `check_book.py` fails until it does.
+- Three documents show a resource built by hand without its store's claims:
+  `components/plugin-sdk/README.md`, `components/host-sdk/README.md` and
+  `components/continuous-models/query/README.md`.
+- `components/plugin-sdk/README.md` names `Capabilities::semantic_kind`, and
+  the mock plugin's documents and `docs/reference/plugins.md` say
+  `drasi-source-mock`.
+- Documents that name `as_continuous_query` say `with_continuous_query`, and
+  the plugin publication reference shows `package`, `name` and
+  `io.drasi.plugin.name`.
+
+**Done when:** `check_book.py` passes against the kernel, and no document
+uses "type" for a role, "family", "index provider", or "provider" alone for
+a state store, secret store or identity provider.
+
+<a id="cw-175"></a>
+
+### Build the examples and consumers against the renamed kernel (CW-175)
+
+**Kind:** Decision to implement (the taxonomy proposal, decided 14 December
+2026). **Area:** `examples/lib`, test-infra, Drasi Server.
+**Priority:** High (a decision already made). **Effort:** Medium.
+
+These depend on `drasi-core` and were not changed with the kernel.
+
+- `examples/lib/observability` has its own lock file and was not compiled.
+  Its `src/index.html`, `test_dashboard.js`, `README.md` and
+  `WALKTHROUGH.md` use the old telemetry names (`component_role` and
+  `component_kind` are the labels now).
+- `examples/lib/gpu-cluster-lab` compares role strings with
+  `"continuousQuery"` in `embedded/control/main.rs` and
+  `shared/crates/control/src/readiness.rs`.
+- test-infra depends on `drasi-core` by path and does not build.
+- Drasi Server does not build; its work is
+  [SW-62](../../../drasi-server/docs/remaining-work.md#sw-62).
+
+**Done when:** each builds and its tests pass against the kernel on this
+branch.
+
+<a id="cw-176"></a>
+
+### State the storage service a declared query and shared storage require (CW-176)
+
+**Kind:** Improvement. **Area:** Core (`lib` definition check, query
+adapter), Host SDK. **Priority:** Low (no state store on this branch lacks
+either service). **Effort:** Medium.
+
+A component states which storage service it requires of each slot
+(`indexedState` or `keyValueState`), and the definition check refuses a
+store that does not provide it. Two uses of a store state nothing:
+
+- **A declared (`QueryConfig`) query** states no requirement of its
+  `indexes` slot. It is assembled into a process-local batch, and the store
+  that batch supplies has no claims for the definition check to match. A
+  query written in a definition does require `indexedState` of `processing`.
+- **Shared storage** (`sharedStorage` entries and the shared `qos` group) is
+  not checked for `indexedState`. A definition cannot declare it, so there
+  is no place in a definition to report a refusal.
+
+**Evidence:** `lib/src/graph/query.rs` (`indexed_declaration`,
+`indexed_kind_capabilities`); `lib/src/definition/compatibility.rs`
+(`slots`, `channels`).
+
+**Done when:** DrasiLib describes the store of a process-local batch to the
+definition check and a declared query requires `indexedState`, and a shared
+storage group over a store without `indexedState` is refused, each with a
+test.
+
+<a id="cw-177"></a>
+
+### Rename `component_type` in the component-not-found error (CW-177)
+
+**Kind:** Improvement. **Area:** Core (`lib` public errors).
+**Priority:** Low. **Effort:** Small.
+
+`DrasiError::ComponentNotFound { component_type, subject }` and
+`ComponentNotFoundError::component_type` hold the role of the component that
+was looked up, under the word the taxonomy retired for a role. Drasi
+Server's API errors have a `component_type` field of their own
+(`src/api/v1`).
+
+**Evidence:** `lib/src/error.rs` (`ComponentNotFoundError`,
+`component_noun`).
+
+**Done when:** both DrasiLib fields are `role`.
+
+<a id="cw-178"></a>
+
+### Design what a key-value-only state store needs (CW-178)
+
+**Kind:** Improvement (design). **Area:** Core (`lib`), Host SDK, state
+stores. **Priority:** Low. **Effort:** Large.
+**Status:** USER-DEFERRED (the taxonomy proposal leaves it until such a
+store is added).
+
+Every state store on this branch provides both `indexedState` and
+`keyValueState`, through the interface a query's indexes use. A store that
+provides only `keyValueState` (the proposal's example is redb) needs a
+key-value interface, and two things must be settled first:
+
+- `delivery` and `input_progress` require only `keyValueState`, so that
+  interface must carry the delivery ledger and the saved input positions,
+  with an all-or-nothing commit of several keys.
+- DrasiLib keeps an owner record in every persistent declared store for
+  orphan pruning. It is key-value state, and no slot carries it, so no
+  requirement covers it.
+
+**Done when:** a key-value-only store serves a source and a delivery
+reaction, and a continuous model bound to it is refused when the definition
+is applied.
 
 <a id="cw-150"></a>
 
