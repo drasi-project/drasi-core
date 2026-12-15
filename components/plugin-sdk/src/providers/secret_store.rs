@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Secret stores (provider category `secretStore`). A store resolves one
+//! Secret stores (resource role `secretStore`). A secret store resolves one
 //! named secret at a time; there is deliberately no listing. The Host binds a
 //! store as a secret-store resource, so component configuration references
 //! such as `secret:db-password` resolve through it.
@@ -88,7 +88,7 @@ pub trait SecretStore: Send + Sync + 'static {
 
 /// Constructs secret stores from their configuration.
 pub trait SecretStoreFactory: Send + Sync + 'static {
-    /// Returns the factory's metadata, of category `secretStore`.
+    /// Returns the factory's metadata, of role `secretStore`.
     fn metadata(&self) -> ProviderFactoryMetadata;
     /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &ProviderCreateRequest) -> anyhow::Result<()> {

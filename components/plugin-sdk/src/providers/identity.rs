@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Identity providers (provider category `identity`), credentials and the
+//! Identity providers (resource role `identityProvider`), credentials and the
 //! on-demand credential service components use.
 //!
 //! The Host pushes credentials to a component at START (and an erasing
@@ -272,7 +272,7 @@ pub trait IdentityProvider: Send + Sync + 'static {
 
 /// Constructs identity providers.
 pub trait IdentityProviderFactory: Send + Sync + 'static {
-    /// Returns the factory's metadata, category `identity`.
+    /// Returns the factory's metadata, role `identityProvider`.
     fn metadata(&self) -> ProviderFactoryMetadata;
     /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &ProviderCreateRequest) -> anyhow::Result<()> {

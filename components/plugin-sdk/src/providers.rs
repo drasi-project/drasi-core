@@ -260,7 +260,7 @@ pub struct StateStoreRequest {
     pub storage_root: Option<std::path::PathBuf>,
 }
 
-/// A static-only state store factory (category `indexes`). It is
+/// A static-only state store factory (role `stateStore`). It is
 /// registered through the same plugin definition as other providers but never
 /// crosses the ABI: `ExportedPlugin::new` refuses it, and Host code links it
 /// in process. Because the Host constructs the factory, it may hold Host
@@ -268,7 +268,7 @@ pub struct StateStoreRequest {
 #[cfg(feature = "state-stores")]
 #[async_trait::async_trait]
 pub trait StateStoreFactory: Send + Sync + 'static {
-    /// Returns the factory's metadata, category `index`.
+    /// Returns the factory's metadata, role `stateStore`.
     fn metadata(&self) -> ProviderFactoryMetadata;
     /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &StateStoreRequest) -> anyhow::Result<()> {
