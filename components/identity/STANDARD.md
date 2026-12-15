@@ -4,7 +4,9 @@ This guide states what an identity provider (an `IdentityProviderFactory` and
 the `IdentityProvider` it creates) must do beyond compiling against the plugin
 SDK. It applies to every crate in this directory. `drasi-identity-test-fixture`
 is the reference for the interface; it is a hermetic test identity provider and
-is not published. The developer guide teaches writing one in
+is not published. As a test double it serves every destination and has no
+`open` that can fail, so it does not show those two rules. The developer guide
+teaches writing one in
 [Write services and providers](../../lib/docs/developer-guide/README.md#write-an-identity-provider).
 
 An identity provider is a resource, not a graph component. The host constructs
@@ -25,10 +27,11 @@ boundary.
   `KindCapabilities::new().with_provides(Claim::component(Capability::Identity))`.
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests the
   identity provider serves at once; the host refuses more as busy.
-- The host computes the identity provider's fingerprints from the schema's
-  change marks. A changed `identityProviders` entry recreates the resource
-  and keeps its users' state; mark settings `runtime` unless a change must
-  reset its users.
+- A changed `identityProviders` entry always recreates the resource, and its
+  users keep their state. Mark settings `runtime` (`Field::change`), which
+  says the same in the published schema. The SDK computes the fingerprints
+  from the marks (`ProviderFactoryMetadata::fingerprints`); no host reads a
+  resource's fingerprints, so the crate's own tests are what holds them.
 
 ## Configuration
 
@@ -45,8 +48,9 @@ boundary.
 
 - A `CredentialRequest` carries at most 32 properties. Keys are 1 to 128 bytes
   of letters, digits, `.`, `_` and `-`; values are at most 4096 bytes without
-  control characters. The documented keys are `hostname`, `port`, `scope`,
-  `resource` and `username`; others pass through.
+  control characters. The Host sends `hostname` and `port` with a start-time
+  request. The SDK names `port`, `scope`, `resource` and `username`
+  (`drasi_plugin_sdk::credential_property`); other keys pass through.
 - The `identityProviders` entry's fixed `context` overrides the properties a
   component supplies, so an operator can pin the audience or scope.
 - Check the destination before returning a credential: answer a request for

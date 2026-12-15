@@ -24,10 +24,12 @@ its resource.
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests the
   secret store serves at once; the host refuses more as busy. Lower it when
   the backend cannot take 16.
-- The host computes the secret store's fingerprints from the schema's change
-  marks (`ProviderFactoryMetadata::fingerprints`). A secret store keeps no
-  data of its own, so mark its settings `runtime`: a change builds the secret
-  store again, and the components that use it keep their state. Raise
+- A changed `secretStores` entry always builds the secret store again, and
+  the components that use it keep their state. A secret store keeps no data of
+  its own, so mark its settings `runtime` (`Field::change`), which says the
+  same in the published schema. The SDK computes the fingerprints from the
+  marks (`ProviderFactoryMetadata::fingerprints`); no host reads a resource's
+  fingerprints, so the crate's own tests are what holds them. Raise
   `with_fingerprint_version` when the meaning of the fingerprints changes.
 
 ## Configuration
@@ -38,7 +40,8 @@ its resource.
 - A secret store's own configuration may use only environment references
   (`${env:…}`, `${env-json:…}`), never a secret: a secret store never depends
   on a secret store. Mark a credential the secret store needs for its backend
-  with `Field::secret()`; a definition then accepts only `${env:NAME}` there.
+  with `Field::secret()`; a definition then accepts only an environment
+  reference without a default there.
 - `validate` is pure. It refuses a configuration the schema cannot refuse
   with a `ConfigurationRefusal` naming the setting.
 
@@ -72,9 +75,11 @@ its resource.
   `unavailable` is retried.
 - A message never contains secret material: not a value, not the content of
   a file or response. Report a parse failure by position, as the file secret
-  store does. The host logs a secret store's messages only at debug level, on
-  target `drasi::providers`, and its own errors name the resource, the secret
-  and the reason, never a value.
+  store does. The host logs the messages of `open`, a request and `close`
+  only at debug level, on target `drasi::providers`, and its own errors name
+  the secret store's kind, the secret and the reason, never a value. It
+  returns the messages of `validate` and `create` to the caller as written,
+  so those must never quote a configuration value.
 
 ## Packaging
 

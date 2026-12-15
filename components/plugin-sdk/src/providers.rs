@@ -279,8 +279,8 @@ pub trait StateStoreFactory: Send + Sync + 'static {
     /// survives a process restart. Pure: it builds, opens and connects
     /// nothing, and stays within the kind's lists. DrasiLib asks it when a
     /// configuration is checked, before the store exists; a temporary store
-    /// provides nothing whatever this declares. The default declares
-    /// nothing more than the kind's `provides`.
+    /// never provides `persistence`, whatever this declares. The default
+    /// declares nothing more than the kind's `provides`.
     fn declare(
         &self,
         _configuration: &serde_json::Value,

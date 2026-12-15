@@ -69,7 +69,8 @@ such as `continuous_query`), publishes `continuous_model::kind_capabilities()`
 as its kind lists, declares components with `continuous_model::declare`, and
 publishes `continuous_model::configuration_fields()` for the shared options
 `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration` and
-`outboxCapacity`.
+`outboxCapacity`. The Continuous Query declares the same six options in its own
+schema, with its own `outboxCapacity` default.
 
 The [Continuous Query](query) supplies query evaluation, its result
 projection and its query read API. The
@@ -125,7 +126,7 @@ edge when it binds; it never infers them later.
 | Continuous model | Declaration | Kind lists |
 |---|---|---|
 | Volatile (new producer identity every construction) | `request.volatile_continuous_model()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`policy`, `optimization`). One that loads its inputs' current state (`Capabilities::bounded_bootstrap`) says so in its relations, from its derived `bootstrap` setting (`ComponentDescription::with_upstream_initial_state`; `policy`, `optimization`). One whose output projects its input's state (`Capabilities::output_projections`) provides `startingState` only when it projects, and declares the relay (`ComponentDescription::with_relayed_starting_state`), so DrasiLib gives it only when its input's producer does (`middleware`). | `wire::kind_lists::volatile_continuous_model()`, with `startingState` on `out` when it serves one (in `mayProvide` when it may not) |
-| Stateful (`continuous_model::StatefulContinuousModel`) | `drasi_plugin_sdk::continuous_model::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`; with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. The Host adds `indexedState` of `processing`, the storage service it uses there; a plugin never declares a storage service. | `continuous_model::kind_capabilities()` |
+| Stateful (`continuous_model::StatefulContinuousModel`) | `drasi_plugin_sdk::continuous_model::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`, and in its relations whether it loads its inputs' state (the derived `bootstrap` setting). Once `processing` is bound: with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. The Host adds `indexedState` of `processing`, the storage service it uses there; a plugin never declares a storage service. | `continuous_model::kind_capabilities()` |
 | Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the continuous model default); a relay output claims no identity. | none |
 
 Refuse a configuration at the setting a rule checks
@@ -134,37 +135,43 @@ at its index (`middleware[1]`, `pipeline[0]`). Check in `declare` everything
 construction would refuse from the configuration alone, such as a query's text
 or a policy's Rego, so a definition is refused before it is stored.
 
-Inputs are unkeyed unless declared. A continuous model that deduplicates input by
-producer identity (exactly-once over a durable producer, or at-least-once
+Inputs are unkeyed unless declared. A continuous model that deduplicates input
+by producer identity (exactly-once over a durable producer, or at-least-once
 with its own idempotency) requires `exactlyOnceDelivery` or
 `outputIdentity(volatile)` at that input (`requiring_on_inputs`), and the graph
 then refuses an edge from a producer whose output cannot provide it
 (`Incompatibility::ProducerOutput`). Never key processing on producer identity
-without declaring it: an undeclared keyed input is refused. A continuous model that
-commits its own input progress declares `committed_input_progress` on that
-port.
+without declaring it: nothing detects an undeclared keyed input of a continuous
+model, and the graph then admits a producer that cannot provide the identity. A
+continuous model that commits its own input progress declares
+`committed_input_progress` on that port.
 
 Mark each configuration field that can change without rebuilding state with
-`Field::change(ChangeClass::Runtime)` (a restart applies it) or
+`Field::change(ChangeClass::Runtime)` (the component is built again and keeps
+its state; a live object that supports it lowers this to a restart) or
 `ChangeClass::Live` (applied in place); unmarked fields are `state`. The SDK
 computes the instance's fingerprints from these marks. Mark a field `live` only
-when the continuous model's update planner applies it in place today; when a field
-is in place for some values and not others, mark it by its strongest change.
-The shared options of `continuous_model::configuration_fields()` are marked already
-(`recovery`, `resetConfiguration` and `outboxCapacity` are `runtime`; a
-continuous model that raises retention in place marks `outboxCapacity` `live`).
-Derived settings never enter a fingerprint; a continuous model whose derived
-setting carries authored meaning computes its own fingerprints with it (the
-query adds its declared `inputs`). Test lists, claims, marks and refusal
-locations with `drasi_plugin_sdk::testing::KindDeclarations`,
-`assert_stateful_continuous_model_claims` and `assert_stateful_continuous_model_marks`.
+when the live object can take the change in place. Where that depends on the
+value or on retained state, its `assess` does not lower the boundary for a
+change it cannot take: `outboxCapacity` only grows in place, and geometry's
+`limits` must fit the retained state. The shared options of
+`continuous_model::configuration_fields()` are marked already (`recovery`,
+`resetConfiguration` and `outboxCapacity` are `runtime`; a continuous model
+that raises retention in place marks `outboxCapacity` `live`). Derived settings
+never enter a fingerprint; a continuous model whose derived setting carries
+authored meaning computes its own fingerprints with it (the query adds its
+declared `inputs`). Test lists, claims, marks and refusal locations with
+`drasi_plugin_sdk::testing::KindDeclarations`,
+`assert_stateful_continuous_model_claims` and
+`assert_stateful_continuous_model_marks`.
 
 Configuration that selects behaviour is declared in the configuration schema
 the factory publishes, so the graph rejects an unsupported definition when it
 binds the component. Use `Field::constraint` for nested shapes and closed value
 sets. For example, the Continuous Middleware, Continuous View and Continuous
 Query publish their supported middleware kinds as an enum on each `middleware`
-entry's `kind` (`ConfigurationConstraint::middleware_declarations`), rather
+entry's `kind` (`ConfigurationConstraint::middleware_declarations` for the
+query, `drasi_middleware_common::Mode::constraint` for the others), rather
 than discovering an unknown kind when the plugin constructs the component.
 Construction still validates against the same declaration.
 
@@ -172,12 +179,12 @@ Construction still validates against the same declaration.
 
 | Hook | Required behaviour |
 |---|---|
-| `initialize` | Compile everything configuration-derived (pipelines, expressions, schemas). Start no workers and open no external connections. |
-| `start` | Prepare a fresh processing epoch. A volatile continuous model creates its new producer identity here (or at construction) and resets its logical sequence, but its emitted transport sequences stay above `ctx.output_sequence_floors()`, the last sequence each output port carried; a durable one reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A continuous model that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
-| `pause` | A Host-driven continuous model with no workers may return `nothing_to_do()`: the Host calls no `transform` while paused. A continuous model with wakeups, continuations or its own workers must gate them or return `lifecycle::unsupported(...)`. |
+| `initialize` | Nothing to do for a Host-driven continuous model: everything configuration-derived (pipelines, expressions, schemas) is compiled at construction and checked in `declare`, so `initialize` is `passive_lifecycle!(initialize)` or a documented no-op. Start no workers and open no external connections. |
+| `start` | Prepare a fresh processing epoch. A volatile continuous model builds its producer identity at its first start, from the incarnation the Host assigned the object (`ctx.output_incarnation(port)`); it never chooses one, and it keeps that identity and its sequence across later starts of the same object. The stateful runtime keeps its output sequence above `ctx.output_sequence_floors()`, the last sequence each output port carried, and reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A continuous model that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
+| `pause` | A Host-driven continuous model may be passive (`passive_lifecycle!(pause, resume)`), also when it declares wakeups or continuations: the Host calls no `transform`, `continue_transform` or `on_wakeup` while paused. A continuous model that publishes its own wakeups or runs its own workers must gate them (`policy`, `optimization`) or return `lifecycle::unsupported(...)`. |
 | `resume` | Reopen exactly what Pause closed. Output reads and their follow leases stay open across a pause and resume. |
 | `stop` | Stop admitting work, settle in-flight state and keep committed state. `Drain` finishes the in-flight operation within the deadline; `Abort` cancels promptly. Never report an earlier transform failure as a Stop failure. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the continuous model owns (its processing and output-retention records) idempotently, and declare `erases_owned_state`. A continuous model that owns nothing declares it with a documented no-op. |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the continuous model owns (its processing and output-retention records) idempotently, and declare `erases_owned_state` (the stateful runtime, `policy` and `optimization` do). The Host requests `Erase` on every deletion, declared or not; a continuous model that owns nothing leaves the capability undeclared and completes Dispose as a no-op (`passive_lifecycle!(dispose)`: `middleware`, `arithmetic`). |
 
 A `transform` that fails part-way must not leave half-applied state visible.
 Either stage the whole envelope and roll back on failure (the
@@ -201,9 +208,10 @@ commits business state, the retained output and its sequence together.
   durable delivery position there, validating that the confirmed sequence is
   the pending one; a repeated confirmation of an already delivered sequence is
   success. It does not mean downstream reactions finished their business work.
-- **`resume_delivery`** is called when an unchanged binding resumes after
-  quiescence. Mark any retained, unconfirmed output for replay; do not
-  recompute it.
+- **`resume_delivery`** is called each time the Host has bound the
+  component's output destinations: after Start, and whenever processing begins
+  again. Mark any retained, unconfirmed output for replay; do not recompute
+  it.
 - **`has_pending_emissions` / `continue_transform`**: with `continuations`,
   the graph keeps calling `continue_transform` while `has_pending_emissions`
   is true, before admitting new input. Declare `startup_continuation` to get
@@ -213,9 +221,9 @@ commits business state, the retained output and its sequence together.
   replay the same logical output identity; one committed completion is not
   exactly-once external delivery.
 
-A volatile continuous model leaves these hooks at their defaults, except that
-`delivery_completed` should check that the component is still running and has
-not latched a failure.
+A volatile continuous model leaves these hooks at their defaults. One that
+latches processing failures (`middleware`) also checks in `delivery_completed`
+that it is running and has not failed.
 
 ## Bootstrap relay and status
 
@@ -252,19 +260,24 @@ downstream subscribers.
   from `bootstrap_input`, and stage watermarks and completion state atomically
   in `bootstrap_completed`.
 - **Status:** `bootstrap_status` reports `configured` (the configuration asks
-  for a bootstrap provider), `complete` and `reset_allowed`. Declare
+  for a starting state, from a bootstrap provider or from its inputs: the
+  derived `bootstrap` setting), `complete` and `reset_allowed`. Declare
   `bootstrap_optional` when the configuration decides whether a bootstrap
   provider is used; the Host checks the status against the bound edges before
   activation. A durable handler also implements the required `reset_bootstrap`,
-  which the Host calls only while initializing and only when `reset_allowed` is
-  true.
+  which the Host calls only while initializing, and only when `reset_allowed`
+  is true or the processing state is on a state store that does not survive a
+  process restart.
 - **Relay to subscribers:** list the output ports whose current state can be
-  read as a snapshot in `output_snapshots` and register exactly those readers
-  in `PluginComponent::output_readers`. A downstream query then initializes
-  from the continuous model's output instead of bypassing it. The snapshot is
-  hidden until initialization completes. A continuous model sends no labels in
-  its own bootstrap requests: its snapshot is not bounded by a downstream
-  query's labels.
+  read as a snapshot in `output_snapshots` and register a snapshot reader for
+  each in `PluginComponent::output_readers`, except a port in
+  `output_projections`, which registers its projection reader instead (none
+  when it does not project). A downstream query then initializes from the
+  continuous model's output instead of bypassing it. The snapshot is hidden
+  until initialization completes. A continuous model other than a Continuous
+  Query sends no labels in its own bootstrap requests, so its snapshot is not
+  bounded by a downstream query's labels; a Continuous Query sends the labels
+  it reads.
 
 ## Transactions
 
@@ -293,14 +306,15 @@ downstream subscribers.
 - Classify each field by the weakest safe boundary: per-envelope values can
   change in place (Pause); values bound at start need a restart (Stop);
   anything that changes output identity, streams, ports or retained state needs
-  replacement, with an explicit data treatment (`Preserve`, `Rebootstrap` or
-  `Unsupported`).
+  replacement. Leave such fields marked `state`: DrasiLib then plans the
+  data treatment (`Rebootstrap` or `Reset`). A change the object cannot make
+  is an unsupported assessment (`Assessment::unsupported`).
 - `apply` refuses, leaving the object unchanged, unless the request's current
   configuration equals the object's, the plan still matches and the proposed
   configuration validates. `configuration()` returns exactly what the object
   runs with, including after an update.
-- A continuous model without management is replaced on every configuration change;
-  say so in its README.
+- A continuous model without management is replaced on every configuration
+  change; say so in its README or `CONFIGURATION.md`.
 
 ## Tests
 

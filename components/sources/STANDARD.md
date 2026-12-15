@@ -13,15 +13,15 @@ implementations. For the SDK contracts themselves, see the
 
 | Hook | Required behaviour |
 |---|---|
-| `initialize` | Validate instance prerequisites that need no external connection (secret presence, paths, route collisions). Start no workers and bind no listeners. |
+| `initialize` | Validate instance prerequisites that need no external connection and that `Factory::declare` cannot check from the configuration alone (for example, that a local directory exists). Rules about settings, such as route collisions, belong in `declare`. Start no workers and bind no listeners. |
 | `start` | Observe `ctx.cancellation()` and `ctx.deadline()` across every await, including waits for progress readiness. Never use a configuration timeout as the overall start budget. A failed or cancelled start leaves nothing running, and the object can be started again after Stop. |
 | `pause` | **Either** gate the source's independent work (no new admission or external reads, in-flight work settled, memory bounded, liveness keepalives maintained) **or** return `lifecycle::unsupported(...)`. Never return `nothing_to_do()` while workers keep producing or admitting. A source with no independent worker, whose output only the host pulls, may succeed, but must say so in its design document. A cancelled or expired Pause must leave the source running as before. |
 | `resume` | Reopen exactly what Pause closed. Recover from upstream timeouts that fired while paused by re-establishing from the last committed position. |
-| `stop` | `Drain`: finish the in-flight unit (request, frame, transaction) within `ctx.deadline()`, then close gracefully. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership of unfinished work, so a later Stop completes it. Report an earlier processing failure once, through `next()` or status, not as a Stop failure; a worker panic is already reported by the SDK when it happens (register workers with `workers::spawn_owned_worker` inside an operation), so a joined `WorkerCleanupError::Join` is not a Stop failure either. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the component owns (replication slots, journal tables, producer registrations), never borrowed or shared state. Make it idempotent: "already gone" is success, and a retry repeats safely. Declare `erases_owned_state` whenever removal with erase should succeed. A component that owns nothing declares it with a documented no-op. |
+| `stop` | `Drain`: finish the in-flight unit (request, frame, transaction) within `ctx.deadline()`, then close gracefully. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership of unfinished work, so a later Stop completes it. Report an earlier processing failure once, through `next()` or status, not as a Stop failure; a worker panic is already reported by the SDK when it happens (register workers with `workers::own_component_worker` or `workers::spawn_owned_component_worker` inside an operation), so a joined `WorkerCleanupError::Join` is not a Stop failure either. |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the component owns (replication slots, journal tables, producer registrations), never borrowed or shared state. Make it idempotent: "already gone" is success, and a retry repeats safely. The Host asks for `Erase` on every deletion, whether or not `erases_owned_state` is declared, and a source that owns nothing completes it as a no-op. Declare `erases_owned_state` when the source owns state outside the Host that `Erase` removes. |
 
-Own independent workers with the SDK's `ActivationScope`
-(`drasi_plugin_sdk::lifecycle`), created in `start`:
+A source with simple independent workers can own them with the SDK's
+`ActivationScope` (`drasi_plugin_sdk::lifecycle`), created in `start`:
 
 - Every worker that reads, admits or emits on its own takes a `PauseGate` from
   `scope.gate()` and calls `gate.wait_running().await` at points where it holds
@@ -31,24 +31,32 @@ Own independent workers with the SDK's `ActivationScope`
 - An admission path that is not a worker (a request handler) observes
   `scope.pause_requests()` and refuses new work while paused.
 - `scope.stop(ctx)` cancels the token, closes the gates and joins the workers
-  within the deadline. Unjoined workers stay owned, and the retryable error lets
-  a later Stop finish the job.
+  within the deadline. Unjoined workers stay owned, and the retryable error
+  lets a later Stop finish the job. It returns a worker's error or panic as a
+  terminal Stop failure, and its workers are not registered with the SDK's
+  panic observer, so a source that reports its failures through `next()`, as
+  the `stop` row asks, owns its workers with the pieces below instead.
 
 A source whose only work is network admission refuses new input while paused
 (for example, HTTP `503`, bridge `Busy`); it needs no worker gate.
 
+No source in this directory uses the scope. The network sources share the
+ingress of `drasi-network-common`, which owns the listener and a request gate.
 The database sources hold one long-lived connection and own their worker with
-the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
+`drasi_plugin_sdk::contracts::runtime`:
 
 - `workers::own_component_worker` owns the worker, and
   `workers::own_component_blocking_worker` owns long-lived blocking work such
   as a blocking database client. Both keep the worker's logs attributed to
-  the component. `workers::join_owned_worker` joins it in `stop`.
+  the component. In `stop`, `workers::join_owned_worker` joins it and aborts
+  it at the timeout; `workers::join_owned_worker_gracefully` never aborts, for
+  blocking work or work that must finish draining.
 - `workers::StopSignal` carries the stop mode: `start` arms it and hands the
   worker a `StopRequest`. `StopRequest::requested` returns how the component
   asked the worker to stop, and `StopRequest::aborted` waits for an abort,
   including one that follows a drain.
-- `pause::PauseControl` and its `PauseGate` gate the worker as the scope's do.
+- `pause::PauseControl` and its `PauseGate` gate the worker; the scope uses
+  the same two.
 - `reconnect::reconnect_loop` reconnects a worker that implements `Reconnect`
   after a transient failure, with jittered backoff inside the configured
   budget (`reconnectBudgetMs`). It acknowledges a Pause while it waits. It
@@ -67,7 +75,8 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   `Factory::activation_credentials` and `Factory::bootstrap_coordination`. The
   library is refused at load otherwise.
 - Only contradictory declarations are refused: admission with a progress
-  owner, coordination without source progress.
+  owner, coordination without source progress. Admission also requires a
+  source with a single output.
 - Keep resume or deduplication state that is not a replay position (seen IDs,
   TTL schedules, poll times) in the Host's durable component state: declare
   `component_state` and use `ServiceBindings::state` (`get`, `keys`, atomic
@@ -119,15 +128,15 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   while the source is starting (returning subscribers are served from the start
   of an activation), before the source's live state exists; answer from what
   the source has stored. A subscriber that commits its progress (and does not
-  declare it volatile) is refused when its edge binds (`CatchUpUnavailable`) if
-  it can use neither way: the source declares neither, or it declares history
-  only and the subscriber's bootstrap lane does not reach a paired bootstrap
-  provider (the subscriber has a seed of its own or declines initial state on
-  that edge). Declare whichever way the source can serve. A source that takes
-  no snapshot for a new subscriber can still catch returning ones up: its
-  coordinator's `open` returns `LiveStartProvider`, whose session completes at
-  once with nothing, and the offer does not require the bootstrap provider
-  (`required: false`).
+  declare it volatile) is refused when its edge to a source that keeps a
+  progress view binds (`CatchUpUnavailable`) if it can use neither way: the
+  source declares neither, or it declares history only and the subscriber's
+  bootstrap lane does not reach a paired bootstrap provider (the subscriber has
+  a seed of its own or declines initial state on that edge). Declare whichever
+  way the source can serve. A source that takes no snapshot for a new
+  subscriber can still catch returning ones up: its coordinator's `open`
+  returns `LiveStartProvider`, whose session completes at once with nothing,
+  and the offer does not require the bootstrap provider (`required: false`).
 
 ## Declared claims and fingerprints
 
@@ -142,9 +151,10 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   progress when it must survive a restart. A source that numbers its changes
   again in every process claims neither, so a persistent subscriber is refused.
 - External state named after the component's ID (a replication slot, journal
-  tables, markers) requires `stableComponentIds`. DrasiLib derives the
-  requirements of the fields every kind shares (`identity`, secret
-  references, `admission`, `stateStore`), so do not claim them.
+  tables, markers) requires `stableComponentIds`. DrasiLib derives `secrets`
+  from secret references and `persistence` of an `admission` journal, so do
+  not claim those. A source that uses a bound identity requires `identity`
+  itself.
 - Never declare a storage service. The Host states the one it uses of each
   slot it serves a Host service from: `keyValueState` of `state` and of
   `source_progress`, while the slot is bound.
@@ -172,8 +182,9 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   - **Pause (in place):** values read per request or per poll.
   - **Stop (restart):** values bound when the component starts.
   - **Replace:** anything that changes identity, output streams or recovery
-    bindings. Choose the data treatment explicitly: `Preserve`, `Rebootstrap`
-    or `Unsupported`.
+    bindings. Leave such fields marked `state`: DrasiLib then recreates the
+    source and rebuilds (`Rebootstrap`) or resets (`Reset`) its state. The
+    plugin does not choose the data treatment.
 - `apply` must check three things before changing anything, and return
   `Refused` (leaving the object unchanged) when any fails:
   - the request's current configuration equals the object's;
@@ -191,7 +202,8 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   No snake_case aliases. The conformance kit's `configuration_round_trip`
   checks the published keys (`config::ensure_camel_case`).
 - `#[serde(deny_unknown_fields)]` on every configuration struct, including
-  nested ones. Generate the published schema from the same types or option list
+  nested ones (a struct flattened into its parent relies on the parent's).
+  Generate the published schema from the same types or option list
   the parser uses; a bootstrap provider that shares a source's settings
   publishes the source's options (from the shared `*-common` `definition`
   module), never a hand-maintained copy or a name-to-type match.
@@ -202,7 +214,7 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
   any depth, and a secret field accepts only a secret reference. Mark each
   secret field, never a whole nested object.
 - `Debug` must never print a secret. Use a redacting wrapper such as
-  `config::SecretString`.
+  `drasi_plugin_sdk::contracts::SecretString`.
 - Listeners bind loopback by default. A non-loopback listener that admits data
   must require authentication, or an explicit `allowUnauthenticated` opt-in.
 
@@ -221,7 +233,7 @@ the pieces the scope is built from (`drasi_plugin_sdk::contracts::runtime`):
 
 ## Tests
 
-Every source runs the shared conformance suite from
+Every source must run the shared conformance suite from
 `drasi-plugin-sdk` (feature `test-support`):
 
 ```rust
@@ -235,9 +247,9 @@ impl SourceProbe for Probe {
 
 let suite = SourceConformance::new(&MyFactory, "<component uuid>")?;
 suite.lifecycle(config.clone(), &Probe).await?;      // start, restart, pause gating, Drain/Abort, dispose
-suite.cancelled_start(config.clone(), &Probe).await?; // a pre-cancelled start leaves nothing running
+suite.cancelled_start(config.clone(), &Probe).await?; // a pre-cancelled start reports it; the source starts again after Stop
 suite.erase(config.clone()).await?;                   // erase twice succeeds
-suite.dispose_matrix(config.clone()).await?;          // every DisposeReason, with Erase when declared
+suite.dispose_matrix(config.clone()).await?;          // every DisposeReason with Preserve, and Removal with Erase
 suite.dispose_after_failed_initialize(bad).await?;    // dispose ends a failed initialization
 suite.configuration_round_trip(&[config.clone()])?;   // configuration() == constructed; defaults agree
 suite.change_matrix(&config, &cases)?;                // every field's change class
@@ -272,7 +284,7 @@ Each source crate contains:
   data mapping (labels, element IDs, type mapping); ordering, checkpoint and
   recovery model; owned versus borrowed state; per-hook lifecycle behaviour;
   management classification; security model; failure model; observability;
-  known limitations; differences from the legacy source.
+  known limitations.
 - `CONFIGURATION.md`: every field (type, default, range, required, secret,
   update boundary); examples; request or wire formats; external
   prerequisites (privileges, server settings, versions); credentials; update

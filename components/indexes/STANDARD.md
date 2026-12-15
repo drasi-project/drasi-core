@@ -3,8 +3,7 @@
 This guide states what a state store (a `StateStoreFactory` and the
 `drasi_core::graph::StateStore` it creates) must do beyond compiling against
 the plugin SDK. It applies to every crate in this directory.
-`drasi-index-rocksdb` is the reference implementation of a file-backed state
-store and `drasi-index-garnet` of a server-backed one. The developer guide
+`drasi-index-rocksdb` is the reference implementation. The developer guide
 teaches writing one in
 [Write services and providers](../../lib/docs/developer-guide/README.md#write-an-index-provider).
 
@@ -43,10 +42,12 @@ host, never loaded from a library.
   `persistence` when it applies. DrasiLib asks it when a configuration is
   checked. A `temporary` state store keeps its two storage services and never
   provides `persistence`, whatever it declares.
-- The host computes the fingerprints from the schema's change marks. Leave
+- Mark each setting's change class in the schema (`Field::change`). Leave
   unmarked what decides where the data is (the directory, the server, the
   key space); mark `runtime` what only changes how it is reached (buffers,
-  budgets, I/O options).
+  budgets, I/O options). The SDK computes the state store's fingerprints from
+  the marks (`ProviderFactoryMetadata::fingerprints`). No host reads a
+  resource's fingerprints, so the crate's own tests are what holds them.
 
 ## Configuration
 
@@ -55,9 +56,12 @@ host, never loaded from a library.
 - Mark the setting that names the state store's location with
   `Field::location()`. DrasiLib fills it with a new directory for a
   `temporary` state store and refuses a definition that writes it there.
-- Resolve a relative path against `StateStoreRequest::storage_root`, the
-  host's storage directory for the state store, and refuse parent-directory
-  components.
+- `StateStoreRequest::storage_root` is the host's storage directory for the
+  state store, when it has one: resolve a relative path against it and refuse
+  an absolute one. Without it, use the path as given: a `temporary` state
+  store gets none, because DrasiLib fills its location with a directory of
+  its own, and neither does a host without a storage directory. `validate`
+  never gets one. Refuse parent-directory components in every case.
 - A credential for a server is a top-level `Field::secret()` field.
 - `validate` is pure and refuses with a `ConfigurationRefusal` naming the
   setting.
@@ -68,8 +72,8 @@ host, never loaded from a library.
 |---|---|
 | `create_indexes(graph_id, component_id)` | Builds one component's isolated `IndexBundle` in that graph's scope, which the component owns exclusively. Two components, or one component in two graphs, never share a partition |
 | `durability()` | The `StorageDurability` committed data has; it agrees with `declare` and with the bundles' own `with_durability` |
-| `inventory()` | The owners the state store holds data for, as `StorageOwner { scope, owner }`, and in `unmapped` the partitions whose owner it cannot tell. `StoreInventory::Unlisted` when it cannot list them, and then nothing in it is pruned |
-| `erase_owner(owner)` | Erases everything one owner holds. Idempotent: an absent owner is already erased. Refuses an owner whose data is open in this process |
+| `inventory()` | The owners the state store holds data for, as `StorageOwner { scope, owner }`, and in `unmapped` the partitions whose owner it cannot tell. `StoreInventory::Unlisted` when it cannot list them, and then nothing in it is pruned. The default returns `Unlisted` |
+| `erase_owner(owner)` | Erases everything one owner holds. Idempotent: an absent owner is already erased. Refuses an owner whose data is open in this process. The default refuses with `IndexError::NotSupported` |
 | `transaction_group()`, `state_store_dependency()` | Only for an actual shared session or a declared wrapper; never inferred from matching paths |
 
 - DrasiLib prunes with `inventory` and `erase_owner`: it erases only owners
@@ -96,7 +100,7 @@ host, never loaded from a library.
 
 ## Tests
 
-There is no conformance kit for state stores. Each crate covers:
+There is no conformance kit for state stores. Each crate must cover:
 
 - `declare` for each durability its configuration can select, and that it
   agrees with the state store's `durability()`;
@@ -108,8 +112,10 @@ There is no conformance kit for state stores. Each crate covers:
 - `inventory` listing plain and hashed owners, with `unmapped` partitions, and
   `erase_owner` removing exactly one owner, idempotently, and refusing an open
   one;
-- reopening a persistent state store after it is dropped, and a `temporary`
-  state store in the location DrasiLib fills.
+- reopening a persistent state store after it is dropped.
+
+The Host SDK's definition corpus covers a `temporary` state store and the
+location DrasiLib fills (`components/host-sdk/tests/definition_corpus`).
 
 ## Documentation
 

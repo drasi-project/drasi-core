@@ -70,7 +70,7 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 | Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
-| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
+| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103), [plugins against their standards](#cw-179) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Reactions | [Network runtime](#plugin-reaction-network-runtime), [HTTP](#plugin-reaction-http), [gRPC](#plugin-reaction-grpc), [SSE](#plugin-reaction-sse), [log](#plugin-reaction-log), [capture](#plugin-reaction-capture), [profiler](#plugin-reaction-profiler), [stored procedures](#plugin-reaction-storedproc-shared), [PostgreSQL](#plugin-reaction-storedproc-postgres), [MySQL](#plugin-reaction-storedproc-mysql), [SQL Server](#plugin-reaction-storedproc-mssql), [bridge](#plugin-reaction-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
@@ -1208,7 +1208,9 @@ do not follow the proposal yet.
   `components/indexes/common`). Kernel tests and examples that name them
   change with them.
 - **Each plugin's own documents:** `README.md`, `CONFIGURATION.md`,
-  `DESIGN.md` and `components/PLUGINS.md`.
+  `DESIGN.md` and `components/PLUGINS.md`. They still write kinds in the
+  earlier form, for example `drasi.standard/arithmetic`,
+  `drasi.rocksdb/indexes` and `drasi.file/secret-store`.
 - **Publish every plugin again.** A published plugin's `metadata.json` now
   has `package` and `name`, and its annotation is `io.drasi.plugin.name`. A
   host built from this branch does not read a plugin published before that.
@@ -1355,6 +1357,48 @@ key-value interface, and two things must be settled first:
 **Done when:** a key-value-only store serves a source and a delivery
 reaction, and a continuous model bound to it is refused when the definition
 is applied.
+
+<a id="cw-179"></a>
+
+### Make the plugins meet their standards (CW-179)
+
+**Kind:** Cleanup. **Area:** State stores, sources, reactions, bootstrap
+providers, plugin SDK. **Priority:** Medium. **Effort:** Medium.
+
+These are the places where a `components/<role>/STANDARD.md` states a rule
+and a plugin, or the SDK, does not follow it.
+
+- **Garnet state store** (`components/indexes/garnet`): `connectionString`
+  can hold a password and is not marked `Field::secret()`; `inventory` and
+  `erase_owner` are not implemented, so the store is never pruned and an
+  owner cannot be erased from it; its bundles have no `BundleCleanup`; it has
+  no `README.md`.
+- **State store tests:** neither state store crate tests `declare`. Both
+  compare `state_store_claims` of the built store's `durability()` instead.
+- **Worker failures at Stop.** The source standard says an earlier worker
+  failure is reported once, through `next()` or status, and is not a Stop
+  failure. `ActivationScope::stop` (`components/plugin-sdk/src/lifecycle.rs`)
+  returns a worker's error or panic as a terminal Stop failure and does not
+  register its workers with the panic observer. The SQL Server source and
+  the network sources' shared ingress also return a joined worker failure
+  from Stop. Decide which is the rule and make the other follow.
+- **Counter source** (`components/sources/counter`): `apply` returns
+  `ApplyError::Failed` where the standard requires `Refused`, and it takes an
+  in-place update without a completed Pause.
+- **Conformance kit:** the source standard requires every source to run
+  `SourceConformance`, and the reaction standard every plain reaction to run
+  `ReactionConformance`. The PostgreSQL, MySQL, counter and bridge sources
+  and the bridge, capture and profiler reactions do not run it. The harness
+  that would run it for every plugin is [DX-11](#dx-11).
+- **Bootstrap provider tests:** the SQL Server crate has no
+  `validate_description` test, and the SQLite crate no `ensure_camel_case`
+  test.
+- **Design documents:** the bridge and counter sources and the bridge,
+  capture and profiler reactions have no `DESIGN.md`, which the source and
+  reaction standards require.
+
+**Done when:** each item is fixed in the plugin, or the standard is changed
+by a decision, and `components/<role>/STANDARD.md` and the code agree.
 
 <a id="cw-150"></a>
 
@@ -6651,8 +6695,8 @@ a recorded reason, `graph/` has no `crate::management` use, and
 
 ### Refresh the books and guides after the code work settles (CW-134)
 
-**Kind:** Documentation. **Area:** Maintainers guide, plugin, reaction and
-continuous model guides, architecture documents.
+**Kind:** Documentation. **Area:** Maintainers guide, architecture
+documents.
 **Priority:** Medium. **Effort:** Medium.
 
 The books and guides are refreshed once, after the code work in this
@@ -6664,8 +6708,8 @@ developer guide is current: its starter and compiled examples pass
 
 **What remains:**
 
-- Bring the maintainers guide, the plugin, reaction and continuous model guides
-  and the architecture documents in line with the code.
+- Bring the maintainers guide and the architecture documents in line with
+  the code.
 - Fold in the guide parts of [CW-73](#cw-73).
 - Known stale guide statements after the cleanup pass (the reports in the
   coordinator's `docs/review-2/` folder list every line):
