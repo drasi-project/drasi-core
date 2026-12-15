@@ -32,7 +32,6 @@ output pipes.
 A stateful continuous model reads changes on `in`, maintains state, and
 publishes the changes to that state on `out`. A Continuous Query is one such
 continuous model: the one whose factory sets `Capabilities::continuous_query`.
-There is no query role.
 `drasi_plugin_sdk::continuous_model::StatefulContinuousModel` is the component
 for all of them. It owns:
 
@@ -69,8 +68,7 @@ such as `continuous_query`), publishes `continuous_model::kind_capabilities()`
 as its kind lists, declares components with `continuous_model::declare`, and
 publishes `continuous_model::configuration_fields()` for the shared options
 `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration` and
-`outboxCapacity`. The Continuous Query declares the same six options in its own
-schema, with its own `outboxCapacity` default.
+`outboxCapacity`.
 
 The [Continuous Query](query) supplies query evaluation, its result
 projection and its query read API. The
@@ -141,9 +139,9 @@ with its own idempotency) requires `exactlyOnceDelivery` or
 `outputIdentity(volatile)` at that input (`requiring_on_inputs`), and the graph
 then refuses an edge from a producer whose output cannot provide it
 (`Incompatibility::ProducerOutput`). Never key processing on producer identity
-without declaring it: nothing detects an undeclared keyed input of a continuous
-model, and the graph then admits a producer that cannot provide the identity. A
-continuous model that commits its own input progress declares
+without declaring it: the graph admits a producer that cannot provide the
+identity to an input that does not require it. A continuous model that commits
+its own input progress declares
 `committed_input_progress` on that port.
 
 Mark each configuration field that can change without rebuilding state with
@@ -179,12 +177,12 @@ Construction still validates against the same declaration.
 
 | Hook | Required behaviour |
 |---|---|
-| `initialize` | Nothing to do for a Host-driven continuous model: everything configuration-derived (pipelines, expressions, schemas) is compiled at construction and checked in `declare`, so `initialize` is `passive_lifecycle!(initialize)` or a documented no-op. Start no workers and open no external connections. |
+| `initialize` | Start no workers and open no external connections. Compile everything configuration-derived (pipelines, expressions, schemas) at construction and check it in `declare`. A continuous model with nothing to initialize uses `passive_lifecycle!(initialize)`. |
 | `start` | Prepare a fresh processing epoch. A volatile continuous model builds its producer identity at its first start, from the incarnation the Host assigned the object (`ctx.output_incarnation(port)`); it never chooses one, and it keeps that identity and its sequence across later starts of the same object. The stateful runtime keeps its output sequence above `ctx.output_sequence_floors()`, the last sequence each output port carried, and reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A continuous model that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
 | `pause` | A Host-driven continuous model may be passive (`passive_lifecycle!(pause, resume)`), also when it declares wakeups or continuations: the Host calls no `transform`, `continue_transform` or `on_wakeup` while paused. A continuous model that publishes its own wakeups or runs its own workers must gate them (`policy`, `optimization`) or return `lifecycle::unsupported(...)`. |
 | `resume` | Reopen exactly what Pause closed. Output reads and their follow leases stay open across a pause and resume. |
 | `stop` | Stop admitting work, settle in-flight state and keep committed state. `Drain` finishes the in-flight operation within the deadline; `Abort` cancels promptly. Never report an earlier transform failure as a Stop failure. |
-| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the continuous model owns (its processing and output-retention records) idempotently, and declare `erases_owned_state` (the stateful runtime, `policy` and `optimization` do). The Host requests `Erase` on every deletion, declared or not; a continuous model that owns nothing leaves the capability undeclared and completes Dispose as a no-op (`passive_lifecycle!(dispose)`: `middleware`, `arithmetic`). |
+| `dispose` | Implement both intents. Under `Erase`, remove exactly the state the continuous model owns (its processing and output-retention records) idempotently, and declare `erases_owned_state`. The Host requests `Erase` on every deletion; a continuous model that owns nothing declares nothing and completes Dispose as a no-op (`passive_lifecycle!(dispose)`). |
 
 A `transform` that fails part-way must not leave half-applied state visible.
 Either stage the whole envelope and roll back on failure (the
@@ -318,7 +316,7 @@ downstream subscribers.
 
 ## Tests
 
-There is no continuous model conformance kit yet; each crate covers:
+Each continuous model crate must cover:
 
 - `declare`/`metadata` agreement (every declared claim within the kind's
   lists), and that the published configuration schema

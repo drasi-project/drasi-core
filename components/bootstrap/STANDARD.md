@@ -117,9 +117,9 @@ A source and the bootstrap provider paired with it have three parts:
   that declares the offer for every configuration whose coordinator can serve
   a paired bootstrap provider. A setting such as `coordinatedSnapshot: true`
   or `startFrom: snapshot` makes the offer `required`;
-- the bootstrap library's factory: usually the SDK's
-  `PairedBootstrapFactory::new(kind, protocol)`, which takes no
-  configuration and opens the bootstrap provider from the paired source.
+- the bootstrap library's factory. One that takes no configuration is the
+  SDK's `PairedBootstrapFactory::new(kind, protocol)`, which opens the
+  bootstrap provider from the paired source.
 
 The source's coordinator (`PluginSourceBootstrapCoordinator`) constructs the
 source and opens each query's bootstrap provider from the same creation
@@ -150,8 +150,8 @@ returns `ResetRequired` when that history is gone; otherwise its snapshot is
 the source's own changes after the position, in the source's order, and its
 completion watermark is the position the read reached. Read on a separate
 session or lane, so the source's live stream and its other subscribers are not
-delayed. The database plugins read a temporary copy of the PostgreSQL slot, a
-second MySQL binlog reader, the SQL Server CDC tables or the SQLite journal.
+delayed: for example a temporary copy of a PostgreSQL slot, a second MySQL
+binlog reader, the SQL Server CDC tables or the SQLite journal.
 
 A subscriber that saves its progress can return behind a source that keeps a
 progress view of its own. The graph checks when the data edge binds that it
@@ -193,13 +193,13 @@ and the Host passes them to the bootstrap provider in
 `BootstrapSession::labels` (paired bootstrap providers receive them through the
 coordinator's `open`). A query whose middleware or input pipelines can rename
 labels, or that matches a node or relation without a label, sends none, which
-means unrestricted. Continuous models send none: their own snapshot is not
-bounded by a downstream query's labels.
+means unrestricted. A continuous model other than a Continuous Query sends
+none: its own snapshot is not bounded by a downstream query's labels.
 
-A bootstrap provider that reads tables selects before it reads: a table is
-read only if a requested label can come from it. The HTTP bootstrap provider's
-labels come from the templates of each item, so it reads every configured
-endpoint and drops the mapped elements whose labels are not requested. A
+A bootstrap provider selects before it reads: a table, endpoint or
+collection is read only if a requested label can come from it. Where an item's
+labels are known only after its records are mapped, the bootstrap provider
+reads the item and drops the elements whose labels are not requested. A
 configured selection (`tables`, `labels`, `nodeLabels`) is an upper
 bound: a requested label outside it yields no data. An empty request is a real
 restriction (nothing of that kind), while no request selects everything
@@ -220,26 +220,25 @@ compared with the served source's in either case.
 
 ## Configuration
 
-- Keys are lowerCamelCase at every level and every nested type has
+- Use one flat object. Structure a flat object cannot express, such as a
+  list of endpoints with settings of their own, goes under one typed nested
+  object. Keys are lowerCamelCase at every level and every nested type has
   `deny_unknown_fields`. `describe` parses the whole typed configuration, so
   a misspelled nested key is refused when the graph asks for the description,
-  before any I/O. The database bootstrap providers take one flat object. The
-  HTTP bootstrap provider keeps its endpoints under a typed `settings`
-  object.
+  before any I/O.
 - A bootstrap provider that accepts its source's settings publishes the
-  source's own options from the shared `*-common` `definition` module (SQL
-  Server, MySQL, PostgreSQL), less the options only the source uses, plus its
-  own fields with the defaults it publishes. Never write a second definition
-  of a shared option: its type, default, description and change mark come
-  from the shared module.
-- Mark each secret setting itself (`password`, or an endpoint's `token`),
-  never a whole object such as `settings`. The database bootstrap providers'
-  secrets are top-level fields.
+  source's own options from the shared `*-common` `definition` module, plus
+  its own fields, each published default equal to the parser's. Never
+  maintain a copy of the source's option list or a field-name allow-list: a
+  shared option's type, default, description and change mark come from the
+  shared module, which also says which options a bootstrap provider takes.
+- Mark each secret field itself (`password`, an endpoint's `token`), never a
+  whole nested object.
 
 ## Lifecycle
 
-- Construction is configuration-only: no I/O, nothing whose result depends on
-  the time, no secret resolution beyond validation.
+- Construction is configuration-only: no I/O, no result that depends on the
+  clock, no secret resolution beyond validation.
 - `stop` is required. It finishes owned asynchronous cleanup (workers, cursors,
   connections), retains unfinished work on error and returns success only when
   nothing the bootstrap provider owns is still running. A bootstrap provider
@@ -247,12 +246,11 @@ compared with the served source's in either case.
   do.
 - A bootstrap provider that reads its source outside its operations owns that
   work: one run at a time, each with its own cancellation, which the snapshot
-  stream cancels when it is dropped, and joins that wait gracefully and retain
-  the worker after a timeout. `SnapshotWorker`
-  (`drasi_plugin_sdk::contracts::runtime::workers`) does this, and the HTTP,
-  PostgreSQL, MySQL and SQLite file snapshots use it. Cleanup that retries
-  against an external system waits on `SnapshotWorker::cleanup_retries`, which
-  every cancel notifies, so a later stop starts the attempt in flight again.
+  stream cancels when it is dropped, joined gracefully and retained after a
+  timeout. `SnapshotWorker` (`drasi_plugin_sdk::contracts::runtime::workers`)
+  implements this ownership. Cleanup that retries against an external system
+  waits on `SnapshotWorker::cleanup_retries`, which every cancel notifies, so
+  a later stop starts the attempt in flight again.
 - A bootstrap provider owns no graph state to erase. State that outlives a
   session (a replication slot, a barrier marker) belongs to the paired source,
   which erases it on its own erasing disposal; this is why such state must be

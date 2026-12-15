@@ -2,11 +2,9 @@
 
 This guide states what an identity provider (an `IdentityProviderFactory` and
 the `IdentityProvider` it creates) must do beyond compiling against the plugin
-SDK. It applies to every crate in this directory. `drasi-identity-test-fixture`
-is the reference for the interface; it is a hermetic test identity provider and
-is not published. As a test double it serves every destination and has no
-`open` that can fail, so it does not show those two rules. The developer guide
-teaches writing one in
+SDK. It applies to every crate in this directory. The test fixture
+(`test-fixture/`), a hermetic test identity provider, is the reference for the
+interface. The developer guide teaches writing one in
 [Write services and providers](../../lib/docs/developer-guide/README.md#write-an-identity-provider).
 
 An identity provider is a resource, not a graph component. The host constructs
@@ -27,11 +25,10 @@ boundary.
   `KindCapabilities::new().with_provides(Claim::component(Capability::Identity))`.
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests the
   identity provider serves at once; the host refuses more as busy.
-- A changed `identityProviders` entry always recreates the resource, and its
-  users keep their state. Mark settings `runtime` (`Field::change`), which
-  says the same in the published schema. The SDK computes the fingerprints
-  from the marks (`ProviderFactoryMetadata::fingerprints`); no host reads a
-  resource's fingerprints, so the crate's own tests are what holds them.
+- An identity provider keeps no data of its own, so mark each setting
+  `runtime` (`Field::change`): a change builds the identity provider again,
+  and the components that use it keep their state. The fingerprints come from
+  the marks (`ProviderFactoryMetadata::fingerprints`).
 
 ## Configuration
 
@@ -86,12 +83,11 @@ boundary.
   `dynamic-plugin` feature; an identity provider loads statically or as a
   library, through the `providers` extension.
 - Name the package `drasi-identity-provider-<name>`: the role is written as a
-  kind writes it. `drasi-identity-test-fixture` keeps its earlier name until
-  it is renamed.
+  kind writes it.
 
 ## Tests
 
-Each identity provider crate covers:
+Each identity provider crate must cover:
 
 - `drasi_plugin_sdk::testing::identity_conformance(definition, kind, configuration, request)`:
   bounded and redacted credentials, refused oversized requests, and close

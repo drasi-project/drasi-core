@@ -24,12 +24,10 @@ its resource.
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests the
   secret store serves at once; the host refuses more as busy. Lower it when
   the backend cannot take 16.
-- A changed `secretStores` entry always builds the secret store again, and
-  the components that use it keep their state. A secret store keeps no data of
-  its own, so mark its settings `runtime` (`Field::change`), which says the
-  same in the published schema. The SDK computes the fingerprints from the
-  marks (`ProviderFactoryMetadata::fingerprints`); no host reads a resource's
-  fingerprints, so the crate's own tests are what holds them. Raise
+- A secret store keeps no data of its own, so mark each setting `runtime`
+  (`Field::change`): a change builds the secret store again, and the
+  components that use it keep their state. The fingerprints come from the
+  marks (`ProviderFactoryMetadata::fingerprints`). Raise
   `with_fingerprint_version` when the meaning of the fingerprints changes.
 
 ## Configuration
@@ -58,9 +56,9 @@ its resource.
 - `close` runs once, when the resource is retired; no request follows.
 - A panic damages the secret store: every later request fails.
 - The host caches nothing; each reference is resolved by one request when a
-  component is built. State whether the secret store reads its backend at
-  every request, so a changed value is used at the next resolution, or once
-  at `open`, so a rotation needs a new secret store (a changed entry
+  component is built. Say in `README.md` whether the secret store reads its
+  backend at every request, so a changed value is used at the next resolution,
+  or once at `open`, so a rotation needs a new secret store (a changed entry
   recreates the resource).
 
 ## Values and errors
@@ -93,7 +91,7 @@ its resource.
 
 ## Tests
 
-Each secret store crate covers:
+Each secret store crate must cover:
 
 - `drasi_plugin_sdk::testing::secret_store_conformance(definition, kind, configuration, cases)`
   with present and missing names: it drives the secret store through the

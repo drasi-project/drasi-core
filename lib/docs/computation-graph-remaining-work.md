@@ -1196,10 +1196,8 @@ do not follow the proposal yet.
   `drasi-continuous-<x>` becomes `drasi-continuous-model-<x>`,
   `drasi-identity-<x>` becomes `drasi-identity-provider-<x>` and
   `drasi-index-<x>` becomes `drasi-state-store-<x>`. The mock plugin's
-  folder becomes `components/mock`. `components/identity/STANDARD.md` and
-  `components/indexes/STANDARD.md` say which packages keep their earlier
-  names, and `components/AGENTS.md` lists the package names by folder; both
-  change with the rename.
+  folder becomes `components/mock`. `components/AGENTS.md` lists the package
+  names by folder and changes with the rename.
 - **The metadata `name` value** of each plugin: the package name without
   `drasi-`.
 - **Each plugin's own type and constant names.** The state stores still say
@@ -1375,13 +1373,29 @@ and a plugin, or the SDK, does not follow it.
   no `README.md`.
 - **State store tests:** neither state store crate tests `declare`. Both
   compare `state_store_claims` of the built store's `durability()` instead.
-- **Worker failures at Stop.** The source standard says an earlier worker
-  failure is reported once, through `next()` or status, and is not a Stop
+- **Worker failures at Stop.** The source and reaction standards say an
+  earlier worker failure is reported once, when it happens, and is not a Stop
   failure. `ActivationScope::stop` (`components/plugin-sdk/src/lifecycle.rs`)
   returns a worker's error or panic as a terminal Stop failure and does not
   register its workers with the panic observer. The SQL Server source and
   the network sources' shared ingress also return a joined worker failure
-  from Stop. Decide which is the rule and make the other follow.
+  from Stop.
+- **Bridge reaction** (`components/reactions/bridge`): `handle` retries a
+  link failure within the reaction's own `retryBudgetMs`. The reaction
+  standard allows one attempt per request, because the graph owns retries.
+- **`erases_owned_state` on reactions that own nothing.** The standard has a
+  reaction declare it only for destination-side state it erases. The HTTP,
+  gRPC, SSE and log reactions declare it and own nothing, because
+  `ReactionConformance::erase` refuses a factory without the declaration
+  (`SourceConformance::erase` has no such check).
+- **PostgreSQL bootstrap provider configuration.** It selects the shared
+  options through a list of field names (`SHARED` in
+  `components/bootstrap/postgres/src/config.rs`), which the standard
+  forbids.
+- **Continuous Query shared options.** The standard has a stateful
+  continuous model publish `continuous_model::configuration_fields()` for
+  the six shared options. The Continuous Query declares them in its own
+  schema (`components/continuous-models/query/src/lib.rs`).
 - **Counter source** (`components/sources/counter`): `apply` returns
   `ApplyError::Failed` where the standard requires `Refused`, and it takes an
   in-place update without a completed Pause.
@@ -1453,10 +1467,10 @@ require Recreate with Preserve"); `ProviderFactoryMetadata::fingerprints`
 - Decide what a change that moves neither fingerprint does. A component's
   live object can take such a change in place; a resource has no operation
   for that today, so either add one or build the resource again.
-- The state store, secret store and identity provider standards
-  (`components/indexes/STANDARD.md`, `components/secret_stores/STANDARD.md`,
-  `components/identity/STANDARD.md`) say that no host reads a resource's
-  fingerprints. Replace that statement with the plan.
+- Describe the plan in the state store, secret store and identity provider
+  standards (`components/indexes/STANDARD.md`,
+  `components/secret_stores/STANDARD.md`, `components/identity/STANDARD.md`),
+  which say only that each setting carries its change mark.
 
 **Related:** [CW-165](#cw-165) (a changed secret behind an unchanged
 reference) and [Source X-04](#source-x-04) (update planning for real plugin

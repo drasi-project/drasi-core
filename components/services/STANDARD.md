@@ -4,9 +4,8 @@ This guide states what a service (a `Factory` whose components implement
 `PluginService`) must do beyond compiling against the plugin SDK. Services have
 rules of their own, about `run` and the work it owns, so they have their own
 standard; what a component shares with sources, continuous models and reactions
-applies as the [source standard](../sources/STANDARD.md) states it. No
-production service plugin exists in this repository; Stockroom's reorder
-summary service is the teaching example
+applies as the [source standard](../sources/STANDARD.md) states it. Stockroom's
+reorder summary service is the worked example
 ([Write services and providers](../../lib/docs/developer-guide/README.md#run-a-service-beside-the-graph)).
 
 A service is a graph component with no data ports. It reads no input and
@@ -80,7 +79,7 @@ it under `services`, with no `inputs`, and no component can read it.
 
 ## Tests
 
-There is no conformance kit for services. Each service crate covers:
+Each service crate must cover:
 
 - the plugin definition validates (`PluginDefinition::new`), with role
   `Service` and no ports;

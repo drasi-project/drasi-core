@@ -20,43 +20,26 @@ implementations. For the SDK contracts themselves, see the
 | `stop` | `Drain`: finish the in-flight unit (request, frame, transaction) within `ctx.deadline()`, then close gracefully. `Abort`: cancel promptly. On expiry, return a retryable error and keep ownership of unfinished work, so a later Stop completes it. Report an earlier processing failure once, through `next()` or status, not as a Stop failure; a worker panic is already reported by the SDK when it happens (register workers with `workers::own_component_worker` or `workers::spawn_owned_component_worker` inside an operation), so a joined `WorkerCleanupError::Join` is not a Stop failure either. |
 | `dispose` | Implement both intents. Under `Erase`, remove exactly the state the component owns (replication slots, journal tables, producer registrations), never borrowed or shared state. Make it idempotent: "already gone" is success, and a retry repeats safely. The Host asks for `Erase` on every deletion, whether or not `erases_owned_state` is declared, and a source that owns nothing completes it as a no-op. Declare `erases_owned_state` when the source owns state outside the Host that `Erase` removes. |
 
-A source with simple independent workers can own them with the SDK's
-`ActivationScope` (`drasi_plugin_sdk::lifecycle`), created in `start`:
-
-- Every worker that reads, admits or emits on its own takes a `PauseGate` from
-  `scope.gate()` and calls `gate.wait_running().await` at points where it holds
-  no open unit of work. `scope.pause(ctx)` returns only once every gate has
-  acknowledged; on expiry or cancellation the request is withdrawn and the
-  workers keep running.
-- An admission path that is not a worker (a request handler) observes
-  `scope.pause_requests()` and refuses new work while paused.
-- `scope.stop(ctx)` cancels the token, closes the gates and joins the workers
-  within the deadline. Unjoined workers stay owned, and the retryable error
-  lets a later Stop finish the job. It returns a worker's error or panic as a
-  terminal Stop failure, and its workers are not registered with the SDK's
-  panic observer, so a source that reports its failures through `next()`, as
-  the `stop` row asks, owns its workers with the pieces below instead.
-
-A source whose only work is network admission refuses new input while paused
-(for example, HTTP `503`, bridge `Busy`); it needs no worker gate.
-
-No source in this directory uses the scope. The network sources share the
-ingress of `drasi-network-common`, which owns the listener and a request gate.
-The database sources hold one long-lived connection and own their worker with
+A source owns every independent worker with
 `drasi_plugin_sdk::contracts::runtime`:
 
-- `workers::own_component_worker` owns the worker, and
+- `workers::own_component_worker` owns a worker, and
   `workers::own_component_blocking_worker` owns long-lived blocking work such
   as a blocking database client. Both keep the worker's logs attributed to
-  the component. In `stop`, `workers::join_owned_worker` joins it and aborts
-  it at the timeout; `workers::join_owned_worker_gracefully` never aborts, for
-  blocking work or work that must finish draining.
+  the component. In `stop`, `workers::join_owned_worker` joins the worker and
+  aborts it at the timeout; `workers::join_owned_worker_gracefully` never
+  aborts, for blocking work or work that must finish draining.
 - `workers::StopSignal` carries the stop mode: `start` arms it and hands the
   worker a `StopRequest`. `StopRequest::requested` returns how the component
   asked the worker to stop, and `StopRequest::aborted` waits for an abort,
   including one that follows a drain.
-- `pause::PauseControl` and its `PauseGate` gate the worker; the scope uses
-  the same two.
+- `pause::PauseControl` gates the workers. Every worker that reads, admits or
+  emits on its own takes a `PauseGate` from `PauseControl::gate` and calls
+  `gate.wait_running().await` at points where it holds no open unit of work.
+  `PauseControl::pause` returns only once every gate has acknowledged; on
+  expiry or cancellation the request is withdrawn and the workers keep
+  running. An admission path that is not a worker (a request handler)
+  observes `PauseControl::requests` and refuses new work while paused.
 - `reconnect::reconnect_loop` reconnects a worker that implements `Reconnect`
   after a transient failure, with jittered backoff inside the configured
   budget (`reconnectBudgetMs`). It acknowledges a Pause while it waits. It
@@ -64,13 +47,15 @@ The database sources hold one long-lived connection and own their worker with
   reports status and never logs. A retry loop without a budget, such as an
   accept loop after accept errors, paces itself with `reconnect::Pacing`.
 
+A source whose only work is network admission refuses new input while paused
+(for example, HTTP `503`, bridge `Busy`); it needs no worker gate.
+
 ## Declared services
 
 - Declare every Host service once, in `Capabilities::services`
   (`source_progress`, `source_admission`,
   `bootstrap_coordination`, `activation_credentials`). `Factory::create`
-  receives every bound service together in `ServiceBindings`; there are no
-  per-service create hooks.
+  receives every bound service together in `ServiceBindings`.
 - Return the factory-level implementations exactly when declared:
   `Factory::activation_credentials` and `Factory::bootstrap_coordination`. The
   library is refused at load otherwise.
@@ -103,15 +88,13 @@ The database sources hold one long-lived connection and own their worker with
   `history_unheld`. Keep history beyond the confirmed position only up to the
   source's configured limit, release the oldest beyond it and record the
   loss, so a subscriber that returns behind it takes a new snapshot or fails.
-  Never fail writes because of retained history.
-  The limit is each source's own: PostgreSQL
-  [`stoppedHistoryLimitBytes`](postgres/CONFIGURATION.md) (WAL behind the
-  server's WAL end, 1 GiB by default), SQLite
-  [`stoppedHistoryLimitBytes`](sqlite/CONFIGURATION.md) (journal bytes, by
-  default up to `maxJournalBytes`; a full journal retires its oldest
-  transactions), MySQL the server's binlog expiry
-  ([`binlog_expire_logs_seconds`](mysql/CONFIGURATION.md)) and SQL Server its
-  [CDC cleanup retention](mssql/CONFIGURATION.md).
+  Never fail writes because of retained history. The limit is a setting of
+  the source (`stoppedHistoryLimitBytes` of the
+  [PostgreSQL](postgres/CONFIGURATION.md) and
+  [SQLite](sqlite/CONFIGURATION.md) sources) or, where the upstream system
+  discards history itself, that system's retention (the
+  [MySQL](mysql/CONFIGURATION.md) binlog expiry, the
+  [SQL Server](mssql/CONFIGURATION.md) CDC cleanup retention).
 - A returning subscriber catches up in one of two ways. A coordinator that
   declares `BootstrapCoordination::catch_up` (and `catches_up()`) answers
   `open_catch_up` with a bootstrap provider whose snapshot is the source's own
@@ -170,8 +153,8 @@ The database sources hold one long-lived connection and own their worker with
 
 ## Management
 
-- There is no factory planner: the fingerprints plan every change, and a
-  state change recreates the source with its state reset or rebuilt.
+- The fingerprints plan every change: a state change recreates the source
+  with its state reset or rebuilt.
 - For changes the live source takes, implement `PluginManagement` and declare
   `management: true` with the live boundaries in `update_modes` (`InPlace`,
   `Restart`; `Recreate` is always possible and is not listed). Its `assess`
