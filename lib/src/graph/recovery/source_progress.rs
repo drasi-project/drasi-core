@@ -102,28 +102,13 @@ impl SourceProgressReader {
     }
 
     pub async fn wait_recovered(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        self.wait_for(|snapshot| snapshot.recovered).await
+        self.read_only()
+            .wait_for(|snapshot| snapshot.recovered)
+            .await
     }
 
     pub async fn wait_ready(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        self.wait_for(|snapshot| snapshot.ready).await
-    }
-
-    async fn wait_for(
-        &self,
-        predicate: impl Fn(&SourceProgressSnapshot) -> bool,
-    ) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        let mut updates = self.subscribe()?;
-        loop {
-            let snapshot = updates.snapshot()?;
-            if let Some(failure) = &snapshot.failure {
-                anyhow::bail!("{failure}");
-            }
-            if predicate(&snapshot) {
-                return Ok(snapshot);
-            }
-            updates.changed().await?;
-        }
+        self.read_only().wait_for(|snapshot| snapshot.ready).await
     }
 }
 

@@ -177,7 +177,8 @@ pub struct DesiredProvider {
     pub name: String,
     /// The section that declares it.
     pub role: ResourceRole,
-    /// The provider factory kind, or `memory` or `application`.
+    /// The provider factory kind, `drasi.state-store/memory`, or the role's
+    /// application kind (`drasi.<role>/application`).
     pub kind: String,
     /// The provider factory version the host resolved; none for a memory or
     /// application store or provider.
@@ -403,7 +404,7 @@ pub trait ManagementResourceResolver: Send + Sync {
     /// The store objects this resolver supplies, by name, with what each
     /// provides at itself (a store's durability mapped to `persistence`): an
     /// `indexes` entry naming a host instance, which is what a definition's
-    /// `kind: application` store compiles to. A start refuses a
+    /// `drasi.state-store/application` store compiles to. A start refuses a
     /// configuration with an application store that neither this resolver
     /// nor the builder's state stores supply (R3). The default supplies
     /// none; wrappers must forward it.
@@ -540,7 +541,7 @@ pub(crate) struct ManagementOptions {
     /// The constructors of application components.
     pub(crate) applications: crate::application::ApplicationComponents,
     /// The builder's named state stores, which supply the definition's
-    /// `kind: application` stores of the same names.
+    /// `drasi.state-store/application` stores of the same names.
     pub(crate) application_stores: runtime::ApplicationStores,
     /// The host that runs the child instances of isolation groups (4.6).
     pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
@@ -868,7 +869,10 @@ impl crate::DrasiLib {
         options: crate::definition::ExportOptions,
     ) -> crate::Result<crate::definition::GraphDefinition> {
         let management = self.management()?;
-        let committed = management.configuration()?;
+        let committed = management.configuration().map_err(|error| {
+            crate::DrasiError::invalid_state("the configuration cannot be confirmed")
+                .with_cause(error)
+        })?;
         let (factories, context) = management.definition_context();
         let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
             .with_provider_registry(&context.providers);

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use crate::graph::*;
 
@@ -159,101 +159,4 @@ impl ComponentBatchBuilder {
     pub fn build(self) -> GraphResult<ComponentBatch> {
         self.inner.build_components()
     }
-}
-
-pub(crate) fn append_definition(
-    mut target: DesiredTopology,
-    addition: &DesiredTopology,
-    existing: &BTreeMap<ResourceId, ResourceHandle>,
-    supplied: &BTreeMap<ResourceId, ResourceHandle>,
-) -> anyhow::Result<DesiredTopology> {
-    for component in &addition.components {
-        if let Some(existing) = target
-            .components
-            .iter()
-            .find(|current| current.descriptor.id() == component.descriptor.id())
-        {
-            return Err(GraphError::DuplicateComponentId {
-                existing: Box::new(ComponentConflict::from_desired(existing)),
-            }
-            .into());
-        }
-        if let Some(existing) = target
-            .components
-            .iter()
-            .find(|current| current.name == component.name)
-        {
-            return Err(GraphError::DuplicateComponentName {
-                existing: Box::new(ComponentConflict::from_desired(existing)),
-            }
-            .into());
-        }
-    }
-    addition.validate_component_identities()?;
-    for resource in &addition.resources {
-        if let Some(current) = target
-            .resources
-            .iter()
-            .find(|current| current.id == resource.id)
-        {
-            anyhow::ensure!(
-                current == resource
-                    && target.resource_configurations.get(&resource.id)
-                        == addition.resource_configurations.get(&resource.id)
-                    && target.resource_dependencies.get(&resource.id)
-                        == addition.resource_dependencies.get(&resource.id)
-                    && existing
-                        .get(&resource.id)
-                        .zip(supplied.get(&resource.id))
-                        .is_some_and(|(left, right)| left.same_shared_instance(right)),
-                "resource {} already exists with a different binding",
-                resource.id
-            );
-        } else {
-            target.resources.push(resource.clone());
-        }
-    }
-    target
-        .components
-        .extend(addition.components.iter().cloned());
-    target
-        .relationships
-        .extend(addition.relationships.iter().cloned());
-    target
-        .boundary_relationships
-        .extend(addition.boundary_relationships.iter().cloned());
-    target
-        .recovery_requirements
-        .extend(addition.recovery_requirements.iter().cloned());
-    target
-        .resource_configurations
-        .extend(addition.resource_configurations.clone());
-    target
-        .resource_dependencies
-        .extend(addition.resource_dependencies.clone());
-    target
-        .control_connections
-        .extend(addition.control_connections.iter().cloned());
-    target
-        .subscriptions
-        .extend(addition.subscriptions.iter().cloned());
-    target
-        .readiness_required
-        .extend(addition.readiness_required.iter().cloned());
-    target
-        .component_resources
-        .extend(addition.component_resources.clone());
-    target
-        .component_plugins
-        .extend(addition.component_plugins.clone());
-    target.requirements = PipeRequirements::new(
-        target
-            .requirements
-            .required()
-            .iter()
-            .chain(addition.requirements.required())
-            .copied(),
-    );
-    target.validate_structure()?;
-    Ok(target)
 }

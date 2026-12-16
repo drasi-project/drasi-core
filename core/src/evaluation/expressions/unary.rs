@@ -127,161 +127,13 @@ impl ExpressionEvaluator {
             },
             ast::UnaryExpression::Property { name, key } => {
                 match context.get_variable(name.clone()) {
-                    Some(v) => match v {
-                        VariableValue::Element(e) => e.get_property(key).into(),
-
-                        //type of object
-                        VariableValue::Object(o) => match o.get(&key.to_string()) {
-                            Some(v) => v.clone(),
-                            None => VariableValue::Null,
-                        },
-                        VariableValue::Date(d) => {
-                            match get_date_property(*d, (*key).to_string()).await {
-                                Some(v) => VariableValue::Integer(v.into()),
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        VariableValue::LocalTime(t) => {
-                            match get_local_time_property(*t, (*key).to_string()).await {
-                                Some(v) => VariableValue::Integer(v.into()),
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        VariableValue::ZonedTime(t) => {
-                            match get_time_property(*t, (*key).to_string()).await {
-                                Some(v) => zoned_property_value(key, v)?,
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        VariableValue::LocalDateTime(t) => {
-                            match get_local_datetime_property(*t, (*key).to_string()).await {
-                                Some(v) => VariableValue::Integer(v.into()),
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        VariableValue::ZonedDateTime(t) => {
-                            match get_datetime_property(t.clone(), (*key).to_string()).await {
-                                Some(v) => zoned_property_value(key, v)?,
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        VariableValue::Duration(d) => {
-                            match get_duration_property(d.clone(), (*key).to_string()).await {
-                                Some(v) => VariableValue::Integer(v.into()),
-                                None => {
-                                    return Err(EvaluationError::UnknownProperty {
-                                        property_name: (*key).to_string(),
-                                    })
-                                }
-                            }
-                        }
-                        _ => VariableValue::Null,
-                    },
+                    Some(v) => property_of(v, key).await?,
                     None => VariableValue::Null,
                 }
             }
             ast::UnaryExpression::ExpressionProperty { exp, key } => {
                 let v = self.evaluate_expression(context, exp).await?;
-                match v {
-                    VariableValue::Element(e) => e.get_property(key).into(),
-
-                    //type of object
-                    VariableValue::Object(o) => match o.get(&key.to_string()) {
-                        Some(v) => v.clone(),
-                        None => VariableValue::Null,
-                    },
-                    VariableValue::Date(d) => {
-                        match get_date_property(d, (*key).to_string()).await {
-                            Some(v) => VariableValue::Integer(v.into()),
-                            None => {
-                                return Err(EvaluationError::UnknownFunction((*key).to_string()))
-                            }
-                        }
-                    }
-                    VariableValue::LocalTime(t) => {
-                        match get_local_time_property(t, (*key).to_string()).await {
-                            Some(v) => VariableValue::Integer(v.into()),
-                            None => {
-                                return Err(EvaluationError::UnknownFunction((*key).to_string()))
-                            }
-                        }
-                    }
-                    VariableValue::ZonedTime(t) => match get_time_property(t, (*key).to_string())
-                        .await
-                    {
-                        Some(v) => {
-                            if (*key).to_string() == "timezone" || (*key).to_string() == "offset" {
-                                VariableValue::String(v.to_string())
-                            } else {
-                                match v.parse::<i64>() {
-                                    Ok(parsed_num) => VariableValue::Integer(parsed_num.into()),
-                                    Err(_) => {
-                                        return Err(EvaluationError::ParseError);
-                                    }
-                                }
-                            }
-                        }
-                        None => return Err(EvaluationError::UnknownFunction((*key).to_string())),
-                    },
-                    VariableValue::LocalDateTime(t) => {
-                        match get_local_datetime_property(t, (*key).to_string()).await {
-                            Some(v) => VariableValue::Integer(v.into()),
-                            None => {
-                                return Err(EvaluationError::UnknownFunction((*key).to_string()))
-                            }
-                        }
-                    }
-                    VariableValue::ZonedDateTime(t) => {
-                        match get_datetime_property(t.clone(), (*key).to_string()).await {
-                            Some(v) => {
-                                if (*key).to_string() == "timezone"
-                                    || (*key).to_string() == "offset"
-                                {
-                                    VariableValue::String(v.to_string())
-                                } else {
-                                    match v.parse::<i64>() {
-                                        Ok(parsed_num) => VariableValue::Integer(parsed_num.into()),
-                                        Err(_) => {
-                                            return Err(EvaluationError::ParseError);
-                                        }
-                                    }
-                                }
-                            }
-                            None => {
-                                return Err(EvaluationError::UnknownFunction((*key).to_string()))
-                            }
-                        }
-                    }
-                    VariableValue::Duration(d) => {
-                        match get_duration_property(d.clone(), (*key).to_string()).await {
-                            Some(v) => VariableValue::Integer(v.into()),
-                            None => {
-                                return Err(EvaluationError::UnknownFunction((*key).to_string()))
-                            }
-                        }
-                    }
-                    _ => VariableValue::Null,
-                }
+                property_of(&v, key).await?
             }
             ast::UnaryExpression::Parameter(p) => match context.get_variable(p.clone()) {
                 Some(v) => v.clone(),
@@ -550,6 +402,49 @@ async fn get_duration_property(duration_struct: DurationStruct, property: String
         }
         _ => None,
     }
+}
+
+/// The value of property `key` of `value`: an element's or map's property
+/// (null when absent), or a temporal value's component. An unknown temporal
+/// component is an `UnknownProperty` error; any other value gives null.
+async fn property_of(value: &VariableValue, key: &str) -> Result<VariableValue, EvaluationError> {
+    let unknown = || EvaluationError::UnknownProperty {
+        property_name: key.to_string(),
+    };
+    Ok(match value {
+        VariableValue::Element(e) => e.get_property(key).into(),
+        VariableValue::Object(o) => o.get(key).cloned().unwrap_or(VariableValue::Null),
+        VariableValue::Date(d) => match get_date_property(*d, key.to_string()).await {
+            Some(v) => VariableValue::Integer(v.into()),
+            None => return Err(unknown()),
+        },
+        VariableValue::LocalTime(t) => match get_local_time_property(*t, key.to_string()).await {
+            Some(v) => VariableValue::Integer(v.into()),
+            None => return Err(unknown()),
+        },
+        VariableValue::ZonedTime(t) => match get_time_property(*t, key.to_string()).await {
+            Some(v) => zoned_property_value(key, v)?,
+            None => return Err(unknown()),
+        },
+        VariableValue::LocalDateTime(t) => {
+            match get_local_datetime_property(*t, key.to_string()).await {
+                Some(v) => VariableValue::Integer(v.into()),
+                None => return Err(unknown()),
+            }
+        }
+        VariableValue::ZonedDateTime(t) => {
+            match get_datetime_property(t.clone(), key.to_string()).await {
+                Some(v) => zoned_property_value(key, v)?,
+                None => return Err(unknown()),
+            }
+        }
+        VariableValue::Duration(d) => match get_duration_property(d.clone(), key.to_string()).await
+        {
+            Some(v) => VariableValue::Integer(v.into()),
+            None => return Err(unknown()),
+        },
+        _ => VariableValue::Null,
+    })
 }
 
 /// A zoned time or date-time property's value: `timezone` and `offset` are

@@ -114,7 +114,11 @@ impl StatelessMiddleware for ParseJson {
             } => {
                 let target = &self.config.target_property;
                 let output = self.config.output_property.as_deref().unwrap_or(target);
-                if !derive_removes_output(&element, &mut removed_properties, target, output) {
+                // An update that neither sets nor removes the target leaves it, and
+                // its parsed output, unchanged.
+                if !derive_removes_output(&element, &mut removed_properties, target, output)
+                    && element.properties().contains_key(target)
+                {
                     self.parse_property(&mut element)?;
                     derived_property_is_set(&element, &mut removed_properties, output);
                 }
@@ -269,8 +273,19 @@ impl ParseJson {
                     );
                 }
 
-                // Convert serde_json::Value to ElementValue
-                let element_value = ElementValue::from(&parsed_value);
+                // The parsed text is external data: Drasi's internal date-time
+                // envelope is not decoded from it.
+                let element_value = match ElementValue::from_external_json(&parsed_value) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        return self.handle_error(
+                            ParseJsonErrorType::ConversionError,
+                            format!(
+                                "JSON in property '{target_prop_name}' holds a number no element value can hold"
+                            ),
+                        );
+                    }
+                };
                 // Update the element's properties
                 match element {
                     Element::Node { properties, .. } | Element::Relation { properties, .. } => {

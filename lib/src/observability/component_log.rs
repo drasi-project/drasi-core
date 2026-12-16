@@ -146,20 +146,28 @@ impl std::fmt::Display for LogLevel {
     }
 }
 
+/// What a plugin's log record adds to a [`LogMessage`]: where in the graph
+/// the plugin ran and the record's own target, attributes and trace context.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogMetadata {
+    /// The graph the component belongs to.
+    pub graph_id: String,
+    /// The plugin's kind.
+    pub plugin_kind: String,
+    /// The component's generation.
+    pub generation: u64,
+    /// The record's target.
+    pub target: String,
+    /// The record's attributes.
+    pub attributes: super::TelemetryAttributes,
+    /// The record's trace context, if it has one.
+    pub context: Option<super::TraceContext>,
+}
+
 /// A structured log message from a component.
 ///
 /// Contains the log content along with metadata about when and where
 /// the log was generated.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LogMetadata {
-    pub graph_id: String,
-    pub plugin_kind: String,
-    pub generation: u64,
-    pub target: String,
-    pub attributes: super::TelemetryAttributes,
-    pub context: Option<super::TraceContext>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogMessage {
     /// Timestamp when the log was emitted
@@ -174,6 +182,7 @@ pub struct LogMessage {
     pub component_id: ComponentId,
     /// The component's role.
     pub role: ComponentRole,
+    /// What a plugin's log record adds; `None` for a message logged directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<LogMetadata>,
 }
@@ -328,11 +337,16 @@ impl ComponentLogRegistry {
         channel.log(message);
     }
 
-    /// Non-blocking log: tries to acquire the write lock without waiting.
+    /// Non-blocking log.
     ///
-    /// Returns `true` if the message was logged, `false` if the lock was held.
-    /// Use this from synchronous contexts (e.g., FFI callbacks) where blocking
-    /// on an async lock would stall the runtime scheduler.
+    /// On a registry bound to a [`ComponentLogRuntime`](super::ComponentLogRuntime),
+    /// the message goes to the runtime's capture queue without taking the
+    /// lock: returns `true` if the runtime accepted it (also when its level
+    /// policy discards it), `false` if the queue is full or closed or the
+    /// runtime is gone. Otherwise it tries to acquire the write lock without
+    /// waiting: returns `true` if the message was logged, `false` if the lock
+    /// was held. Use this from synchronous contexts (e.g., FFI callbacks)
+    /// where blocking on an async lock would stall the runtime scheduler.
     pub fn try_log(&self, message: LogMessage) -> bool {
         if let Some(capture) = self.capture.get() {
             return capture

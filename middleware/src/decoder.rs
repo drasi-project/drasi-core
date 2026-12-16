@@ -114,7 +114,11 @@ impl StatelessMiddleware for Decoder {
             } => {
                 let target = &self.config.target_property;
                 let output = self.config.output_property.as_deref().unwrap_or(target);
-                if !derive_removes_output(&element, &mut removed_properties, target, output) {
+                // An update that neither sets nor removes the target leaves it, and
+                // its decoded output, unchanged.
+                if !derive_removes_output(&element, &mut removed_properties, target, output)
+                    && element.properties().contains_key(target)
+                {
                     self.decode_property(&mut element)?;
                     derived_property_is_set(&element, &mut removed_properties, output);
                 }

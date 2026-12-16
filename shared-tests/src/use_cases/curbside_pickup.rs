@@ -295,6 +295,139 @@ pub async fn vehicle_arrives_then_order_ready(config: &(impl QueryTestConfig + S
     }
 }
 
+/// A node that loses its join property leaves the join: an `Update` that
+/// removes the property, and a `Replace` that omits it, both remove the
+/// joined row.
+pub async fn join_property_removed_removes_joined_row(config: &(impl QueryTestConfig + Send)) {
+    let query = {
+        let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
+        let parser = Arc::new(CypherParser::new(function_registry.clone()));
+        let mut builder = QueryBuilder::new(queries::pickup_order_ready_query(), parser)
+            .with_function_registry(function_registry)
+            .with_joins(queries::pickup_order_ready_metadata());
+        builder = config.config_query(builder).await;
+        builder.build().await
+    };
+
+    bootstrap_query(&query).await;
+
+    let vehicle = |effective_from, properties| Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new("Contoso.PhysicalOperations", "vehicle_01"),
+            labels: Arc::new([Arc::from("Vehicle")]),
+            effective_from,
+        },
+        properties: ElementPropertyMap::from(properties),
+    };
+    let row = || {
+        variablemap!(
+          "DriverName" => VariableValue::from(json!("Driver 01")),
+          "OrderNumber" => VariableValue::from(json!("order_01")),
+          "LicensePlate" => VariableValue::from(json!("ABC123"))
+        )
+    };
+
+    let changes = [
+        SourceChange::Update {
+            removed_properties: Default::default(),
+            element: Element::Node {
+                metadata: ElementMetadata {
+                    reference: ElementReference::new("Contoso.RetailOperations", "order_01"),
+                    labels: Arc::new([Arc::from("Order")]),
+                    effective_from: 1000,
+                },
+                properties: ElementPropertyMap::from(
+                    json!({ "name": "Order 01", "status": "ready" }),
+                ),
+            },
+        },
+        SourceChange::Update {
+            removed_properties: Default::default(),
+            element: vehicle(
+                2000,
+                json!({ "name": "Vehicle 01", "licensePlate": "ABC123" }),
+            ),
+        },
+    ];
+    for change in changes {
+        assert_eq!(query.process_source_change(change).await.unwrap(), vec![]);
+    }
+
+    let located_in_event = SourceChange::Update {
+        removed_properties: Default::default(),
+        element: Element::Relation {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("Contoso.PhysicalOperations", "located_in_01"),
+                labels: Arc::new([Arc::from("LOCATED_IN")]),
+                effective_from: 2001,
+            },
+            properties: ElementPropertyMap::from(json!({})),
+            in_node: ElementReference::new("Contoso.PhysicalOperations", "vehicle_01"),
+            out_node: ElementReference::new("Contoso.PhysicalOperations", "zone_01"),
+        },
+    };
+    let result = query.process_source_change(located_in_event).await.unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(contains_data(
+        &result,
+        &QueryPartEvaluationContext::Adding {
+            after: row(),
+            row_signature: IGNORED_ROW_SIGNATURE,
+        }
+    ));
+
+    // An update that removes the vehicle's join property removes the row.
+    let remove_plate = SourceChange::Update {
+        removed_properties: ["licensePlate".to_string()].into(),
+        element: vehicle(3000, json!({ "name": "Vehicle 01" })),
+    };
+    let result = query.process_source_change(remove_plate).await.unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(contains_data(
+        &result,
+        &QueryPartEvaluationContext::Removing {
+            before: row(),
+            row_signature: IGNORED_ROW_SIGNATURE,
+        }
+    ));
+
+    // Setting the property again joins the vehicle again.
+    let restore_plate = SourceChange::Update {
+        removed_properties: Default::default(),
+        element: vehicle(4000, json!({ "licensePlate": "ABC123" })),
+    };
+    let result = query.process_source_change(restore_plate).await.unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(contains_data(
+        &result,
+        &QueryPartEvaluationContext::Adding {
+            after: row(),
+            row_signature: IGNORED_ROW_SIGNATURE,
+        }
+    ));
+
+    // A replace that omits the driver's join property removes the row.
+    let replace_driver = SourceChange::Replace {
+        element: Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("Contoso.RetailOperations", "driver_01"),
+                labels: Arc::new([Arc::from("Driver")]),
+                effective_from: 5000,
+            },
+            properties: ElementPropertyMap::from(json!({ "name": "Driver 01" })),
+        },
+    };
+    let result = query.process_source_change(replace_driver).await.unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(contains_data(
+        &result,
+        &QueryPartEvaluationContext::Removing {
+            before: row(),
+            row_signature: IGNORED_ROW_SIGNATURE,
+        }
+    ));
+}
+
 pub async fn vehicle_arrives_then_order_ready_duplicate(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();

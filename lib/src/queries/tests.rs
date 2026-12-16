@@ -820,13 +820,25 @@ mod query_api_tests {
         delete_query(&core, &graph, &query_name).await.unwrap();
 
         // Verify events are cleaned up
-        let events_after: Vec<_> = futures::StreamExt::collect(
-            core.get_continuous_model_events_by_id(&query_id)
-                .await
-                .unwrap(),
-        )
+        let events_after: Vec<_> = futures::StreamExt::collect(futures::StreamExt::filter(
+            core.all_continuous_model_events().await.unwrap(),
+            |event| std::future::ready(event.component_id == query_id),
+        ))
         .await;
         assert!(events_after.is_empty(), "Expected no events after deletion");
+        // No continuous model has the UUID any more.
+        let error = core
+            .get_continuous_model_events_by_id(&query_id)
+            .await
+            .err()
+            .expect("the query is removed");
+        assert!(
+            matches!(
+                error.classification(),
+                crate::DrasiError::ComponentNotFound { .. }
+            ),
+            "{error:?}"
+        );
     }
 
     // ============================================================================

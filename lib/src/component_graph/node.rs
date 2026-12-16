@@ -37,18 +37,6 @@ pub enum RelationshipKind {
     Feeds,
     /// Query → Source, or Reaction → Query
     SubscribesTo,
-
-    // Bootstrap
-    /// BootstrapProvider → Source
-    Bootstraps,
-    /// Source → BootstrapProvider
-    BootstrappedBy,
-
-    // Authentication
-    /// IdentityProvider → Source/Reaction
-    Authenticates,
-    /// Source/Reaction → IdentityProvider
-    AuthenticatedBy,
 }
 
 impl RelationshipKind {
@@ -59,10 +47,6 @@ impl RelationshipKind {
             RelationshipKind::OwnedBy => RelationshipKind::Owns,
             RelationshipKind::Feeds => RelationshipKind::SubscribesTo,
             RelationshipKind::SubscribesTo => RelationshipKind::Feeds,
-            RelationshipKind::Bootstraps => RelationshipKind::BootstrappedBy,
-            RelationshipKind::BootstrappedBy => RelationshipKind::Bootstraps,
-            RelationshipKind::Authenticates => RelationshipKind::AuthenticatedBy,
-            RelationshipKind::AuthenticatedBy => RelationshipKind::Authenticates,
         }
     }
 }

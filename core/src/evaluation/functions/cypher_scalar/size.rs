@@ -35,7 +35,8 @@ impl ScalarFunction for Size {
         }
         match &args[0] {
             VariableValue::List(l) => Ok(VariableValue::Integer((l.len() as i64).into())),
-            VariableValue::String(s) => Ok(VariableValue::Integer((s.len() as i64).into())),
+            // The size of a string counts characters, not UTF-8 bytes.
+            VariableValue::String(s) => Ok(VariableValue::Integer(s.chars().count().into())),
             VariableValue::Null => Ok(VariableValue::Null),
             _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }

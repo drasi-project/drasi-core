@@ -333,6 +333,19 @@ mod curbside_pickup {
         let test_config = GarnetQueryConfig::new(true).await;
         curbside_pickup::vehicle_arrives_then_order_ready(&test_config).await;
     }
+
+    #[tokio::test]
+    async fn join_property_removed_removes_joined_row() {
+        let test_config = GarnetQueryConfig::new(false).await;
+        curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Docker: Redis container"]
+    async fn join_property_removed_removes_joined_row_with_cache() {
+        let test_config = GarnetQueryConfig::new(true).await;
+        curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
+    }
 }
 
 mod incident_alert {
@@ -508,6 +521,16 @@ mod index {
             .await;
         fqi.clear().await.unwrap();
         shared_tests::index::future_queue::push_overwrite(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    async fn future_queue_same_due_time_entries_are_tracked_separately() {
+        let test_config = GarnetQueryConfig::new(false).await;
+        let (fqi, sc) = test_config
+            .build_future_queue(&drasi_core::ComponentId::generate())
+            .await;
+        shared_tests::index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc)
+            .await;
     }
 }
 

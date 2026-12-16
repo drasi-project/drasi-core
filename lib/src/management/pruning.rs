@@ -7,8 +7,9 @@
 //! At every start, once the configuration is known and reconciled, the
 //! instance lists the owners of data in each persistent store it declares
 //! ([`StateStore::inventory`]) and of external state its kinds keep
-//! ([`OwnedStateInventory`]), and a background task erases the data of
-//! owners no component of the configuration has. Start-up never waits for
+//! ([`OwnedStateInventory`](crate::graph::OwnedStateInventory)), and a
+//! background task erases the data of owners no component of the
+//! configuration has. Start-up never waits for
 //! it; [`crate::DrasiLib::pruning_status`] reports what it found and did.
 //!
 //! **This instance's owners.** A store may be shared with other instances,

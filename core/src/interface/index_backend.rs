@@ -88,10 +88,12 @@ impl fmt::Debug for CreatedIndexes {
 ///
 /// # Example
 ///
-/// The sketch is not compiled: the method bodies are elided.
-///
-/// ```ignore
-/// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability};
+/// ```no_run
+/// use async_trait::async_trait;
+/// use drasi_core::interface::{
+///     CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability, StorageScope,
+/// };
+/// use drasi_core::ComponentId;
 ///
 /// pub struct MyStateStore {
 ///     // configuration fields
@@ -99,10 +101,25 @@ impl fmt::Debug for CreatedIndexes {
 ///
 /// #[async_trait]
 /// impl IndexBackendPlugin for MyStateStore {
-///     async fn create_indexes(&self, query_id: &str) -> Result<CreatedIndexes, IndexError> {
-///         // Create and return all indexes (and an optional checkpoint store)
-///         // from a shared backend instance
+///     async fn create_indexes(
+///         &self,
+///         component_id: &ComponentId,
+///     ) -> Result<CreatedIndexes, IndexError> {
+///         self.create_scoped_indexes(&StorageScope::default(), component_id)
+///             .await
 ///     }
+///
+///     async fn create_scoped_indexes(
+///         &self,
+///         storage_scope: &StorageScope,
+///         component_id: &ComponentId,
+///     ) -> Result<CreatedIndexes, IndexError> {
+///         // Create all indexes (and an optional checkpoint store) for the
+///         // component in `storage_scope` from a shared backend instance.
+///         let _ = (storage_scope, component_id);
+///         Err(IndexError::NotSupported)
+///     }
+///
 ///     fn durability(&self) -> StorageDurability {
 ///         StorageDurability::LOCAL_PROCESS_RESTART
 ///     }

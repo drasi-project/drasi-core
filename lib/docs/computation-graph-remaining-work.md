@@ -7372,7 +7372,7 @@ process:
 
 | Expression | What happens | Where |
 |---|---|---|
-| An aggregate inside a list comprehension or `reduce`, such as `[x IN [1,2] \| x * count(r)]` | The comprehension evaluates its filter and map in a new context that has no grouping key, so the aggregate uses one accumulator for every group and a delete never reverts it. | `core/src/evaluation/expressions.rs` (the list-comprehension and `reduce` branches) |
+| An aggregate inside a list comprehension, such as `[x IN [1,2] \| x * count(r)]` | The comprehension evaluates its filter and map in a new context that has no grouping key, so the aggregate uses one accumulator for every group and a delete never reverts it. | `core/src/evaluation/expressions.rs` (the list-comprehension branch) |
 | `a <= b` or `a >= b` for the same instant at two offsets, or for `P1M` and `P30D` | Ordering compares zoned values as instants and durations as spans, but `=` compares their parts, so `a <= b` holds while neither `a < b` nor `a = b` does. | `core/src/evaluation/expressions/binary/comparison.rs` (`order` and the equality function) |
 | `abs(n)` for the smallest 64-bit integer | The integer branch calls `i64::abs`, which panics in a debug build and returns the negative value in a release build. | `core/src/evaluation/functions/numeric/abs.rs` |
 | `coll.distinct([1, 1.0])` | `1 = 1.0` is true, but the two values hash differently, so the hash set keeps both. | `core/src/evaluation/functions/list/distinct.rs` |

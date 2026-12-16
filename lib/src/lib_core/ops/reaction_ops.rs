@@ -62,10 +62,11 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no reaction has this UUID, other components depend on it, or the
-    /// removal fails.
+    /// cause if other components depend on it or the removal fails.
     pub async fn remove_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -107,10 +108,12 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no reaction has this UUID, it is already starting, running or
-    /// stopping, it waits for a stopped query, or it fails to start.
+    /// cause if it is already starting, running or stopping, it waits for a
+    /// stopped query, or it fails to start.
     pub async fn start_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -147,10 +150,11 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no reaction has this UUID, it cannot be stopped in its current
-    /// state, or it fails to stop.
+    /// cause if it cannot be stopped in its current state or it fails to stop.
     pub async fn stop_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(

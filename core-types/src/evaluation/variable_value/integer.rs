@@ -208,27 +208,8 @@ macro_rules! impl_from_signed {
     };
 }
 
-macro_rules! impl_from_float {
-    ($ty:ty) => {
-        impl From<$ty> for Integer {
-            fn from(n: $ty) -> Self {
-                let n = {
-                    if n.fract() == 0.0 {
-                        N::PosInt(n as u64).into()
-                    } else {
-                        panic!("Invalid conversion: Cannot convert {} to Integer", n);
-                    }
-                };
-                Integer { n }
-            }
-        }
-    };
-}
-
 impl_from_unsigned!(u8, u16, u32, u64, usize);
 impl_from_signed!(i8, i16, i32, i64, isize);
-impl_from_float!(f32);
-impl_from_float!(f64);
 
 impl PartialEq<Float> for Integer {
     fn eq(&self, other: &Float) -> bool {
@@ -261,12 +242,16 @@ impl<'de> Deserialize<'de> for Integer {
                 Ok(value.into())
             }
 
+            /// Accepts a whole number in the integer range and refuses any
+            /// other float.
             #[inline]
             fn visit_f64<E>(self, value: f64) -> Result<Integer, E>
             where
                 E: de::Error,
             {
-                Ok(Integer::from(value))
+                Float::from(value)
+                    .as_integer_exact()
+                    .ok_or_else(|| E::invalid_value(de::Unexpected::Float(value), &self))
             }
         }
 

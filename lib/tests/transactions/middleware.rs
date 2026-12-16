@@ -2177,7 +2177,7 @@ mod unwind {
     }
 
     #[tokio::test]
-    async fn unwind_update_without_selected_array_deletes_children_before_property_merge() {
+    async fn unwind_update_without_selected_array_keeps_its_children() {
         let insert = SourceChange::Insert {
             element: node(
                 "database",
@@ -2220,20 +2220,21 @@ mod unwind {
         assert_eq!(
             decoded(&updated),
             [
-                SourceChange::Delete {
-                    metadata: child("a", 200, 0).metadata().clone(),
+                SourceChange::Update {
+                    element: child("a", 200, 10),
+                    removed_properties: Default::default(),
                 },
-                SourceChange::Delete {
-                    metadata: relation("a", 200).metadata().clone(),
+                SourceChange::Update {
+                    element: relation("a", 200),
+                    removed_properties: Default::default(),
                 },
                 update,
             ],
-            "omitting items selects no children; the outgoing parent remains a partial patch"
+            "an update that omits items leaves them unchanged; the outgoing parent remains a partial patch"
         );
         assert!(updated.system().sequence() > inserted.system().sequence());
 
-        // The final parent patch is merged only after middleware. Its saved items
-        // therefore remain available, so a later Delete repeats their tombstones.
+        // The parent's saved items still hold the child, so a later Delete removes it.
         let deleted = transform_one(&mut subject, &event("producer", 60, delete.clone())).await;
         assert_eq!(
             decoded(&deleted),

@@ -51,7 +51,35 @@ impl QueryInputDeclaration {
     }
 }
 
+/// Merges `addition` into `target`. A component whose ID or name `target`
+/// has is refused, and so is a resource both declare unless its
+/// specification, recipe, dependencies and handle (when either holds one)
+/// are the same, and a generated definition or binding that differs from
+/// `target`'s. Requirements are joined and each recovery requirement is kept
+/// once. The accepted topology is built with it, and [`check_merge`] checks
+/// a process-local batch against the graph with it.
 pub(crate) fn merge(target: &mut ComponentBatch, addition: ComponentBatch) -> anyhow::Result<()> {
+    for component in &addition.definition.components {
+        let components = &target.definition.components;
+        if let Some(existing) = components
+            .iter()
+            .find(|current| current.descriptor.id() == component.descriptor.id())
+        {
+            return Err(GraphError::DuplicateComponentId {
+                existing: Box::new(ComponentConflict::from_desired(existing)),
+            }
+            .into());
+        }
+        if let Some(existing) = components
+            .iter()
+            .find(|current| current.name == component.name)
+        {
+            return Err(GraphError::DuplicateComponentName {
+                existing: Box::new(ComponentConflict::from_desired(existing)),
+            }
+            .into());
+        }
+    }
     for resource in addition.definition.resources {
         if let Some(existing) = target
             .definition
@@ -59,10 +87,23 @@ pub(crate) fn merge(target: &mut ComponentBatch, addition: ComponentBatch) -> an
             .iter()
             .find(|current| current.id == resource.id)
         {
+            let id = &resource.id;
+            let same_handle = match (
+                target.bindings.resources.get(id),
+                addition.bindings.resources.get(id),
+            ) {
+                (None, None) => true,
+                (Some(left), Some(right)) => left.same_shared_instance(right),
+                _ => false,
+            };
             anyhow::ensure!(
-                existing == &resource,
-                "conflicting generated resource {}",
-                resource.id
+                existing == &resource
+                    && target.definition.resource_configurations.get(id)
+                        == addition.definition.resource_configurations.get(id)
+                    && target.definition.resource_dependencies.get(id)
+                        == addition.definition.resource_dependencies.get(id)
+                    && same_handle,
+                "resource {id} already exists with a different declaration or binding"
             );
         } else {
             target.definition.resources.push(resource);
@@ -130,6 +171,37 @@ pub(crate) fn merge(target: &mut ComponentBatch, addition: ComponentBatch) -> an
     Ok(())
 }
 
+/// Checks that `addition`, with the resource handles it supplies, merges
+/// into `current`, with the handles the graph holds, by the rules of
+/// [`merge`], and that the result is a valid topology.
+pub(crate) fn check_merge(
+    current: DesiredTopology,
+    existing: BTreeMap<ResourceId, ResourceHandle>,
+    addition: &DesiredTopology,
+    supplied: &BTreeMap<ResourceId, ResourceHandle>,
+) -> anyhow::Result<()> {
+    addition.validate_component_identities()?;
+    let mut merged = ComponentBatch {
+        definition: current,
+        bindings: TopologyBindings {
+            resources: existing,
+            ..TopologyBindings::default()
+        },
+    };
+    merge(
+        &mut merged,
+        ComponentBatch {
+            definition: addition.clone(),
+            bindings: TopologyBindings {
+                resources: supplied.clone(),
+                ..TopologyBindings::default()
+            },
+        },
+    )?;
+    merged.definition.validate_structure()?;
+    Ok(())
+}
+
 fn merge_map<K: Ord + std::fmt::Display, V: PartialEq>(
     target: &mut BTreeMap<K, V>,
     addition: BTreeMap<K, V>,
@@ -145,4 +217,69 @@ fn merge_map<K: Ord + std::fmt::Display, V: PartialEq>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn batch(components: Vec<DesiredComponent>) -> ComponentBatch {
+        let mut definition = crate::management::DesiredInstance::default().topology;
+        definition.components = components;
+        ComponentBatch {
+            definition,
+            bindings: TopologyBindings::default(),
+        }
+    }
+
+    fn component(name: &str, id: ComponentId) -> DesiredComponent {
+        ComponentAddition::declaration(
+            ComponentName::try_new(name).unwrap(),
+            ComponentSpecification {
+                descriptor: ComponentDescriptor::try_new(id, Vec::new()).unwrap(),
+                role: ComponentRole::Service,
+                completion: None,
+                implementation: ImplementationIdentity::try_new("test.service/service", "1")
+                    .unwrap(),
+                configuration_version: 1,
+                configuration: BTreeMap::new(),
+                dependencies: BTreeMap::new(),
+            },
+        )
+        .definition
+    }
+
+    /// The accepted topology refuses a component ID or name the target has,
+    /// as the check of a process-local batch does: both use one merge.
+    #[test]
+    fn a_merge_refuses_a_component_the_target_has() {
+        let id = ComponentId::generate();
+        let mut target = batch(vec![component("orders", id.clone())]);
+        let error = merge(&mut target, batch(vec![component("audit", id)])).unwrap_err();
+        assert!(
+            matches!(
+                error.downcast_ref::<GraphError>(),
+                Some(GraphError::DuplicateComponentId { .. })
+            ),
+            "{error}"
+        );
+        let error = merge(
+            &mut target,
+            batch(vec![component("orders", ComponentId::generate())]),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                error.downcast_ref::<GraphError>(),
+                Some(GraphError::DuplicateComponentName { .. })
+            ),
+            "{error}"
+        );
+        merge(
+            &mut target,
+            batch(vec![component("audit", ComponentId::generate())]),
+        )
+        .unwrap();
+        assert_eq!(target.definition.components.len(), 2);
+    }
 }

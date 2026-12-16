@@ -45,12 +45,13 @@ impl ScalarFunction for Right {
                     }
                     None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
-                if len > original.len() {
-                    return Ok(VariableValue::String(original.to_string()));
-                }
-                let start_index = original.len() - len;
-                let result = original[start_index..].to_string();
-                Ok(VariableValue::String(result))
+                // The last `len` characters, or the whole string when it is
+                // shorter.
+                let result = original
+                    .char_indices()
+                    .nth_back(len - 1)
+                    .map_or(original.as_str(), |(start, _)| &original[start..]);
+                Ok(VariableValue::String(result.to_string()))
             }
             (VariableValue::String(_), _) => {
                 return Err(FunctionError::invalid_argument(&expression.name, 1))

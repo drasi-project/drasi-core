@@ -3405,3 +3405,40 @@ async fn query_quiescence_multi_thread() {
     .await
     .expect("query quiescence and resume must complete on multi_thread");
 }
+
+struct NoCreationCheck;
+
+impl crate::graph::CreationCheck for NoCreationCheck {
+    fn check(
+        &self,
+        _component: &ComponentId,
+        _declared: &drasi_contracts::InstanceDeclaration,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn installing_a_creation_check_in_a_poisoned_slot_fails() {
+    let runtime = Runtime::new(
+        Arc::new(RuntimeConfig::new(
+            crate::config::DrasiLibConfig::default(),
+            Default::default(),
+        )),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        Arc::new(crate::observability::ComponentLogRegistry::default()),
+        Default::default(),
+    );
+    runtime
+        .set_creation_check(Arc::new(NoCreationCheck))
+        .expect("an unpoisoned slot takes the check");
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _slot = runtime.creation_check.write().unwrap();
+        panic!("injected creation-check failure");
+    }))
+    .is_err());
+    let error = runtime
+        .set_creation_check(Arc::new(NoCreationCheck))
+        .expect_err("a poisoned slot is reported");
+    assert_eq!(error.what, "creation check");
+}

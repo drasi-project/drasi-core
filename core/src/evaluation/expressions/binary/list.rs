@@ -70,25 +70,19 @@ pub(super) fn index(
                     })
                 }
             };
-            if index_i64 >= list.len() as i64 {
-                return Ok(VariableValue::Null);
-            }
-            if index_i64 < 0 {
-                let index_i64 = list.len() as i64 + index_i64;
-                let element = list[index_i64 as usize].clone();
-                return Ok(element);
-            }
-            let index = match index.as_i64() {
-                Some(index) => index as usize,
-                None => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Integer".to_string(),
-                    })
-                }
+            // A negative index counts back from the end of the list; an index
+            // outside the list gives null.
+            let position = if index_i64 < 0 {
+                usize::try_from(index_i64.unsigned_abs())
+                    .ok()
+                    .and_then(|from_end| list.len().checked_sub(from_end))
+            } else {
+                usize::try_from(index_i64).ok()
             };
-            let element = list[index].clone();
-
-            Ok(element)
+            Ok(position
+                .and_then(|position| list.get(position))
+                .cloned()
+                .unwrap_or(VariableValue::Null))
         }
         VariableValue::String(key) => match parent {
             VariableValue::Object(object) => {

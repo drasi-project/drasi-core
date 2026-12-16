@@ -4,17 +4,13 @@
 # Performance and efficiency
 avoid-breaking-exported-api = true
 
-# Cognitive complexity thresholds
-cognitive-complexity-threshold = 25
+# Type complexity threshold, for the separate workspaces under lib/ (the
+# Stockroom guide and the handled-branch fixture), which keep the default
+# `type_complexity` lint; the root workspace allows it.
 type-complexity-threshold = 100
-
-# Documentation requirements
-missing-docs-in-crate-items = true
 
 # Naming conventions
 enum-variant-name-threshold = 3
-max-struct-bools = 3
-max-fn-params-bools = 3
 
 # Safety and correctness
 allow-expect-in-tests = true
@@ -22,11 +18,7 @@ allow-unwrap-in-tests = true
 
 # Size and length limits
 too-many-arguments-threshold = 8
-trivial-copy-size-limit = 64
-pass-by-value-size-limit = 128
 
-# Additional strict rules for library code
-warn-on-all-wildcard-imports = true
 # Treat acronyms as one word in names (Rust API guidelines C-CASE).
 upper-case-acronyms-aggressive = true
 allow-panic-in-tests = true

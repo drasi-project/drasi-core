@@ -108,7 +108,9 @@ pub use wire::query_codec::*;
 
 /// Maximum opaque source cursor size, shared by plugin and runtime validation.
 pub const MAX_SOURCE_POSITION_BYTES: usize = 65_536;
-/// The largest control message payload, in bytes.
+/// The largest payload of a control-plane notification (an unavailability
+/// reason, or a custom kind and its JSON), in bytes; also the longest
+/// bootstrap failure reason.
 pub const MAX_CONTROL_PAYLOAD_BYTES: usize = 16 * 1024;
 /// The deepest nesting of a control message's JSON.
 pub const MAX_CONTROL_JSON_DEPTH: usize = 64;

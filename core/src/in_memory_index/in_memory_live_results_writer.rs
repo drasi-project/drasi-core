@@ -14,15 +14,16 @@
 
 //! In-memory implementation of [`LiveResultsWriter`].
 //!
-//! Uses a `HashMap<u64, Vec<u8>>` per query to store live result rows.
-//! Suitable for testing and volatile backends.
+//! Keeps each query's live result rows in a `BTreeMap<u64, Vec<u8>>` ordered by
+//! row signature. Suitable for testing and volatile backends.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound;
 
 use async_trait::async_trait;
 use tokio::sync::RwLock;
 
-use crate::interface::{IndexError, LiveResultsWriter, RowMutation};
+use crate::interface::{IndexError, LiveResultsWriter, OutboxPageLimits, RowMutation};
 use crate::ComponentId;
 
 /// In-memory live results writer for testing and volatile use.
@@ -30,7 +31,7 @@ use crate::ComponentId;
 /// Stores rows keyed by `(query_id, row_signature)`. Mutations apply
 /// immediately (no transactional batching).
 pub struct InMemoryLiveResultsWriter {
-    data: RwLock<HashMap<ComponentId, HashMap<u64, Vec<u8>>>>,
+    data: RwLock<HashMap<ComponentId, BTreeMap<u64, Vec<u8>>>>,
 }
 
 impl Default for InMemoryLiveResultsWriter {
@@ -78,6 +79,31 @@ impl LiveResultsWriter for InMemoryLiveResultsWriter {
             Some(map) => map.iter().map(|(sig, data)| (*sig, data.clone())).collect(),
             None => Vec::new(),
         };
+        Ok(entries)
+    }
+
+    async fn read_page(
+        &self,
+        query_id: &ComponentId,
+        after_signature: Option<u64>,
+        limits: OutboxPageLimits,
+    ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
+        let store = self.data.read().await;
+        let mut entries = Vec::new();
+        let mut bytes = 0;
+        if let Some(rows) = store.get(query_id) {
+            let start = match after_signature {
+                Some(after) => Bound::Excluded(after),
+                None => Bound::Unbounded,
+            };
+            for (signature, data) in rows.range((start, Bound::Unbounded)) {
+                if !limits.admits(entries.len(), bytes, data.len()) {
+                    break;
+                }
+                bytes += data.len();
+                entries.push((*signature, data.clone()));
+            }
+        }
         Ok(entries)
     }
 

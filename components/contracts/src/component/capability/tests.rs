@@ -693,4 +693,22 @@ fn defects_name_the_site_and_the_capability() {
         defect.to_string(),
         "the kind always requires `persistence` at slot 'delivery', but the instance does not"
     );
+    // A misplaced storage claim is refused for the storage capability it
+    // names, whichever of the three it is.
+    let mut provided = KindCapabilities::new();
+    provided
+        .provides
+        .push(Claim::slot(Capability::IndexedState, "state"));
+    assert_eq!(
+        provided.validate(&sites()).map_err(|defect| defect.to_string()),
+        Err("provides `indexedState` at slot 'state': a storage capability is provided by the component".to_string())
+    );
+    let mut required = KindCapabilities::new();
+    required
+        .requires
+        .push(Claim::any_output(Capability::KeyValueState));
+    assert_eq!(
+        required.validate(&sites()).map_err(|defect| defect.to_string()),
+        Err("requires `keyValueState` at every output: a storage capability is required of a slot or of the component's own state".to_string())
+    );
 }

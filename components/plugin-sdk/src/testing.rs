@@ -531,6 +531,92 @@ async fn step<T>(name: &str, future: impl std::future::Future<Output = T>) -> Re
         .with_context(|| format!("conformance step `{name}` timed out"))
 }
 
+/// The dispose matrix of a source or reaction made by `create`: every
+/// dispose reason with each intent it permits ends a fresh, initialized
+/// object.
+async fn dispose_matrix(
+    create: impl Fn(Value) -> Result<Box<dyn LifecycleSubject>>,
+    configuration: Value,
+) -> Result<()> {
+    for (reason, intent) in DISPOSE_MATRIX {
+        let mut subject = create(configuration.clone())?;
+        subject.initialize(contexts::scope("initialize")).await?;
+        if reason != DisposeReason::InitializationFailure {
+            step("start", subject.start(contexts::scope("start"))).await??;
+            step(
+                "stop",
+                subject.stop(contexts::scope("stop"), StopMode::Drain),
+            )
+            .await??;
+        }
+        step(
+            "dispose",
+            subject.dispose(contexts::scope("dispose"), reason, intent, 1),
+        )
+        .await?
+        .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
+    }
+    Ok(())
+}
+
+/// Initialize of `subject` must fail with a classified error and leave it
+/// disposable for `InitializationFailure`.
+async fn dispose_after_failed_initialize(subject: &mut (dyn LifecycleSubject + '_)) -> Result<()> {
+    let error = step(
+        "initialize",
+        subject.initialize(contexts::scope("initialize")),
+    )
+    .await?
+    .err()
+    .context("initialize was expected to fail for this configuration")?;
+    ensure!(
+        error.kind() != FailureKind::Unsupported,
+        "a failed initialize is retryable or terminal, not unsupported: {error:#}"
+    );
+    step(
+        "dispose",
+        subject.dispose(
+            contexts::scope("dispose"),
+            DisposeReason::InitializationFailure,
+            StateIntent::Preserve,
+            1,
+        ),
+    )
+    .await?
+    .context("an object whose initialize failed must dispose")?;
+    Ok(())
+}
+
+/// Checks that construction by `create` from `configuration()` reproduces
+/// the same configuration, and published defaults agree with the constructed
+/// values. `role` names the target's components (`sources`, `reactions`).
+fn configuration_round_trip(
+    target: &impl ConformanceTarget,
+    role: &str,
+    create: impl Fn(Value) -> Result<Box<dyn LifecycleSubject>>,
+    configurations: &[Value],
+) -> Result<()> {
+    let metadata = target.metadata();
+    let details = target
+        .configuration_details()
+        .with_context(|| format!("production {role} publish configuration details"))?;
+    details.validate_schema(&metadata.configuration)?;
+    ensure_camel_case(&metadata.configuration)?;
+    for configuration in configurations {
+        let exposed = create(configuration.clone())?.configuration()?;
+        ensure!(
+            details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
+            "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
+        );
+        let again = create(exposed.clone())?.configuration()?;
+        ensure!(
+            exposed == again,
+            "configuration() must round-trip through create"
+        );
+    }
+    Ok(())
+}
+
 impl<'a> SourceConformance<'a> {
     /// Runs against a linked factory, including live update application.
     pub fn new(factory: &'a dyn Factory, id: &str) -> Result<Self> {
@@ -593,55 +679,18 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
     /// initialized object, an erasing one too: a component that owns nothing
     /// erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        for (reason, intent) in DISPOSE_MATRIX {
-            let mut subject = self.create(configuration.clone())?;
-            subject.initialize(contexts::scope("initialize")).await?;
-            if reason != DisposeReason::InitializationFailure {
-                step("start", subject.start(contexts::scope("start"))).await??;
-                step(
-                    "stop",
-                    subject.stop(contexts::scope("stop"), StopMode::Drain),
-                )
-                .await??;
-            }
-            step(
-                "dispose",
-                subject.dispose(contexts::scope("dispose"), reason, intent, 1),
-            )
-            .await?
-            .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
-        }
-        Ok(())
+        dispose_matrix(
+            |configuration| Ok(self.create(configuration)?),
+            configuration,
+        )
+        .await
     }
 
     /// `configuration` constructs but cannot initialize (for example an
     /// unreachable dependency). Initialize must fail with a classified error
     /// and leave the object disposable for `InitializationFailure`.
     pub async fn dispose_after_failed_initialize(&self, configuration: Value) -> Result<()> {
-        let mut subject = self.create(configuration)?;
-        let error = step(
-            "initialize",
-            subject.initialize(contexts::scope("initialize")),
-        )
-        .await?
-        .err()
-        .context("initialize was expected to fail for this configuration")?;
-        ensure!(
-            error.kind() != FailureKind::Unsupported,
-            "a failed initialize is retryable or terminal, not unsupported: {error:#}"
-        );
-        step(
-            "dispose",
-            subject.dispose(
-                contexts::scope("dispose"),
-                DisposeReason::InitializationFailure,
-                StateIntent::Preserve,
-                1,
-            ),
-        )
-        .await?
-        .context("an object whose initialize failed must dispose")?;
-        Ok(())
+        dispose_after_failed_initialize(self.create(configuration)?.as_mut()).await
     }
 
     async fn offer_and_receive(
@@ -788,26 +837,12 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
     /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
-        let metadata = self.target.metadata();
-        let details = self
-            .target
-            .configuration_details()
-            .context("production sources publish configuration details")?;
-        details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case(&metadata.configuration)?;
-        for configuration in configurations {
-            let exposed = self.create(configuration.clone())?.configuration()?;
-            ensure!(
-                details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
-                "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
-            );
-            let again = self.create(exposed.clone())?.configuration()?;
-            ensure!(
-                exposed == again,
-                "configuration() must round-trip through create"
-            );
-        }
-        Ok(())
+        configuration_round_trip(
+            &self.target,
+            "sources",
+            |configuration| Ok(self.create(configuration)?),
+            configurations,
+        )
     }
 
     /// Checks the class of each proposed change by the fingerprints the
@@ -1008,55 +1043,18 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     /// initialized object, an erasing one too: a component that owns nothing
     /// erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        for (reason, intent) in DISPOSE_MATRIX {
-            let mut subject = self.create(configuration.clone())?;
-            subject.initialize(contexts::scope("initialize")).await?;
-            if reason != DisposeReason::InitializationFailure {
-                step("start", subject.start(contexts::scope("start"))).await??;
-                step(
-                    "stop",
-                    subject.stop(contexts::scope("stop"), StopMode::Drain),
-                )
-                .await??;
-            }
-            step(
-                "dispose",
-                subject.dispose(contexts::scope("dispose"), reason, intent, 1),
-            )
-            .await?
-            .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
-        }
-        Ok(())
+        dispose_matrix(
+            |configuration| Ok(self.create(configuration)?),
+            configuration,
+        )
+        .await
     }
 
     /// `configuration` constructs but cannot initialize (for example an
     /// unreachable dependency). Initialize must fail with a classified error
     /// and leave the object disposable for `InitializationFailure`.
     pub async fn dispose_after_failed_initialize(&self, configuration: Value) -> Result<()> {
-        let mut subject = self.create(configuration)?;
-        let error = step(
-            "initialize",
-            subject.initialize(contexts::scope("initialize")),
-        )
-        .await?
-        .err()
-        .context("initialize was expected to fail for this configuration")?;
-        ensure!(
-            error.kind() != FailureKind::Unsupported,
-            "a failed initialize is retryable or terminal, not unsupported: {error:#}"
-        );
-        step(
-            "dispose",
-            subject.dispose(
-                contexts::scope("dispose"),
-                DisposeReason::InitializationFailure,
-                StateIntent::Preserve,
-                1,
-            ),
-        )
-        .await?
-        .context("an object whose initialize failed must dispose")?;
-        Ok(())
+        dispose_after_failed_initialize(self.create(configuration)?.as_mut()).await
     }
 
     async fn deliver(
@@ -1213,26 +1211,12 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
-        let metadata = self.target.metadata();
-        let details = self
-            .target
-            .configuration_details()
-            .context("production reactions publish configuration details")?;
-        details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case(&metadata.configuration)?;
-        for configuration in configurations {
-            let exposed = self.create(configuration.clone())?.configuration()?;
-            ensure!(
-                details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
-                "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
-            );
-            let again = self.create(exposed.clone())?.configuration()?;
-            ensure!(
-                exposed == again,
-                "configuration() must round-trip through create"
-            );
-        }
-        Ok(())
+        configuration_round_trip(
+            &self.target,
+            "reactions",
+            |configuration| Ok(self.create(configuration)?),
+            configurations,
+        )
     }
 
     /// Checks the class of each proposed change by the fingerprints the

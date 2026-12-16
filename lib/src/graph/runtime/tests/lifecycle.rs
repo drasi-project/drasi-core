@@ -860,12 +860,16 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
                 sequence
             );
         }
-        let query = crate::test_fixtures::instance::query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+        let query = component_id_by_name(&core, "query");
+        let output_generation = |core: &DrasiLib| {
+            let api = core
+                .graph_control()
+                .unwrap()
+                .registry_snapshot()
+                .query_api(&query)
+                .expect("query read capability");
+            async move { api.generation().await.unwrap() }
+        };
         let before = crate::test_support::results::query_results_by_name(
             &core,
             "query",
@@ -873,7 +877,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
         )
         .await
         .unwrap();
-        let generation = query.output_generation().await;
+        let generation = output_generation(&core).await;
         let handle = core
             .component_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -889,7 +893,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
             .await
             .unwrap();
         handle.start().await.unwrap();
-        assert_eq!(query.output_generation().await, generation);
+        assert_eq!(output_generation(&core).await, generation);
         assert_eq!(handle.generation(), node_generation);
 
         core.stop().await.unwrap();
@@ -908,7 +912,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
         )
         .await
         .unwrap();
-        assert_eq!(query.output_generation().await, generation);
+        assert_eq!(output_generation(&core).await, generation);
         assert_eq!(after.config_hash, before.config_hash);
         assert_eq!(after.as_of_sequence, 2);
         assert_eq!(after.len(), 2);

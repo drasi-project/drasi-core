@@ -330,6 +330,61 @@ async fn subscribe_source_events_returns_history_and_receiver() {
 }
 
 #[tokio::test]
+async fn get_events_by_id_requires_a_component_of_the_role() {
+    let core = build_with_source_and_query().await;
+    let (_reaction, _output) = core
+        .add_application_reaction("r1", &["q1"], false)
+        .await
+        .unwrap();
+    let id = |name: &str| {
+        core.component_by_name(
+            &drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+        )
+        .unwrap()
+        .id()
+        .clone()
+    };
+    let (source, query, reaction) = (id("test-source"), id("q1"), id("r1"));
+    let unknown = drasi_core_types::ComponentId::generate();
+    let not_found = |result: Option<DrasiError>, case: &str| {
+        let err = result.unwrap_or_else(|| panic!("{case}: expected an error"));
+        assert!(
+            matches!(err.classification(), DrasiError::ComponentNotFound { .. }),
+            "{case}: expected ComponentNotFound, got: {err:?}"
+        );
+    };
+
+    not_found(
+        core.get_source_events_by_id(&unknown).await.err(),
+        "source, unknown UUID",
+    );
+    not_found(
+        core.get_source_events_by_id(&query).await.err(),
+        "source, a query's UUID",
+    );
+    not_found(
+        core.get_continuous_model_events_by_id(&unknown).await.err(),
+        "continuous model, unknown UUID",
+    );
+    not_found(
+        core.get_continuous_model_events_by_id(&source).await.err(),
+        "continuous model, a source's UUID",
+    );
+    not_found(
+        core.get_reaction_events_by_id(&unknown).await.err(),
+        "reaction, unknown UUID",
+    );
+    not_found(
+        core.get_reaction_events_by_id(&query).await.err(),
+        "reaction, a query's UUID",
+    );
+
+    assert!(core.get_source_events_by_id(&source).await.is_ok());
+    assert!(core.get_continuous_model_events_by_id(&query).await.is_ok());
+    assert!(core.get_reaction_events_by_id(&reaction).await.is_ok());
+}
+
+#[tokio::test]
 async fn subscribe_source_events_not_found() {
     let core = build_and_start().await;
     let err = core

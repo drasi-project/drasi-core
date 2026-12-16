@@ -38,7 +38,7 @@ pub struct PluginActivationCredentials {
     /// Given FactoryHandle.state and the base CreateRequest, purely inspects the
     /// configured endpoint, returning `{hostname: string, port: u16}`. Inspection
     /// must permit omitted literal auth because the Host binds an actual provider.
-    /// Neither callback may acquire credentials.
+    /// The callback must not acquire credentials.
     pub context: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
 }
 

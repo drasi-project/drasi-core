@@ -645,6 +645,8 @@ async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyho
     let view_id = id(&core, VIEW);
     let revision = core.desired_configuration()?.revision;
 
+    // The check agrees with the removal: the host's view does not count.
+    core.can_remove_component_by_id(&id(&core, "late")).await?;
     let receipt = core
         .remove_component(&id(&core, "late"), ComponentRemoval::default())
         .await?;

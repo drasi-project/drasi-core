@@ -407,8 +407,9 @@ impl ComponentDescriptor {
 
 /// Negotiates an edge before start, purely: direction, exact full schema descriptor,
 /// FIFO baseline, and both endpoints' required guarantees. No hash-only matching.
-/// A future host must also validate the DAG, roles, and producer stream ownership;
-/// this function neither starts components nor proves provider behavior.
+/// The host (DrasiLib's graph engine) also validates the DAG, roles, and producer
+/// stream ownership; this function neither starts components nor proves provider
+/// behavior.
 pub fn validate_connection(
     output: &PortDescriptor,
     input: &PortDescriptor,
@@ -440,9 +441,9 @@ pub fn validate_connection(
     pipe.validate(input.requirements())
 }
 
-/// Rejects handling-dependent requirements at an acceptance-only reaction. A future
-/// host must call this for both endpoints' requirements (and any graph-level
-/// requirements) before starting a reaction. Pipe capabilities never upgrade a reaction.
+/// Rejects handling-dependent requirements at an acceptance-only reaction. The host
+/// (DrasiLib's graph engine) calls this for both endpoints' requirements (and any
+/// graph-level requirements) before starting a reaction. Pipe capabilities never upgrade a reaction.
 /// Handled is necessary, not sufficient, for end-to-end transactional guarantees.
 pub fn validate_reaction_completion(
     completion: ReactionCompletion,

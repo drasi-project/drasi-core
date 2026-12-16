@@ -25,6 +25,7 @@ mod locate;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     Capability, Claim, ConfigurationRefusal, Incompatibility, InstanceClaims, Rule, Site, Wait,
     WaitEdge,
@@ -71,20 +72,20 @@ pub(crate) struct Declarations(
 );
 
 impl Declarations {
-    /// How many declarations are kept before the oldest are forgotten.
+    /// How many declarations are kept; at the limit every kept declaration
+    /// is forgotten.
     const LIMIT: usize = 4096;
 
     fn get(&self, key: &str) -> Option<drasi_contracts::InstanceDeclaration> {
-        self.0.lock().ok()?.get(key).cloned()
+        self.0.lock_recover().get(key).cloned()
     }
 
     fn insert(&self, key: String, declaration: drasi_contracts::InstanceDeclaration) {
-        if let Ok(mut kept) = self.0.lock() {
-            if kept.len() >= Self::LIMIT {
-                kept.clear();
-            }
-            kept.insert(key, declaration);
+        let mut kept = self.0.lock_recover();
+        if kept.len() >= Self::LIMIT {
+            kept.clear();
         }
+        kept.insert(key, declaration);
     }
 }
 
@@ -1524,6 +1525,14 @@ impl<'d, 'c> Matcher<'d, 'c> {
         let name = known.component.name.to_string();
         let location = known.location.clone();
         let store = self.store_name(known);
+        // The journal is kept in the store `admission` names.
+        let admission_store = self
+            .desired
+            .configuration
+            .components
+            .get(known.component.descriptor.id())
+            .and_then(|record| record.bindings.admission.as_ref())
+            .map(|admission| admission.state_store.clone());
         let mut refused = Vec::new();
         // A durable admission journal is kept in its store's indexes. The
         // journal uses the store, not the component, so the slot carries no
@@ -1580,13 +1589,18 @@ impl<'d, 'c> Matcher<'d, 'c> {
             {
                 continue;
             }
-            let (at, what) = match slot.as_str() {
-                "delivery" => (location.key("delivery"), "its delivery tracking".to_owned()),
+            let (at, what, store) = match slot.as_str() {
+                "delivery" => (
+                    location.key("delivery"),
+                    "its delivery tracking".to_owned(),
+                    &store,
+                ),
                 "admission" => (
                     location.key("admission").key("stateStore"),
                     "its admission journal".to_owned(),
+                    admission_store.as_ref().unwrap_or(&store),
                 ),
-                _ => (location.key("stateStore"), format!("its `{slot}`")),
+                _ => (location.key("stateStore"), format!("its `{slot}`"), &store),
             };
             refused.push((
                 at,

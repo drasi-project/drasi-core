@@ -35,8 +35,6 @@ pub enum GraphEntityId {
     Component(ComponentId),
     /// A DrasiLib instance root, by instance ID.
     Instance(String),
-    /// The bootstrap provider attached to a component.
-    BootstrapProvider(ComponentId),
     /// A graph resource.
     Resource(ResourceId),
     /// A particular plugin ID/version pair.
@@ -74,7 +72,6 @@ impl GraphEntityId {
         match self {
             Self::Component(id) => id.as_str().to_owned(),
             Self::Instance(id) => format!("v1:instance:{}", encode_entity_key(id)),
-            Self::BootstrapProvider(owner) => format!("v1:bootstrap:{owner}"),
             Self::Resource(id) => format!("resource:{}", encode_entity_key(id.as_str())),
             Self::Plugin(identity) => format!(
                 "v1:plugin:{}:{}",

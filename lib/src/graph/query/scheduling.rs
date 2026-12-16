@@ -384,7 +384,7 @@ impl ComponentFactory for QueryScheduledSourceFactory {
         let expected = source_descriptor(spec.descriptor.id().clone())?;
         anyhow::ensure!(
             spec.descriptor == expected,
-            "scheduled source requires typed graph input"
+            "a scheduled source has exactly one `out` output port of graph changes"
         );
         Ok(())
     }

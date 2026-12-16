@@ -408,10 +408,12 @@ impl QueryApi {
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn is_persistent(&self) -> anyhow::Result<bool> {
         self.output.is_persistent()
     }
 
+    #[cfg(test)]
     pub(crate) async fn generation(&self) -> anyhow::Result<u64> {
         match self.output.as_ref() {
             #[cfg(test)]
@@ -455,6 +457,7 @@ impl QueryApiOutput {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::graph) fn is_persistent(&self) -> anyhow::Result<bool> {
         match self {
             #[cfg(test)]

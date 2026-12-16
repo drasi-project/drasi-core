@@ -60,7 +60,8 @@ A source whose only work is network admission refuses new input while paused
   `Factory::activation_credentials` and `Factory::bootstrap_coordination`. The
   library is refused at load otherwise.
 - Only contradictory declarations are refused: admission with a progress
-  owner, coordination without source progress. Admission also requires a
+  owner, coordination without source progress, and coordination with
+  component state or on-demand credentials. Admission also requires a
   source with a single output.
 - Keep resume or deduplication state that is not a replay position (seen IDs,
   TTL schedules, poll times) in the Host's durable component state: declare

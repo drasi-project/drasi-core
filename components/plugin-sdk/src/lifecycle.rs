@@ -18,7 +18,7 @@ pub use drasi_contracts::component::lifecycle::{
 pub use drasi_contracts::runtime::pause::{PauseControl, PauseGate, PauseState};
 /// The failure taxonomy a [`LifecycleError`] carries.
 pub use drasi_contracts::FailureKind;
-use tokio::{sync::watch, task::JoinSet};
+use tokio::task::JoinSet;
 
 use crate::Credentials;
 use drasi_contracts::PortId;
@@ -406,12 +406,6 @@ impl ActivationScope {
     /// must take one; a Pause waits for all of them.
     pub fn gate(&self) -> PauseGate {
         self.pause.gate()
-    }
-
-    /// Observes Pause requests without acknowledging them, for admission
-    /// paths that refuse new work while paused.
-    pub fn pause_requests(&self) -> watch::Receiver<bool> {
-        self.pause.requests()
     }
 
     /// Spawns a worker on the current runtime. Its error, the first among the

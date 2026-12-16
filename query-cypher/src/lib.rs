@@ -64,8 +64,6 @@ peg::parser! {
         rule kw_or()        = ("OR" / "or")
         rule kw_not()       = ("NOT" / "not")
         rule kw_is()        = ("IS" / "is")
-        rule kw_id()        = ("ID" / "id")
-        rule kw_label()     = ("LABEL" / "label")
         rule kw_as()        = ("AS" / "as")
         rule kw_case()      = ("CASE" / "case")
         rule kw_when()      = ("WHEN" / "when")
@@ -74,7 +72,6 @@ peg::parser! {
         rule kw_end()       = ("END" / "end")
         rule kw_with()      = ("WITH" / "with")
         rule kw_in()        = ("IN" / "in")
-        rule kw_exists()    = ("EXISTS" / "exists")
         rule kw_starts()    = ("STARTS" / "starts")
         rule kw_ends()      = ("ENDS" / "ends")
         rule kw_contains()  = ("CONTAINS" / "contains")
@@ -208,8 +205,6 @@ peg::parser! {
             //specific timezone (IANA timezone database)
 
 
-        rule space() = [' ']*
-
         rule duration() -> Arc<str>
             = duration:$("P" date_for_date_time()? "T" time_format()?) "\"" ")" { Arc::from(duration) } //"P2012-02-02T14:37:21.545"
             / duration:$("P" (['0'..='9']*<0,19> "Y")? ( ['0'..='9']*<0,19> "M")? ( ['0'..='9']*<0,19> "W")? ( ['0'..='9']*<0,19>  time_fraction()?"D")? ("T" ( ['0'..='9']*<0,19> "H")? ( ['0'..='9']*<0,19> "M")? ( ['0'..='9']*<0,19> time_fraction()?  "S")?)?) { Arc::from(duration) }
@@ -330,10 +325,6 @@ peg::parser! {
             = name:ident()? { Annotation { name } }
 
 
-        // e.g. '{answer: 42, book: 'Hitchhikers Guide'}'
-        rule property_map() -> Vec<(Arc<str>, Expression)>
-            = "{" __* entries:( (k:ident() __* ":" __* v:expression() { (k, v) }) ++ (__* "," __*) ) __* "}" { entries }
-
         rule property_map_predicate() -> Vec<Expression>
             = "{" __* entries:( (k:ident() __* ":" __* v:expression() { BinaryExpression::eq(UnaryExpression::property("".into(), k), v) }) ++ (__* "," __*) ) __* "}" { entries }
 
@@ -371,10 +362,6 @@ peg::parser! {
                 "*" min_hops:integer()? max_hops:(".." r:integer() {r})? { VariableLengthMatch{ min_hops, max_hops } }
             }
             / expected!("variable length match pattern, e.g. '*', '*2', '*..3'")
-
-            #[cache_left_rec]
-        rule nested_property() -> Expression
-            = parent:expression() "." key:ident() { UnaryExpression::expression_property(parent, key) }
 
         // e.g. 'MATCH (a)', 'MATCH (a) -> (b) <- (c)', ...
         rule match_clause() -> Vec<MatchClause>

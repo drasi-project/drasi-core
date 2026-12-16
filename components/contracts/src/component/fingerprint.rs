@@ -253,10 +253,18 @@ mod tests {
     #[test]
     fn a_fingerprint_is_stable_across_processes() {
         // Pinned: a change to the canonical form or the hash is a change of
-        // every fingerprint and must be deliberate.
+        // every fingerprint and must be deliberate. The digest is the SHA-256
+        // of `drasi.fingerprint\0`, the version as four big-endian bytes and
+        // the canonical text.
+        let value = json!({"b": [true, null], "a": "x"});
+        assert_eq!(canonical_json(&value), r#"{"a":"x","b":[true,null]}"#);
         assert_eq!(
-            Fingerprint::of(1, &json!({"b": [true, null], "a": "x"})).as_str(),
-            Fingerprint::of(1, &json!({"a": "x", "b": [true, null]})).as_str()
+            Fingerprint::of(1, &value).as_str(),
+            "9738d46717cf9fe716182f7f745d8b7ba61060216aa59bc726e71d76c01a6987"
+        );
+        assert_eq!(
+            Fingerprint::of(1, &value),
+            Fingerprint::of(1, &json!({"a": "x", "b": [true, null]}))
         );
         let fingerprint = Fingerprint::of(1, &json!({}));
         assert_eq!(fingerprint.as_str().len(), 64);

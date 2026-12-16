@@ -159,9 +159,9 @@ impl LazySortedSetStore for CachedResultIndex {
         let cache_key = (set_id, value);
         let mut cache = self.set_count_cache.write().await;
 
-        match cache.get_mut(&cache_key) {
-            None => cache.put(cache_key, delta),
-            Some(v) => *v += delta,
+        // On a miss the stored count is unknown here, so nothing is cached.
+        if let Some(count) = cache.get_mut(&cache_key) {
+            *count += delta;
         }
 
         Ok(())
@@ -190,4 +190,32 @@ fn get_hash_key(owner: &ResultOwner, key: &ResultKey) -> u64 {
     owner.hash(&mut hasher);
     key.hash(&mut hasher);
     hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
+
+    #[tokio::test]
+    async fn increment_on_a_cache_miss_keeps_the_stored_count() {
+        let inner = Arc::new(InMemoryResultIndex::new());
+        let set_id = 7;
+        let value = OrderedFloat(1.5);
+        inner.increment_value_count(set_id, value, 5).await.unwrap();
+
+        let cached = CachedResultIndex::new(inner, 3);
+        cached
+            .increment_value_count(set_id, value, 2)
+            .await
+            .unwrap();
+        assert_eq!(cached.get_value_count(set_id, value).await.unwrap(), 7);
+
+        // A cached count follows later increments.
+        cached
+            .increment_value_count(set_id, value, -3)
+            .await
+            .unwrap();
+        assert_eq!(cached.get_value_count(set_id, value).await.unwrap(), 4);
+    }
 }

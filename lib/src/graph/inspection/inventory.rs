@@ -93,8 +93,8 @@ pub struct ScopedGraphEntityLink {
     pub kind: GraphEntityLinkKind,
 }
 
-/// An instance-wide view of the host-visible graph scopes, including query
-/// execution graphs, returned by [`crate::DrasiLib::inspect_inventory`].
+/// An instance-wide view of the instance's graph (one root scope), returned
+/// by [`crate::DrasiLib::inspect_inventory`].
 /// Membership comes exclusively from graph-owned instances.
 /// Each scope is a coherent publication; this is not a transaction across graphs.
 /// No runtime handles, resolved credentials or construction recipes are retained.

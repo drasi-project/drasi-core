@@ -21,7 +21,7 @@
 //! # Module Organization
 //!
 //! - `source_ops`: Source management operations (add, remove, start, stop)
-//! - `query_ops`: Query management operations (create, remove, start, stop)
+//! - `continuous_model_ops`: Continuous model and query operations (create, remove, start, stop)
 //! - `reaction_ops`: Reaction management operations (add, remove, start, stop)
 //! - `graph_ops`: Component graph operations (snapshot, dependencies, impact analysis)
 //! - `metrics_ops`: Observability metrics (query output, reaction, lifecycle)

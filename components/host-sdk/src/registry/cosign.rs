@@ -16,8 +16,9 @@
 //!
 //! Implements keyless signature verification by directly inspecting the
 //! cosign signature tag in the OCI registry, parsing the Fulcio certificate,
-//! verifying the certificate chain back to the Sigstore root CA, and
-//! verifying the ECDSA-P256 signature over the payload.
+//! verifying the certificate chain back to the Sigstore root CA,
+//! verifying the ECDSA-P256 signature over the payload, and checking that
+//! the signed payload names the artifact's manifest digest.
 //!
 //! Supports two cosign storage formats:
 //! - **Simplesigning** (legacy): `sha256-DIGEST.sig` tag
@@ -54,7 +55,8 @@ pub struct VerificationResult {
 pub enum SignatureStatus {
     /// No signature found — the artifact is unsigned.
     Unsigned,
-    /// Signature is cryptographically valid and the certificate chains to the Sigstore root CA.
+    /// Signature is cryptographically valid, the certificate chains to the Sigstore root CA,
+    /// and the signed payload names the artifact's manifest digest.
     Verified(VerificationResult),
     /// A signature exists but verification failed — the artifact may have been tampered with.
     Tampered(String),
@@ -207,7 +209,8 @@ mygUY7Ii2zbdCdliiow=
 ///
 /// Returns `SignatureStatus::Unsigned` if no signature tag is found,
 /// `SignatureStatus::Verified` if valid, or `SignatureStatus::Tampered` if
-/// a signature exists but ECDSA or certificate chain verification fails.
+/// a signature exists but ECDSA or certificate chain verification fails, or
+/// its signed payload does not name the artifact's manifest digest.
 async fn verify_cosign_signature(
     oci_reference: &str,
     auth: &oci_client::secrets::RegistryAuth,
@@ -263,7 +266,7 @@ async fn verify_cosign_inner(
     {
         if !idx.manifests.is_empty() {
             debug!("Found referrers index with {} entries", idx.manifests.len());
-            let status = try_verify_bundle(&client, &repo, idx, auth, oci_reference).await;
+            let status = try_verify_bundle(&client, &repo, idx, auth, oci_reference, &digest).await;
             if !matches!(status, SignatureStatus::Unsigned) {
                 return Ok(status);
             }
@@ -286,21 +289,31 @@ async fn verify_cosign_inner(
         }
     };
 
-    Ok(try_verify_simplesigning(&client, &sig_ref, &sig_manifest, auth, oci_reference).await)
+    Ok(try_verify_simplesigning(
+        &client,
+        &sig_ref,
+        &sig_manifest,
+        auth,
+        oci_reference,
+        &digest,
+    )
+    .await)
 }
 
 /// Verify a sigstore bundle (v0.3+) from a referrers image index.
 ///
 /// The index contains inner manifests whose single layer is a JSON sigstore bundle
-/// with a DSSE envelope. The signature is ECDSA-P256 over the DSSE PAE encoding.
-/// After ECDSA verification, the Fulcio leaf certificate is validated against the
-/// embedded Sigstore intermediate CA.
+/// with a DSSE envelope. The signature is ECDSA-P256 over the DSSE PAE encoding,
+/// and the envelope's in-toto statement must have a subject with the artifact's
+/// `digest`. The Fulcio leaf certificate is then validated against the embedded
+/// Sigstore intermediate CA.
 async fn try_verify_bundle(
     client: &oci_client::Client,
     repo: &str,
     idx: &oci_client::manifest::OciImageIndex,
     auth: &oci_client::secrets::RegistryAuth,
     oci_reference: &str,
+    digest: &str,
 ) -> SignatureStatus {
     for entry in &idx.manifests {
         let inner_ref: oci_client::Reference = match format!("{repo}@{}", entry.digest).parse() {
@@ -427,20 +440,15 @@ async fn try_verify_bundle(
             .get("payloadType")
             .and_then(|v| v.as_str())
             .unwrap_or("application/vnd.in-toto+json");
-        let pae = dsse_pae(payload_type, &payload_bytes);
-
-        let signature = match DerSignature::from_bytes(&sig_bytes) {
-            Ok(s) => s,
-            Err(e) => {
-                return SignatureStatus::Tampered(format!("invalid DER signature: {e}"));
-            }
-        };
-
-        if let Err(e) = verifying_key.verify(&pae, &signature) {
-            return SignatureStatus::Tampered(format!("ECDSA signature verification failed: {e}"));
+        if let Err(reason) = verify_dsse_payload(
+            &verifying_key,
+            payload_type,
+            &payload_bytes,
+            &sig_bytes,
+            digest,
+        ) {
+            return SignatureStatus::Tampered(reason);
         }
-
-        debug!("ECDSA-P256 signature verified (sigstore bundle)");
 
         // Verify certificate chain: leaf → Sigstore intermediate CA
         if let Err(reason) = verify_fulcio_chain(&cert) {
@@ -461,15 +469,18 @@ async fn try_verify_bundle(
 /// Verify a simplesigning-format cosign signature.
 ///
 /// The signature manifest is an image with layers containing the simplesigning
-/// JSON payload, with certificate and signature in layer annotations.
-/// After ECDSA verification, the Fulcio leaf certificate is validated against the
-/// embedded Sigstore intermediate CA.
+/// JSON payload, with certificate and signature in layer annotations. The
+/// signature is ECDSA-P256 over the payload, and the payload's
+/// `critical.image.docker-manifest-digest` must be the artifact's `digest`.
+/// The Fulcio leaf certificate is then validated against the embedded Sigstore
+/// intermediate CA.
 async fn try_verify_simplesigning(
     client: &oci_client::Client,
     sig_ref: &oci_client::Reference,
     sig_manifest: &oci_client::manifest::OciManifest,
     auth: &oci_client::secrets::RegistryAuth,
     oci_reference: &str,
+    digest: &str,
 ) -> SignatureStatus {
     let layer_count = match sig_manifest {
         oci_client::manifest::OciManifest::Image(img) => img.layers.len(),
@@ -554,18 +565,11 @@ async fn try_verify_simplesigning(
                 return SignatureStatus::Tampered("invalid base64 signature".into());
             }
         };
-        let signature = match DerSignature::from_bytes(&sig_bytes) {
-            Ok(s) => s,
-            Err(e) => {
-                return SignatureStatus::Tampered(format!("invalid DER signature: {e}"));
-            }
-        };
-
-        if let Err(e) = verifying_key.verify(&layer.data, &signature) {
-            return SignatureStatus::Tampered(format!("ECDSA signature verification failed: {e}"));
+        if let Err(reason) =
+            verify_simplesigning_payload(&verifying_key, &layer.data, &sig_bytes, digest)
+        {
+            return SignatureStatus::Tampered(reason);
         }
-
-        debug!("ECDSA-P256 signature verified (simplesigning)");
 
         // Verify certificate chain: leaf → Sigstore intermediate CA
         if let Err(reason) = verify_fulcio_chain(&cert) {
@@ -620,6 +624,79 @@ fn verify_fulcio_chain(leaf: &x509_parser::certificate::X509Certificate<'_>) -> 
         })?;
 
     debug!("Certificate chain verified: leaf → Sigstore intermediate CA");
+    Ok(())
+}
+
+/// Verify a DER-encoded ECDSA-P256 `signature` over `message`.
+fn verify_p256(
+    verifying_key: &VerifyingKey,
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    let signature =
+        DerSignature::from_bytes(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
+    verifying_key
+        .verify(message, &signature)
+        .map_err(|e| format!("ECDSA signature verification failed: {e}"))
+}
+
+/// Verify the signature over a simplesigning `payload` and that the payload
+/// was made for the artifact: its `critical.image.docker-manifest-digest`
+/// must equal `digest` (`sha256:<hex>`).
+fn verify_simplesigning_payload(
+    verifying_key: &VerifyingKey,
+    payload: &[u8],
+    signature: &[u8],
+    digest: &str,
+) -> Result<(), String> {
+    verify_p256(verifying_key, payload, signature)?;
+    debug!("ECDSA-P256 signature verified (simplesigning)");
+    let payload: serde_json::Value = serde_json::from_slice(payload)
+        .map_err(|e| format!("invalid simplesigning payload: {e}"))?;
+    let signed = payload
+        .pointer("/critical/image/docker-manifest-digest")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("simplesigning payload has no critical.image.docker-manifest-digest")?;
+    if signed != digest {
+        return Err(format!(
+            "signature was made for manifest {signed}, not for {digest}"
+        ));
+    }
+    Ok(())
+}
+
+/// Verify the signature over a DSSE envelope's `payload` and that the payload
+/// was made for the artifact: it must be an in-toto statement with a subject
+/// whose `digest.sha256` is the hex of `digest` (`sha256:<hex>`).
+fn verify_dsse_payload(
+    verifying_key: &VerifyingKey,
+    payload_type: &str,
+    payload: &[u8],
+    signature: &[u8],
+    digest: &str,
+) -> Result<(), String> {
+    verify_p256(verifying_key, &dsse_pae(payload_type, payload), signature)?;
+    debug!("ECDSA-P256 signature verified (sigstore bundle)");
+    let digest_hex = digest
+        .strip_prefix("sha256:")
+        .ok_or_else(|| format!("expected a sha256 digest, got {digest}"))?;
+    let statement: serde_json::Value = serde_json::from_slice(payload)
+        .map_err(|e| format!("invalid in-toto statement in DSSE payload: {e}"))?;
+    let subjects = statement
+        .get("subject")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("in-toto statement has no subject list")?;
+    let names_artifact = subjects.iter().any(|subject| {
+        subject
+            .pointer("/digest/sha256")
+            .and_then(serde_json::Value::as_str)
+            == Some(digest_hex)
+    });
+    if !names_artifact {
+        return Err(format!(
+            "signature was made for another artifact: no in-toto subject has digest {digest}"
+        ));
+    }
     Ok(())
 }
 
@@ -798,6 +875,149 @@ mod tests {
             .verify(b"certificate TBS bytes", &signature)
             .is_ok());
         assert!(verifier.verify(b"changed certificate", &signature).is_err());
+    }
+
+    const ARTIFACT_DIGEST: &str =
+        "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    const OTHER_DIGEST: &str =
+        "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+
+    /// The signing key of the DER verification tests, with its verifying key.
+    fn signing_keys() -> (p256::ecdsa::SigningKey, VerifyingKey) {
+        let signer = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+        let verifier =
+            VerifyingKey::from_sec1_bytes(signer.verifying_key().to_sec1_point(false).as_bytes())
+                .unwrap();
+        (signer, verifier)
+    }
+
+    fn sign_der(signer: &p256::ecdsa::SigningKey, message: &[u8]) -> Vec<u8> {
+        use p256::ecdsa::{signature::Signer, Signature};
+        let signature: Signature = signer.sign(message);
+        signature.to_der().as_bytes().to_vec()
+    }
+
+    fn simplesigning_payload(digest: &str) -> Vec<u8> {
+        serde_json::json!({
+            "critical": {
+                "identity": { "docker-reference": "ghcr.io/drasi-project/plugin/source-postgres" },
+                "image": { "docker-manifest-digest": digest },
+                "type": "cosign container image signature"
+            },
+            "optional": null
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn in_toto_statement(digest: &str) -> Vec<u8> {
+        let hex = digest.strip_prefix("sha256:").unwrap();
+        serde_json::json!({
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{
+                "name": "ghcr.io/drasi-project/plugin/source-postgres",
+                "digest": { "sha256": hex }
+            }],
+            "predicateType": "https://sigstore.dev/cosign/sign/v1",
+            "predicate": {}
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    const IN_TOTO: &str = "application/vnd.in-toto+json";
+
+    fn sign_dsse(signer: &p256::ecdsa::SigningKey, payload: &[u8]) -> Vec<u8> {
+        sign_der(signer, &dsse_pae(IN_TOTO, payload))
+    }
+
+    #[test]
+    fn simplesigning_payload_for_the_artifact_digest_verifies() {
+        let (signer, verifier) = signing_keys();
+        let payload = simplesigning_payload(ARTIFACT_DIGEST);
+        let signature = sign_der(&signer, &payload);
+        assert_eq!(
+            verify_simplesigning_payload(&verifier, &payload, &signature, ARTIFACT_DIGEST),
+            Ok(())
+        );
+    }
+
+    // A valid signature copied from another artifact's `.sig` tag is not a
+    // signature of this artifact.
+    #[test]
+    fn simplesigning_payload_for_another_digest_is_refused() {
+        let (signer, verifier) = signing_keys();
+        let payload = simplesigning_payload(OTHER_DIGEST);
+        let signature = sign_der(&signer, &payload);
+        let reason = verify_simplesigning_payload(&verifier, &payload, &signature, ARTIFACT_DIGEST)
+            .unwrap_err();
+        assert!(reason.contains(OTHER_DIGEST), "{reason}");
+        assert!(reason.contains(ARTIFACT_DIGEST), "{reason}");
+    }
+
+    #[test]
+    fn malformed_simplesigning_payload_is_refused() {
+        let (signer, verifier) = signing_keys();
+        let missing_digest = serde_json::json!({ "critical": { "image": {} } })
+            .to_string()
+            .into_bytes();
+        for payload in [b"not json".to_vec(), missing_digest] {
+            let signature = sign_der(&signer, &payload);
+            let result =
+                verify_simplesigning_payload(&verifier, &payload, &signature, ARTIFACT_DIGEST);
+            assert!(result.is_err(), "{payload:?}");
+        }
+        let payload = simplesigning_payload(ARTIFACT_DIGEST);
+        let signature = sign_der(&signer, b"another payload");
+        let reason = verify_simplesigning_payload(&verifier, &payload, &signature, ARTIFACT_DIGEST)
+            .unwrap_err();
+        assert!(
+            reason.contains("ECDSA signature verification failed"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn dsse_statement_for_the_artifact_digest_verifies() {
+        let (signer, verifier) = signing_keys();
+        let payload = in_toto_statement(ARTIFACT_DIGEST);
+        let signature = sign_dsse(&signer, &payload);
+        assert_eq!(
+            verify_dsse_payload(&verifier, IN_TOTO, &payload, &signature, ARTIFACT_DIGEST),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn dsse_statement_for_another_digest_is_refused() {
+        let (signer, verifier) = signing_keys();
+        let payload = in_toto_statement(OTHER_DIGEST);
+        let signature = sign_dsse(&signer, &payload);
+        let reason = verify_dsse_payload(&verifier, IN_TOTO, &payload, &signature, ARTIFACT_DIGEST)
+            .unwrap_err();
+        assert!(reason.contains(ARTIFACT_DIGEST), "{reason}");
+    }
+
+    #[test]
+    fn malformed_dsse_payload_is_refused() {
+        let (signer, verifier) = signing_keys();
+        let no_subject = serde_json::json!({ "_type": "https://in-toto.io/Statement/v1" })
+            .to_string()
+            .into_bytes();
+        for payload in [b"not json".to_vec(), no_subject] {
+            let signature = sign_dsse(&signer, &payload);
+            let result =
+                verify_dsse_payload(&verifier, IN_TOTO, &payload, &signature, ARTIFACT_DIGEST);
+            assert!(result.is_err(), "{payload:?}");
+        }
+        let payload = in_toto_statement(ARTIFACT_DIGEST);
+        let signature = sign_der(&signer, &payload);
+        let reason = verify_dsse_payload(&verifier, IN_TOTO, &payload, &signature, ARTIFACT_DIGEST)
+            .unwrap_err();
+        assert!(
+            reason.contains("ECDSA signature verification failed"),
+            "{reason}"
+        );
     }
 
     #[test]

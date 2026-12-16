@@ -631,26 +631,8 @@ fn update_source_joins(
 
                         match n.properties.get(&qjk.property) {
                             Some(new_value) => {
-                                let element_key = hash_stored_element_ref(&n.metadata.reference);
-                                // Read from committed DB to get the OLD element state.
-                                // The new element was already written to the txn, so reading
-                                // through the txn would return the new value and the property
-                                // comparison below would always see "no change".
-                                let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
-                                let old_element = match context.db.get_cf(&element_cf, element_key)
-                                {
-                                    Ok(Some(data)) => {
-                                        match StoredElementContainer::decode(data.as_slice()) {
-                                            Ok(container) => match container.element {
-                                                Some(element) => Some(element),
-                                                None => return Err(IndexError::CorruptedData),
-                                            },
-                                            Err(e) => return Err(IndexError::other(e)),
-                                        }
-                                    }
-                                    Ok(None) => None,
-                                    Err(e) => return Err(IndexError::other(e)),
-                                };
+                                let old_element =
+                                    read_committed_element(&context, &n.metadata.reference)?;
 
                                 if let Some(StoredElement::Node(old)) = &old_element {
                                     if let Some(old_value) = old.properties.get(&qjk.property) {
@@ -743,7 +725,24 @@ fn update_source_joins(
                                     }
                                 }
                             }
-                            None => continue,
+                            None => {
+                                // The node no longer has the join property: leave the join
+                                // it had through its old value.
+                                if let Some(StoredElement::Node(old)) =
+                                    read_committed_element(&context, &n.metadata.reference)?
+                                {
+                                    if let Some(old_value) = old.properties.get(&qjk.property) {
+                                        delete_source_join(
+                                            context.clone(),
+                                            txn,
+                                            &old.metadata.reference,
+                                            qj,
+                                            qjk,
+                                            old_value,
+                                        )?;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -753,6 +752,32 @@ fn update_source_joins(
     }
 
     Ok(())
+}
+
+/// Reads an element from the committed DB, bypassing the session transaction.
+///
+/// `update_source_joins` compares against the old element state; the new element
+/// is already written to the transaction, so a read through the transaction would
+/// return the new value.
+fn read_committed_element(
+    context: &Context,
+    reference: &StoredElementReference,
+) -> Result<Option<StoredElement>, IndexError> {
+    let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
+    match context
+        .db
+        .get_cf(&element_cf, hash_stored_element_ref(reference))
+    {
+        Ok(Some(data)) => match StoredElementContainer::decode(data.as_slice()) {
+            Ok(container) => match container.element {
+                Some(element) => Ok(Some(element)),
+                None => Err(IndexError::CorruptedData),
+            },
+            Err(e) => Err(IndexError::other(e)),
+        },
+        Ok(None) => Ok(None),
+        Err(e) => Err(IndexError::other(e)),
+    }
 }
 
 fn delete_source_joins(

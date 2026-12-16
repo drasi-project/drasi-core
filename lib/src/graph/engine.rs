@@ -41,6 +41,7 @@ pub use configuration::{CapturedComponentConfiguration, GraphConfigurationSnapsh
 pub use identity::ComponentConflict;
 mod input_progress;
 mod port_progress;
+pub(in crate::graph) use port_progress::is_after;
 mod position_binding;
 mod recovery;
 mod registry;

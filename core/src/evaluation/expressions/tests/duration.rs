@@ -107,6 +107,33 @@ async fn test_duration_frac_seconds() {
     }
 }
 
+/// Every digit of a seconds fraction counts at its decimal place, down to
+/// the nanosecond.
+#[tokio::test]
+async fn test_duration_multi_digit_frac_seconds() {
+    let evaluator = ExpressionEvaluator::new(
+        create_duration_expression_test_function_registry(),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    for (text, seconds, nanoseconds) in [
+        ("duration('PT1.25S')", 1, 250_000_000),
+        ("duration('PT1.05S')", 1, 50_000_000),
+        ("duration('PT2.000000001S')", 2, 1),
+        ("duration('PT2.1234567891S')", 2, 123_456_789),
+    ] {
+        let expr = drasi_query_cypher::parse_expression(text).unwrap();
+        let want = ChronoDuration::seconds(seconds) + ChronoDuration::nanoseconds(nanoseconds);
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expr).await,
+            Ok(VariableValue::Duration(Duration::new(want, 0, 0))),
+            "{text}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_duration_frac_days() {
     let expr = "duration('P1Y2M3.5DT4H5M6S')";

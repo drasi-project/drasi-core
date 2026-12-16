@@ -355,6 +355,23 @@ async fn test_list_indexing_range_index_negative_end_bound() {
     );
 }
 
+/// A negative index before the start of the list gives null, as an index
+/// past its end does.
+#[tokio::test]
+async fn test_list_indexing_negative_index_out_of_range() {
+    let one = VariableValue::Integer(Integer::from(1));
+    let cases: &[(&str, &[(&str, i64)], VariableValue)] = &[
+        ("[1,2,3][-3]", &[], one),
+        ("[1,2,3][-4]", &[], VariableValue::Null),
+        ("[1,2,3][-5]", &[], VariableValue::Null),
+        ("[][-1]", &[], VariableValue::Null),
+        ("[1,2,3][($i)]", &[("i", i64::MIN)], VariableValue::Null),
+    ];
+    for (expr, bounds, want) in cases {
+        assert_eq!(&eval_slice(expr, bounds).await, want, "{expr} {bounds:?}");
+    }
+}
+
 async fn eval_slice(expr: &str, bounds: &[(&str, i64)]) -> VariableValue {
     let expr = drasi_query_cypher::parse_expression(expr).unwrap();
     let evaluator = ExpressionEvaluator::new(

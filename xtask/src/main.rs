@@ -435,7 +435,7 @@ fn main() {
         Some("list-integration-test-matrix") => list_integration_test_matrix(),
         Some("publish-plugins") => publish_plugins(&args[2..]),
         _ => {
-            eprintln!("Usage: cargo xtask <command>");
+            eprintln!("Usage: cargo run -p xtask -- <command>");
             eprintln!();
             eprintln!("Commands:");
             eprintln!(
@@ -698,6 +698,17 @@ fn plugin_build_command(options: PluginBuildOptions<'_>) -> Command {
     cmd
 }
 
+/// The directory a build writes to under Cargo's target directory:
+/// `[<triple>/]<debug|release>`. `build-plugins` copies the plugins into its
+/// `plugins` folder, where `publish-plugins` reads them.
+fn build_output_dir(target_directory: &Path, target: Option<&str>, release: bool) -> PathBuf {
+    let mode = if release { "release" } else { "debug" };
+    match target {
+        Some(triple) => target_directory.join(triple).join(mode),
+        None => target_directory.join(mode),
+    }
+}
+
 fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
     for (i, arg) in args.iter().enumerate() {
         if arg == flag {
@@ -719,12 +730,7 @@ fn build_plugins(args: &[String]) {
     }
 
     let mode = if release { "release" } else { "debug" };
-    let target_dir = result.target_directory.clone();
-
-    let build_dir = match &target {
-        Some(t) => target_dir.join(t).join(mode),
-        None => target_dir.join(mode),
-    };
+    let build_dir = build_output_dir(&result.target_directory, target.as_deref(), release);
     let plugins_dir = build_dir.join("plugins");
 
     let target_triple = target.clone().unwrap_or_else(host_target_triple);
@@ -1071,24 +1077,20 @@ fn publish_plugins(args: &[String]) {
         std::process::exit(1);
     }
 
-    // Determine plugins directory
+    let metadata = load_cargo_metadata(true);
+    // The plugins directory defaults to the one `build-plugins` writes, under
+    // Cargo's configured target directory.
     let plugins_dir = if let Some(dir) = parse_flag_value(args, "--plugins-dir") {
         PathBuf::from(dir)
     } else {
         let release = args.iter().any(|a| a == "--release");
         let target = parse_target(args);
-        let mode = if release { "release" } else { "debug" };
-
-        let target_dir = PathBuf::from("target");
-        match &target {
-            Some(t) => target_dir.join(t).join(mode).join("plugins"),
-            None => target_dir.join(mode).join("plugins"),
-        }
+        build_output_dir(&metadata.target_directory, target.as_deref(), release).join("plugins")
     };
 
     if !plugins_dir.exists() {
         eprintln!(
-            "Plugins directory does not exist: {}\nRun 'cargo xtask build-plugins' first.",
+            "Plugins directory does not exist: {}\nRun 'cargo run -p xtask -- build-plugins' first.",
             plugins_dir.display()
         );
         std::process::exit(1);
@@ -1096,7 +1098,7 @@ fn publish_plugins(args: &[String]) {
 
     let (plugins, unpublished) = split_unpublished_artifacts(
         discover_publishable_plugins(&plugins_dir),
-        &load_cargo_metadata(true).packages,
+        &metadata.packages,
     );
     for artifact in &unpublished {
         println!(
@@ -1787,8 +1789,8 @@ fn plugin_annotations(metadata: &PluginArtifactMetadata) -> BTreeMap<String, Str
     annotations
 }
 
-/// Publishes a zero-byte directory entry to the plugin directory package.
-/// Each entry is a tag like "source.postgres" on the drasi-plugin-directory package.
+/// Publishes a directory entry (a two-byte `{}` layer) tagged `plugin.<name>` on the
+/// drasi-plugin-directory package.
 async fn publish_directory_entry(
     client: &oci_client::Client,
     auth: &oci_client::secrets::RegistryAuth,
@@ -1849,11 +1851,14 @@ fn triple_to_platform(triple: &str) -> Option<(String, String)> {
 }
 
 /// Maps a target triple to the arch-suffix format used in tags (e.g., "linux-amd64").
-/// Musl triples get a distinct suffix (e.g., "linux-musl-amd64").
+/// Musl and MSVC triples get a distinct suffix ("linux-musl-amd64",
+/// "windows-msvc-amd64"), the suffix the Host SDK resolver looks for.
 fn triple_to_arch_suffix(triple: &str) -> Option<String> {
     triple_to_platform(triple).map(|(os, arch)| {
         if triple.contains("musl") {
             format!("{os}-musl-{arch}")
+        } else if triple.contains("msvc") {
+            format!("{os}-msvc-{arch}")
         } else {
             format!("{os}-{arch}")
         }
@@ -2867,6 +2872,47 @@ exit 2
         publish_plugins(&args);
     }
 
+    // `build-plugins` writes under Cargo's target directory, which
+    // CARGO_TARGET_DIR moves; publication without --plugins-dir reads there.
+    #[test]
+    fn publication_reads_plugins_from_the_cargo_target_directory() {
+        let target = test_temp_dir("cargo-target-dir");
+        let plugins = build_output_dir(&target, None, false).join("plugins");
+        fs::create_dir_all(&plugins).expect("create plugins directory");
+        let stem = "libdrasi_source_counter";
+        fs::write(
+            plugins.join(format!("{stem}.metadata.json")),
+            serde_json::to_vec(&artifact_metadata()).expect("metadata bytes"),
+        )
+        .expect("write metadata");
+        fs::write(plugins.join(format!("{stem}.dylib")), PLUGIN_BINARY)
+            .expect("write binary fixture");
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "tests::default_plugins_dir_probe",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .expect("run publication dry run");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains("=== Publishing 1 plugins"),
+            "{stdout}\n{stderr}"
+        );
+        fs::remove_dir_all(&target).expect("remove target fixture");
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture invoked by publication_reads_plugins_from_the_cargo_target_directory"]
+    fn default_plugins_dir_probe() {
+        publish_plugins(&["--dry-run".to_string()]);
+    }
+
     #[test]
     fn mixed_catalog_outcomes_fail_publication() {
         let mut result = PublishBatchResult {
@@ -3248,5 +3294,20 @@ exit 2
             plugin_lib_name("drasi-source-kubernetes", Some(target)),
             "libdrasi_source_kubernetes"
         );
+    }
+
+    // The detected suffix is the one the Host SDK resolver looks up for the
+    // same triple, so an MSVC build is never published under the GNU tag.
+    #[test]
+    fn detected_arch_suffix_names_the_c_runtime() {
+        for (triple, suffix) in [
+            ("x86_64-unknown-linux-gnu", "linux-amd64"),
+            ("aarch64-unknown-linux-musl", "linux-musl-arm64"),
+            ("x86_64-pc-windows-gnu", "windows-amd64"),
+            ("x86_64-pc-windows-msvc", "windows-msvc-amd64"),
+            ("aarch64-apple-darwin", "darwin-arm64"),
+        ] {
+            assert_eq!(triple_to_arch_suffix(triple).as_deref(), Some(suffix));
+        }
     }
 }

@@ -105,7 +105,7 @@ impl ScalarFunction for DateTime {
                                 ))
                             }
                         };
-                        match handle_iana_timezone(tz_str) {
+                        match parse_iana_timezone(tz_str) {
                             Some(tz) => tz,
                             None => {
                                 return Err(FunctionError::invalid_format(

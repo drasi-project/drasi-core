@@ -22,11 +22,25 @@ use crate::evaluation::variable_value::zoned_time::ZonedTime;
 use crate::evaluation::variable_value::VariableValue;
 use crate::evaluation::EvaluationError;
 
+/// Applies a checked `i64` operation to two integers. An operand outside the
+/// `i64` range, or a result that overflows it, is an `OverflowError`.
+fn checked_integer(
+    n1: &Integer,
+    n2: &Integer,
+    operation: impl FnOnce(i64, i64) -> Option<i64>,
+) -> Result<VariableValue, EvaluationError> {
+    let m1 = n1.as_i64().ok_or(EvaluationError::OverflowError)?;
+    let m2 = n2.as_i64().ok_or(EvaluationError::OverflowError)?;
+    operation(m1, m2)
+        .map(|result| VariableValue::Integer(Integer::from(result)))
+        .ok_or(EvaluationError::OverflowError)
+}
+
 pub(super) fn add(n1: VariableValue, n2: VariableValue) -> Result<VariableValue, EvaluationError> {
     Ok(match (n1, n2) {
-        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
-            Integer::from(n1.as_i64().unwrap_or_default() + n2.as_i64().unwrap_or_default()),
-        ),
+        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => {
+            checked_integer(&n1, &n2, i64::checked_add)?
+        }
         (VariableValue::Float(n1), VariableValue::Float(n2)) => VariableValue::Float(Float::from(
             n1.as_f64().unwrap_or_default() + n2.as_f64().unwrap_or_default(),
         )),
@@ -95,9 +109,9 @@ pub(super) fn subtract(
     n2: VariableValue,
 ) -> Result<VariableValue, EvaluationError> {
     Ok(match (n1, n2) {
-        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
-            Integer::from(n1.as_i64().unwrap_or_default() - n2.as_i64().unwrap_or_default()),
-        ),
+        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => {
+            checked_integer(&n1, &n2, i64::checked_sub)?
+        }
         (VariableValue::Float(n1), VariableValue::Float(n2)) => VariableValue::Float(Float::from(
             n1.as_f64().unwrap_or_default() - n2.as_f64().unwrap_or_default(),
         )),
@@ -145,11 +159,14 @@ pub(super) fn subtract(
     })
 }
 
-pub(super) fn multiply(n1: VariableValue, n2: VariableValue) -> VariableValue {
-    match (n1, n2) {
-        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
-            Integer::from(n1.as_i64().unwrap_or_default() * n2.as_i64().unwrap_or_default()),
-        ),
+pub(super) fn multiply(
+    n1: VariableValue,
+    n2: VariableValue,
+) -> Result<VariableValue, EvaluationError> {
+    Ok(match (n1, n2) {
+        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => {
+            checked_integer(&n1, &n2, i64::checked_mul)?
+        }
         (VariableValue::Float(n1), VariableValue::Float(n2)) => VariableValue::Float(Float::from(
             n1.as_f64().unwrap_or_default() * n2.as_f64().unwrap_or_default(),
         )),
@@ -160,7 +177,7 @@ pub(super) fn multiply(n1: VariableValue, n2: VariableValue) -> VariableValue {
             Float::from(n1.as_i64().unwrap_or_default() as f64 * n2.as_f64().unwrap_or_default()),
         ),
         _ => VariableValue::Null,
-    }
+    })
 }
 
 pub(super) fn divide(
@@ -209,11 +226,20 @@ pub(super) fn divide(
     Ok(result)
 }
 
-pub(super) fn modulo(n1: VariableValue, n2: VariableValue) -> VariableValue {
-    match (n1, n2) {
-        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
-            Integer::from(n1.as_i64().unwrap_or_default() % n2.as_i64().unwrap_or_default()),
-        ),
+pub(super) fn modulo(
+    n1: VariableValue,
+    n2: VariableValue,
+) -> Result<VariableValue, EvaluationError> {
+    Ok(match (n1, n2) {
+        (VariableValue::Integer(n1), VariableValue::Integer(n2)) => {
+            if n2.as_i64() == Some(0) {
+                return Err(EvaluationError::DivideByZero);
+            }
+            // The divisor is not zero, so only `i64::MIN % -1` wraps, and its remainder is 0.
+            checked_integer(&n1, &n2, |dividend, divisor| {
+                Some(dividend.wrapping_rem(divisor))
+            })?
+        }
         (VariableValue::Float(n1), VariableValue::Float(n2)) => VariableValue::Float(Float::from(
             n1.as_f64().unwrap_or_default() % n2.as_f64().unwrap_or_default(),
         )),
@@ -224,7 +250,7 @@ pub(super) fn modulo(n1: VariableValue, n2: VariableValue) -> VariableValue {
             Float::from(n1.as_i64().unwrap_or_default() as f64 % n2.as_f64().unwrap_or_default()),
         ),
         _ => VariableValue::Null,
-    }
+    })
 }
 
 pub(super) fn exponent(
@@ -233,14 +259,9 @@ pub(super) fn exponent(
 ) -> Result<VariableValue, EvaluationError> {
     let result = match (n1, n2) {
         (VariableValue::Integer(n1), VariableValue::Integer(n2)) => {
-            VariableValue::Integer(Integer::from(
-                n1.as_i64().unwrap_or_default().pow(
-                    n2.as_i64()
-                        .unwrap_or_default()
-                        .try_into()
-                        .map_err(|_| EvaluationError::OverflowError)?,
-                ),
-            ))
+            checked_integer(&n1, &n2, |base, exponent| {
+                base.checked_pow(u32::try_from(exponent).ok()?)
+            })?
         }
         (VariableValue::Float(n1), VariableValue::Float(n2)) => VariableValue::Float(Float::from(
             n1.as_f64()

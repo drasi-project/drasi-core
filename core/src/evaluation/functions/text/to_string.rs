@@ -18,6 +18,12 @@ use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 use async_trait::async_trait;
 use drasi_query_ast::ast;
 
+/// The text of a list: its items' texts, comma-separated, in brackets.
+fn list_text(items: &[VariableValue]) -> String {
+    let items: Vec<String> = items.iter().map(|item| item.to_string()).collect();
+    format!("[{}]", items.join(", "))
+}
+
 pub struct ToString {}
 
 #[async_trait]
@@ -36,17 +42,7 @@ impl ScalarFunction for ToString {
             VariableValue::Float(n) => return Ok(VariableValue::String(n.to_string())),
             VariableValue::String(s) => return Ok(VariableValue::String(s.to_string())),
             VariableValue::Bool(b) => return Ok(VariableValue::String(b.to_string())),
-            VariableValue::List(a) => {
-                let mut result = String::new();
-                result.push('[');
-                for v in a {
-                    result.push_str(&v.to_string());
-                    result.push_str(", ");
-                }
-                result.truncate(result.len() - 2);
-                result.push(']');
-                return Ok(VariableValue::String(result));
-            }
+            VariableValue::List(a) => return Ok(VariableValue::String(list_text(a))),
             VariableValue::Null => return Ok(VariableValue::Null),
             _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
@@ -71,17 +67,7 @@ impl ScalarFunction for ToStringOrNull {
             VariableValue::Integer(n) => return Ok(VariableValue::String(n.to_string())),
             VariableValue::Float(n) => return Ok(VariableValue::String(n.to_string())),
             VariableValue::String(s) => return Ok(VariableValue::String(s.to_string())),
-            VariableValue::List(a) => {
-                let mut result = String::new();
-                result.push('[');
-                for v in a {
-                    result.push_str(&v.to_string());
-                    result.push_str(", ");
-                }
-                result.truncate(result.len() - 2);
-                result.push(']');
-                return Ok(VariableValue::String(result));
-            }
+            VariableValue::List(a) => return Ok(VariableValue::String(list_text(a))),
             VariableValue::Object(_o) => {
                 // For objects should return null
                 return Ok(VariableValue::Null);

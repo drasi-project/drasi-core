@@ -95,6 +95,39 @@ async fn add_continuous_model_missing_source_is_retained_as_waiting() {
 // ========================================================================
 
 #[tokio::test]
+async fn add_continuous_model_invalid_declaration_keeps_its_cause() {
+    let core = build_core_with_source().await;
+    // A query that reads its own output is refused before it is added.
+    let config = Query::cypher(name("q-self"))
+        .query("MATCH (n) RETURN n")
+        .with_input_by_name(name("q-self"))
+        .auto_start(false)
+        .build();
+
+    let error = core
+        .add_continuous_model_with_handle(config)
+        .await
+        .expect_err("a self input is refused");
+    assert!(
+        matches!(error.classification(), DrasiError::Validation { .. }),
+        "{error:?}"
+    );
+    // The declaration check's own InvalidConfig error stays the cause.
+    let mut causes =
+        std::iter::successors(std::error::Error::source(&error), |cause| cause.source());
+    assert!(
+        causes.any(|cause| cause
+            .downcast_ref::<DrasiError>()
+            .is_some_and(|cause| matches!(
+                cause.classification(),
+                DrasiError::InvalidConfig { .. }
+            ))),
+        "{error:?}"
+    );
+    core.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn remove_continuous_model_happy_path() {
     let core = build_core_with_source().await;
 

@@ -318,3 +318,38 @@ async fn can_remove_component_unsafe_has_dependents() {
         "Error should mention the dependent ID"
     );
 }
+
+#[tokio::test]
+async fn can_remove_component_refuses_an_unknown_uuid_as_the_removal_does() {
+    let core = DrasiLib::builder()
+        .with_query_factory(crate::graph::test_query_factory())
+        .with_id("remove-unknown")
+        .build()
+        .await
+        .unwrap();
+    let unknown = drasi_core_types::ComponentId::generate();
+
+    let checked = core
+        .can_remove_component_by_id(&unknown)
+        .await
+        .expect_err("no component has this UUID");
+    assert!(
+        matches!(
+            checked.classification(),
+            crate::DrasiError::ComponentNotFound { .. }
+        ),
+        "{checked:?}"
+    );
+    let removed = core
+        .remove_source_by_id(&unknown)
+        .await
+        .expect_err("no source has this UUID");
+    assert!(
+        matches!(
+            removed.classification(),
+            crate::DrasiError::ComponentNotFound { .. }
+        ),
+        "{removed:?}"
+    );
+    core.shutdown().await.unwrap();
+}

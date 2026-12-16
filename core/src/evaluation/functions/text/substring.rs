@@ -54,10 +54,9 @@ impl ScalarFunction for Substring {
                     }
                     None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
-                if start_index > original.len() {
-                    return Err(FunctionError::invalid_argument(&expression.name, 1));
-                }
-                return Ok(VariableValue::String(original[start_index..].to_string()));
+                let start = char_offset(original, start_index)
+                    .ok_or_else(|| FunctionError::invalid_argument(&expression.name, 1))?;
+                return Ok(VariableValue::String(original[start..].to_string()));
             }
             (VariableValue::String(_), _, None) => {
                 return Err(FunctionError::invalid_argument(&expression.name, 1));
@@ -92,16 +91,17 @@ impl ScalarFunction for Substring {
                     }
                     None => return Err(FunctionError::invalid_argument(&expression.name, 2)),
                 };
-                if start_index > original.len() || start_index + len - start_index > original.len()
-                {
-                    return Err(FunctionError::invalid_type(
-                        &expression.name,
-                        "Valid index or length",
-                    ));
-                }
-                return Ok(VariableValue::String(
-                    original[start_index..start_index + len].to_string(),
-                ));
+                // A length greater than the length of the string is an
+                // error. A start plus a length past the end of the string
+                // takes the rest of it.
+                let start = char_offset(original, start_index)
+                    .filter(|_| len <= original.chars().count())
+                    .ok_or_else(|| {
+                        FunctionError::invalid_type(&expression.name, "Valid index or length")
+                    })?;
+                let rest = &original[start..];
+                let end = char_offset(rest, len).unwrap_or(rest.len());
+                return Ok(VariableValue::String(rest[..end].to_string()));
             }
             (VariableValue::String(_), VariableValue::Integer(_), _) => {
                 return Err(FunctionError::invalid_argument(&expression.name, 2));
@@ -109,4 +109,14 @@ impl ScalarFunction for Substring {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
+}
+
+/// The byte offset of the character at `index` in `text`, `text.len()` for
+/// the index just past the last character, or `None` beyond that. Indexes
+/// count characters, not UTF-8 bytes.
+fn char_offset(text: &str, index: usize) -> Option<usize> {
+    text.char_indices()
+        .map(|(offset, _)| offset)
+        .chain(std::iter::once(text.len()))
+        .nth(index)
 }

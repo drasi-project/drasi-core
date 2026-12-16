@@ -277,6 +277,13 @@ mod curbside_pickup {
         let test_config = RocksDbQueryConfig::new();
         curbside_pickup::vehicle_arrives_then_order_ready_duplicate(&test_config).await;
     }
+
+    #[tokio::test]
+    #[serial]
+    async fn join_property_removed_removes_joined_row() {
+        let test_config = RocksDbQueryConfig::new();
+        curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
+    }
 }
 
 mod incident_alert {
@@ -449,6 +456,16 @@ mod index {
         let (fqi, sc) = test_config.build_future_queue(&query_id);
         fqi.clear().await.unwrap();
         shared_tests::index::future_queue::push_overwrite(&fqi, &sc).await;
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn future_queue_same_due_time_entries_are_tracked_separately() {
+        let test_config = RocksDbQueryConfig::new();
+        let query_id = drasi_core_types::ComponentId::generate();
+        let (fqi, sc) = test_config.build_future_queue(&query_id);
+        shared_tests::index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc)
+            .await;
     }
 }
 

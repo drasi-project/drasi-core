@@ -117,6 +117,12 @@ mod curbside_pickup {
         let test_config = InMemoryQueryConfig::new();
         curbside_pickup::vehicle_arrives_then_order_ready_duplicate(&test_config).await;
     }
+
+    #[tokio::test]
+    async fn join_property_removed_removes_joined_row() {
+        let test_config = InMemoryQueryConfig::new();
+        curbside_pickup::join_property_removed_removes_joined_row(&test_config).await;
+    }
 }
 
 mod incident_alert {
@@ -421,6 +427,13 @@ mod index {
         index::future_queue::push_overwrite(&fqi, &sc).await;
     }
 
+    #[tokio::test]
+    async fn future_queue_same_due_time_entries_are_tracked_separately() {
+        let fqi = InMemoryFutureQueue::new();
+        let sc: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(NoOpSessionControl);
+        index::future_queue::same_due_time_entries_are_tracked_separately(&fqi, &sc).await;
+    }
+
     mod output {
         use crate::index::output::{self, other_query, query};
         use drasi_core::in_memory_index::{
@@ -492,6 +505,11 @@ mod index {
                 (&writer, &other_query()),
             )
             .await;
+        }
+
+        #[tokio::test]
+        async fn live_results_read_page() {
+            output::live_results_read_page(&InMemoryLiveResultsWriter::new(), &query()).await;
         }
     }
 }

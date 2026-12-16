@@ -133,8 +133,8 @@ impl ControlMessage {
 
 /// Immutable producer metadata. Sequence, not timestamp, is authoritative.
 /// Each stream belongs to one producer/output port. Successful new emissions
-/// have strictly increasing sequences (gaps are legal); the future host enforces
-/// ownership and ordering. No order is promised across distinct streams.
+/// have strictly increasing sequences (gaps are legal); the host (DrasiLib's graph
+/// engine) enforces ownership and ordering. No order is promised across distinct streams.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemMetadata {
     stream: StreamId,

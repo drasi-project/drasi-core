@@ -59,7 +59,8 @@ pub trait PluginComponent: Send + Sync {
     /// Retained updates must return clones of the same provider Arcs, not
     /// replacement readers. A query provider's description may change after an
     /// approved update; the exporter reflects it only after successful validation.
-    /// Reads are served only while the component is started and not paused.
+    /// Reads are served while the component is started, including while it is
+    /// paused.
     fn output_readers(&self) -> OutputReaders {
         OutputReaders::default()
     }
@@ -286,7 +287,8 @@ pub trait SourceRereadCheck: Send + Sync {
 #[async_trait]
 pub trait PluginContinuousModel: PluginComponent {
     /// Returns the provider-driven initialization handler. Present exactly when the
-    /// factory declares quiescent or durable bootstrap, as the matching variant.
+    /// factory declares quiescent, bounded or durable bootstrap, as the matching
+    /// variant.
     fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
         None
     }

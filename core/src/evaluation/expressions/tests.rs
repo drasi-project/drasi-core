@@ -67,6 +67,40 @@ async fn evaluate_property_access() {
     }
 }
 
+/// An unknown component of a temporal value is an `UnknownProperty` error in
+/// both property forms: `name.key` on a variable, which only directly built
+/// AST has, and `expression.key`, which the parsers build.
+#[tokio::test]
+async fn unknown_temporal_property_is_an_unknown_property_error() {
+    let evaluator = ExpressionEvaluator::new(
+        Arc::new(FunctionRegistry::new()),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let date = chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
+    let variables = QueryVariables::from([("d".into(), VariableValue::Date(date))]);
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    for expression in [
+        ast::UnaryExpression::property("d".into(), "foo".into()),
+        drasi_query_cypher::parse_expression("d.foo").unwrap(),
+    ] {
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expression).await,
+            Err(EvaluationError::UnknownProperty {
+                property_name: "foo".to_string()
+            })
+        );
+    }
+    for (text, want) in [("d.year", 2020), ("d.month", 1)] {
+        let expression = drasi_query_cypher::parse_expression(text).unwrap();
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expression).await,
+            Ok(VariableValue::Integer(Integer::from(want))),
+            "{text}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn evaluate_case() {
     let expr = "CASE

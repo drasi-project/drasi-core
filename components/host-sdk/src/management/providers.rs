@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Provider entries: `secretStore`, `identity` and `indexes` name a provider
-//! either as a host instance (`"provider": "<name>"`) or as a factory the
-//! graph constructs ([`ProviderSelector`]).
+//! Provider entries: `secretStore`, `identityProvider` and `stateStore` name a
+//! provider either as a host instance (`"provider": "<name>"`) or as a factory
+//! the graph constructs ([`ProviderSelector`]).
 
 use super::*;
 use crate::plugins::{

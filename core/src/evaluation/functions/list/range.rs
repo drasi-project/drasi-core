@@ -36,17 +36,13 @@ impl ScalarFunction for Range {
         match args.len() {
             2 => match (&args[0], &args[1]) {
                 (VariableValue::Integer(start), VariableValue::Integer(end)) => {
-                    let mut range = Vec::new();
                     let start = start
                         .as_i64()
                         .ok_or_else(|| FunctionError::overflow(&expression.name))?;
                     let end = end
                         .as_i64()
                         .ok_or_else(|| FunctionError::overflow(&expression.name))?;
-                    for i in start..end + 1 {
-                        range.push(VariableValue::Integer(i.into()));
-                    }
-                    Ok(VariableValue::List(range))
+                    Ok(VariableValue::List(stepped(start, end, 1)))
                 }
                 (VariableValue::Integer(_), _) => {
                     Err(FunctionError::invalid_argument(&expression.name, 1))
@@ -59,7 +55,6 @@ impl ScalarFunction for Range {
                     VariableValue::Integer(end),
                     VariableValue::Integer(step),
                 ) => {
-                    let mut range = Vec::new();
                     let start = start
                         .as_i64()
                         .ok_or_else(|| FunctionError::overflow(&expression.name))?;
@@ -69,10 +64,10 @@ impl ScalarFunction for Range {
                     let step = step
                         .as_i64()
                         .ok_or_else(|| FunctionError::overflow(&expression.name))?;
-                    for i in (start..end + 1).step_by(step as usize) {
-                        range.push(VariableValue::Integer(i.into()));
+                    if step == 0 {
+                        return Err(FunctionError::invalid_argument(&expression.name, 2));
                     }
-                    Ok(VariableValue::List(range))
+                    Ok(VariableValue::List(stepped(start, end, step)))
                 }
                 (VariableValue::Integer(_), VariableValue::Integer(_), _) => {
                     Err(FunctionError::invalid_argument(&expression.name, 2))
@@ -90,4 +85,20 @@ impl ScalarFunction for Range {
             _ => unreachable!(),
         }
     }
+}
+
+/// The integers from `start` to `end` inclusive, `step` apart: ascending for
+/// a positive step and descending for a negative one, so the list is empty
+/// when `end` is on the other side of `start`. `step` is not zero.
+fn stepped(start: i64, end: i64, step: i64) -> Vec<VariableValue> {
+    let mut range = Vec::new();
+    let mut next = Some(start);
+    while let Some(i) = next {
+        if (step > 0 && i > end) || (step < 0 && i < end) {
+            break;
+        }
+        range.push(VariableValue::Integer(i.into()));
+        next = i.checked_add(step);
+    }
+    range
 }

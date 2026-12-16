@@ -736,8 +736,9 @@ impl KindSites {
 ///   also on the component, for a reaction's destination) and required on
 ///   inputs (transport terms also on outputs; `atomicCommit` and
 ///   `exactlyOnceDelivery` also of the component itself);
-/// - `persistence` is provided by the component and required of a slot or of
-///   the component's own state;
+/// - storage capabilities (`persistence`, `indexedState`, `keyValueState`)
+///   are provided by the component and required of a slot or of the
+///   component's own state;
 /// - scope capabilities are provided and required by the component.
 fn check_placement(list: ClaimList, claim: &Claim) -> Result<(), CapabilityDefect> {
     let capability = claim.capability;
@@ -760,11 +761,11 @@ fn check_placement(list: ClaimList, claim: &Claim) -> Result<(), CapabilityDefec
         ),
         (Dimension::Binding, true) => (
             *site == Site::Component,
-            "persistence is provided by the component",
+            "a storage capability is provided by the component",
         ),
         (Dimension::Binding, false) => (
             matches!(site, Site::Component | Site::Slot(_)),
-            "persistence is required of a slot or of the component's own state",
+            "a storage capability is required of a slot or of the component's own state",
         ),
         (Dimension::Scope, _) => (
             *site == Site::Component,

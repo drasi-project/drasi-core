@@ -416,8 +416,8 @@ impl DrasiLibBuilder {
     }
 
     /// Supplies the constructor of the application component `name`
-    /// (`kind: application` in the definition). DrasiLib calls it when it
-    /// creates the component, and again whenever it recreates it.
+    /// (`kind: drasi.<role>/application` in the definition). DrasiLib calls
+    /// it when it creates the component, and again whenever it recreates it.
     ///
     /// `build` refuses a declared application component with no
     /// constructor, and a constructor for a name the configuration does not
@@ -516,9 +516,10 @@ impl DrasiLibBuilder {
     ///
     /// Default: the instance's private memory store. A store that requires
     /// reconstructible definitions (a persistent store) restores its
-    /// definitions at build, so `build` then refuses builder queries and
-    /// components; seed it with a definition ([`Self::with_definition`]) or
-    /// add them through [`DrasiLib::apply_desired_state`] instead.
+    /// definitions at build, so `build` then refuses the component batches
+    /// of [`Self::with_components`] and [`Self::with_component_batch_factory`];
+    /// seed it with a definition ([`Self::with_definition`]) or add them
+    /// through [`DrasiLib::apply_desired_state`] instead.
     pub fn with_configuration_store(
         mut self,
         store: Arc<dyn crate::management::ConfigurationStore>,
@@ -584,7 +585,7 @@ impl DrasiLibBuilder {
     /// Adds components and their connections to the instance graph.
     ///
     /// The batch is accepted at build time, in the same acceptance as the
-    /// builder queries.
+    /// other component batches.
     pub fn with_components(mut self, components: crate::graph::ComponentBatch) -> Self {
         self.component_batches.push(components);
         self
@@ -593,7 +594,7 @@ impl DrasiLibBuilder {
     /// Adds graph components whose UUIDs DrasiLib allocates through the callback.
     ///
     /// The callback runs at build time, in the same initial acceptance as the
-    /// builder queries. It supplies metadata and deferred factories, not
+    /// other component batches. It supplies metadata and deferred factories, not
     /// already constructed component objects. Persistent instances instead
     /// accept definitions after restoration.
     pub fn with_component_batch_factory(
@@ -697,8 +698,9 @@ impl DrasiLibBuilder {
     /// namespace of the provider, scoped by instance, graph and query.
     ///
     /// The provider also supplies a graph definition's store of the same
-    /// name declared `kind: application` (`stateStores: {rocks: {kind:
-    /// application}}`), ahead of a host resolver that supplies that name too
+    /// name declared `kind: drasi.state-store/application` (`stateStores:
+    /// {rocks: {kind: drasi.state-store/application}}`), ahead of a host
+    /// resolver that supplies that name too
     /// ([`ManagementResourceResolver::application_stores`](crate::management::ManagementResourceResolver::application_stores)).
     /// `build` refuses a configuration with an application store that
     /// neither supplies.
@@ -872,9 +874,10 @@ impl DrasiLibBuilder {
     ///
     /// * [`DrasiError::InvalidConfig`] if a persistent configuration store is
     ///   combined with builder components, the configuration or the
-    ///   telemetry settings are invalid, or two test controls name one query.
-    /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable,
-    ///   or the default state store names no registered store.
+    ///   telemetry settings are invalid, a timeout is zero or
+    ///   unrepresentable, or two test controls name one query.
+    /// * [`DrasiError::Validation`] if the default state store names no
+    ///   registered store.
     /// * [`DrasiError::InvalidState`] if the component logging runtime is
     ///   closed or the default logging service cannot be installed.
     /// * An error if opening the configuration store or accepting the initial
@@ -926,8 +929,9 @@ impl DrasiLibBuilder {
                     .and_then(|instance| instance.id.clone())
             })
             .unwrap_or_else(crate::config::schema::default_instance_id);
-        let factory_error =
-            |error: crate::graph::GraphError| DrasiError::invalid_config(error.to_string());
+        let factory_error = |error: crate::graph::GraphError| {
+            DrasiError::invalid_config(error.to_string()).with_cause(error)
+        };
         if let Some(factory) = &builder.query_factory {
             management
                 .factories

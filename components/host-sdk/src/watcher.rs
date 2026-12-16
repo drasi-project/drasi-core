@@ -18,13 +18,9 @@
 //! [`PluginFileEvent`]s. It does not decide whether a file change means load
 //! or reload — that policy belongs in the host application's orchestrator layer.
 //!
-//! ## Backends
-//!
-//! - **`watcher` feature enabled**: Uses the `notify` crate with
-//!   `notify-debouncer-mini` for efficient, event-driven filesystem watching.
-//! - **Without `watcher` feature**: Falls back to a polling implementation
-//!   that periodically scans the directory. Suitable for development and
-//!   environments where native fs-event support is unavailable.
+//! It watches by polling: [`PluginWatcher::prepare_owned_polling`] returns an
+//! [`OwnedPollingWatcher`], whose blocking loop scans the directory once per
+//! debounce interval and which the host joins when it stops.
 
 use drasi_contracts::sync::MutexExt;
 use std::{
@@ -43,7 +39,8 @@ use crate::plugin_types::PluginFileEvent;
 pub struct PluginWatcherConfig {
     /// Directory to watch for plugin changes.
     pub plugins_dir: PathBuf,
-    /// Debounce duration to coalesce rapid filesystem events.
+    /// Interval between directory scans; changes within one interval are
+    /// reported together.
     pub debounce: Duration,
 }
 
@@ -64,24 +61,14 @@ impl Default for PluginWatcherConfig {
 pub struct PluginWatcher {
     config: PluginWatcherConfig,
     event_tx: broadcast::Sender<PluginFileEvent>,
-    shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
-    worker: Option<tokio::task::JoinHandle<()>>,
-    #[cfg(feature = "watcher")]
-    _notify_watcher: Option<notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>>,
 }
 
 impl PluginWatcher {
-    /// Create a new watcher. Call [`Self::start`] or [`Self::start_polling`] to begin monitoring.
+    /// Create a new watcher. Start the backend [`Self::prepare_owned_polling`]
+    /// returns to begin monitoring.
     pub fn new(config: PluginWatcherConfig) -> Self {
         let (event_tx, _) = broadcast::channel(64);
-        Self {
-            config,
-            event_tx,
-            shutdown_tx: None,
-            worker: None,
-            #[cfg(feature = "watcher")]
-            _notify_watcher: None,
-        }
+        Self { config, event_tx }
     }
 
     /// Subscribe to plugin file events.
@@ -89,15 +76,10 @@ impl PluginWatcher {
         self.event_tx.subscribe()
     }
 
-    /// The event sender, so the host can forward events programmatically.
-    pub fn event_sender(&self) -> &broadcast::Sender<PluginFileEvent> {
-        &self.event_tx
-    }
-
-    /// Prepare a join-owned polling backend without spawning notify/debouncer
-    /// threads, even with the `watcher` feature. Register this handle with the
-    /// application's owner before awaiting `start`. The prepared handle is
-    /// single-use: stopping or completing cleanup fences subsequent starts.
+    /// Prepare a join-owned polling backend that sends this watcher's events.
+    /// Register this handle with the application's owner before awaiting
+    /// `start`. The prepared handle is single-use: stopping or completing
+    /// cleanup fences subsequent starts.
     pub fn prepare_owned_polling(&self) -> OwnedPollingWatcher {
         OwnedPollingWatcher {
             inner: Arc::new(PollingOwner {
@@ -113,240 +95,12 @@ impl PluginWatcher {
             }),
         }
     }
-
-    /// Start watching the plugins directory using the best available backend.
-    ///
-    /// With the `watcher` feature enabled, this uses the `notify` crate for
-    /// efficient, event-driven filesystem watching. Without it, falls back to
-    /// polling.
-    ///
-    /// The watcher owns its worker until [`Self::stop`] joins it; starting a
-    /// running watcher is refused.
-    #[cfg(feature = "watcher")]
-    pub fn start(&mut self) -> anyhow::Result<()> {
-        use notify_debouncer_mini::new_debouncer;
-
-        anyhow::ensure!(
-            self.worker.is_none(),
-            "the plugin watcher is running; stop it first"
-        );
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let debounce = self.config.debounce;
-
-        let mut debouncer = new_debouncer(debounce, move |result| {
-            let _ = tx.send(result);
-        })?;
-        debouncer.watcher().watch(
-            &self.config.plugins_dir,
-            notify::RecursiveMode::NonRecursive,
-        )?;
-
-        let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
-        self.shutdown_tx = Some(shutdown_tx);
-
-        let event_tx = self.event_tx.clone();
-        let dir = self.config.plugins_dir.clone();
-
-        // Track known files for detecting adds vs changes
-        let mut known_files: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if is_plugin_binary(&name.to_string_lossy()) {
-                    known_files.insert(entry.path());
-                }
-            }
-        }
-
-        let worker = async move {
-            loop {
-                tokio::select! {
-                    _ = &mut shutdown_rx => {
-                        log::debug!("Plugin watcher (notify) shutting down");
-                        break;
-                    }
-                    result = rx.recv() => {
-                        let Some(result) = result else {
-                            break;
-                        };
-                        match result {
-                            Ok(events) => {
-                                for event in events {
-                                    let path = event.path;
-                                    let name = path.file_name()
-                                        .map(|n| n.to_string_lossy().to_string())
-                                        .unwrap_or_default();
-
-                                    if !is_plugin_binary(&name) {
-                                        continue;
-                                    }
-
-                                    if path.exists() {
-                                        if known_files.contains(&path) {
-                                            let _ = event_tx.send(PluginFileEvent::Changed(path));
-                                        } else {
-                                            known_files.insert(path.clone());
-                                            let _ = event_tx.send(PluginFileEvent::Added(path));
-                                        }
-                                    } else {
-                                        known_files.remove(&path);
-                                        let _ = event_tx.send(PluginFileEvent::Removed(path));
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                log::warn!("Filesystem watcher error: {err}");
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        drasi_contracts::runtime::workers::own_component_worker(&mut self.worker, worker)?;
-
-        // Keep the debouncer alive
-        self._notify_watcher = Some(debouncer);
-
-        Ok(())
-    }
-
-    /// Start watching using the notify backend.
-    ///
-    /// Without the `watcher` feature, this delegates to `start_polling`.
-    #[cfg(not(feature = "watcher"))]
-    pub fn start(&mut self) -> anyhow::Result<()> {
-        self.start_polling()
-    }
-
-    /// Start watching the plugins directory using a polling loop.
-    ///
-    /// This is the fallback implementation that works without the `notify` crate.
-    /// It periodically scans the directory and compares file sizes to detect changes.
-    pub fn start_polling(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.worker.is_none(),
-            "the plugin watcher is running; stop it first"
-        );
-        let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
-        self.shutdown_tx = Some(shutdown_tx);
-
-        let event_tx = self.event_tx.clone();
-        let dir = self.config.plugins_dir.clone();
-        let debounce = self.config.debounce;
-
-        let worker = async move {
-            // Track both size and mtime to detect changes even when file size stays the same
-            // (common during rebuilds/strip operations).
-            let mut known_files: std::collections::HashMap<PathBuf, (u64, std::time::SystemTime)> =
-                std::collections::HashMap::new();
-
-            // Initial scan
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let name = entry.file_name();
-                    if is_plugin_binary(&name.to_string_lossy()) {
-                        if let Ok(meta) = entry.metadata() {
-                            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                            known_files.insert(path, (meta.len(), mtime));
-                        }
-                    }
-                }
-            }
-
-            loop {
-                tokio::select! {
-                    _ = &mut shutdown_rx => {
-                        log::debug!("Plugin watcher shutting down");
-                        break;
-                    }
-                    _ = tokio::time::sleep(debounce) => {
-                        // Poll for changes
-                        let mut current_files: std::collections::HashMap<PathBuf, (u64, std::time::SystemTime)> =
-                            std::collections::HashMap::new();
-
-                        if let Ok(entries) = std::fs::read_dir(&dir) {
-                            for entry in entries.flatten() {
-                                let path = entry.path();
-                                let name = entry.file_name();
-                                if is_plugin_binary(&name.to_string_lossy()) {
-                                    if let Ok(meta) = entry.metadata() {
-                                        let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                                        current_files.insert(path, (meta.len(), mtime));
-                                    }
-                                }
-                            }
-                        }
-
-                        // Detect additions and changes (by size or mtime)
-                        for (path, (size, mtime)) in &current_files {
-                            match known_files.get(path) {
-                                None => {
-                                    let _ = event_tx.send(PluginFileEvent::Added(path.clone()));
-                                }
-                                Some((old_size, old_mtime)) if old_size != size || old_mtime != mtime => {
-                                    let _ = event_tx.send(PluginFileEvent::Changed(path.clone()));
-                                }
-                                _ => {}
-                            }
-                        }
-
-                        // Detect removals
-                        for path in known_files.keys() {
-                            if !current_files.contains_key(path) {
-                                let _ = event_tx.send(PluginFileEvent::Removed(path.clone()));
-                            }
-                        }
-
-                        known_files = current_files;
-                    }
-                }
-            }
-        };
-        drasi_contracts::runtime::workers::own_component_worker(&mut self.worker, worker)?;
-
-        Ok(())
-    }
-
-    /// Stop the watcher and wait for its worker to end.
-    pub async fn stop(&mut self) {
-        self.request_stop();
-        if let Some(worker) = self.worker.as_mut() {
-            if let Err(error) = worker.await {
-                log::error!("Plugin watcher worker failed: {error}");
-            }
-            self.worker = None;
-        }
-    }
-
-    fn request_stop(&mut self) {
-        if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(());
-        }
-        #[cfg(feature = "watcher")]
-        {
-            self._notify_watcher = None;
-        }
-    }
-}
-
-impl Drop for PluginWatcher {
-    /// A dropped watcher cannot wait: its worker is told to stop and aborted.
-    /// It holds only its channels, so nothing needs cleaning up.
-    fn drop(&mut self) {
-        self.request_stop();
-        if let Some(worker) = self.worker.take() {
-            worker.abort();
-        }
-    }
 }
 
 type PollingResult = Result<(), Arc<PollingWatcherError>>;
 
-/// Owns one blocking polling loop and joins it on stop.
-///
-/// Unlike [`PluginWatcher::start`] and [`PluginWatcher::stop`], it retains
-/// the loop until the loop has finished.
+/// Owns one blocking polling loop and joins it on stop, retaining the loop
+/// until it has finished.
 #[derive(Clone)]
 pub struct OwnedPollingWatcher {
     inner: Arc<PollingOwner>,
@@ -795,82 +549,5 @@ mod tests {
         };
         let watcher = PluginWatcher::new(config);
         let _rx = watcher.subscribe();
-    }
-
-    #[tokio::test]
-    async fn test_watcher_detects_new_file() {
-        let dir = tempfile::Builder::new()
-            .prefix("polling-watcher-")
-            .tempdir_in(".")
-            .expect("temp dir");
-        let config = PluginWatcherConfig {
-            plugins_dir: dir.path().to_path_buf(),
-            debounce: Duration::from_millis(100),
-        };
-
-        let mut watcher = PluginWatcher::new(config);
-        let mut rx = watcher.subscribe();
-        watcher.start_polling().expect("start");
-
-        // Wait for initial scan
-        tokio::time::sleep(Duration::from_millis(150)).await;
-
-        // Add a plugin file
-        std::fs::write(
-            dir.path().join("libdrasi_source_test.dylib"),
-            b"fake plugin",
-        )
-        .expect("write");
-
-        // Wait for detection
-        tokio::time::sleep(Duration::from_millis(200)).await;
-
-        // Should have received an Added event
-        let event = rx.try_recv();
-        assert!(event.is_ok(), "expected event, got {event:?}");
-        match event.expect("event") {
-            PluginFileEvent::Added(path) => {
-                assert!(path.to_string_lossy().contains("libdrasi_source_test"));
-            }
-            other => panic!("expected Added, got {other:?}"),
-        }
-
-        watcher.stop().await;
-        assert!(watcher.worker.is_none(), "stop joins the polling worker");
-        watcher
-            .start_polling()
-            .expect("restart after a joined stop");
-        assert!(
-            watcher.start_polling().is_err(),
-            "a running watcher is not started twice"
-        );
-        watcher.stop().await;
-    }
-
-    #[cfg(feature = "watcher")]
-    #[tokio::test]
-    async fn notify_watcher_delivers_events_without_polling_and_joins_on_stop() {
-        let dir = tempfile::Builder::new()
-            .prefix("notify-watcher-")
-            .tempdir_in(".")
-            .expect("temp dir");
-        let mut watcher = PluginWatcher::new(PluginWatcherConfig {
-            plugins_dir: dir.path().to_path_buf(),
-            debounce: Duration::from_millis(50),
-        });
-        let mut rx = watcher.subscribe();
-        watcher.start().expect("start");
-        std::fs::write(dir.path().join("libdrasi_source_notify.dylib"), b"plugin").expect("write");
-        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv())
-            .await
-            .expect("an event before the deadline")
-            .expect("event");
-        assert!(
-            matches!(&event, PluginFileEvent::Added(path) | PluginFileEvent::Changed(path)
-                if path.to_string_lossy().contains("libdrasi_source_notify")),
-            "{event:?}"
-        );
-        watcher.stop().await;
-        assert!(watcher.worker.is_none(), "stop joins the notify worker");
     }
 }

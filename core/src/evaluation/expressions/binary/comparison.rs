@@ -39,6 +39,10 @@ pub(super) fn equal(left: VariableValue, right: VariableValue) -> VariableValue 
         (VariableValue::ElementReference(e1), VariableValue::ElementReference(e2)) => {
             VariableValue::Bool(e1 == e2)
         }
+        // Two nodes or relations are equal when they are the same element.
+        (VariableValue::Element(e1), VariableValue::Element(e2)) => {
+            VariableValue::Bool(e1.reference() == e2.reference())
+        }
         (VariableValue::Date(date1), VariableValue::Date(date2)) => {
             VariableValue::Bool(date1 == date2)
         }
@@ -91,6 +95,9 @@ pub(super) fn not_equal(left: VariableValue, right: VariableValue) -> VariableVa
         (VariableValue::Duration(d1), VariableValue::Duration(d2)) => VariableValue::Bool(d1 != d2),
         (VariableValue::ElementReference(e1), VariableValue::ElementReference(e2)) => {
             VariableValue::Bool(e1 != e2)
+        }
+        (VariableValue::Element(e1), VariableValue::Element(e2)) => {
+            VariableValue::Bool(e1.reference() != e2.reference())
         }
         _ => VariableValue::Bool(false),
     }

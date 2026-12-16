@@ -444,6 +444,25 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
     );
 }
 
+/// M1.h: the refusal of an admission journal names the store `admission`
+/// names, not the component's own store.
+#[test]
+fn an_admission_refusal_names_the_journals_store() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  orders: {{kind: test.source/admitting, stateStore: main, admission: {{stateStore: memory}}}}\n"
+    );
+    let message = refused(
+        &text,
+        &host(),
+        "sources.orders.admission.stateStore",
+        "M1.h",
+    );
+    assert!(
+        message.contains("store `memory` provides none"),
+        "{message}"
+    );
+}
+
 /// M1.h: a component requires a storage service of the store bound to its
 /// slot. Every store kind provides both services, so only a store object
 /// the program supplies can lack one.

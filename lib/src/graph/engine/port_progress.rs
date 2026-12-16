@@ -198,7 +198,7 @@ impl Recorded {
 
 /// Whether `event` is after `handled`: by the producer's ordering rule when
 /// both have positions, otherwise by the producer's own numbering.
-pub(super) fn is_after(
+pub(in crate::graph) fn is_after(
     policy: Option<&InputPositionPolicy>,
     event: &SourceCheckpoint,
     handled: &SourceCheckpoint,

@@ -17,7 +17,10 @@
 //! Fetches plugin binaries from:
 //! - `file://` — copies from local filesystem
 //! - `http://` / `https://` — downloads via HTTP GET
-//! - Bare references (no scheme) — delegates to OCI registry
+//!
+//! [`parse_source_type`] classifies a bare reference (no scheme) as
+//! [`PluginSourceType::Oci`] and this module does not fetch it: the caller
+//! resolves and downloads it with the `registry` module.
 //!
 //! # Examples
 //!
@@ -28,7 +31,7 @@
 //! # HTTP download
 //! https://releases.example.com/plugins/libdrasi_source_custom.so
 //!
-//! # OCI registry (default)
+//! # OCI registry reference (classified only)
 //! plugin/source-postgres:0.1.8
 //! ghcr.io/drasi-project/plugin/source-postgres:0.1.8
 //! ```

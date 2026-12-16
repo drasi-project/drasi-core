@@ -681,7 +681,6 @@ pub struct ObservedRelationship {
 pub enum OperationSummary {
     Completed,
     CompletedWithFailures,
-    Rejected,
 }
 
 #[derive(Debug, Clone)]

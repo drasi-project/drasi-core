@@ -192,8 +192,9 @@ pub struct Capabilities {
     /// output cuts. Rebuilds on start; provides no recoverable input progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounded_bootstrap: Option<PortId>,
-    /// The non-indexed reaction reports whether its configuration requests a
-    /// provider; reactions without one start without allocating bootstrap state.
+    /// The non-indexed continuous model reports whether its configuration
+    /// requests a provider; models without one start without allocating
+    /// bootstrap state.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bootstrap_optional: bool,
     /// Optional provider-driven initialization with atomic completion and the
@@ -222,9 +223,9 @@ pub struct Capabilities {
 /// `source_admission`, `output_snapshot_reads`) may be left unbound by the
 /// graph; `delivery_reaction` and indexed processing
 /// (`Capabilities::indexed_processing`) are required whenever declared.
-/// Factory-level implementations (`activation_credentials`,
-/// `bootstrap_coordination`, and update planning through `update_modes`) must
-/// be present exactly when declared; `PluginDefinition::new` checks that.
+/// Factory-level implementations (`activation_credentials` and
+/// `bootstrap_coordination`) must be present exactly when declared;
+/// `PluginDefinition::new` checks that.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostServices {
@@ -309,6 +310,10 @@ impl HostServices {
         anyhow::ensure!(
             !self.bootstrap_coordination || (role == ComponentRole::Source && self.source_progress),
             "bootstrap coordination requires a source declaring source progress"
+        );
+        anyhow::ensure!(
+            !(self.bootstrap_coordination && (self.component_state || self.credentials)),
+            "bootstrap coordination constructs its source from source progress alone; it cannot also declare component state or on-demand credentials"
         );
         Ok(())
     }

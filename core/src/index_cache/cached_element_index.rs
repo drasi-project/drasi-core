@@ -111,9 +111,7 @@ impl ElementIndex for CachedElementIndex {
         slot: usize,
         element_ref: &ElementReference,
     ) -> Result<Option<Arc<Element>>, IndexError> {
-        // `caches` LRU nodes are raw pointers. Never hold a reference into the
-        // cache (or its write lock) across an `.await` — eviction can free the
-        // node and SIGSEGV.
+        // Copy the flag out of the `SafeLru` so its write lock is released before the store call.
         let cached = {
             let mut slot_cache = self.slot_cache.write().await;
             slot_cache

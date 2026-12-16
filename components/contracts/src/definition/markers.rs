@@ -10,7 +10,7 @@
 //! - [`REFERENCE_KEYWORD`] (`x-drasi-ref`): a position that names a component
 //!   of the same graph. An author writes its name.
 //! - [`NESTED_KEYWORD`] (`x-drasi-nested`): a position that holds step
-//!   entries or a whole graph definition for another instance.
+//!   entries.
 //! - [`LOCATION_KEYWORD`] (`x-drasi-location`): a store plugin's location
 //!   setting. DrasiLib fills it for a `temporary` store, where an author never
 //!   writes it.

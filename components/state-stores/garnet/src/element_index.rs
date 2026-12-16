@@ -381,7 +381,26 @@ impl GarnetElementIndex {
                                         }
                                     }
                                 }
-                                None => continue,
+                                None => {
+                                    // The node no longer has the join property: leave the
+                                    // join it had through its old value.
+                                    let element_key = self
+                                        .key_formatter
+                                        .get_stored_element_key(&n.metadata.reference);
+                                    if let Some(StoredElement::Node(old)) =
+                                        self.get_element_from_committed(&element_key).await?
+                                    {
+                                        if let Some(old_value) = old.properties.get(&qjk.property) {
+                                            self.delete_source_join(
+                                                &old.metadata.reference,
+                                                qj,
+                                                qjk,
+                                                old_value,
+                                            )
+                                            .await?;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

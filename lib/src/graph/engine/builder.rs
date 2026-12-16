@@ -631,15 +631,24 @@ impl GraphBuilder {
                 .relationship_policies
                 .keys()
                 .any(|edge| !unique_edges.contains(edge))
-            || self.input_merge.keys().any(|id| !ids.contains_key(id))
-            || self
-                .readiness_required
-                .iter()
-                .any(|id| !ids.contains_key(id))
         {
             return Err(topology(
                 "lifecycle policy names an undeclared component or relationship",
             ));
+        }
+        if let Some(id) = self.input_merge.keys().find(|id| !ids.contains_key(*id)) {
+            return Err(topology(format!(
+                "input merge names an undeclared component `{id}`"
+            )));
+        }
+        if let Some(id) = self
+            .readiness_required
+            .iter()
+            .find(|id| !ids.contains_key(*id))
+        {
+            return Err(topology(format!(
+                "require_downstream_ready names an undeclared component `{id}`"
+            )));
         }
         let lifecycle_policies = nodes
             .iter()
@@ -905,4 +914,43 @@ pub(super) fn resolve<'a>(
         .find(|port| port.id() == &endpoint.port)
         .ok_or_else(|| topology(format!("unknown port {endpoint:?}")))?;
     Ok((index, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missing() -> ComponentId {
+        ComponentId::from_uuid(uuid::Uuid::from_u128(0xB1D))
+    }
+
+    #[test]
+    fn a_setting_for_an_undeclared_component_is_refused_naming_the_setting() {
+        let error = Graph::builder("graph")
+            .input_merge(missing(), InputMergePolicy::EventTimeAcrossStreams)
+            .build()
+            .err()
+            .expect("an undeclared input merge is refused");
+        let message = error.to_string();
+        assert!(
+            message.contains(&format!(
+                "input merge names an undeclared component `{}`",
+                missing()
+            )),
+            "{message}"
+        );
+        let error = Graph::builder("graph")
+            .require_downstream_ready(missing())
+            .build()
+            .err()
+            .expect("an undeclared readiness requirement is refused");
+        let message = error.to_string();
+        assert!(
+            message.contains(&format!(
+                "require_downstream_ready names an undeclared component `{}`",
+                missing()
+            )),
+            "{message}"
+        );
+    }
 }

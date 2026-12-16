@@ -3,7 +3,8 @@
 
 //! One delivery-failure model for every reaction node.
 //!
-//! A failed `handle` is classified by the [`DeliveryFailure`] in its chain:
+//! A failed `handle` is classified by the
+//! [`DeliveryFailure`](crate::graph::DeliveryFailure) in its chain:
 //! transient failures (and unclassified errors) are retried in place, with the
 //! same input, using bounded exponential backoff with jitter; permanent
 //! failures follow the reaction's declared [`PermanentFailurePolicy`]. A panic,

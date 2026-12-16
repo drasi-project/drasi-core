@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 const PROGRESS: &str = "drasi.graph-producer-progress.v1";
-/// Version 2: the incarnation is the graph-assigned `u64`.
+/// The incarnation is the graph-assigned `u64`.
 const PROGRESS_VERSION: u32 = 1;
 
 /// The owner of a graph-change producer's logical output sequence.

@@ -50,7 +50,7 @@ fn validate_shared_qos(
     anyhow::ensure!(
         specification.purpose == ResourcePurpose::State
             && specification.ownership == ResourceOwnership::Graph,
-        "shared QoS requires a graph-owned state-store declaration"
+        "shared QoS requires a graph-owned declaration of state kept in a store (purpose State)"
     );
     let QosRecovery::Replay { receipt_capacity } = &config.recovery else {
         anyhow::bail!("shared QoS requires output replay, not client admission");
@@ -377,9 +377,9 @@ impl HostManagementResources {
 
     /// Register a provider object the program built itself under `name`: the
     /// object of a store, secret store or identity provider declared
-    /// `kind: application`. An `indexes`, `secretStore` or `identity` entry
-    /// whose provider names it resolves to this object, which the host keeps
-    /// owning: the graph never closes it.
+    /// `kind: application`. A `stateStore`, `secretStore` or `identityProvider`
+    /// entry whose provider names it resolves to this object, which the host
+    /// keeps owning: the graph never closes it.
     pub fn with_application_provider(
         mut self,
         name: impl Into<String>,
@@ -402,7 +402,7 @@ impl HostManagementResources {
     }
 
     /// Register the actual implementation/configuration identity used by a host
-    /// index entry. An `indexes` entry can pin `implementation` and
+    /// index entry. A `stateStore` entry can pin `implementation` and
     /// `configurationVersion`; mismatches fail resource construction without
     /// discarding the accepted declaration. Unversioned registrations remain
     /// supported but cannot satisfy a version-pinned entry.
@@ -648,7 +648,7 @@ impl HostManagementResources {
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::State,
-            "QoS entries require the state-store resource role"
+            "QoS entries require a declaration of state kept in a store (purpose State)"
         );
         anyhow::ensure!(
             specification.ownership == ResourceOwnership::Graph,
@@ -707,7 +707,7 @@ impl HostManagementResources {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::State
                 && specification.ownership == ResourceOwnership::Graph,
-            "retained history requires a graph-owned state-store declaration"
+            "retained history requires a graph-owned declaration of state kept in a store (purpose State)"
         );
         validate_journal_storage(
             "retainedHistory",

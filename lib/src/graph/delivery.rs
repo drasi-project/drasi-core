@@ -48,7 +48,7 @@ impl DeliveryOptions {
             self.max_streams.get() <= 256
                 && self.receipts_per_stream.get() <= 1024
                 && self.max_streams.get() * self.receipts_per_stream.get() <= 4096,
-            "delivery progress supports at most 256 streams and 4096 total receipts"
+            "delivery progress supports at most 256 streams, 1024 receipts per stream and 4096 total receipts"
         );
         Ok(())
     }

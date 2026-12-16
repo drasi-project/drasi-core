@@ -459,7 +459,6 @@ impl DrasiLib {
             std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
             self.config.state_stores.clone(),
-            crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )
         .map(|builder| match self.graph_runtime.query_factory() {

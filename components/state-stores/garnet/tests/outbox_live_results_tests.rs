@@ -931,6 +931,16 @@ async fn test_garnet_live_results_clear() {
 
 #[tokio::test]
 #[ignore = "requires Docker: Redis container"]
+async fn test_garnet_live_results_read_page() {
+    let con = get_connection().await;
+    let qid = unique_query_id();
+    let writer =
+        GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
+    output::live_results_read_page(&writer, &qid).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Docker: Redis container"]
 async fn test_garnet_live_results_isolation_between_queries() {
     let con = get_connection().await;
     let qid1 = unique_query_id();

@@ -31,14 +31,17 @@ use crate::{
         },
         ExpressionEvaluationContext, FunctionError, FunctionEvaluationError,
     },
-    interface::LazySortedSetStore,
+    interface::{IndexError, LazySortedSetStore},
 };
 
 /// The shared `min`/`max` accumulator.
 ///
 /// Values are kept in a [`LazySortedSet`] as `f64` keys, whose head is the
 /// smallest key. `min` stores each value as is; `max` stores it negated
-/// (`sign` is -1), so the head is always the wanted extreme.
+/// (`sign` is -1), so the head is always the wanted extreme. The set's tags
+/// count the kinds of the values (see [`Extremum::kind_tag`]), so a null
+/// argument, which changes nothing, still gets the extreme as a value of its
+/// group's kind.
 struct Extremum {
     name: &'static str,
     sign: f64,
@@ -85,6 +88,43 @@ impl Extremum {
                 temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR,
             )),
         }
+    }
+
+    /// The tag of the kind of `value`, or `None` for a kind `min` and `max`
+    /// do not order. When a group holds several kinds its extreme is decoded
+    /// as the smallest tag's kind: a float sorts before an integer, so the
+    /// extreme of a group of both is not cut to an integer.
+    fn kind_tag(value: &VariableValue) -> Option<f64> {
+        Some(match value {
+            VariableValue::Float(_) => 0.0,
+            VariableValue::Integer(_) => 1.0,
+            VariableValue::ZonedDateTime(_) => 2.0,
+            VariableValue::Duration(_) => 3.0,
+            VariableValue::Date(_) => 4.0,
+            VariableValue::LocalTime(_) => 5.0,
+            VariableValue::LocalDateTime(_) => 6.0,
+            VariableValue::ZonedTime(_) => 7.0,
+            _ => return None,
+        })
+    }
+
+    /// A value of the kind `tag` names, to decode an extreme as; `None` for a
+    /// tag [`Extremum::kind_tag`] does not give.
+    fn kind_sample(tag: f64) -> Option<VariableValue> {
+        Some(match tag as i64 {
+            0 => VariableValue::Float(Default::default()),
+            1 => VariableValue::Integer(0.into()),
+            2 => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(0)?),
+            3 => VariableValue::Duration(Duration::new(ChronoDuration::zero(), 0, 0)),
+            4 => VariableValue::Date(*temporal_constants::EPOCH_NAIVE_DATE),
+            5 => VariableValue::LocalTime(*temporal_constants::MIDNIGHT_NAIVE_TIME),
+            6 => VariableValue::LocalDateTime(*temporal_constants::EPOCH_MIDNIGHT_NAIVE_DATETIME),
+            7 => VariableValue::ZonedTime(ZonedTime::new(
+                *temporal_constants::MIDNIGHT_NAIVE_TIME,
+                *temporal_constants::UTC_FIXED_OFFSET,
+            )),
+            _ => return None,
+        })
     }
 
     /// The numeric position of `value` in the sorted set, before the sign.
@@ -167,14 +207,35 @@ impl Extremum {
         })
     }
 
+    fn index_error(&self, error: IndexError) -> FunctionError {
+        FunctionError::new(self.name, FunctionEvaluationError::IndexError(error))
+    }
+
     async fn head(&self, accumulator: &LazySortedSet) -> Result<Option<f64>, FunctionError> {
         match accumulator.head().await {
             Ok(head) => Ok(head.map(|head| self.sign * head)),
-            Err(e) => Err(FunctionError::new(
-                self.name,
-                FunctionEvaluationError::IndexError(e),
-            )),
+            Err(e) => Err(self.index_error(e)),
         }
+    }
+
+    /// The group's extreme as a value of the group's kind, or null for an
+    /// empty group: the result for a null argument.
+    async fn current(
+        &self,
+        accumulator: &LazySortedSet,
+        snapshot: bool,
+    ) -> Result<VariableValue, FunctionError> {
+        let Some(head) = self.head(accumulator).await? else {
+            return Ok(VariableValue::Null);
+        };
+        let tag = accumulator
+            .first_tag()
+            .await
+            .map_err(|e| self.index_error(e))?;
+        let like = tag
+            .and_then(Self::kind_sample)
+            .ok_or_else(|| FunctionError::corrupt_data(self.name))?;
+        self.decode(&like, head, snapshot)
     }
 
     async fn change(
@@ -186,14 +247,18 @@ impl Extremum {
         let accumulator = self.sorted_set_mut(&args, accumulator)?;
         let arg = &args[0];
         if let VariableValue::Null = arg {
-            return Ok(VariableValue::Null);
+            return self.current(accumulator, false).await;
         }
+        let kind =
+            Self::kind_tag(arg).ok_or_else(|| FunctionError::invalid_argument(self.name, 0))?;
         let value = self.sign * self.encode(arg)?;
         if revert {
-            accumulator.remove(value).await;
+            accumulator.remove(value).await
         } else {
-            accumulator.insert(value).await;
+            accumulator.insert(value).await
         }
+        .map_err(|e| self.index_error(e))?;
+        accumulator.change_tag(kind, if revert { -1 } else { 1 });
         match self.head(accumulator).await? {
             Some(head) => self.decode(arg, head, false),
             None => Ok(VariableValue::Null),
@@ -206,6 +271,9 @@ impl Extremum {
         accumulator: &Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         let accumulator = self.sorted_set(&args, accumulator)?;
+        if let VariableValue::Null = &args[0] {
+            return self.current(accumulator, true).await;
+        }
         match self.head(accumulator).await? {
             Some(head) => self.decode(&args[0], head, true),
             None => Ok(VariableValue::Null),

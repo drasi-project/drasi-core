@@ -897,6 +897,14 @@ async fn test_live_results_isolation_between_queries() {
 }
 
 #[tokio::test]
+async fn test_live_results_read_page() {
+    let tmp = TempDir::new().unwrap();
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
+    let writer = live_writer(db);
+    output::live_results_read_page(&writer, &query()).await;
+}
+
+#[tokio::test]
 async fn test_live_results_persistence_across_reopen() {
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().to_str().unwrap().to_string();

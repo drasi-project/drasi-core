@@ -387,6 +387,26 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         let error = refusal(source(services));
         assert!(error.contains(reason), "{error}");
     }
+    // A coordinated source is constructed by its coordinator, which receives
+    // the source progress binding alone: a service it would drop is refused.
+    for (component_state, credentials) in [(true, false), (false, true)] {
+        let error = refusal(Shape {
+            coordination: true,
+            ..source(crate::HostServices {
+                source_progress: true,
+                bootstrap_coordination: true,
+                component_state,
+                credentials,
+                ..Default::default()
+            })
+        });
+        assert!(
+            error.contains(
+                "bootstrap coordination constructs its source from source progress alone"
+            ),
+            "{error}"
+        );
+    }
     let reaction = |services| Shape {
         role: Some(ComponentRole::Reaction),
         services,

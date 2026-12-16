@@ -107,34 +107,12 @@ impl Query for GraphQuery {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    async fn output_generation(&self) -> u64 {
-        let generation = match self.access() {
-            Ok(api) => api.generation().await,
-            Err(error) => Err(error),
-        };
-        match generation {
-            Ok(generation) => generation,
-            Err(error) => {
-                log::warn!("Query generation is unavailable: {error:#}");
-                0
-            }
-        }
-    }
     fn output_metrics(&self) -> Option<Arc<QueryOutputMetrics>> {
         match self.access() {
             Ok(api) => api.output_metrics(),
             Err(error) => {
                 log::warn!("Query metrics are unavailable: {error:#}");
                 None
-            }
-        }
-    }
-    fn is_volatile(&self) -> bool {
-        match self.access().and_then(|api| api.is_persistent()) {
-            Ok(persistent) => !persistent,
-            Err(error) => {
-                log::warn!("Cannot establish persistent query output: {error:#}");
-                true
             }
         }
     }

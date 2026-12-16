@@ -14,8 +14,7 @@ RUSTFLAGS := -Dwarnings
        test-mssql-plugins check-code-names check-publish-cycles \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
-       publish-all publish-all-dry-run \
-       merge-manifests merge-manifests-dry-run
+       publish-all publish-all-dry-run
 
 # Default target
 help:
@@ -53,10 +52,8 @@ help:
 	@echo "  publish-plugins-dry-run   - Show what would be published (no push)"
 	@echo "  publish-plugins           - Publish plugins to OCI registry (per-arch tags, SIGN=1 to cosign)"
 	@echo "  publish-plugins-release   - Publish release plugins (per-arch tags, SIGN=1 to cosign)"
-	@echo "  publish-all               - Build, publish all architectures, and merge manifests (SIGN=1 to cosign)"
+	@echo "  publish-all               - Build and publish all architectures (SIGN=1 to cosign)"
 	@echo "  publish-all-dry-run       - Dry run of publish-all"
-	@echo "  merge-manifests           - Create multi-arch manifest index from per-arch tags"
-	@echo "  merge-manifests-dry-run   - Show what would be merged (no push)"
 	@echo "  help                      - Show this help message"
 
 # Features to enable for clippy linting.
@@ -65,10 +62,10 @@ help:
 CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-model-query/middleware-jq
 
 clippy:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)"
+	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)"
 
 clippy-fix:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
+	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
 
 # Build the cdylib plugins required by host-sdk integration tests.
 # Plugins are built individually to avoid feature unification issues.

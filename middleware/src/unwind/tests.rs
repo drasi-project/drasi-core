@@ -860,13 +860,33 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
-    async fn omitting_the_array_property_removes_its_children_like_removing_it() {
+    async fn omitting_the_array_property_keeps_its_children() {
         let old = pod(0, statuses(json!([{"containerID": "c1", "name": "nginx"}])));
         let index = index_with(&old).await;
         let change = SourceChange::update(pod(1, json!({"label": "x"})));
         let result = subject().process(change.clone(), &index).await.unwrap();
-        // An update is evaluated as the patch it carries; the parent stays a patch.
-        assert_eq!(deleted(&result), [CHILD.to_string()]);
+        // The update leaves the array unchanged, so its child is updated, not
+        // deleted; the parent stays a patch.
+        assert!(deleted(&result).is_empty());
+        let child = result
+            .iter()
+            .find_map(|change| match change {
+                SourceChange::Update {
+                    element,
+                    removed_properties,
+                } if element.reference().element_id.as_ref() == CHILD => {
+                    Some((element.properties().clone(), removed_properties.clone()))
+                }
+                _ => None,
+            })
+            .expect("child update");
+        assert_eq!(
+            child,
+            (
+                ElementPropertyMap::from(json!({"containerID": "c1", "name": "nginx"})),
+                BTreeSet::new()
+            )
+        );
         assert_eq!(result.last(), Some(&change));
     }
 

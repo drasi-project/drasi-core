@@ -20,6 +20,7 @@
 use crate::component_graph::{ComponentNode, GraphSnapshot};
 use crate::config::ComponentId;
 use crate::error::Result;
+use crate::lib_core::component_ops::component_error;
 use crate::lib_core::DrasiLib;
 use crate::ComponentName;
 
@@ -154,7 +155,8 @@ impl DrasiLib {
     ///
     /// Returns `Ok(())` if it can, or [`DrasiError::Validation`](crate::DrasiError::Validation)
     /// listing the dependent component IDs if removal would break the graph.
-    /// A query's own helper components do not count as dependents.
+    /// A query's own helper components do not count as dependents, nor does
+    /// a host's own component (4.7), which only loses that input.
     ///
     /// # Errors
     ///
@@ -179,26 +181,25 @@ impl DrasiLib {
     }
 
     /// Checks whether the component with this UUID can be removed without
-    /// breaking its dependents.
+    /// breaking its dependents, with the check its removal makes.
     ///
     /// # Errors
     ///
     /// Returns [`DrasiError::Validation`](crate::DrasiError::Validation) when
-    /// other components depend on it, and
+    /// other components depend on it,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no component has this UUID,
     /// [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
-    /// instance is not initialized.
+    /// instance is not initialized, and an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if the check fails, for example for a component of a role
+    /// DrasiLib does not remove.
     pub async fn can_remove_component_by_id(&self, id: &ComponentId) -> Result<()> {
-        let control = self.graph_control()?;
-        let publication = control.registry_snapshot();
-        let mut dependents = publication.desired.data_dependents(id);
-        if self
+        self.state_guard.require_initialized()?;
+        let dependents = self
             .graph_runtime
-            .query_declarations_at(&publication)?
-            .contains_key(id)
-        {
-            let owned = crate::graph::runtime::graph_query::query_members(&publication, id);
-            dependents.retain(|dependent| !owned.contains_key(dependent));
-        }
+            .removal_dependents(id)
+            .map_err(|error| component_error(error, "component", id, "check_removal"))?;
         if !dependents.is_empty() {
             return Err(crate::error::DrasiError::validation(format!(
                 "Cannot remove '{}': depended on by: {}",

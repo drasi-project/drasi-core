@@ -15,6 +15,7 @@
 //! Launching one member's lifecycle operation, including live component updates.
 
 use super::*;
+use drasi_contracts::sync::RwLockExt;
 
 pub(super) async fn apply_component_update(
     lease: &mut InstanceLease,
@@ -294,9 +295,8 @@ impl Operations {
             .cloned();
         let creation_check = graph
             .creation_check
-            .read()
-            .ok()
-            .and_then(|check| check.clone());
+            .read_checked("creation check")
+            .map(|check| check.clone());
         let (quiesce, mut quiescence) = watch::channel(false);
         let feedback = graph.feedback.clone();
         let startup_work = if operation == Operation::Process {
@@ -535,6 +535,11 @@ impl Operations {
                         let declared = declared_description(&node, factory.as_ref(), &context)?;
                         // Check point 2: this build's declaration against
                         // what this process provides (5.5).
+                        let creation_check = creation_check.map_err(|poisoned| GraphError::Creation {
+                            component: node.descriptor.id().clone(),
+                            disposition: FailureDisposition::Terminal,
+                            source: poisoned.into(),
+                        })?;
                         if let Some(check) = &creation_check {
                             check.check(node.descriptor.id(), &declared).map_err(|source| {
                                 GraphError::Creation {

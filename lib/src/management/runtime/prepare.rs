@@ -1018,9 +1018,9 @@ impl Driver {
             let existing = current.desired.resources.keys().filter_map(|id| {
                 current.resource(id).ok().map(|handle| (id.clone(), handle))
             }).collect();
-            crate::graph::instance::components::append_definition(
+            crate::graph::runtime::managed::check_merge(
                 current.desired.select(GraphSelection::All)?,
-                &batch.definition, &existing, &batch.bindings.resources,
+                existing, &batch.definition, &batch.bindings.resources,
             )?;
             let mut shared = BTreeSet::new();
             let infrastructure = self.runtime.infrastructure_resources(&current, &BTreeSet::new())?;

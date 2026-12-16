@@ -54,7 +54,9 @@ pub const MAX_BOOTSTRAP_SESSION_WATERMARKS: usize = 256;
 pub const MAX_BOOTSTRAP_FAILURE_REASON_BYTES: usize = MAX_CONTROL_PAYLOAD_BYTES;
 
 /// Maximum encoded completion payload: the state, every watermark with its
-/// position and producer identity, and framing.
+/// position and producer identity, and framing. [`BootstrapMarker::validate`]
+/// refuses a completion whose encoding exceeds it, so the sender fails instead
+/// of its subscriber.
 pub const MAX_BOOTSTRAP_COMPLETION_BYTES: usize = MAX_BOOTSTRAP_STATE_BYTES
     + MAX_BOOTSTRAP_SESSION_WATERMARKS * (crate::MAX_SOURCE_POSITION_BYTES / 16 + 4096);
 
@@ -475,12 +477,57 @@ pub struct BootstrapMarker {
     pub event: BootstrapSessionEvent,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Completion {
     session: BootstrapSessionId,
     watermarks: Vec<BootstrapWatermark>,
     state: Option<Bytes>,
+}
+
+/// The encoding of a [`Completion`], borrowed from its event.
+#[derive(Serialize)]
+struct CompletionView<'a> {
+    session: BootstrapSessionId,
+    watermarks: &'a [BootstrapWatermark],
+    state: Option<&'a Bytes>,
+}
+
+impl CompletionView<'_> {
+    /// Refuses a completion whose encoding exceeds
+    /// [`MAX_BOOTSTRAP_COMPLETION_BYTES`], the most its subscriber decodes.
+    fn validate_size(&self) -> anyhow::Result<()> {
+        let mut size = EncodedSize {
+            written: 0,
+            limit: MAX_BOOTSTRAP_COMPLETION_BYTES,
+        };
+        let encoded = rmp_serde::encode::write_named(&mut size, self);
+        anyhow::ensure!(
+            size.written <= size.limit,
+            "bootstrap completion encodes to more than {MAX_BOOTSTRAP_COMPLETION_BYTES} bytes"
+        );
+        Ok(encoded?)
+    }
+}
+
+/// Counts encoded bytes, failing once they exceed `limit`.
+struct EncodedSize {
+    written: usize,
+    limit: usize,
+}
+
+impl std::io::Write for EncodedSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.written = self.written.saturating_add(bytes.len());
+        if self.written > self.limit {
+            return Err(std::io::Error::other("bootstrap completion size limit"));
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -507,7 +554,8 @@ impl BootstrapMarker {
     ///
     /// # Errors
     ///
-    /// Returns an error for invalid producer identities, too many watermarks, or
+    /// Returns an error for invalid producer identities, too many watermarks, a
+    /// completion whose encoding exceeds [`MAX_BOOTSTRAP_COMPLETION_BYTES`], or
     /// state or a failure reason outside its bounds.
     pub fn validate(&self) -> anyhow::Result<()> {
         match &self.event {
@@ -532,7 +580,13 @@ impl BootstrapMarker {
                 for watermark in watermarks {
                     watermark.validate()?;
                 }
-                validate_state(state.as_ref())
+                validate_state(state.as_ref())?;
+                CompletionView {
+                    session: self.session,
+                    watermarks,
+                    state: state.as_ref(),
+                }
+                .validate_size()
             }
             BootstrapSessionEvent::Failed { reason } => {
                 anyhow::ensure!(
@@ -579,10 +633,10 @@ impl BootstrapMarker {
             ),
             BootstrapSessionEvent::Complete { watermarks, state } => (
                 BOOTSTRAP_COMPLETE,
-                Bytes::from(rmp_serde::to_vec_named(&Completion {
+                Bytes::from(rmp_serde::to_vec_named(&CompletionView {
                     session: self.session,
-                    watermarks: watermarks.clone(),
-                    state: state.clone(),
+                    watermarks,
+                    state: state.as_ref(),
                 })?),
             ),
             BootstrapSessionEvent::Failed { reason } => (
@@ -925,6 +979,51 @@ mod tests {
         assert!(request.validate().is_err());
         let unrelated = ControlMessage::try_new("checkpoint", Bytes::new())?;
         assert_eq!(BootstrapMarker::from_control(&unrelated)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_completion_is_sent_only_when_its_subscriber_can_decode_it() -> anyhow::Result<()> {
+        let session = BootstrapSessionId::new();
+        let source = ComponentId::try_new("00000000-0000-4000-8000-000000000001")?;
+        let watermarks = |count: usize| -> anyhow::Result<Vec<BootstrapWatermark>> {
+            (0..count)
+                .map(|index| {
+                    Ok(BootstrapWatermark {
+                        stream: StreamId::try_new(format!("bootstrap/{index:03}"))?,
+                        source_id: Some(source.clone()),
+                        sequence: 7,
+                        position: Some(Bytes::from(vec![0; crate::MAX_SOURCE_POSITION_BYTES])),
+                        producer: None,
+                    })
+                })
+                .collect()
+        };
+        let completion = |watermarks: Vec<BootstrapWatermark>, state: usize| {
+            BootstrapMarker::new(
+                session,
+                BootstrapSessionEvent::Complete {
+                    watermarks,
+                    state: (state > 0).then(|| Bytes::from(vec![0; state])),
+                },
+            )
+        };
+        // Every watermark is valid, but 33 full-size positions encode past
+        // the decoder's limit: the sender refuses them.
+        let oversized = completion(watermarks(33)?, 0);
+        assert!(oversized.validate().is_err());
+        assert!(oversized.to_control().is_err());
+        // The state fills 32 full-size positions up to the limit exactly.
+        let probe = completion(watermarks(32)?, 1_000).to_control()?;
+        let exact = 1_000 + MAX_BOOTSTRAP_COMPLETION_BYTES - probe.payload().len();
+        assert!((256..=MAX_BOOTSTRAP_STATE_BYTES).contains(&exact));
+        let fits = completion(watermarks(32)?, exact);
+        let control = fits.to_control()?;
+        assert_eq!(control.payload().len(), MAX_BOOTSTRAP_COMPLETION_BYTES);
+        assert_eq!(BootstrapMarker::from_control(&control)?, Some(fits));
+        let over = completion(watermarks(32)?, exact + 1);
+        assert!(over.validate().is_err());
+        assert!(over.to_control().is_err());
         Ok(())
     }
 

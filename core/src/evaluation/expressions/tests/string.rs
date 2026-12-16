@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use crate::evaluation::functions::{
-    Function, Left, Ltrim, RandomUuid, Replace, Reverse, Right, Rtrim, Split, Substring, ToLower,
-    ToString, ToUpper, Trim,
+    CharLength, Function, Left, Ltrim, RandomUuid, Replace, Reverse, Right, Rtrim, Size, Split,
+    Substring, ToLower, ToString, ToStringOrNull, ToUpper, Trim,
 };
 use crate::evaluation::variable_value::VariableValue;
 
@@ -563,6 +563,46 @@ async fn test_to_string() {
                 .await
                 .unwrap(),
             VariableValue::String("true".to_string())
+        );
+    }
+}
+
+/// String functions count characters, not UTF-8 bytes, and a range past the
+/// end of a string or an empty list gives a value instead of a panic.
+#[tokio::test]
+async fn string_functions_count_characters_and_stay_in_range() {
+    let function_registry = create_string_expression_test_function_registry();
+    function_registry.register_function("size", Function::Scalar(Arc::new(Size {})));
+    function_registry.register_function("char_length", Function::Scalar(Arc::new(CharLength {})));
+    function_registry.register_function(
+        "toStringOrNull",
+        Function::Scalar(Arc::new(ToStringOrNull {})),
+    );
+    let evaluator =
+        ExpressionEvaluator::new(function_registry, Arc::new(InMemoryResultIndex::new()));
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    let text = |s: &str| VariableValue::String(s.to_string());
+    let integer = |n: i64| VariableValue::Integer(n.into());
+    for (expr, want) in [
+        ("substring('drasi', 3, 4)", text("si")),
+        ("substring('drasi', 5, 1)", text("")),
+        ("substring('h\u{e9}llo', 2)", text("llo")),
+        ("substring('h\u{e9}llo', 1, 2)", text("\u{e9}l")),
+        ("right('h\u{e9}llo', 4)", text("\u{e9}llo")),
+        ("right('h\u{e9}llo', 9)", text("h\u{e9}llo")),
+        ("size('h\u{e9}llo')", integer(5)),
+        ("char_length('h\u{e9}llo')", integer(5)),
+        ("toString([])", text("[]")),
+        ("toStringOrNull([])", text("[]")),
+        ("toString([1, 2])", text("[1, 2]")),
+    ] {
+        let expression = drasi_query_cypher::parse_expression(expr).unwrap();
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expression).await,
+            Ok(want),
+            "{expr}"
         );
     }
 }

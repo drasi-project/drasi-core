@@ -141,6 +141,7 @@ macro_rules! checked_table {
 mod bootstrap;
 mod component;
 pub mod config;
+pub mod continuous_model;
 mod definition;
 pub mod diagnostics;
 mod export;
@@ -157,7 +158,6 @@ pub mod settings;
 /// Shared scoped telemetry APIs for static and components.
 pub mod telemetry;
 // Test support: a failed expectation is an assertion that fails the test.
-pub mod continuous_model;
 #[cfg(feature = "test-support")]
 #[allow(clippy::expect_used, clippy::panic, clippy::unreachable)]
 pub mod testing;

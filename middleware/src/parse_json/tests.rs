@@ -426,6 +426,38 @@ mod process {
         assert_property(get_props_from_change(&result[0]), "special", &expected_obj);
     }
 
+    #[tokio::test]
+    async fn test_parse_json_envelope_shaped_object_stays_an_object() {
+        // Source data shaped like Drasi's internal date-time envelope is external
+        // JSON: it parses to an object, not a date-time.
+        let factory = ParseJsonFactory::default();
+        let config = create_mw_config(json!({ "targetProperty": "data_json" }));
+        let middleware = factory.create(&config).unwrap();
+        let index = InMemoryElementIndex::new();
+        let json_string = r#"{"__drasi_v1_envelope__": "drasi.element_value.datetime", "__drasi_v1_type__": "drasi.LocalDateTime", "value": "2024-01-02 03:04:05"}"#;
+        let input_change = create_node_insert_change(json!({ "data_json": json_string }));
+
+        let result = middleware.process(input_change, &index).await.unwrap();
+        let mut expected_map = ElementPropertyMap::new();
+        expected_map.insert(
+            "__drasi_v1_envelope__",
+            ElementValue::String(Arc::from("drasi.element_value.datetime")),
+        );
+        expected_map.insert(
+            "__drasi_v1_type__",
+            ElementValue::String(Arc::from("drasi.LocalDateTime")),
+        );
+        expected_map.insert(
+            "value",
+            ElementValue::String(Arc::from("2024-01-02 03:04:05")),
+        );
+        assert_property(
+            get_props_from_change(&result[0]),
+            "data_json",
+            &ElementValue::Object(expected_map),
+        );
+    }
+
     // --- Error Handling Tests (Skip Mode) ---
 
     #[tokio::test]
@@ -841,6 +873,18 @@ mod canonical_mutation {
             removed_of(&result),
             BTreeSet::from(["data_json".to_string()])
         );
+    }
+
+    #[tokio::test]
+    async fn an_update_that_omits_the_json_property_passes_through() {
+        // The default `onError` is `fail`; a partial update of other properties
+        // leaves the JSON property and its parsed output unchanged.
+        let update = removing(&["gone"], json!({"id": 2}));
+        assert_eq!(
+            run(Some("parsed"), update.clone()).await,
+            vec![update.clone()]
+        );
+        assert_eq!(run(None, update.clone()).await, vec![update]);
     }
 
     #[tokio::test]

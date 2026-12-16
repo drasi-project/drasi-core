@@ -198,11 +198,6 @@ impl ServiceBindings {
         self.source_progress = Some(progress);
         self
     }
-    /// Sets the source admission service.
-    pub fn with_admission(mut self, admission: crate::HostAdmission) -> Self {
-        self.admission = Some(admission);
-        self
-    }
     /// Sets the output snapshot read service.
     pub fn with_output_snapshots(mut self, snapshots: crate::HostOutputSnapshots) -> Self {
         self.output_snapshots = Some(snapshots);
@@ -226,7 +221,8 @@ impl ServiceBindings {
         self.state = Some(state);
         self
     }
-    /// Returns the declared services this binding set uses.
+    /// Refuses a bound service the factory does not declare, and a processing
+    /// binding that differs from the declaration.
     pub(crate) fn check(
         &self,
         services: &crate::HostServices,

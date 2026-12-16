@@ -241,10 +241,7 @@ impl GraphTelemetry {
         let (Some(context), Some(scope)) = (&self.metrics, &self.scope) else {
             return;
         };
-        let Ok(mut names) = self.component_names.lock() else {
-            log::error!("Component name telemetry state poisoned");
-            return;
-        };
+        let mut names = self.component_names.lock_recover();
         let mut present = std::collections::BTreeSet::new();
         for (component, name) in components {
             let id = component.id.clone();

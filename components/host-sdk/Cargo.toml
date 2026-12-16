@@ -11,7 +11,9 @@ default = []
 otel-context = ["drasi-lib/otel-context", "drasi-plugin-sdk/otel-context"]
 registry = ["dep:oci-client", "dep:reqwest", "dep:rustls", "tokio/fs", "dep:x509-parser", "dep:p256", "dep:p384", "dep:pem", "dep:base64", "dep:semver"]
 fetcher = ["dep:reqwest", "dep:rustls", "dep:webpki-roots", "dep:url", "tokio/fs"]
-watcher = ["dep:notify", "dep:notify-debouncer-mini"]
+# Enables nothing: the plugin watcher always polls. Hosts such as drasi-server
+# enable it.
+watcher = []
 test-support = ["drasi-lib/test-support", "drasi-plugin-sdk/test-support"]
 
 [dependencies]
@@ -60,10 +62,6 @@ reqwest = { version = "0.13", optional = true, default-features = false, feature
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }
-
-# Optional: filesystem watcher support
-notify = { version = "8", optional = true }
-notify-debouncer-mini = { version = "0.7", optional = true }
 
 [lints]
 workspace = true

@@ -317,6 +317,10 @@ impl InspectionApi {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
+        self.runtime
+            .component_status(id, "source")
+            .await
+            .map_err(|error| component_error(error, "source", id, "get_events"))?;
         Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
@@ -326,6 +330,10 @@ impl InspectionApi {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
+        self.runtime
+            .component_status(id, CONTINUOUS_MODEL)
+            .await
+            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "get_events"))?;
         Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
@@ -350,6 +358,10 @@ impl InspectionApi {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
+        self.runtime
+            .component_status(id, "reaction")
+            .await
+            .map_err(|error| component_error(error, "reaction", id, "get_events"))?;
         Ok(stream::iter(self.runtime.component_events(id).await))
     }
 

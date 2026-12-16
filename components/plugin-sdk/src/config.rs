@@ -294,7 +294,7 @@ impl PublishedSchema {
     }
 
     /// Checks the declaration itself: nested members only on objects, items
-    /// only on arrays, and conditions naming declared fields.
+    /// only on arrays or maps, and conditions naming declared fields.
     pub fn validate_definition(&self) -> anyhow::Result<()> {
         self.validate_definition_at("")
     }
@@ -998,9 +998,11 @@ impl Field {
 pub const ON_PERMANENT_FAILURE: &str = "onPermanentFailure";
 
 /// A component's configuration: its fields and conditional requirements.
-/// Field keys are lowerCamelCase identifiers and unique; every field has a
-/// description. [`Self::validate`] checks this, and the plugin definition
-/// refuses an invalid schema.
+/// Field keys are unique identifiers and every field has a description;
+/// [`Self::validate`] checks this, and the plugin definition refuses an
+/// invalid schema. Keys are lowerCamelCase by convention: a provider
+/// factory's definition and the conformance kits check the casing
+/// ([`ensure_camel_case`]), a component factory's definition does not.
 pub struct Schema {
     fields: Vec<Field>,
     conditions: Vec<Condition>,

@@ -71,7 +71,7 @@ impl ZonedDateTime {
                 }
             };
             let tz_str = &input[bracket_pos + 1..end_bracket];
-            let tz = match extract_iana_timezone(tz_str) {
+            let tz = match parse_iana_timezone(tz_str) {
                 Some(tz) => tz,
                 None => {
                     return Err(EvaluationError::FormatError {
@@ -144,7 +144,11 @@ impl Display for ZonedDateTime {
     }
 }
 
-fn extract_iana_timezone(input: &str) -> Option<Tz> {
+/// Parses an IANA time-zone name, such as `Europe/London` or `[America/New
+/// York]`: spaces read as underscores and square brackets are ignored. `Z`
+/// and any text with a `+` or `-` (an offset) give UTC; an unknown name gives
+/// `None`.
+pub fn parse_iana_timezone(input: &str) -> Option<Tz> {
     let timezone_str = input.replace(' ', "_").replace(['[', ']'], "");
     if timezone_str == "Z" || timezone_str.contains('+') || timezone_str.contains('-') {
         return Some(Tz::UTC);

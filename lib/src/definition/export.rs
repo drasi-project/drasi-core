@@ -1701,8 +1701,9 @@ impl Values<'_, '_> {
     }
 
     /// The steps of a component that runs steps, from their stored form:
-    /// each with its name, kind and version, its `id` only for exact
-    /// identity, and its settings less the derived ones.
+    /// each with its name, kind and version, its `id` when the export
+    /// writes IDs (exact, or authored IDs with `authored_ids`), and its
+    /// settings less the derived ones.
     fn steps(&mut self, stored: &[ConfigurationValue], pointer: &str) -> Value {
         let mut steps = Vec::new();
         for (index, item) in stored.iter().enumerate() {
@@ -1788,8 +1789,6 @@ impl Values<'_, '_> {
     }
 }
 
-/// A stored literal string in its authored spelling: `$${` in front of
-/// each `${` that starts a reference word, which the author escaped.
 /// The producer endpoint each generated bridge source of `desired`
 /// carries: the input of the bridge reaction that sends to it (4.6).
 pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g::Endpoint> {
@@ -1835,6 +1834,8 @@ pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g
     bridged
 }
 
+/// A stored literal string in its authored spelling: `$${` in front of
+/// each `${` that starts a reference word, which the author escaped.
 fn escape_literal(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;

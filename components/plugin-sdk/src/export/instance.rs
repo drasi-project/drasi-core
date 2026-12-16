@@ -226,8 +226,9 @@ pub(super) unsafe extern "C" fn create_component(
             let created = match &coordinator {
                 Some(coordinator) => {
                     // The coordinator constructs its source from the same,
-                    // single progress binding (the declaration admits no other
-                    // source service beside it).
+                    // single progress binding: `HostServices::validate`
+                    // refuses source admission, component state and
+                    // on-demand credentials beside coordination.
                     let live = match &services.source_progress {
                         Some(progress) => {
                             crate::SourceBootstrapLiveProgress::Single(progress.reader())

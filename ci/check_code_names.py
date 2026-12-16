@@ -64,6 +64,8 @@ ALLOWED = [
     re.compile(r"MysqlNativePassword"),
     # The retired crates' reference directory itself.
     re.compile(r"components/legacy\b"),
+    # drasi-server's example directory, which the GPU cluster lab image copies.
+    re.compile(r"native-sse-client"),
 ]
 
 # Word parts refused in Rust identifiers and file names (case-insensitive).
@@ -124,7 +126,12 @@ NAMES = {"Makefile", "Cargo.toml"}
 SUFFIXES = {".rs", ".py", ".sh", ".toml", ".yml", ".yaml", ".mk", ".proto"}
 
 
-def checked(path):
+def checked(path, head=b""):
+    """Whether a tracked file is code; `head` is the start of its contents.
+
+    Dockerfiles (`Dockerfile*` and `*.Dockerfile`) are code, and so is a file
+    without a suffix that starts with "#!" (a script).
+    """
     path = pathlib.PurePosixPath(path)
     text = str(path)
     if (
@@ -133,8 +140,11 @@ def checked(path):
         or path.name.endswith(".lock.yml")
     ):
         return False
-    if path.name in NAMES or path.name.startswith("Dockerfile"):
+    if (path.name in NAMES or path.name.startswith("Dockerfile")
+            or path.name.endswith(".Dockerfile")):
         return True
+    if not path.suffix:
+        return head.startswith(b"#!")
     return path.suffix in SUFFIXES
 
 
@@ -400,8 +410,16 @@ def tracked(root):
     return sorted(path for path in listed if path and (root / path).is_file())
 
 
+def leading_bytes(root, path):
+    """The first bytes of a file without a suffix, which may be a script."""
+    if pathlib.PurePosixPath(path).suffix:
+        return b""
+    with open(root / path, "rb") as handle:
+        return handle.read(2)
+
+
 def files(root):
-    return [path for path in tracked(root) if checked(path)]
+    return [path for path in tracked(root) if checked(path, leading_bytes(root, path))]
 
 
 def text_files(root):

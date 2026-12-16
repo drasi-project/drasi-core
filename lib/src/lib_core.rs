@@ -285,7 +285,7 @@ impl DrasiLib {
         &self,
         name: &str,
         constructor: impl crate::application::ApplicationConstructor,
-    ) -> Result<()> {
+    ) -> crate::error::Result<()> {
         crate::ComponentName::try_new(name).map_err(|error| {
             DrasiError::invalid_config(format!("invalid application component name: {error}"))
         })?;

@@ -75,7 +75,7 @@ impl ScalarFunction for ClockFunction {
                 VariableValue::String(s) => s.as_str(),
                 _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
             };
-            let tz = match handle_iana_timezone(timezone_string) {
+            let tz = match parse_iana_timezone(timezone_string) {
                 Some(tz) => tz,
                 None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
             };

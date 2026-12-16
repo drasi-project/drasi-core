@@ -132,16 +132,23 @@ impl PromoteMiddleware {
         }
     }
 
-    /// Extract value using JSONPath and handle according to error strategy
+    /// Extract value using JSONPath and handle according to error strategy.
+    ///
+    /// A path that selects nothing from an update that neither sets nor removes
+    /// the path's top-level property is not an error: the update does not carry
+    /// the value, so the promoted property stays unchanged.
     fn extract_value(
         &self,
         json_obj: &Value,
         path: &JsonPathExpression,
+        untouched_by_update: bool,
     ) -> Result<Option<Value>, MiddlewareError> {
         // Check for null or empty results
         let results = path.execute(json_obj);
 
-        if results.is_empty() {
+        if results.is_empty() && untouched_by_update {
+            Ok(None)
+        } else if results.is_empty() {
             let msg = format!(
                 "[{}] JSONPath '{}' selected no values",
                 self.name, path.expression
@@ -176,10 +183,13 @@ impl PromoteMiddleware {
 
     /// Process a single element, promoting properties according to the mappings.
     /// A promoted property is set, so it is no longer part of `removed`.
+    /// `partial_update` is true for an update, which carries only the properties
+    /// it sets and names the ones it removes in `removed`.
     fn process_element(
         &self,
         element: &mut Element,
         removed: &mut BTreeSet<String>,
+        partial_update: bool,
     ) -> Result<(), MiddlewareError> {
         // Access the properties mutably
         let properties = match element {
@@ -194,9 +204,14 @@ impl PromoteMiddleware {
             Value::Object(map)
         };
 
+        let removed_by_update = removed.clone();
         for mapping in &self.mappings {
+            let untouched_by_update = partial_update
+                && root_property(&mapping.path.expression).is_some_and(|root| {
+                    properties.get(root).is_none() && !removed_by_update.contains(root)
+                });
             // Extract the value using JSONPath from the pre-converted JSON object
-            let value = match self.extract_value(&json_props, &mapping.path)? {
+            let value = match self.extract_value(&json_props, &mapping.path, untouched_by_update)? {
                 Some(v) => v,
                 None => continue, // Skip this mapping
             };
@@ -238,6 +253,29 @@ impl PromoteMiddleware {
     }
 }
 
+/// The top-level property a JSONPath reads, when it names one: `user` for
+/// `$.user.id` or `$['user'].id`. A path that starts with a wildcard or a
+/// recursive descent names none.
+fn root_property(expression: &str) -> Option<&str> {
+    let rest = expression.trim().strip_prefix('$')?;
+    if let Some(dotted) = rest.strip_prefix('.') {
+        if dotted.starts_with('.') {
+            return None;
+        }
+        let end = dotted.find(['.', '[']).unwrap_or(dotted.len());
+        let name = &dotted[..end];
+        return (!name.is_empty() && name != "*").then_some(name);
+    }
+    let bracketed = rest.strip_prefix('[')?;
+    let quote = bracketed
+        .chars()
+        .next()
+        .filter(|c| *c == '\'' || *c == '"')?;
+    let inner = &bracketed[1..];
+    let end = inner.find(quote)?;
+    inner[end + 1..].starts_with(']').then_some(&inner[..end])
+}
+
 #[async_trait]
 impl SourceMiddleware for PromoteMiddleware {
     async fn process(
@@ -257,18 +295,18 @@ impl StatelessMiddleware for PromoteMiddleware {
     ) -> Result<Vec<SourceChange>, MiddlewareError> {
         match source_change {
             SourceChange::Insert { mut element } => {
-                self.process_element(&mut element, &mut BTreeSet::new())?;
+                self.process_element(&mut element, &mut BTreeSet::new(), false)?;
                 Ok(vec![SourceChange::Insert { element }])
             }
             SourceChange::Replace { mut element } => {
-                self.process_element(&mut element, &mut BTreeSet::new())?;
+                self.process_element(&mut element, &mut BTreeSet::new(), false)?;
                 Ok(vec![SourceChange::Replace { element }])
             }
             SourceChange::Update {
                 mut element,
                 mut removed_properties,
             } => {
-                self.process_element(&mut element, &mut removed_properties)?;
+                self.process_element(&mut element, &mut removed_properties, true)?;
                 Ok(vec![SourceChange::Update {
                     element,
                     removed_properties,

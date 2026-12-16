@@ -134,7 +134,6 @@ pub struct PipelineBuilder {
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
     indexes: Arc<StateStores>,
-    default_recovery: RecoveryPolicy,
     input_capacity: usize,
     graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
@@ -205,7 +204,6 @@ impl PipelineBuilder {
         instance: Arc<str>,
         middleware: Arc<MiddlewareTypeRegistry>,
         indexes: Arc<StateStores>,
-        default_recovery: RecoveryPolicy,
         input_capacity: usize,
     ) -> GraphResult<Self> {
         Ok(Self {
@@ -214,7 +212,6 @@ impl PipelineBuilder {
             middleware,
             query_factory: None,
             indexes,
-            default_recovery,
             input_capacity,
             graph_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
@@ -722,7 +719,7 @@ impl PipelineBuilder {
                 )
                 .expect("bounded capacity"),
             };
-            let recovery = config.recovery_policy.unwrap_or(self.default_recovery);
+            let recovery = config.recovery_policy.unwrap_or_default();
             builder = builder
                 .component(
                     config.name.clone(),

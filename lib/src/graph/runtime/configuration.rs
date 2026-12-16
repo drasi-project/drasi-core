@@ -223,34 +223,18 @@ impl Runtime {
         expected: Option<u64>,
         replay: Option<Vec<u8>>,
     ) -> anyhow::Result<crate::management::AcceptanceReceipt> {
-        let kind = match kind {
-            "source" => "source",
-            "continuousModel" => "continuousModel",
-            "reaction" => "reaction",
-            _ => anyhow::bail!("unsupported component kind {kind}"),
-        };
         let control = self.control()?;
         let publication = control.registry_snapshot();
-        let observed = self.component_observation_at(&publication, id, kind)?;
+        let Removal {
+            members,
+            dependents,
+        } = self.removal(&publication, id, kind)?;
         let id = id.clone();
-        let members = if Self::is_query_at(&publication, &id) {
-            graph_query::query_members(&publication, &id)
-        } else {
-            BTreeMap::from([(id.clone(), observed.generation)])
-        };
         let selected: BTreeSet<_> = members.keys().cloned().collect();
         let owner = self.configuration_owner()?;
         let owner = owner
             .get()
             .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
-        // A host's own component that reads it only loses that input (4.7).
-        let configuration = owner.configuration()?.desired.configuration;
-        let dependents: BTreeSet<_> = selected
-            .iter()
-            .flat_map(|id| publication.desired.data_dependents(id))
-            .filter(|id| !selected.contains(id))
-            .filter(|id| configuration.owner(id).is_none())
-            .collect();
         anyhow::ensure!(
             dependents.is_empty(),
             "Depended on by: {}",
@@ -332,4 +316,68 @@ impl Runtime {
         self.notify();
         Ok(receipt)
     }
+
+    /// The components that keep the component `id` from being removed, as
+    /// its removal decides under the component's own role.
+    pub(crate) fn removal_dependents(
+        &self,
+        id: &ComponentId,
+    ) -> anyhow::Result<BTreeSet<ComponentId>> {
+        let publication = self.control()?.registry_snapshot();
+        let kind = publication
+            .desired
+            .nodes
+            .iter()
+            .find(|node| node.descriptor.id() == id)
+            .and_then(|node| Self::public_component_kind(&publication.desired, node))
+            .ok_or_else(|| crate::error::ComponentNotFoundError::new("component", id.clone()))?;
+        Ok(self.removal(&publication, id, kind)?.dependents)
+    }
+
+    /// What removing the component `id` of role `kind` deletes, the
+    /// component or a query with its own helpers, and the components outside
+    /// it that read it. A host's own component that reads it only loses that
+    /// input (4.7), so it is not a dependent.
+    fn removal(
+        &self,
+        publication: &GraphRegistrySnapshot,
+        id: &ComponentId,
+        kind: &str,
+    ) -> anyhow::Result<Removal> {
+        let kind = match kind {
+            "source" => "source",
+            "continuousModel" => "continuousModel",
+            "reaction" => "reaction",
+            _ => anyhow::bail!("unsupported component kind {kind}"),
+        };
+        let observed = self.component_observation_at(publication, id, kind)?;
+        let members = if Self::is_query_at(publication, id) {
+            graph_query::query_members(publication, id)
+        } else {
+            BTreeMap::from([(id.clone(), observed.generation)])
+        };
+        let owner = self.configuration_owner()?;
+        let owner = owner
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
+        let configuration = owner.configuration()?.desired.configuration;
+        let dependents = members
+            .keys()
+            .flat_map(|member| publication.desired.data_dependents(member))
+            .filter(|dependent| !members.contains_key(dependent))
+            .filter(|dependent| configuration.owner(dependent).is_none())
+            .collect();
+        Ok(Removal {
+            members,
+            dependents,
+        })
+    }
+}
+
+/// What a removal deletes, and the components that keep it from being made.
+struct Removal {
+    /// The removed components, with their generations.
+    members: BTreeMap<ComponentId, ComponentGeneration>,
+    /// The components outside `members` that read them.
+    dependents: BTreeSet<ComponentId>,
 }

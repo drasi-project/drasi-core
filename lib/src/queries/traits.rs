@@ -25,8 +25,8 @@ use crate::{
 /// The application-facing contract of a running query: lifecycle, results and
 /// metrics.
 ///
-/// Graph-owned queries and plugin proxies implement it. It does not select or
-/// construct an execution runtime.
+/// Graph-owned queries implement it. It does not select or construct an
+/// execution runtime.
 #[async_trait]
 pub trait Query: Send + Sync {
     /// Starts the query.
@@ -47,62 +47,8 @@ pub trait Query: Send + Sync {
     /// Returns `self` for downcasting to the implementation type.
     fn as_any(&self) -> &dyn std::any::Any;
 
-    /// Returns the output generation, which distinguishes output sequence
-    /// numbers after a wipe or rebuild.
-    async fn output_generation(&self) -> u64 {
-        0
-    }
-
     /// Returns the query's output metrics, if it keeps any.
     fn output_metrics(&self) -> Option<Arc<QueryOutputMetrics>> {
         None
-    }
-
-    /// Returns whether query output is lost on process restart.
-    ///
-    /// Persistent implementations must override this so durable reactions can
-    /// safely resume. Undeclared capabilities are treated as volatile.
-    fn is_volatile(&self) -> bool {
-        true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct ContractQuery(QueryConfig);
-
-    #[async_trait]
-    impl Query for ContractQuery {
-        async fn start(&self) -> Result<()> {
-            Ok(())
-        }
-        async fn stop(&self) -> Result<()> {
-            Ok(())
-        }
-        async fn status(&self) -> ComponentStatus {
-            ComponentStatus::Stopped
-        }
-        fn config(&self) -> &QueryConfig {
-            &self.0
-        }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
-    }
-
-    #[test]
-    fn query_is_volatile_defaults_to_true_when_not_overridden() {
-        assert!(ContractQuery(
-            crate::Query::cypher(
-                drasi_core_types::ComponentName::try_new("contract")
-                    .expect("fixture component name")
-            )
-            .query("RETURN 1")
-            .build()
-            .with_assigned_id(crate::config::ComponentId::generate())
-        )
-        .is_volatile());
     }
 }

@@ -234,6 +234,77 @@ pub async fn clear_removes_all(
     session_control.commit().await.expect("commit failed");
 }
 
+/// Entries of one function and group that share a due time but differ in
+/// original time are separate entries: `remove` removes both, and popping one
+/// leaves the other in the group.
+pub async fn same_due_time_entries_are_tracked_separately(
+    subject: &impl FutureQueue,
+    session_control: &Arc<dyn SessionControl>,
+) {
+    let func1 = 1;
+    let group1 = 1;
+    let element1 = ElementReference::new("source1", "element1");
+
+    session_control.begin().await.expect("begin failed");
+    for original_time in [10, 11] {
+        let pushed = subject
+            .push(
+                PushType::Always,
+                func1,
+                group1,
+                &element1,
+                original_time,
+                20,
+            )
+            .await
+            .expect("push failed");
+        assert!(pushed);
+    }
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    subject.remove(func1, group1).await.expect("remove failed");
+    session_control.commit().await.expect("commit failed");
+
+    let peek = subject.peek_due_time().await.expect("peek_due_time failed");
+    assert_eq!(peek, None);
+    session_control.begin().await.expect("begin failed");
+    assert_eq!(subject.pop().await.expect("pop failed"), None);
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    for original_time in [10, 11] {
+        let pushed = subject
+            .push(
+                PushType::Always,
+                func1,
+                group1,
+                &element1,
+                original_time,
+                20,
+            )
+            .await
+            .expect("push failed");
+        assert!(pushed);
+    }
+    session_control.commit().await.expect("commit failed");
+
+    session_control.begin().await.expect("begin failed");
+    let first = subject.pop().await.expect("pop failed");
+    assert!(first.is_some());
+    // The other entry is still scheduled for the group.
+    let pushed = subject
+        .push(PushType::IfNotExists, func1, group1, &element1, 12, 25)
+        .await
+        .expect("push failed");
+    assert!(!pushed);
+    let second = subject.pop().await.expect("pop failed");
+    assert!(second.is_some());
+    assert_ne!(first, second);
+    assert_eq!(subject.pop().await.expect("pop failed"), None);
+    session_control.commit().await.expect("commit failed");
+}
+
 pub async fn push_overwrite(subject: &impl FutureQueue, session_control: &Arc<dyn SessionControl>) {
     let func1 = 1;
     let func2 = 2;

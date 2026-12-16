@@ -123,7 +123,7 @@ jobs:
             --exclude drasi-host-sdk \
             --exclude drasi-state-store-rocksdb --exclude drasi-state-store-garnet \
             --exclude drasi-mssql-common \
-            --exclude xtask --exclude query-perf --exclude query-example \
+            --exclude xtask --exclude query-perf --exclude drasi-examples \
             --no-report
           cargo llvm-cov --locked --no-report -p drasi-state-store-rocksdb \
             --test result_transactions --test outbox_live_results_tests

@@ -225,6 +225,27 @@ class CodeNameTests(unittest.TestCase):
         self.assertFalse(checked("components/legacy/sources/x/src/lib.rs"))
         self.assertFalse(checked("ci/check_code_names.py"))
         self.assertFalse(checked("README.md"))
+        self.assertTrue(checked("examples/x/ops/control.Dockerfile"))
+        self.assertTrue(checked(".githooks/pre-commit", b"#!"))
+        self.assertFalse(checked(".githooks/pre-commit"))
+        self.assertFalse(checked("LICENSE", b"Ap"))
+
+    def test_dockerfiles_and_scripts_without_a_suffix_are_listed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "control.Dockerfile").write_text("COPY native/ /native/\n")
+            (root / "demo").write_text("#!/usr/bin/env bash\necho native\n")
+            (root / "LICENSE").write_text("native\n")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            self.assertEqual(files(root), ["control.Dockerfile", "demo"])
+        self.assertEqual(words("ops/control.Dockerfile", "COPY native/ /x/\n"), ["native"])
+        self.assertEqual(words("demo", "#!/bin/sh\n# native comment\necho legacy\n"),
+                         ["legacy"])
+
+    def test_the_drasi_server_example_directory_is_allowed(self):
+        text = "COPY src/drasi-server/examples/native-sse-client/ /examples/native-sse-client/\n"
+        self.assertEqual(words("ops/control.Dockerfile", text), [])
 
     def test_only_tracked_files_are_listed(self):
         with tempfile.TemporaryDirectory() as directory:

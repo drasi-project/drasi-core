@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Application components declared in a graph definition (`kind:
-//! application`, 3.12) and the constructors the program supplies for them.
+//! drasi.<role>/application`, 3.12) and the constructors the program
+//! supplies for them.
 //!
 //! A definition stores an application component as a component of one of
 //! DrasiLib's own application kinds, which records its output streams. That

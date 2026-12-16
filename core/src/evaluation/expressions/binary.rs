@@ -133,7 +133,7 @@ impl ExpressionEvaluator {
             ast::BinaryExpression::Multiply(e1, e2) => arithmetic::multiply(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
-            ),
+            )?,
             ast::BinaryExpression::Divide(e1, e2) => arithmetic::divide(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
@@ -145,7 +145,7 @@ impl ExpressionEvaluator {
             ast::BinaryExpression::Modulo(e1, e2) => arithmetic::modulo(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
-            ),
+            )?,
             ast::BinaryExpression::Exponent(e1, e2) => arithmetic::exponent(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
