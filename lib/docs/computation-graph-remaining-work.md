@@ -31,10 +31,10 @@ after the Continuous Model rename):
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
 | **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge lifecycle and erase ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-02](#bs-02), [BS-03](#bs-03), [BS-04](#bs-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
-| **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; [CW-181](#cw-181) expressions that give wrong results without an error; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-171](#cw-171) a store whose `declare` refuses its configuration is accepted; [CW-182](#cw-182) removing the input of a host-owned application component is refused; [CW-181](#cw-181) expressions that give wrong results without an error; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
 | **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-138](#cw-138), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
 | **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and [CW-178](#cw-178) what a key-value-only state store needs. |
-| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160) and [CW-162](#cw-162) to [CW-164](#cw-164), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
+| **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160), [CW-162](#cw-162) to [CW-164](#cw-164) and [CW-183](#cw-183), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [MY-36](#my-36), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
 
 **How to read it:**
 
@@ -67,8 +67,8 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
 | Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149), [key-value-only store](#cw-178) (deferred) |
-| Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159), [resource changes from fingerprints](#cw-180) |
+| Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164), [`min` and `max` of zoned times](#cw-183) |
+| Managed updates and lifecycle | [Host-owned application components](#cw-182), [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159), [resource changes from fingerprints](#cw-180) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103), [plugins against their standards](#cw-179) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -465,6 +465,41 @@ the next start. Until then a further edit of the same component is refused
 **Done when:** the choice is recorded in `docs/reference/managed-configuration.md`
 and, for A, a test makes two edits to a stopped instance and sees one
 rebuild of the final configuration.
+
+<a id="cw-183"></a>
+
+### Decide what `min` and `max` return for times with a time zone (CW-183)
+
+**Kind:** Decision (user). **Area:** Core (query engine, `min` and `max`).
+**Priority:** Low. **Effort:** Small once decided.
+
+`min(t)` and `max(t)` over zoned times compare instants, but they turn the
+extreme back into a time in two different ways. When a row is added or
+removed, the result is read from the changed value's own time; a snapshot
+reads it from midnight UTC. For one row whose `t` is `time('10:00+02:00')`
+(08:00 UTC), the change returns `18:00` and the snapshot returns `08:00`.
+The rustdoc of `Extremum::decode`
+(`core/src/evaluation/functions/aggregation/extremum.rs`) describes the two
+paths, and `core/src/evaluation/functions/aggregation/extremum/tests.rs`
+expects `Time(18:00:00)`.
+
+**Options:**
+
+- **A. Return the instant on both paths** (`08:00Z` in the example): a change
+  is read from midnight UTC, as a snapshot is. The change and the snapshot
+  agree. The expected values in `extremum/tests.rs` change.
+- **B. Return the extreme as it was written** (`10:00+02:00`): the sorted set
+  keeps each value's offset beside its instant, which changes the stored
+  state of `min` and `max`.
+- **C. Keep the current behaviour** and state it where the functions are
+  documented.
+
+**Evidence:** `Extremum::decode` and `Extremum::on_epoch_date` in
+`extremum.rs`.
+
+**Done when:** the rustdoc of `Extremum::decode` states the choice, and, for A
+or B, a query-level test (`MATCH (n) RETURN min(n.t)` over one node whose `t`
+is `time('10:00+02:00')`) checks the value on insert and in a snapshot.
 
 <a id="implementation-and-integration"></a>
 
@@ -1431,6 +1466,35 @@ instance rebuilds the store and its users with their data kept; a `state`
 change of a state store is refused unless the request retires the domain; a
 changed secret store or identity provider is planned from its fingerprints;
 each case has a Host SDK test; and the three standards describe it.
+
+<a id="cw-182"></a>
+
+### Let an author remove the input of a host-owned application component (CW-182)
+
+**Kind:** Bug. **Area:** Core (`lib` managed host changes).
+**Priority:** Medium. **Effort:** Small to medium.
+
+A host change (`DrasiLib::apply_host_change`, `lib/src/management/apply.rs`)
+can add a host-owned `drasi.reaction/application` component, because the
+host's definition compiles with the program's application components. A later
+author change that removes that component's input is then refused with R3
+("`host.view` requires an application component of the program").
+`Driver::rehost` compiles each host's definition again, and for that compile
+it clears the application components (`lib/src/management/runtime/hosted.rs`,
+"A host's own definition supplies no application component"), so the
+component the host change accepted no longer compiles.
+
+Found on 15 December 2026 by a unit test written for
+`can_remove_component_by_id`; that test was not kept.
+
+**What remains:** make the two compiles agree. Either refuse a host-owned
+application component in `apply_host_change`, with the reason, or keep the
+program's application components when `rehost` compiles a host's definition.
+
+**Done when:** a test in `lib/tests/management/host_components.rs` adds an
+application component through a host change and then removes its input
+through an author change, and either both changes succeed or the host change
+is refused with its reason.
 
 <a id="cw-150"></a>
 
