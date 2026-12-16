@@ -53,7 +53,7 @@ To modify or create agentic workflows, you'll need to:
 
 ### [architecture.yml](architecture.yml)
 - **Purpose**: Runs `cargo bylaw check` directly against the initial FFI, embedded-runtime, AST, and parser dependency rules in `bylaw.toml`. There is no separate dependency checker.
-- **Triggers**: All pull requests, including drafts, and manual dispatch. No path filters.
+- **Triggers**: Pull requests (including drafts) that change Rust-affecting files (see [ci-changes.yml](#ci-changesyml)), pushes to `main`, and manual dispatch.
 - **Environment**: Uses the repository's Rust pin, explicit `rust-src`, and native build tools. It does not change ordinary developer commands or automatic local setup.
 - **Limits**: Checks the configured host and default features. Plugin and index selector lists use exact names and need manual updates when crates change.
 - **Failures**: Incomplete analysis is an error. JSON diagnostics and stderr are saved as artifacts, and changes to `Cargo.lock` fail the job.
@@ -61,14 +61,21 @@ To modify or create agentic workflows, you'll need to:
 - **Tool updates**: Before changing `BYLAW_REV`, have another maintainer review the new source commit and its `Cargo.lock`. Keep the full commit SHA and `--locked`.
 - **Local use**: See [Run architecture checks](../../docs/contributing/contributing-code/contributing-code-tests/#run-architecture-checks).
 
+### [ci-changes.yml](ci-changes.yml)
+- **Purpose**: Reusable job that the PR workflows call to decide which work a pull request needs. [ci-changes.py](../scripts/ci-changes.py) classifies the PR's changed files and outputs `rust` (Rust build, lint, and test jobs must run) and `macos_ffi` (the macOS FFI job must run).
+- **Rules**: Deny by default: only paths in `NON_RUST_PATTERNS` (Markdown, images, `docs/`, gh-aw sources and `.lock.yml` files, PR reviewer workflows, and agent/skill files) skip Rust work. Pushes to `main` and manual runs always run everything. Before adding a skip pattern, check that no test script or Rust test reads those files. Run `python3 .github/scripts/ci-changes.test.py` after changing the rules.
+
+### CI performance conventions
+- **Caching**: Rust jobs use `Swatinem/rust-cache` (or `actions/cache/restore` plus a main-only `actions/cache/save`), and only runs on `main` save caches. Pull requests restore main's caches but never write them, which keeps the repository under its 10 GB cache limit. Workflows that need warm caches therefore also run on pushes to `main`.
+- **Concurrency**: Each PR workflow cancels its superseded runs for the same pull request. Runs on `main` are grouped per commit and never cancelled.
+
 ### [ci-lint.yml](ci-lint.yml)
-- **Purpose**: Runs linting checks to ensure code quality and adherence to coding standards.
-- **Trigger**: 
-  - Automatically triggered on pull requests to the `main`, `feature/*`, or `release/*` branches and any pushes.
+- **Purpose**: Runs Clippy, `cargo fmt --check`, and the typos check. These jobs are inlined from the shared `drasi-project/.github` lint workflow so Clippy's cache is saved only from `main`. Clippy is skipped when a pull request has no Rust-affecting changes; fmt and typos always run.
+- **Trigger**: Pull requests to `main`, `feature/*`, `feature-lib`, or `release/*`, and pushes to `main`.
 
 ### [coverage.yaml](coverage.yaml)
-- **Purpose**: Generates and uploads code coverage reports to Codecov.
-- **Trigger**: Automatically triggered on pull requests to the `main`, `feature/*`, or `release/*` branches and pushes to the `codecov-test` branch.
+- **Purpose**: Generates core and plugin coverage and uploads it to Coveralls.
+- **Trigger**: Non-draft pull requests to `main` that change Rust-affecting files, and pushes to `main`.
 
 ### [devskim.yml](devskim.yml)
 - **Purpose**: Performs security analysis using DevSkim to detect potential vulnerabilities.
@@ -486,15 +493,19 @@ release creation.
   - Scheduled weekly (every Monday at 15:15 UTC).
 
 ### [test.yml](test.yml)
-- **Purpose**: Runs the mocked package-visibility and release-retry shell regressions before the Rust dependency-cycle check and unit/integration tests. The visibility mock rejects non-GET requests; no real credentials or API writes are used.
-- **Trigger**: Automatically triggered on pull requests to `main`, `feature/*`, `feature-lib`, or `release/*`, and by manual dispatch.
+- **Purpose**: Runs the merge-gating tests as parallel jobs: CI script regressions (including the mocked package-visibility and release-retry shell tests; the visibility mock rejects non-GET requests, and no real credentials or API writes are used), the dependency-cycle check plus `cargo test --workspace --exclude drasi-host-sdk`, and `make test-host-sdk` plus `make test-salesforce-ffi`. The `test / Rust Unit Tests` job, which the `main` ruleset requires, aggregates them. It passes without the Rust jobs only when [ci-changes.yml](#ci-changesyml) reports no Rust-affecting changes. Keep that job name when restructuring this workflow.
+- **Trigger**: Pull requests to `main`, `feature/*`, `feature-lib`, or `release/*`, pushes to `main` (to warm the caches that pull requests restore), and manual dispatch.
+
+### [test-ffi.yml](test-ffi.yml)
+- **Purpose**: Builds the FFI test plugins and runs the host-sdk FFI integration tests on Windows and macOS. Linux runs the same tests in [test.yml](test.yml) through `make test-host-sdk`.
+- **Trigger**: Pull requests with Rust-affecting changes run Windows. They run macOS only when the FFI layer, its fixture plugins, or the shared build inputs change (`macos_ffi`). Pushes to `main` run both platforms.
 
 ### [test-integration.yml](test-integration.yml)
 - **Purpose**: Runs `#[ignore]`d plugin integration and end-to-end tests that start containers. The package list is discovered from the workspace (`cargo run -p xtask -- list-integration-test-matrix`), so new crates are included automatically. Live-network tests that need credentials are not included.
 - **Trigger**:
-  - Pull requests to `main`, `feature/*`, `feature-lib`, or `release/*` (non-draft).
+  - Pull requests to `main`, `feature/*`, `feature-lib`, or `release/*` (non-draft, with Rust-affecting changes).
   - Manual `workflow_dispatch`.
-- **Notes**: Default `cargo test` in [test.yml](test.yml) skips these tests. Run locally with `cargo test -p <crate> -- --ignored`.
+- **Notes**: Default `cargo test` in [test.yml](test.yml) skips these tests. Run locally with `cargo test -p <crate> -- --ignored`. Jobs restore test.yml's `workspace-tests` cache but never save one, so the `CARGO*`/`RUST*` environment variables in both workflows must stay identical.
 
 
 ## Viewing Workflow Status

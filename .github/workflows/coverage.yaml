@@ -26,6 +26,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   # Disable incremental compilation in CI. Incremental artifacts
@@ -38,9 +42,16 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-changes.yml
+
   core-coverage:
     name: Core Coverage
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,8 +102,10 @@ jobs:
           sudo docker image prune --all --force || true
           df -h
 
-      - name: Cache Cargo build
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      # Only main saves the build cache, so pull requests cannot evict each other's caches.
+      - name: Restore Cargo build
+        id: build-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: target
           key: ${{ runner.os }}-cargo-llvm-cov-core-${{ hashFiles('**/Cargo.lock') }}
@@ -128,6 +141,13 @@ jobs:
             --exclude xtask --exclude query-perf --exclude query-example \
             --lcov --output-path core-lcov.info
 
+      - name: Save Cargo build
+        if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: target
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
       - name: Upload core coverage to Coveralls
         uses: coverallsapp/github-action@648a8eb78e6d50909eff900e4ec85cab4524a45b # v2.3.6
         with:
@@ -138,7 +158,8 @@ jobs:
 
   plugin-coverage:
     name: Plugin Coverage
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -189,8 +210,10 @@ jobs:
           sudo docker image prune --all --force || true
           df -h
 
-      - name: Cache Cargo build
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      # Only main saves the build cache, so pull requests cannot evict each other's caches.
+      - name: Restore Cargo build
+        id: build-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: target
           key: ${{ runner.os }}-cargo-llvm-cov-plugins-${{ hashFiles('**/Cargo.lock') }}
@@ -217,6 +240,13 @@ jobs:
             -p drasi-bootstrap-application \
             -p drasi-plugin-sdk \
             --lcov --output-path plugins-lcov.info
+
+      - name: Save Cargo build
+        if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: target
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
       - name: Upload plugin coverage to Coveralls
         uses: coverallsapp/github-action@648a8eb78e6d50909eff900e4ec85cab4524a45b # v2.3.6
