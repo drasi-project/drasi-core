@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
 };
 
-use hashers::jenkins::spooky_hash::SpookyHasher;
+use crate::spooky_hash::SpookyHasher;
 use serde_json::json;
 
 use crate::{

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use hashers::jenkins::spooky_hash::SpookyHasher;
+use crate::spooky_hash::SpookyHasher;
 
 use crate::evaluation::context::QueryVariables;
 use crate::evaluation::variable_value::VariableValue;

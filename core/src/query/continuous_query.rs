@@ -21,8 +21,8 @@ use std::{
     time::Duration,
 };
 
+use crate::spooky_hash::SpookyHasher;
 use drasi_query_ast::ast::Query;
-use hashers::jenkins::spooky_hash::SpookyHasher;
 use tokio::{
     select,
     sync::{Mutex, Notify},
