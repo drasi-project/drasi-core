@@ -1,43 +1,51 @@
 name: Cross-Platform FFI Tests
 
+# Linux FFI coverage lives in test.yml (make test-host-sdk runs the same test
+# plugins and host-sdk integration tests), so this workflow covers the other
+# platforms.
 on:
   workflow_dispatch:
+  push:
+    # Runs on main validate every merge on macOS and populate the caches that
+    # pull requests restore.
+    branches:
+      - main
   pull_request:
     branches:
       - main
       - feature/*
       - release/*
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
-  # Disable incremental compilation in CI. Incremental artifacts
-  # (target/debug/incremental) are large, change on every build, and bloat the
-  # cached `target` directory, which can exhaust runner disk space on extraction.
+  # Incremental artifacts are large, change on every build, and are never cached.
   CARGO_INCREMENTAL: 0
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-changes.yml
+
   ffi-test:
-    name: FFI Tests (${{ matrix.name }})
+    name: FFI Tests (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            name: Linux x86_64
-            lib_prefix: lib
-            lib_ext: so
-          - os: macos-latest
-            name: macOS arm64
-            lib_prefix: lib
-            lib_ext: dylib
-          - os: windows-latest
-            name: Windows x86_64
-            lib_prefix: ""
-            lib_ext: dll
+        # macOS runners are slow and scarce, so pull requests use them only
+        # when the FFI layer or its fixtures change (see ci-changes.py).
+        os: ${{ fromJSON(needs.changes.outputs.macos_ffi == 'true' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
 
     steps:
       - name: Checkout repository
@@ -46,34 +54,18 @@ jobs:
       - name: Show Rust toolchain
         run: rustup show
 
-      - name: Cache Cargo registry
-        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
-
-      - name: Cache Cargo index
-        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-index-
-
-      - name: Cache Cargo build
-        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-ffi-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-ffi-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and verify test plugins (cdylib)
         shell: bash
         run: |
-          bash .github/scripts/build-test-plugins.sh "${{ matrix.lib_prefix }}" "${{ matrix.lib_ext }}"
+          case "$RUNNER_OS" in
+            Windows) bash .github/scripts/build-test-plugins.sh "" dll ;;
+            macOS) bash .github/scripts/build-test-plugins.sh lib dylib ;;
+            *) bash .github/scripts/build-test-plugins.sh lib so ;;
+          esac
 
       - name: Run host-sdk FFI integration tests
         shell: bash
