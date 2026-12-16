@@ -403,10 +403,6 @@ peg::parser! {
             }
             / expected!("variable length match pattern, e.g. '*', '*2', '*..3'")
 
-        rule property() -> (Arc<str>, Arc<str>)
-            = name:ident() "." key:ident() { (name, key) }
-            / "$" name:ident() "." key:ident() { (name, key) }
-
             #[cache_left_rec]
         rule nested_property() -> Expression
             = parent:expression() "." key:ident() { UnaryExpression::expression_property(parent, key) }

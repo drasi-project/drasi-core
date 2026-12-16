@@ -825,3 +825,130 @@ fn contains_relationship_label_no_conflict() {
 
     assert_eq!(query.parts[0].match_clauses.len(), 1);
 }
+
+/// A continuous query only reads the graph: SET and DELETE are refused by
+/// name, wherever they appear and with or without a following RETURN.
+#[test]
+fn set_and_delete_clauses_are_refused() {
+    for (text, message) in [
+        (
+            "MATCH (a) SET a.x = 1 RETURN a",
+            "error at 1:14: expected no SET clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) DELETE a RETURN a",
+            "error at 1:17: expected no DELETE clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) WHERE a.x = 1 set a.y = 2 RETURN a",
+            "error at 1:28: expected no SET clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a)\ndelete a\nRETURN a",
+            "error at 2:7: expected no DELETE clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) SET a.x = 1",
+            "error at 1:14: expected no SET clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) DELETE a",
+            "error at 1:17: expected no DELETE clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) WITH a SET a.x = 1 RETURN a",
+            "error at 1:21: expected no SET clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) RETURN a DELETE a",
+            "error at 1:26: expected no DELETE clause: a continuous query is read-only",
+        ),
+        (
+            "MATCH (a) SET a.x = 1 DELETE a RETURN a",
+            "error at 1:14: expected no SET clause: a continuous query is read-only",
+        ),
+    ] {
+        let error = cypher::query(text, &TEST_CONFIG)
+            .err()
+            .unwrap_or_else(|| panic!("{text}: a write clause must not parse"));
+        assert_eq!(error.to_string(), message, "{text}");
+    }
+}
+
+#[test]
+fn refused_write_clause_is_a_parser_error_of_the_query_parser() {
+    let parser = CypherParser::new(Arc::new(TestCypherConfig {}));
+    for (text, clause) in [
+        ("MATCH (a) SET a.x = 1 RETURN a", "no SET clause"),
+        ("MATCH (a) DELETE a RETURN a", "no DELETE clause"),
+    ] {
+        let error = parser
+            .parse(text)
+            .err()
+            .unwrap_or_else(|| panic!("{text}: a write clause must not parse"));
+        assert!(matches!(error, QueryParseError::ParserError(_)), "{text}");
+        assert!(error.to_string().contains(clause), "{text}: {error}");
+    }
+}
+
+/// The refusal is of the clause keyword only: names that start with or equal
+/// a write keyword stay usable where a name is expected.
+#[test]
+fn names_that_resemble_write_keywords_still_parse() {
+    for text in [
+        "MATCH (settings) RETURN settings",
+        "MATCH (deleted:Item) RETURN deleted.set",
+        "MATCH (a) RETURN a.x AS set, a.y AS delete",
+        "MATCH (a:SET)-[:DELETE]->(b) RETURN a, b",
+        "MATCH (a) WHERE a.delete = 1 RETURN a.set",
+    ] {
+        cypher::query(text, &TEST_CONFIG).unwrap_or_else(|error| panic!("{text}: {error}"));
+    }
+}
+
+/// ORDER BY, LIMIT and SKIP are not part of the grammar.
+#[test]
+fn ordering_and_paging_clauses_are_refused() {
+    for text in [
+        "MATCH (a) RETURN a ORDER BY a.x",
+        "MATCH (a) RETURN a LIMIT 5",
+        "MATCH (a) RETURN a SKIP 5",
+    ] {
+        assert!(cypher::query(text, &TEST_CONFIG).is_err(), "{text}");
+    }
+}
+
+/// An aggregate makes its RETURN expression an aggregate wherever it is in
+/// the expression, so the other expressions become the grouping keys.
+#[test]
+fn nested_aggregates_group_by_the_other_return_expressions() {
+    for aggregate in [
+        "max(a.ts).year",
+        "(max(a.ts)).year",
+        "max(a.ts).year + 1",
+        "sum(a.x)[0..2]",
+        "a.list[0..count(a)]",
+        "a.list[(count(a))..]",
+        "[x IN a.list | x * count(a)]",
+        "[x IN a.list WHERE x > 1 | x * count(a)]",
+    ] {
+        let text = format!("MATCH (a) RETURN a.k AS k, {aggregate} AS v");
+        let query = cypher::query(&text, &TEST_CONFIG).unwrap();
+        let ProjectionClause::GroupBy {
+            grouping,
+            aggregates,
+        } = &query.parts[0].return_clause
+        else {
+            panic!("{text}: not grouped: {:?}", query.parts[0].return_clause);
+        };
+        assert_eq!(
+            grouping,
+            &vec![UnaryExpression::alias(
+                UnaryExpression::expression_property(UnaryExpression::ident("a"), "k".into()),
+                "k".into()
+            )],
+            "{text}"
+        );
+        assert_eq!(aggregates.len(), 1, "{text}");
+    }
+}

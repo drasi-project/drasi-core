@@ -205,6 +205,19 @@ impl QueryBuilder {
             });
         }
 
+        // Only the first part's MATCH is solved; a later part only filters
+        // and projects the rows of the part before it.
+        if query
+            .parts
+            .iter()
+            .skip(1)
+            .any(|part| !part.match_clauses.is_empty())
+        {
+            return Err(QueryBuilderError::UnsupportedFeature {
+                feature: "MATCH after WITH",
+            });
+        }
+
         let match_path = Arc::new(MatchPath::from_query(&query.parts[0]));
 
         let element_index = match self.element_index.take() {

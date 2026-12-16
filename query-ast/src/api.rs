@@ -17,6 +17,9 @@ use thiserror::Error;
 
 use crate::ast::{self, Expression, ParentExpression, ProjectionClause};
 
+#[cfg(test)]
+mod tests;
+
 const ERR_PARSE: &str = "parser error";
 const ERR_MISSING_GROUP_BY: &str = "Non-grouped RETURN expressions must appear in GROUP BY clause";
 const ERR_UNALIASED_COMPLEX: &str = "Complex expression must have an alias";

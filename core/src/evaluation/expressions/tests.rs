@@ -37,6 +37,7 @@ mod mixed_numeric_equality;
 mod nullable_lists;
 mod numeric;
 mod object_comparison;
+mod ordering;
 mod string;
 mod time;
 mod trigonometric;

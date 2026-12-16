@@ -5083,3 +5083,102 @@ fn contains_relationship_label_no_conflict() {
 
     assert_eq!(query.parts[0].match_clauses.len(), 1);
 }
+
+/// Only the first query part's MATCH is solved, and the query builder refuses
+/// a MATCH in a later part. Every MATCH statement of a GQL query therefore has
+/// to be in the first part, whatever statements follow.
+#[test]
+fn every_match_statement_is_in_the_first_part() {
+    for (text, matches, parts) in [
+        ("MATCH (a) MATCH (a)-[]->(b) RETURN b.x", 2, 1),
+        (
+            "MATCH (a) MATCH (a)-[:LINK]->(b) LET x = b.x RETURN x",
+            2,
+            2,
+        ),
+        (
+            "MATCH (a) WHERE a.x > 1 MATCH (a)-[:LINK]->(b) FILTER b.x > 1 RETURN b.x",
+            2,
+            3,
+        ),
+        (
+            "MATCH (a) OPTIONAL MATCH (a)-[:LINK]->(b) YIELD a, b LET x = b.x RETURN x",
+            2,
+            3,
+        ),
+        (
+            "MATCH (a) MATCH (a)-[:LINK]->(b) RETURN a, b NEXT FILTER a.x > 1 RETURN b",
+            2,
+            3,
+        ),
+        (
+            "MATCH (a), (c) MATCH (a)-[:LINK]->(b) RETURN a.x AS x, count(b) AS links GROUP BY x, c.x",
+            3,
+            2,
+        ),
+    ] {
+        let query =
+            gql::query(text, &TEST_CONFIG).unwrap_or_else(|error| panic!("{text}: {error}"));
+        assert_eq!(query.parts.len(), parts, "{text}");
+        assert_eq!(query.parts[0].match_clauses.len(), matches, "{text}");
+        assert!(
+            query.parts[1..]
+                .iter()
+                .all(|part| part.match_clauses.is_empty()),
+            "{text}"
+        );
+    }
+}
+
+/// A continuous query only reads the graph: the GQL grammar has no rule for
+/// a data-modifying statement.
+#[test]
+fn set_and_delete_statements_are_refused() {
+    for text in [
+        "MATCH (a) SET a.x = 1 RETURN a",
+        "MATCH (a) DELETE a RETURN a",
+        "MATCH (a) SET a.x = 1",
+        "MATCH (a) DELETE a",
+    ] {
+        assert!(gql::query(text, &TEST_CONFIG).is_err(), "{text}");
+    }
+}
+
+/// An aggregate makes its RETURN expression an aggregate wherever it is in
+/// the expression, so the other expressions become the grouping keys.
+#[test]
+fn nested_aggregates_group_by_the_other_return_expressions() {
+    for aggregate in [
+        "count(a).year",
+        "(count(a)).year",
+        "count(a).year + 1",
+        "count(a)[0..2]",
+        "a.list[0..count(a)]",
+        "a.list[(count(a))..]",
+        "[x IN a.list | x * count(a)]",
+        "[x IN a.list WHERE x > 1 | x * count(a)]",
+    ] {
+        for group_by in ["", " GROUP BY k"] {
+            let text = format!("MATCH (a) RETURN a.k AS k, {aggregate} AS v{group_by}");
+            let query =
+                gql::query(&text, &TEST_CONFIG).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(query.parts.len(), 1, "{text}");
+            let ProjectionClause::GroupBy {
+                grouping,
+                aggregates,
+            } = &query.parts[0].return_clause
+            else {
+                panic!("{text}: not grouped: {:?}", query.parts[0].return_clause);
+            };
+            assert_eq!(
+                grouping,
+                &vec![UnaryExpression::alias(
+                    UnaryExpression::expression_property(UnaryExpression::ident("a"), "k".into()),
+                    "k".into()
+                )],
+                "{text}"
+            );
+            assert_eq!(aggregates.len(), 1, "{text}");
+        }
+    }
+}

@@ -21,7 +21,8 @@
 //! [`parse`] and [`parse_expression`] functions. The aggregating-function
 //! names of the [`QueryConfiguration`] decide grouping at parse time.
 //! `ORDER BY`, `LIMIT` and `SKIP` are not supported: continuous queries emit
-//! result changes, not ordered snapshots.
+//! result changes, not ordered snapshots. `SET` and `DELETE` are refused: a
+//! continuous query only reads the graph.
 
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -52,7 +53,6 @@ peg::parser! {
 
         rule kw_match()     = ("MATCH" / "match")
         rule kw_optional()  = ("OPTIONAL" / "optional")
-        rule kw_create()    = ("CREATE" / "create")
         rule kw_set()       = ("SET" / "set")
         rule kw_delete()    = ("DELETE" / "delete")
         rule kw_where()     = ("WHERE" / "where")
@@ -372,10 +372,6 @@ peg::parser! {
             }
             / expected!("variable length match pattern, e.g. '*', '*2', '*..3'")
 
-        rule property() -> (Arc<str>, Arc<str>)
-            = name:ident() "." key:ident() { (name, key) }
-            / "$" name:ident() "." key:ident() { (name, key) }
-
             #[cache_left_rec]
         rule nested_property() -> Expression
             = parent:expression() "." key:ident() { UnaryExpression::expression_property(parent, key) }
@@ -395,15 +391,14 @@ peg::parser! {
         rule where_clause() -> Expression
             = kw_where() __+ c:expression() { c }
 
-        // e.g. 'SET a.name = 'Peter Parker''
-        rule set_clause() -> SetClause
-            = kw_set() __+ p:property() _* "=" _* e:expression() {
-                SetClause { name: p.0, key: p.1, value: e }
-            }
-
-        // e.g. 'DELETE a'
-        rule delete_clause() -> Arc<str>
-            = kw_delete() __+ name:ident() { name }
+        // e.g. 'SET a.name = 'Peter Parker'', 'DELETE a'
+        // A continuous query only reads the graph, so a write clause never
+        // matches: it fails after its keyword, which makes its message the
+        // reported parse error. Its type is that of the clause it stands
+        // in place of.
+        rule write_clause() -> Vec<Expression>
+            = kw_set() !alpha_num() {? Err("no SET clause: a continuous query is read-only") }
+            / kw_delete() !alpha_num() {? Err("no DELETE clause: a continuous query is read-only") }
 
         // e.g. 'RETURN a, b'
         rule return_clause() -> Vec<Expression>
@@ -419,10 +414,7 @@ peg::parser! {
         rule part(config: &dyn QueryConfiguration) -> QueryPart
             = match_clauses:( __* m:(match_clause() ** (__+) )? { m.unwrap_or_else(Vec::new).into_iter().flatten().collect() } )
                 where_clauses:( __* w:(where_clause() ** (__+) )? { w.unwrap_or_else(Vec::new) } )
-                //create_clauses:( __* c:(create_clause() ** (__+) )? { c.unwrap_or_else(Vec::new) } )
-                set_clauses:( __* s:(set_clause() ** (__+) )? { s.unwrap_or_else(Vec::new) } )
-                delete_clauses:( __* d:(delete_clause() ** (__+) )? { d.unwrap_or_else(Vec::new) } )
-                return_clause:( with_or_return() )
+                __* return_clause:( with_or_return() / write_clause() )
                 {
                     QueryPart {
                         match_clauses,

@@ -14,6 +14,7 @@
 
 mod aggregate_update;
 mod mutation_integrity;
+mod nested_aggregate;
 mod optional_context_work;
 mod retained_multi_source;
 mod rich_property;
@@ -111,6 +112,190 @@ async fn unquantified_relationship_paths_remain_supported() {
                 .unwrap_or_else(|error| panic!("{text}: {error}"));
         }
     }
+}
+
+fn assert_unsupported_match_after_with<T>(text: &str, result: Result<T, QueryBuilderError>) {
+    let error = result
+        .err()
+        .unwrap_or_else(|| panic!("{text}: MATCH after WITH must not build"));
+    assert_eq!(
+        error.to_string(),
+        "Unsupported query feature: MATCH after WITH",
+        "{text}"
+    );
+    assert!(
+        matches!(
+            error,
+            QueryBuilderError::UnsupportedFeature {
+                feature: "MATCH after WITH"
+            }
+        ),
+        "{text}"
+    );
+}
+
+/// Only the first query part's MATCH is solved, so a later MATCH must be
+/// refused instead of leaving its variables unbound (null).
+#[tokio::test]
+async fn match_after_with_is_rejected_before_evaluator_creation() {
+    let parser = Arc::new(CypherParser::new(Arc::new(FunctionRegistry::new())));
+    for text in [
+        "MATCH (a) WITH a MATCH (a)-[]->(b) RETURN b.x",
+        "MATCH (a) WITH a MATCH (a)-[:LINK]->(b) RETURN b.x",
+        "MATCH (a) WITH a OPTIONAL MATCH (a)-[:LINK]->(b) RETURN b.x",
+        "MATCH (a) WITH a MATCH (b) RETURN a, b",
+        "MATCH (a) WITH a WHERE a.x > 1 WITH a MATCH (a)-[:LINK]->(b) RETURN b",
+        "MATCH (a)-[:LINK]->(b) WITH a, count(b) AS links MATCH (a)-[:OWNS]->(c) RETURN c, links",
+    ] {
+        assert_unsupported_match_after_with(
+            text,
+            QueryBuilder::new(text, parser.clone())
+                .try_build_evaluator()
+                .await,
+        );
+        assert_unsupported_match_after_with(
+            text,
+            QueryBuilder::new(text, parser.clone()).try_build().await,
+        );
+    }
+}
+
+#[tokio::test]
+async fn with_parts_without_a_later_match_remain_supported() {
+    let functions = Arc::new(FunctionRegistry::new());
+    functions.register_function(
+        "count",
+        crate::evaluation::functions::Function::Aggregating(Arc::new(
+            crate::evaluation::functions::Count {},
+        )),
+    );
+    let parser = Arc::new(CypherParser::new(functions.clone()));
+    for text in [
+        "MATCH (a) WITH a RETURN a",
+        "MATCH (a) WITH a WHERE a.x > 1 RETURN a.x",
+        "MATCH (a) OPTIONAL MATCH (a)-[:LINK]->(b) WITH a, b RETURN a, b",
+        "MATCH (a), (c) WITH a, c WHERE a.x = c.x WITH a RETURN a",
+        "MATCH (a)-[:LINK]->(b) WITH a, count(b) AS links WHERE links > 1 RETURN a, links",
+    ] {
+        QueryBuilder::new(text, parser.clone())
+            .with_function_registry(functions.clone())
+            .try_build()
+            .await
+            .unwrap_or_else(|error| panic!("{text}: {error}"));
+    }
+}
+
+/// GQL has no clause that separates two MATCH statements into query parts:
+/// its parser puts every MATCH in the first part, so the pattern of the
+/// second MATCH is solved and the statements after it see its variables.
+#[tokio::test]
+async fn gql_match_statements_before_later_parts_are_all_solved() {
+    let functions = Arc::new(FunctionRegistry::new());
+    let parser = Arc::new(GqlParser::new(functions.clone()));
+    let query = QueryBuilder::new(
+        "MATCH (a:Origin) MATCH (a)-[:LINK]->(b:Target) LET x = b.x FILTER x > 1 RETURN x",
+        parser,
+    )
+    .with_function_registry(functions)
+    .try_build()
+    .await
+    .unwrap();
+
+    let node = |id: &str, label: &str, properties: serde_json::Value| SourceChange::Insert {
+        element: Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("test", id),
+                labels: Arc::new([Arc::from(label)]),
+                effective_from: 1,
+            },
+            properties: ElementPropertyMap::from(properties),
+        },
+    };
+    assert!(query
+        .process_source_change(node("a", "Origin", serde_json::json!({})))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(query
+        .process_source_change(node("b", "Target", serde_json::json!({"x": 7})))
+        .await
+        .unwrap()
+        .is_empty());
+    let linked = query
+        .process_source_change(SourceChange::Insert {
+            element: Element::Relation {
+                metadata: ElementMetadata {
+                    reference: ElementReference::new("test", "a-b"),
+                    labels: Arc::new([Arc::from("LINK")]),
+                    effective_from: 2,
+                },
+                in_node: ElementReference::new("test", "a"),
+                out_node: ElementReference::new("test", "b"),
+                properties: ElementPropertyMap::new(),
+            },
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(linked.len(), 1);
+    assert!(matches!(
+        &linked[0],
+        QueryPartEvaluationContext::Adding { after, .. }
+            if after.get("x")
+                == Some(&crate::evaluation::variable_value::VariableValue::from(
+                    serde_json::json!(7)
+                ))
+    ));
+}
+
+/// A string property is ordered against a string, as numbers are.
+#[tokio::test]
+async fn where_clause_orders_string_properties() {
+    let parser = Arc::new(CypherParser::new(Arc::new(FunctionRegistry::new())));
+    let query = QueryBuilder::new(
+        "MATCH (p:Person) WHERE p.name < 'M' RETURN p.name AS name",
+        parser,
+    )
+    .build()
+    .await;
+    let person = |id: &str, name: &str, time| Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new("test", id),
+            labels: Arc::new([Arc::from("Person")]),
+            effective_from: time,
+        },
+        properties: ElementPropertyMap::from(serde_json::json!({ "name": name })),
+    };
+    let name =
+        |name: &str| crate::evaluation::variable_value::VariableValue::String(name.to_string());
+
+    let alice = query
+        .process_source_change(SourceChange::Insert {
+            element: person("p1", "Alice", 1),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        alice.as_slice(),
+        [QueryPartEvaluationContext::Adding { after, .. }] if after.get("name") == Some(&name("Alice"))
+    ));
+
+    let zoe = query
+        .process_source_change(SourceChange::Insert {
+            element: person("p2", "Zoe", 2),
+        })
+        .await
+        .unwrap();
+    assert!(zoe.is_empty());
+
+    let renamed = query
+        .process_source_change(SourceChange::update(person("p2", "Bob", 3)))
+        .await
+        .unwrap();
+    assert!(matches!(
+        renamed.as_slice(),
+        [QueryPartEvaluationContext::Adding { after, .. }] if after.get("name") == Some(&name("Bob"))
+    ));
 }
 
 #[tokio::test]
