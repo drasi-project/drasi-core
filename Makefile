@@ -11,7 +11,7 @@ RUSTFLAGS := -Dwarnings
        observability-demo-incoming-trace \
        build-telemetry-fixtures test-plugin-telemetry test-query-observability \
        test-network-plugins test-mysql-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
-       test-mssql-plugins check-code-names \
+       test-mssql-plugins check-code-names check-publish-cycles \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
        publish-all publish-all-dry-run \
@@ -46,6 +46,7 @@ help:
 	@echo "  test-sqlite-plugins       - Build SQLite plugins and run Host component tests"
 	@echo "  check-plugin-dependencies - Check plugin dependency isolation"
 	@echo "  check-code-names          - Refuse retired plugin-model words and transitional names in code"
+	@echo "  check-publish-cycles      - Refuse a versioned dev-dependency cycle between publishable crates"
 	@echo "  build-plugins             - Build all dynamic plugins (debug)"
 	@echo "  build-plugins-release     - Build all dynamic plugins (release)"
 	@echo "  list-plugins              - List all discovered dynamic plugin crates"
@@ -153,6 +154,11 @@ check-plugin-dependencies:
 check-code-names:
 	python3 -B -m unittest discover -s ci -p test_code_names.py
 	python3 ci/check_code_names.py
+
+# A publishable crate must not have a versioned dev-dependency on a crate that
+# depends on it: crates.io cannot publish either one first.
+check-publish-cycles:
+	cargo run --locked -p xtask -- check-publish-dependency-cycles
 
 build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --features otel-context --locked

@@ -37,7 +37,7 @@ jobs:
         python3 .github/scripts/build-test-plugins.test.py
         make check-code-names
         make check-plugin-dependencies
-        cargo run --locked -p xtask -- check-publish-dependency-cycles
+        make check-publish-cycles
         .github/scripts/install-nextest.sh
         NEXTEST_PROFILE=ci make test
         python3 lib/docs/developer-guide/check_book.py --test --network

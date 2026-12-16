@@ -58,7 +58,12 @@ struct Dependency {
 }
 
 struct DiscoveryResult {
+    /// The plugins this tool builds and publishes.
     plugins: Vec<PluginInfo>,
+    /// Declared plugins whose package is `publish = false` (test components
+    /// and fixtures): tests build them; this tool never builds or publishes
+    /// them.
+    unpublished: Vec<PluginInfo>,
     build_batches: Vec<Vec<String>>,
     target_directory: PathBuf,
     workspace_root: PathBuf,
@@ -220,7 +225,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         .map(|p| p.version.clone())
         .unwrap_or_else(|| "unknown".to_string());
 
-    let plugins: Vec<_> = metadata
+    let (plugins, unpublished): (Vec<_>, Vec<_>) = metadata
         .packages
         .iter()
         .cloned()
@@ -231,7 +236,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
                 std::process::exit(1);
             }
         })
-        .collect();
+        .partition(|plugin| is_publishable(&plugin.package));
     if sdk_version.is_none() && !plugins.is_empty() {
         eprintln!("Plugins require drasi-plugin-sdk in the Cargo dependency graph");
         std::process::exit(1);
@@ -244,6 +249,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
 
     DiscoveryResult {
         plugins,
+        unpublished,
         build_batches,
         target_directory: metadata.target_directory,
         workspace_root: metadata.workspace_root,
@@ -488,6 +494,7 @@ fn list_plugins() {
     let result = discover_dynamic_plugins();
     if result.plugins.is_empty() {
         println!("No dynamic plugins found.");
+        print_unpublished_plugins(&result.unpublished);
         return;
     }
     println!("Dynamic plugins ({}):", result.plugins.len());
@@ -507,6 +514,39 @@ fn list_plugins() {
             p.package.manifest_path.display()
         );
     }
+    print_unpublished_plugins(&result.unpublished);
+}
+
+/// Names the declared plugins this tool leaves alone. The publish workflow
+/// reads the `<type>/<name> v<version>` lines of `list-plugins` as the
+/// packages it expects in the registry, so these lines must not have that
+/// form.
+fn print_unpublished_plugins(unpublished: &[PluginInfo]) {
+    if unpublished.is_empty() {
+        return;
+    }
+    println!();
+    println!("Not built or published (publish = false):");
+    for plugin in unpublished {
+        println!("  - {}", plugin.package.name);
+    }
+}
+
+/// The artifacts that may be published: those whose package is not one of
+/// the workspace's `publish = false` packages. A plugin directory can hold
+/// an artifact of such a package from a test build or an earlier run.
+fn split_unpublished_artifacts(
+    artifacts: Vec<PublishablePlugin>,
+    packages: &[Package],
+) -> (Vec<PublishablePlugin>, Vec<PublishablePlugin>) {
+    let unpublished: BTreeSet<&str> = packages
+        .iter()
+        .filter(|package| !is_publishable(package))
+        .map(|package| package.name.as_str())
+        .collect();
+    artifacts
+        .into_iter()
+        .partition(|artifact| !unpublished.contains(artifact.metadata.package.as_str()))
 }
 
 fn parse_jobs(args: &[String]) -> usize {
@@ -1054,7 +1094,17 @@ fn publish_plugins(args: &[String]) {
         std::process::exit(1);
     }
 
-    let plugins = discover_publishable_plugins(&plugins_dir);
+    let (plugins, unpublished) = split_unpublished_artifacts(
+        discover_publishable_plugins(&plugins_dir),
+        &load_cargo_metadata(true).packages,
+    );
+    for artifact in &unpublished {
+        println!(
+            "Skipping {}: package {} is publish = false",
+            artifact.binary_path.display(),
+            artifact.metadata.package
+        );
+    }
     if plugins.is_empty() {
         eprintln!("No publishable plugins found in {}", plugins_dir.display());
         std::process::exit(1);
@@ -1974,6 +2024,43 @@ mod tests {
         let mut undeclared = package("drasi-source-mock", true, vec![]);
         undeclared.features.insert("dynamic-plugin".into(), vec![]);
         assert!(dynamic_plugin_info(undeclared).unwrap().is_none());
+    }
+
+    #[test]
+    fn artifacts_of_unpublished_packages_are_never_published() {
+        let artifact = |package: &str| PublishablePlugin {
+            metadata: PluginArtifactMetadata {
+                package: package.into(),
+                ..artifact_metadata()
+            },
+            binary_path: PathBuf::from(format!("plugins/{package}.so")),
+        };
+        let packages = [
+            package("drasi-source-mock", true, vec![]),
+            package("drasi-test-components", false, vec![]),
+        ];
+
+        let (published, skipped) = split_unpublished_artifacts(
+            vec![
+                artifact("drasi-source-mock"),
+                artifact("drasi-test-components"),
+                // Not a workspace package: this tool cannot judge it.
+                artifact("drasi-source-elsewhere"),
+            ],
+            &packages,
+        );
+
+        let names = |artifacts: &[PublishablePlugin]| -> Vec<String> {
+            artifacts
+                .iter()
+                .map(|artifact| artifact.metadata.package.clone())
+                .collect()
+        };
+        assert_eq!(
+            names(&published),
+            ["drasi-source-mock", "drasi-source-elsewhere"]
+        );
+        assert_eq!(names(&skipped), ["drasi-test-components"]);
     }
 
     #[test]
