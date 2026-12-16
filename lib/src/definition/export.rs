@@ -147,31 +147,51 @@ pub(crate) fn export_owned(
     definition
 }
 
+/// What a definition writes for one component ([`export_component`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ComponentExport {
+    /// The component's entry.
+    Entry(ComponentEntry),
+    /// A definition has no entry for the component: the reason.
+    NoEntry(String),
+}
+
 /// The entry a definition writes for the component `id`, with the IDs the
-/// author wrote, or the refusals of what its entry cannot say. Unlike
-/// [`export`](fn@export), it does not depend on the other components.
+/// author wrote. A definition has no entry for an object the program
+/// supplied or for a component outside the author's configuration; what an
+/// entry cannot say is refused. Unlike [`export`](fn@export), it does not
+/// depend on the other components.
 pub(crate) fn export_component(
     desired: &DesiredInstance,
     context: &CompileContext<'_>,
     id: &g::ComponentId,
-) -> Result<ComponentEntry, ExportRefused> {
+) -> Result<ComponentExport, ExportRefused> {
     let mut exporter = Exporter::new(desired, context, ExportOptions::authored_ids(), None);
-    let component = exporter
-        .components
-        .get(id)
-        .copied()
-        .ok_or_else(|| ExportRefused {
-            items: vec![format!("component `{id}` is not part of the author's configuration")],
-        })?;
+    let Some(component) = exporter.components.get(id).copied() else {
+        return Ok(ComponentExport::NoEntry(format!(
+            "component `{id}` is not part of the author's configuration"
+        )));
+    };
+    let specification = match &component.construction {
+        g::ComponentConstruction::Factory(specification) => specification,
+        g::ComponentConstruction::External { .. } => {
+            return Ok(ComponentExport::NoEntry(format!(
+                "component `{}` is an object the program supplied, which has no kind",
+                component.name
+            )));
+        }
+    };
     match exporter.component(component) {
-        Some(entry) if exporter.items.is_empty() => Ok(entry),
+        Some(entry) if exporter.items.is_empty() => Ok(ComponentExport::Entry(entry)),
         Some(_) => Err(ExportRefused {
             items: exporter.items,
         }),
         None => Err(ExportRefused {
             items: vec![format!(
-                "component `{}` is an object the program supplied, which has no kind",
-                component.name
+                "component `{}`: kind `{}` version `{}` is not registered, so its settings cannot be read",
+                component.name,
+                specification.implementation.name,
+                specification.implementation.version
             )],
         }),
     }

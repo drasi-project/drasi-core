@@ -140,8 +140,10 @@ pub struct ContinuousModelRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// The continuous model's kind, such as `drasi.continuous-model/query`.
-    pub kind: String,
+    /// The continuous model's kind, such as `drasi.continuous-model/query`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Current status.
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place

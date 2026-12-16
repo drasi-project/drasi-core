@@ -94,8 +94,10 @@ pub struct SourceSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name, independent of the UUID.
     pub name: crate::ComponentName,
-    /// The source's kind, such as `drasi.source/postgres-changes`.
-    pub kind: String,
+    /// The source's kind, such as `drasi.source/postgres-changes`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the source was configured to auto-start
@@ -119,8 +121,10 @@ pub struct ContinuousModelSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// The continuous model's kind, such as `drasi.continuous-model/query`.
-    pub kind: String,
+    /// The continuous model's kind, such as `drasi.continuous-model/query`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the continuous model was configured to auto-start
@@ -144,8 +148,10 @@ pub struct ReactionSnapshot {
     pub id: crate::ComponentId,
     /// Current graph-owned name.
     pub name: crate::ComponentName,
-    /// The reaction's kind, such as `drasi.reaction/http`.
-    pub kind: String,
+    /// The reaction's kind, such as `drasi.reaction/http`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Lifecycle status at the time of snapshot
     pub status: ComponentStatus,
     /// Whether the reaction was configured to auto-start

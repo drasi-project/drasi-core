@@ -438,7 +438,7 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let info = core.get_continuous_model_info_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Kind: {}", info.kind);
+    /// println!("Kind: {}", info.kind.as_deref().unwrap_or("none"));
     /// println!("Status: {:?}", info.status);
     /// println!("Inputs: {:?}", info.inputs);
     /// # Ok(())
@@ -553,7 +553,12 @@ impl DrasiLib {
             return Ok(AssignedContinuousModelConfig::Query(query));
         }
         let name = self.get_continuous_model_info_by_id(id).await?.name;
-        let entry = self.export_component(id)?;
+        let entry = match self.export_component(id)? {
+            crate::definition::ComponentExport::Entry(entry) => entry,
+            crate::definition::ComponentExport::NoEntry(reason) => {
+                return Err(crate::DrasiError::invalid_config(reason));
+            }
+        };
         Ok(AssignedContinuousModelConfig::Entry {
             id: id.clone(),
             name,

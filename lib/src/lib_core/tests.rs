@@ -345,7 +345,8 @@ mod snapshot_tests {
             &pg_source.id,
             core.component_by_name(&pg_source.name).unwrap().id()
         );
-        assert_eq!(pg_source.kind, "test-postgres");
+        // The program supplied this source as an object: it has no kind.
+        assert_eq!(pg_source.kind, None);
         assert!(!pg_source.auto_start);
         assert_eq!(
             pg_source.properties.get("host"),
@@ -407,7 +408,8 @@ mod snapshot_tests {
             .find(|r| r.name.as_str() == "http-reaction")
             .expect("http-reaction should be in snapshot");
 
-        assert_eq!(reaction.kind, "test-http");
+        // The program supplied this reaction as an object: it has no kind.
+        assert_eq!(reaction.kind, None);
         assert_eq!(
             reaction.inputs,
             vec![crate::config::ComponentReference::by_id(

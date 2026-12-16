@@ -196,7 +196,7 @@ impl Runtime {
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
         kind: &'static str,
-    ) -> anyhow::Result<(String, HashMap<String, serde_json::Value>)> {
+    ) -> anyhow::Result<(Option<String>, HashMap<String, serde_json::Value>)> {
         self.component_observation_at(publication, id, kind)?;
         let component = id.clone();
         let configuration = publication
@@ -230,17 +230,7 @@ impl Runtime {
             .desired
             .specifications
             .get(&component)
-            .map(|spec| spec.implementation.name.to_string())
-            .or_else(|| {
-                publication
-                    .desired
-                    .nodes
-                    .iter()
-                    .find(|node| node.descriptor.id() == &component)
-                    .and_then(|node| node.descriptor.plugin_identity())
-                    .map(|plugin| plugin.id.to_string())
-            })
-            .unwrap_or_else(|| "plugin".into());
+            .map(|specification| specification.implementation.name.to_string());
         Ok((implementation, properties))
     }
 

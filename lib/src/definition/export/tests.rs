@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::{export, ExportOptions};
+use super::{export, export_component, ComponentExport, ExportOptions};
 use crate::definition::compile::tests::{factories, providers, INSTANCE};
 use crate::definition::{
     compile, normalize, CompileContext, GraphDefinition, GraphDefinitionExt, InputEntry,
@@ -988,6 +988,78 @@ reactions:
     assert!(
         refused.items[2].contains("from `orders.out` to `log.in` uses an external pipe"),
         "{refused}"
+    );
+}
+
+#[test]
+fn a_component_export_tells_no_entry_from_a_refusal() {
+    let host = Host::new();
+    let mut stored = host.seed(
+        &GraphDefinition::from_yaml(
+            r#"
+version: 1
+sources:
+  orders: {kind: test.source/feed}
+reactions:
+  log: {kind: test.reaction/plain, inputs: [orders]}
+"#,
+        )
+        .unwrap(),
+    );
+    let id_of = |stored: &DesiredInstance, name: &str| {
+        stored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+            .map(|component| component.descriptor.id().clone())
+            .unwrap()
+    };
+    let orders = id_of(&stored, "orders");
+    let log = id_of(&stored, "log");
+
+    // A component a factory built has an entry.
+    let ComponentExport::Entry(entry) =
+        export_component(&stored, &host.context(), &orders).unwrap()
+    else {
+        panic!("a factory component has an entry");
+    };
+    assert_eq!(entry.kind, "test.source/feed");
+
+    // A component the configuration does not hold has none.
+    let unknown = ComponentId::generate();
+    assert_eq!(
+        export_component(&stored, &host.context(), &unknown).unwrap(),
+        ComponentExport::NoEntry(format!(
+            "component `{unknown}` is not part of the author's configuration"
+        ))
+    );
+
+    // A kind that is not registered is a refusal, never "no entry".
+    let unregistered = FactoryRegistry::default();
+    let refused =
+        export_component(&stored, &CompileContext::new(&unregistered, INSTANCE), &log).unwrap_err();
+    assert!(
+        refused.items[0]
+            .contains("component `log`: kind `test.reaction/plain` version `1` is not registered"),
+        "{refused}"
+    );
+
+    // An object the program supplied has no kind, so no entry.
+    stored
+        .topology
+        .components
+        .iter_mut()
+        .find(|component| component.name.as_str() == "log")
+        .unwrap()
+        .construction = ComponentConstruction::External {
+        binding: BindingToken::generate(),
+    };
+    assert_eq!(
+        export_component(&stored, &host.context(), &log).unwrap(),
+        ComponentExport::NoEntry(
+            "component `log` is an object the program supplied, which has no kind".into()
+        )
     );
 }
 

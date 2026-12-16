@@ -45,7 +45,7 @@ pub(crate) use compile::{
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};
-pub(crate) use export::{export_component, export_owned, frame};
+pub(crate) use export::{export_component, export_owned, frame, ComponentExport};
 pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry};

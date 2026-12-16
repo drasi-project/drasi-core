@@ -877,13 +877,15 @@ impl crate::DrasiLib {
         })
     }
 
-    /// The entry a definition writes for the component `id` (6.1), with the
-    /// IDs the author wrote; refused, as an export is, for what its entry
-    /// cannot say, such as an object the program supplied.
+    /// What a definition writes for the component `id` (6.1), with the IDs
+    /// the author wrote: its entry, or why a definition has none (an object
+    /// the program supplied, a component outside the author's
+    /// configuration). Refused, as an export is, for what its entry cannot
+    /// say.
     pub(crate) fn export_component(
         &self,
         id: &ComponentId,
-    ) -> crate::Result<drasi_contracts::definition::ComponentEntry> {
+    ) -> crate::Result<crate::definition::ComponentExport> {
         let management = self.management()?;
         let committed = management.configuration()?;
         let (factories, context) = management.definition_context();
