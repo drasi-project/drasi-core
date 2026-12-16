@@ -3,9 +3,8 @@
 
 //! The mock bootstrap provider: a fixed batch of node inserts in the
 //! namespace of the source it serves. Its `Arc<str>` labels and properties
-//! cross the library boundary
-//! as serialized envelopes, so it also exercises the bootstrap path of a
-//! dynamically loaded library (issue #602).
+//! cross the library boundary as serialized envelopes, so it also exercises
+//! the bootstrap path of a dynamically loaded library.
 
 use anyhow::Result;
 use async_trait::async_trait;

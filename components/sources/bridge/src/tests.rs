@@ -141,48 +141,50 @@ fn claims_follow_the_profile_and_reach_the_lists() {
 }
 
 /// What the link carries is `state`; how it reaches its peer is `runtime`;
-/// derived settings never enter a fingerprint.
+/// derived settings never enter a fingerprint (the kit's change matrix: the
+/// source needs its graph scope to be constructed, so the kit's other
+/// scenarios run in `drasi-bridge-common`'s link tests).
 #[test]
-fn fingerprints_follow_the_change_class_of_each_field() {
-    let fingerprints =
-        |configuration: Value| declared(configuration, &[]).unwrap().fingerprints.unwrap();
-    let current = configuration();
-    for (to, expected) in [
-        (json!({}), FingerprintChange::None),
-        (json!({"stream": "receiver/other"}), FingerprintChange::None),
+fn fingerprints_follow_the_change_class_of_each_field() -> anyhow::Result<()> {
+    let cases: Vec<_> = [
+        (json!({}), Some(FingerprintChange::None)),
+        (json!({"stream": "receiver/other"}), Some(FingerprintChange::None)),
         (
             json!({"receiverInstance": "elsewhere"}),
-            FingerprintChange::None,
+            Some(FingerprintChange::None),
         ),
         (
             json!({"transport": {"kind": "unix", "dataPath": "other/data.sock", "controlPath": "other/control.sock"}}),
-            FingerprintChange::Runtime,
+            Some(FingerprintChange::Runtime),
         ),
         (
             json!({"limits": {"timeoutMs": 1000}}),
-            FingerprintChange::Runtime,
+            Some(FingerprintChange::Runtime),
         ),
-        (json!({"linkId": "other"}), FingerprintChange::State),
-        (json!({"senderInstance": "other"}), FingerprintChange::State),
+        (json!({"linkId": "other"}), Some(FingerprintChange::State)),
+        (
+            json!({"senderInstance": "other"}),
+            Some(FingerprintChange::State),
+        ),
         (
             json!({"peerStream": "sender/other"}),
-            FingerprintChange::State,
+            Some(FingerprintChange::State),
         ),
         (
             json!({"delivery": "completeTransactions"}),
-            FingerprintChange::State,
+            Some(FingerprintChange::State),
         ),
         (
             json!({"namespace": {"version": 1, "sourcePrefixes": ["other"]}}),
-            FingerprintChange::State,
+            Some(FingerprintChange::State),
         ),
-    ] {
-        assert_eq!(
-            fingerprints(with(to.clone())).change_from(&fingerprints(current.clone())),
-            expected,
-            "{to}"
-        );
-    }
+        (json!({"unknown": true}), None),
+    ]
+    .into_iter()
+    .map(|(to, expected)| (with(to), expected))
+    .collect();
+    drasi_plugin_sdk::testing::SourceConformance::new(&BridgeSourceFactory, ID)?
+        .change_matrix(&configuration(), &cases)
 }
 
 /// Each refusal of a link names the setting it refuses.

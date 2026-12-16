@@ -260,12 +260,15 @@ impl MappingFile {
         .await?
     }
 
-    /// Removes the mapping idempotently: an absent file is already erased.
+    /// Removes the mapping, its component record and its lock file,
+    /// idempotently: an absent file is already erased. The lock goes last,
+    /// so a sender that takes the mapping meanwhile finds it erased.
     pub fn erase(&self) -> anyhow::Result<()> {
         for path in [
             &self.path,
             &self.path.with_extension("mapping.tmp"),
             &self.component_file,
+            &self.lock,
         ] {
             match std::fs::remove_file(path) {
                 Ok(()) => {}

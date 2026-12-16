@@ -383,7 +383,7 @@ fn conformance(factory: &dyn Factory) -> ReactionConformance<'_> {
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let capabilities = SseReactionFactory.metadata().capabilities;
-    assert!(capabilities.management && capabilities.erases_owned_state);
+    assert!(capabilities.management && !capabilities.erases_owned_state);
     let details = SseReactionFactory.configuration().details();
     details.validate_schema(&SseReactionFactory.metadata().configuration)?;
     let schema = &SseReactionFactory.metadata().configuration;
@@ -417,9 +417,9 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn erase_is_an_idempotent_no_op() -> Result<()> {
+async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     conformance(&SseReactionFactory)
-        .erase(base(free_port()))
+        .dispose_matrix(base(free_port()))
         .await
 }
 

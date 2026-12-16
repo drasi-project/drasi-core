@@ -7,6 +7,7 @@
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::{ConfigurationConstraint, OutputAliases, PermanentFailurePolicy};
+use drasi_plugin_sdk::log;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

@@ -6,6 +6,7 @@
 
 use crate::OperationContext;
 use anyhow::{Context, Result};
+use drasi_plugin_sdk::log;
 use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, ParameterTemplate, Placeholder, TemplateError};
 use std::{collections::HashMap, fmt};

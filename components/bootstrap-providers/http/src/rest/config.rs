@@ -15,7 +15,7 @@
 //! Configuration shared by HTTP bootstrap providers.
 
 use drasi_http_common::content::ContentType;
-use drasi_plugin_sdk::contracts::SecretString;
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting, SecretString};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -243,118 +243,99 @@ impl HttpBootstrapSettings {
     ///
     /// Returns an error naming the first invalid endpoint or setting.
     pub fn validate(&self) -> anyhow::Result<()> {
-        if self.endpoints.is_empty() {
-            return Err(anyhow::anyhow!(
-                "Validation error: at least one endpoint must be configured"
-            ));
-        }
-        if self.timeout_ms == 0 {
-            return Err(anyhow::anyhow!(
-                "Validation error: timeoutMs must be greater than 0"
-            ));
-        }
-        for (i, endpoint) in self.endpoints.iter().enumerate() {
-            endpoint.validate(i)?;
+        ConfigurationRefusal::ensure(
+            !self.endpoints.is_empty(),
+            "endpoints",
+            "at least one endpoint must be configured",
+        )?;
+        ConfigurationRefusal::ensure(self.timeout_ms > 0, "timeoutMs", "must be greater than 0")?;
+        for (index, endpoint) in self.endpoints.iter().enumerate() {
+            endpoint.validate().within(&format!("endpoints[{index}]"))?;
         }
         Ok(())
     }
 }
 
 impl EndpointConfig {
-    fn validate(&self, index: usize) -> anyhow::Result<()> {
-        if self.url.is_empty() {
-            return Err(anyhow::anyhow!(
-                "Validation error: endpoint[{index}].url cannot be empty"
-            ));
+    fn validate(&self) -> anyhow::Result<()> {
+        ConfigurationRefusal::ensure(!self.url.is_empty(), "url", "cannot be empty")?;
+        ConfigurationRefusal::ensure(
+            self.url.starts_with("http://") || self.url.starts_with("https://"),
+            "url",
+            "must start with http:// or https://",
+        )?;
+        ConfigurationRefusal::ensure(
+            !self.response.mappings.is_empty(),
+            "response.mappings",
+            "must have at least one mapping",
+        )?;
+        if let Some(pagination) = &self.pagination {
+            pagination.validate().within("pagination")?;
         }
-        if !self.url.starts_with("http://") && !self.url.starts_with("https://") {
-            return Err(anyhow::anyhow!(
-                "Validation error: endpoint[{index}].url must start with http:// or https://"
-            ));
-        }
-        if self.response.mappings.is_empty() {
-            return Err(anyhow::anyhow!(
-                "Validation error: endpoint[{index}].response.mappings must have at least one mapping"
-            ));
-        }
-        if let Some(ref pagination) = self.pagination {
-            pagination.validate(index)?;
-        }
-        for (j, mapping) in self.response.mappings.iter().enumerate() {
-            mapping.validate(index, j)?;
+        for (index, mapping) in self.response.mappings.iter().enumerate() {
+            mapping
+                .validate()
+                .within(&format!("response.mappings[{index}]"))?;
         }
         Ok(())
     }
 }
 
 impl PaginationConfig {
-    fn validate(&self, endpoint_index: usize) -> anyhow::Result<()> {
+    fn validate(&self) -> anyhow::Result<()> {
         match self {
-            PaginationConfig::OffsetLimit { page_size, .. } => {
-                if *page_size == 0 {
-                    return Err(anyhow::anyhow!(
-                        "Validation error: endpoint[{endpoint_index}].pagination.page_size must be greater than 0"
-                    ));
-                }
-            }
-            PaginationConfig::PageNumber { page_size, .. } => {
-                if *page_size == 0 {
-                    return Err(anyhow::anyhow!(
-                        "Validation error: endpoint[{endpoint_index}].pagination.page_size must be greater than 0"
-                    ));
-                }
+            PaginationConfig::OffsetLimit { page_size, .. }
+            | PaginationConfig::PageNumber { page_size, .. } => {
+                ConfigurationRefusal::ensure(*page_size > 0, "pageSize", "must be greater than 0")
             }
             PaginationConfig::Cursor {
                 cursor_param,
                 cursor_path,
                 ..
             } => {
-                if cursor_param.is_empty() {
-                    return Err(anyhow::anyhow!(
-                        "Validation error: endpoint[{endpoint_index}].pagination.cursor_param cannot be empty"
-                    ));
-                }
-                if cursor_path.is_empty() {
-                    return Err(anyhow::anyhow!(
-                        "Validation error: endpoint[{endpoint_index}].pagination.cursor_path cannot be empty"
-                    ));
-                }
+                ConfigurationRefusal::ensure(
+                    !cursor_param.is_empty(),
+                    "cursorParam",
+                    "cannot be empty",
+                )?;
+                ConfigurationRefusal::ensure(
+                    !cursor_path.is_empty(),
+                    "cursorPath",
+                    "cannot be empty",
+                )
             }
-            PaginationConfig::NextUrl { next_url_path, .. } => {
-                if next_url_path.is_empty() {
-                    return Err(anyhow::anyhow!(
-                        "Validation error: endpoint[{endpoint_index}].pagination.next_url_path cannot be empty"
-                    ));
-                }
-            }
-            PaginationConfig::LinkHeader { .. } => {}
+            PaginationConfig::NextUrl { next_url_path, .. } => ConfigurationRefusal::ensure(
+                !next_url_path.is_empty(),
+                "nextUrlPath",
+                "cannot be empty",
+            ),
+            PaginationConfig::LinkHeader { .. } => Ok(()),
         }
-        Ok(())
     }
 }
 
 impl ElementMappingConfig {
-    fn validate(&self, endpoint_index: usize, mapping_index: usize) -> anyhow::Result<()> {
-        if self.template.id.is_empty() {
-            return Err(anyhow::anyhow!(
-                "Validation error: endpoint[{endpoint_index}].mappings[{mapping_index}].template.id cannot be empty"
-            ));
-        }
-        if self.template.labels.is_empty() {
-            return Err(anyhow::anyhow!(
-                "Validation error: endpoint[{endpoint_index}].mappings[{mapping_index}].template.labels must have at least one label"
-            ));
-        }
+    fn validate(&self) -> anyhow::Result<()> {
+        ConfigurationRefusal::ensure(
+            !self.template.id.is_empty(),
+            "template.id",
+            "cannot be empty",
+        )?;
+        ConfigurationRefusal::ensure(
+            !self.template.labels.is_empty(),
+            "template.labels",
+            "must have at least one label",
+        )?;
         if self.element_type == ElementType::Relation && self.operation != OperationType::Delete {
-            if self.template.from.is_none() {
-                return Err(anyhow::anyhow!(
-                    "Validation error: endpoint[{endpoint_index}].mappings[{mapping_index}].template.from is required for relation mappings"
-                ));
-            }
-            if self.template.to.is_none() {
-                return Err(anyhow::anyhow!(
-                    "Validation error: endpoint[{endpoint_index}].mappings[{mapping_index}].template.to is required for relation mappings"
-                ));
+            for (field, template) in [
+                ("template.from", &self.template.from),
+                ("template.to", &self.template.to),
+            ] {
+                ConfigurationRefusal::ensure(
+                    template.is_some(),
+                    field,
+                    "is required for relation mappings",
+                )?;
             }
         }
         Ok(())

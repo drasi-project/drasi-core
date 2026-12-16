@@ -170,7 +170,11 @@ pub struct Receiver {
     pub codec: PortableEnvelopeCodec,
     /// Decodes the producer's contents: additions, never a transaction.
     contents_codec: PortableEnvelopeCodec,
+    /// Cancels every worker at once: an Abort, or the end of a Drain.
     pub cancel: CancellationToken,
+    /// Requests a Drain: the listeners stop accepting, and each data
+    /// connection finishes the frame in flight, answers it and closes.
+    draining: CancellationToken,
     pub observations: Arc<Observations>,
     ingress: Ingress,
     /// The producer this link registers, derived from the contract.
@@ -243,6 +247,7 @@ impl Receiver {
             codec,
             contents_codec,
             cancel: CancellationToken::new(),
+            draining: CancellationToken::new(),
             observations,
             ingress,
             producer,
@@ -264,6 +269,13 @@ impl Receiver {
     pub async fn pause(&self) {
         self.paused.store(true, Ordering::Release);
         drop(self.admission_gate.lock().await);
+    }
+
+    /// Requests a Drain: no new connection or frame is taken, the admission in
+    /// flight completes and its receipt is written, and the workers then end
+    /// by themselves. [`Self::cancel`] still ends them at once.
+    pub fn drain(&self) {
+        self.draining.cancel();
     }
 
     /// Reopens data admission closed by [`Self::pause`].
@@ -1130,6 +1142,7 @@ impl Receiver {
             let request: DataRequest = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
+                _ = self.draining.cancelled() => return Ok(()),
                 _ = changes.changed() => {
                     self.check_generation(hello.generation)?;
                     continue;
@@ -1187,6 +1200,7 @@ impl Receiver {
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
+                _ = self.draining.cancelled() => return Ok(()),
                 Some(_) = connections.next(), if !connections.is_empty() => {}
                 connection = listener.accept(), if connections.len() < CONTROL_CONNECTION_SLOTS => {
                     match connection {
@@ -1207,6 +1221,7 @@ impl Receiver {
             let connection = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
+                _ = self.draining.cancelled() => return Ok(()),
                 connection = listener.accept() => connection,
             };
             // The receiver's own observing identity never sends data.

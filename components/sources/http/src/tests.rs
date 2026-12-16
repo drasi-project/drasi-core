@@ -89,7 +89,11 @@ async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let metadata = HttpSourceFactory.metadata();
-    assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+    assert!(metadata.capabilities.management);
+    assert!(
+        !metadata.capabilities.erases_owned_state,
+        "the source owns no external state"
+    );
     Ok(())
 }
 

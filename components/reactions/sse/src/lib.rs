@@ -79,7 +79,6 @@ impl Factory for SseReactionFactory {
             binds_inputs: true,
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-            erases_owned_state: true,
             services: drasi_plugin_sdk::HostServices {
                 output_snapshot_reads: true,
                 ..Default::default()

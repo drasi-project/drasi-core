@@ -31,10 +31,8 @@ mod state;
 mod tests;
 
 use anyhow::Context;
-use drasi_middleware_common::Mode;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    config::Schema,
     continuous_model::{self, StatefulContinuousModel},
     wire::CreateRequest,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
@@ -49,15 +47,6 @@ pub const STANDARD_VIEW: &str = "drasi.continuous-model/view";
 
 /// Constructs stateful Continuous Views.
 pub struct ContinuousViewFactory;
-
-fn definition() -> Schema {
-    Schema::new(
-        Mode::Images
-            .options()
-            .into_iter()
-            .chain(continuous_model::configuration_fields()),
-    )
-}
 
 /// Returns the plugin definition, linked statically or exported by the
 /// dynamic library.
@@ -97,11 +86,11 @@ impl Factory for ContinuousViewFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_VIEW, &definition())
+        FactoryMetadata::continuous_model(STANDARD_VIEW, &config::definition())
             .with_capabilities(continuous_model::capabilities(false))
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
@@ -114,6 +103,7 @@ impl Factory for ContinuousViewFactory {
         _control: ControlSender,
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
+        continuous_model::validate_reconstruction(request)?;
         let (logic, settings) = component::ViewLogic::create(request)?;
         Ok(
             Component::ContinuousModel(Box::new(StatefulContinuousModel::new(

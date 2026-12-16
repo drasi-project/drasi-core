@@ -120,7 +120,7 @@ can still abort it.
 | `pause` | The reaction has no worker, and `handle` completes before returning, so Pause succeeds once the host has settled the in-flight `handle` (host-driven pause). Input offered while paused is refused. |
 | `resume` | Accepts input again. |
 | `stop` | Closes input handling. Nothing is buffered, so `Drain` and `Abort` are identical and complete at once. Stop before Start succeeds. Input offered while stopped is refused. |
-| `dispose` | The reaction owns no state; the lines belong to the destination. `Preserve` and `Erase` are idempotent no-ops (`erases_owned_state` is declared so removal can request Erase). Refused while running. |
+| `dispose` | The reaction owns no state; the lines belong to the destination. `Preserve` and `Erase` are no-ops that repeat safely; it declares no `erases_owned_state`. Refused while running. |
 
 ## Management
 

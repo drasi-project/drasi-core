@@ -48,7 +48,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use config::{HttpReactionConfig, PermanentFailurePolicy};
-pub use delivery_reaction::{HttpDeliveryConfig, HttpDeliveryReaction};
+pub use delivery_reaction::{HttpDeliveryReaction, HttpDeliveryReactionConfig};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 /// The plugin identity: the package name.
@@ -89,7 +89,6 @@ fn managed() -> Capabilities {
     Capabilities {
         management: true,
         update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-        erases_owned_state: true,
         ..Capabilities::default()
     }
 }
@@ -162,20 +161,20 @@ impl Factory for HttpDeliveryReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let config = HttpDeliveryConfig::parse(request.request.configuration.clone())?;
+        let config = HttpDeliveryReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             config.on_permanent_failure,
         ))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        HttpDeliveryConfig::definition()
+        HttpDeliveryReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             NETWORK_HTTP_DELIVERY,
-            &HttpDeliveryConfig::definition(),
+            &HttpDeliveryReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -197,7 +196,7 @@ impl Factory for HttpDeliveryReactionFactory {
         Ok(
             Component::DeliveryReaction(Box::new(HttpDeliveryReaction::new(
                 self.metadata().descriptor(request.id.clone())?,
-                HttpDeliveryConfig::parse(request.configuration.clone())?,
+                HttpDeliveryReactionConfig::parse(request.configuration.clone())?,
             )?))
             .into(),
         )

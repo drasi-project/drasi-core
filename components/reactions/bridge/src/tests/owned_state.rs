@@ -4,6 +4,7 @@
 //! Orphan pruning of sender mappings: a live sender lists the mappings of
 //! senders that no longer exist and erases one no sender holds.
 
+use super::Directory;
 use crate::BridgeReactionFactory;
 use drasi_bridge_common::state::MappingFile;
 use drasi_plugin_sdk::{
@@ -14,21 +15,6 @@ use drasi_plugin_sdk::{
 use serde_json::json;
 
 const LIVE: &str = "4ea31e22-2f20-57c8-8999-97cd2abc9ed1";
-
-/// A directory removed when the test ends.
-struct Directory(std::path::PathBuf);
-
-impl Directory {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn sender(directory: &std::path::Path) -> CreateRequest {
     let metadata = BridgeReactionFactory.metadata();
@@ -72,10 +58,7 @@ fn mapping(directory: &std::path::Path, endpoint: &str, owner: Option<&Component
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sender_lists_and_erases_the_mappings_of_removed_senders() -> anyhow::Result<()> {
-    let path =
-        std::env::temp_dir().join(format!("drasi-bridge-mappings-{}", ComponentId::generate()));
-    std::fs::create_dir_all(&path)?;
-    let directory = Directory(path);
+    let directory = Directory::new("mappings")?;
     let live = ComponentId::try_new(LIVE)?;
     let removed = ComponentId::generate();
     let own = mapping(directory.path(), LIVE, Some(&live));

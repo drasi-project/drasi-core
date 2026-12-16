@@ -2,8 +2,8 @@
 
 `drasi-reaction-capture` writes one complete `EnvelopeCodec` JSON frame per
 line to a file. An input is handled when the write and flush complete; that
-is not fsync durability, and a replay can append duplicates. What it does is
-in the [README](README.md); the checklist it meets is the
+is not fsync durability, and a replay can append duplicates. How it works is
+in [DESIGN.md](DESIGN.md); the checklist it meets is the
 [reaction standard](../STANDARD.md).
 
 ## Kinds
@@ -41,3 +41,5 @@ reactions:
 | Kind | Provides | Requires | Updates |
 |---|---|---|---|
 | `drasi.reaction/capture` | none | none | none in place |
+
+The reaction owns no state: removal (`Erase`) leaves the file in place.

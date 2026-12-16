@@ -107,3 +107,60 @@ fn the_settings_structs_are_current() -> anyhow::Result<()> {
         concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
     )
 }
+
+/// The counter needs no outside input: every offer is accepted, and `next`
+/// returns the next value. The kit's `lifecycle` scenario, which expects a
+/// paused source to refuse an offer, does not apply to a pull source.
+struct Emits;
+
+#[async_trait::async_trait]
+impl drasi_plugin_sdk::testing::SourceProbe for Emits {
+    async fn offer(
+        &self,
+        _configuration: &Value,
+    ) -> anyhow::Result<drasi_plugin_sdk::testing::Offer> {
+        Ok(drasi_plugin_sdk::testing::Offer::Accepted)
+    }
+}
+
+async fn conformance() -> anyhow::Result<()> {
+    let suite = drasi_plugin_sdk::testing::SourceConformance::new(&CounterSourceFactory, ID)?;
+    let base = with(json!({}));
+    suite.cancelled_start(base.clone(), &Emits).await?;
+    suite.erase(base.clone()).await?;
+    suite.dispose_matrix(base.clone()).await?;
+    suite.configuration_round_trip(&[
+        base.clone(),
+        with(json!({"count": 0, "start": -3, "step": -2, "intervalMs": 5, "paused": true})),
+    ])?;
+    suite.change_matrix(
+        &base,
+        &[
+            (
+                with(json!({"intervalMs": 10})),
+                Some(FingerprintChange::None),
+            ),
+            (
+                with(json!({"paused": true})),
+                Some(FingerprintChange::Runtime),
+            ),
+            (with(json!({"count": 3})), Some(FingerprintChange::State)),
+            (with(json!({"start": 3})), Some(FingerprintChange::State)),
+            (with(json!({"step": 3})), Some(FingerprintChange::State)),
+            (with(json!({"start": i64::MAX, "count": 2})), None),
+        ],
+    )?;
+    suite
+        .apply(base.clone(), with(json!({"intervalMs": 1})), &Emits)
+        .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn conformance_current_thread() -> anyhow::Result<()> {
+    conformance().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conformance_multi_thread() -> anyhow::Result<()> {
+    conformance().await
+}

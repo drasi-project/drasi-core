@@ -239,7 +239,7 @@ Failures are classified by `tonic::Code`, never by message text
 | `pause` | Succeeds (host-driven). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight attempt is bounded by `timeoutMs`. |
 | `resume` | Clears the pause flag. |
 | `stop` | Closes the channel. `Drain` and `Abort` both complete at once, because no delivery runs concurrently with Stop: the host awaits (Drain) or drops (Abort) the in-flight `handle` first. Stop before Start succeeds. A later `handle` is refused until Start. |
-| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared, so the host may request `Erase`, which has nothing to remove. |
+| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are no-ops that repeat safely; it declares no `erases_owned_state`. |
 | `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel was already rebuilt when its failure was classified. |
 
 Readiness is not reported through a status channel: the SDK offers reactions no

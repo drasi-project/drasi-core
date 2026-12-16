@@ -332,7 +332,7 @@ fn conformance() -> ReactionConformance<'static> {
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let metadata = GrpcReactionFactory.metadata();
-    assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+    assert!(metadata.capabilities.management && !metadata.capabilities.erases_owned_state);
     let fields = &metadata.configuration.fields;
     assert!(fields["tlsClientPrivateKeyPem"].secret);
     assert!(fields["secretMetadata"]
@@ -372,9 +372,11 @@ async fn failed_input_is_retried_without_restart() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn erase_is_idempotent() -> Result<()> {
+async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    conformance().erase(base(&receiver.endpoint())).await
+    conformance()
+        .dispose_matrix(base(&receiver.endpoint()))
+        .await
 }
 
 #[test]

@@ -51,13 +51,13 @@ continuousModels:
 
 ## Capabilities
 
-| Kind | Provides | May provide | May require | Most concurrent requests |
-|---|---|---|---|---|
-| `drasi.state-store/rocksdb` | `indexedState`, `keyValueState`; `persistence` unless `temporary` | `persistence` | `stableComponentIds`; `temporaryStorage` when `temporary` | 16 |
+| Kind | Provides | May provide | May require |
+|---|---|---|---|
+| `drasi.state-store/rocksdb` | `indexedState`, `keyValueState`; `persistence` unless `temporary` | `persistence` | `stableComponentIds`; `temporaryStorage` when `temporary` |
 
 A store keeps its data across a process restart, so it provides
 `persistence`; with or without `syncWrites` it declares that one guarantee.
 A `temporary` store is a new subdirectory of the instance's temporary
 directory, removed at shutdown, and provides `indexedState` and `keyValueState`
 but no `persistence`
-([providers](../../../docs/reference/capabilities.md#providers)).
+([resource kinds](../../../docs/reference/capabilities.md#resource-kinds)).

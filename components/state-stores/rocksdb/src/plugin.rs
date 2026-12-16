@@ -406,12 +406,7 @@ impl IndexBackendPlugin for RocksDbStateStore {
             self.memory_budget.clone(),
         );
 
-        let db = open_unified_db(&path, scope, query_id, &options).map_err(|e| {
-            log::error!(
-                "Failed to open unified RocksDB for query '{query_id}' at path '{path}': {e}"
-            );
-            e
-        })?;
+        let db = open_unified_db(&path, scope, query_id, &options)?;
 
         let session_state = Arc::new(RocksDbSessionState::new(db.clone()));
         let session_control = Arc::new(RocksDbSessionControl::new(session_state.clone()));

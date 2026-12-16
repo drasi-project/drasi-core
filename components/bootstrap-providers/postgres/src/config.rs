@@ -5,9 +5,9 @@
 //! definition.
 
 use crate::snapshot::table_name;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_network_common::client_tls::ClientTls;
-use drasi_plugin_sdk::contracts::{SecretString, TableKey};
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, SecretString, TableKey};
 use drasi_postgres_common::{
     capture::settings::{
         validate_client_tls, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
@@ -29,7 +29,8 @@ pub(crate) const DEFAULT_MAX_TABLES: usize = 256;
 pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
 
 /// The standalone snapshot's configuration: one flat camelCase object.
-/// `password` is the only secret. Unknown keys at any level are refused.
+/// `password` and `tlsClientPrivateKeyPem` are secret. Unknown keys at any
+/// level are refused.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresBootstrapConfig {
@@ -99,27 +100,11 @@ fn default_max_duration_ms() -> NonZeroU64 {
 }
 
 /// Returns the published configuration: the source's own connection and key options
-/// (from the shared `drasi_postgres_common::capture::definition`) plus
+/// (`drasi_postgres_common::capture::definition::snapshot_options`) plus
 /// the snapshot's explicit table list and bounds, with the serde defaults.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
-    const SHARED: [&str; 11] = [
-        "host",
-        "port",
-        "database",
-        "user",
-        "password",
-        "sslMode",
-        "tlsCaPem",
-        "tlsClientCertificatePem",
-        "tlsClientPrivateKeyPem",
-        "tableKeys",
-        "maxProtocolBytes",
-    ];
-    let mut options: Vec<Field> = drasi_postgres_common::capture::definition::options()
-        .into_iter()
-        .filter(|option| SHARED.contains(&option.name()))
-        .collect();
+    let mut options = drasi_postgres_common::capture::definition::snapshot_options();
     // The selection decides what subscribers start from; bounds and deadlines
     // only build the provider again. The shared options carry the marks of
     // `drasi_postgres_common`.
@@ -152,69 +137,84 @@ impl PostgresBootstrapConfig {
             .unwrap_or_else(|| TlsMode::default_for_host(&self.host))
     }
 
+    /// Checks the rules the schema cannot express. Each refusal names its
+    /// setting.
     pub(crate) fn validate(&self) -> Result<()> {
-        anyhow::ensure!(
-            self.port > 0
-                && !self.host.is_empty()
-                && !self.database.is_empty()
-                && !self.user.is_empty(),
-            "PostgreSQL snapshot requires host, port, database and user"
-        );
-        anyhow::ensure!(
-            [
-                &self.host,
-                &self.database,
-                &self.user,
-                self.password.expose()
-            ]
-            .into_iter()
-            .all(|value| !value.contains('\0')),
-            "PostgreSQL connection fields cannot contain NUL"
-        );
-        anyhow::ensure!(
+        for (field, value) in [
+            ("host", self.host.as_str()),
+            ("database", self.database.as_str()),
+            ("user", self.user.as_str()),
+        ] {
+            ConfigurationRefusal::ensure(
+                !value.is_empty() && !value.contains('\0'),
+                field,
+                "must be nonempty and contain no NUL",
+            )?;
+        }
+        ConfigurationRefusal::ensure(self.port > 0, "port", "must be in 1..=65535")?;
+        ConfigurationRefusal::ensure(
+            !self.password.expose().contains('\0'),
+            "password",
+            "must contain no NUL",
+        )?;
+        ConfigurationRefusal::ensure(
             self.max_protocol_bytes.get() >= 64,
-            "invalid PostgreSQL protocol limit"
-        );
+            "maxProtocolBytes",
+            "must be at least 64",
+        )?;
         validate_client_tls(
             &self.client_tls(),
             self.ssl_mode(),
             self.max_protocol_bytes.get(),
         )?;
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             !self.tables.is_empty() && self.tables.len() <= self.max_tables.get(),
-            "PostgreSQL snapshot requires an explicit table selection within maxTables"
-        );
+            "tables",
+            "must name at least one table and at most maxTables",
+        )?;
         let mut tables = BTreeSet::new();
-        for table in &self.tables {
+        for (index, table) in self.tables.iter().enumerate() {
             let (schema, name) = table_name(table);
-            anyhow::ensure!(
+            ConfigurationRefusal::ensure(
                 !schema.is_empty()
                     && !name.is_empty()
                     && !table.contains('\0')
                     && tables.insert((schema, name)),
-                "invalid or duplicate PostgreSQL snapshot table"
-            );
+                format!("tables[{index}]"),
+                "must be a schema.table name that is not repeated",
+            )?;
         }
         let mut keys = BTreeSet::new();
-        for key in &self.table_keys {
+        for (index, key) in self.table_keys.iter().enumerate() {
             let table = table_name(&key.table);
-            anyhow::ensure!(
-                tables.contains(&table)
-                    && keys.insert(table)
-                    && !key.key_columns.is_empty()
+            ConfigurationRefusal::ensure(
+                tables.contains(&table) && keys.insert(table),
+                format!("tableKeys[{index}].table"),
+                "must name a table in tables, once",
+            )?;
+            ConfigurationRefusal::ensure(
+                !key.key_columns.is_empty()
                     && key
                         .key_columns
                         .iter()
                         .all(|column| !column.is_empty() && !column.contains('\0'))
                     && key.key_columns.iter().collect::<BTreeSet<_>>().len()
                         == key.key_columns.len(),
-                "invalid PostgreSQL snapshot key configuration"
-            );
+                format!("tableKeys[{index}].keyColumns"),
+                "must name distinct, nonempty columns",
+            )?;
         }
-        for duration in [self.io_timeout_ms, self.max_duration_ms] {
-            Instant::now()
-                .checked_add(Duration::from_millis(duration.get()))
-                .context("PostgreSQL snapshot duration is not representable")?;
+        for (field, duration) in [
+            ("ioTimeoutMs", self.io_timeout_ms),
+            ("maxDurationMs", self.max_duration_ms),
+        ] {
+            ConfigurationRefusal::ensure(
+                Instant::now()
+                    .checked_add(Duration::from_millis(duration.get()))
+                    .is_some(),
+                field,
+                "is not representable",
+            )?;
         }
         Ok(())
     }

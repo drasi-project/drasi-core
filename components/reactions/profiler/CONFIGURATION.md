@@ -3,7 +3,7 @@
 `drasi-reaction-profiler` reads the profiling metadata of query output
 envelopes, keeps a bounded window of samples, and periodically logs latency
 statistics as `info` records with the target `drasi.profiler`. What it does
-is in the [README](README.md); the checklist it meets is the
+is in [DESIGN.md](DESIGN.md); the checklist it meets is the
 [reaction standard](../STANDARD.md).
 
 ## Kinds

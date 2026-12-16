@@ -3,7 +3,8 @@
 `drasi-state-store-garnet` keeps a store's element, result, archive and output
 indexes in a Garnet or Redis server. Its `drasi.state-store/garnet` provider is
 static only: a host registers `provider::plugin()`; it is not a loadable
-library.
+library. Where the data lives and what survives which failure are in the
+[README](README.md).
 
 ## Kinds
 
@@ -38,8 +39,9 @@ stateStores:
 
 ## Capabilities
 
-| Kind | Provides | May provide | May require | Most concurrent requests |
-|---|---|---|---|---|
-| `drasi.state-store/garnet` | `indexedState`, `keyValueState`; `persistence` with `durability: processRestart` | `persistence` | `stableComponentIds` | 16 |
+| Kind | Provides | May provide | May require |
+|---|---|---|---|
+| `drasi.state-store/garnet` | `indexedState`, `keyValueState`; `persistence` with `durability: processRestart` | `persistence` | `stableComponentIds` |
 
-See [providers](../../../docs/reference/capabilities.md#providers).
+A Garnet store has no location setting, so it cannot be `temporary`. See
+[resource kinds](../../../docs/reference/capabilities.md#resource-kinds).

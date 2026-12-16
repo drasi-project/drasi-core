@@ -4,8 +4,8 @@
 it sends the graph changes of its one input to a `drasi.source/bridge` in
 another DrasiLib instance and completes each input once the receiver has
 admitted it. The link contract is in the
-[shared bridge contract](../../bridge-common/README.md); what the reaction
-does is in the [README](README.md); the checklist it meets is the
+[shared bridge contract](../../bridge-common/README.md); how the reaction
+works is in [DESIGN.md](DESIGN.md); the checklist it meets is the
 [reaction standard](../STANDARD.md).
 
 ## Kinds

@@ -103,6 +103,7 @@ impl Factory for ProfilerReactionFactory {
 mod tests {
     use super::*;
 
+    mod conformance;
     mod declaration;
     use drasi_plugin_sdk::__host::ExportedPlugin;
     use drasi_plugin_sdk::contracts::ComponentRole;

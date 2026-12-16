@@ -2,7 +2,7 @@
 
 `drasi-bootstrap-provider-postgres` is a bootstrap-only library. Its factories
 use implementation/configuration version `1` through the bootstrap
-extension of ComputationGraph ABI `0.1.0`. It does
+extension of plugin ABI `0.1.0`. It does
 not register a dummy processing component or start a separate graph or service.
 Its configuration is in [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -22,7 +22,7 @@ publication, tables, keys and slot ownership) and current activation
 credentials. Each source mode declares its own coordination protocol
 (`drasi_postgres_common::capture::coordination`), and the graph refuses a
 paired provider on a source that does not declare the same protocol. The
-provider implementation (`PostgresSnapshot`) lives in
+paired provider (`PostgresCoordinatedBootstrap`) lives in
 the source crate (`drasi_source_postgres::bootstrap`). Every
 provider reads only the published or configured tables whose label a query
 declares.
@@ -72,6 +72,7 @@ let coordinator = source_factory.create_source_bootstrap(
     source_configuration.clone(),
     scope.clone(),
     PluginSourceBootstrapProgress::Single(source_port_view.clone()),
+    None, // or the source's activation identity
 )?;
 let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_paired_subscriber_provider(
     query_id,

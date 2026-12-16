@@ -14,7 +14,9 @@ cargo build -p drasi-continuous-model-policy --features dynamic-plugin
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
 `ContinuousPolicyFactory` for plugin SDK registration. Nothing is fetched at runtime:
-policies, data and the entrypoint are all configuration.
+policies, data and the entrypoint are all configuration. It is a volatile
+continuous model with bounded bootstrap and continuations, as the
+[continuous model standard](../STANDARD.md) describes.
 
 ## Configuration
 

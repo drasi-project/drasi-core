@@ -1322,9 +1322,14 @@ fn each_geometry_refusal_lands_at_its_setting() {
 }
 
 /// The live continuous model's assessment of a change, with no retained state:
-/// what may lower the plan the fingerprints give (7.3).
+/// what may lower the plan the fingerprints give.
 fn live_assessment(
     request: &drasi_plugin_sdk::wire::UpdateRequest,
 ) -> Result<drasi_plugin_sdk::lifecycle::Assessment> {
     Ok(crate::component::plan(None, request)?.into())
+}
+
+#[test]
+fn the_geometry_publishes_camel_case_keys() -> Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(&config::definition().published())
 }

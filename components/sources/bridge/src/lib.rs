@@ -10,9 +10,9 @@
 //! its readers' starting state (its output snapshot).
 //!
 //! Seal and drain are served on the link's own control lane
-//! ([`BridgeEndpointControl`]), not through a Host resource. See `README.md`
-//! in this crate; configuration, transports and TLS are described in
-//! `drasi-bridge-common`.
+//! ([`BridgeEndpointControl`]), not through a Host resource. See `DESIGN.md`
+//! and `CONFIGURATION.md` in this crate; the protocol, transports and TLS are
+//! described in `drasi-bridge-common`.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

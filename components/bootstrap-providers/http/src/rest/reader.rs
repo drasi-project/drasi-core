@@ -15,13 +15,14 @@
 //! Shared REST snapshot reader. Callers own event admission and cancellation.
 
 use anyhow::{Context, Result};
-use log::{debug, error, info, warn};
+use log::{debug, warn};
 use reqwest::Client;
 use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
 use drasi_plugin_sdk::contracts::runtime::reconnect;
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::types::models::SourceChange;
 
 use super::auth::{self, ResolvedAuth};
@@ -34,106 +35,91 @@ use drasi_http_common::template::TemplateEngine;
 /// Default maximum number of pages to fetch per endpoint to prevent infinite loops.
 const DEFAULT_MAX_PAGES: u64 = 10_000;
 
+/// Largest OAuth2 token response accepted, in bytes.
+const MAX_OAUTH2_RESPONSE_BYTES: usize = 65_536;
+
 /// Largest delay between attempts (60 seconds), also the cap on a requested
 /// `Retry-After` delay.
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 
-/// Truncates a string to at most `max_chars` characters without panicking
-/// on multi-byte UTF-8 boundaries.
-fn safe_truncate(s: &str, max_chars: usize) -> &str {
-    if s.len() <= max_chars {
-        return s;
-    }
-    let mut end = max_chars;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
-/// A resolved endpoint bundling config with its resolved auth.
+/// An endpoint with its resolved authentication.
 struct ResolvedEndpoint {
     config: EndpointConfig,
     auth: Option<ResolvedAuth>,
 }
 
+/// What one snapshot reads: the served source's namespace and the
+/// configured label bounds.
 pub(crate) struct SnapshotRequest<'a> {
     pub(crate) source_id: &'a drasi_plugin_sdk::types::ComponentId,
     pub(crate) node_labels: &'a [String],
     pub(crate) relation_labels: &'a [String],
 }
 
-/// Fetches and maps the same REST protocol for both bootstrap execution models.
+/// Fetches and maps an HTTP snapshot's endpoints. It fails on mapping
+/// errors, pagination cycles and page-limit exhaustion rather than report a
+/// partial snapshot as complete.
 pub(crate) struct HttpSnapshotReader {
     config: HttpBootstrapSettings,
     client: Client,
     endpoints: Vec<ResolvedEndpoint>,
     engine: TemplateEngine,
-    response_limit: Option<usize>,
+    response_limit: usize,
 }
 
 impl HttpSnapshotReader {
-    pub(crate) fn validate_bounded_config(config: &HttpBootstrapSettings) -> Result<()> {
+    /// Checks the settings without I/O; a refusal names the setting within
+    /// `settings`.
+    pub(crate) fn validate_settings(config: &HttpBootstrapSettings) -> Result<()> {
         config.validate()?;
-        for endpoint in &config.endpoints {
-            let url = reqwest::Url::parse(&endpoint.url)?;
-            anyhow::ensure!(
+        for (index, endpoint) in config.endpoints.iter().enumerate() {
+            let url = reqwest::Url::parse(&endpoint.url)
+                .at_setting(&format!("endpoints[{index}].url"))?;
+            ConfigurationRefusal::ensure(
                 matches!(url.scheme(), "http" | "https")
                     && url.host_str().is_some()
                     && url.username().is_empty()
                     && url.password().is_none()
                     && url.fragment().is_none(),
-                "HTTP bootstrap endpoint must not contain credentials or a fragment"
-            );
+                format!("endpoints[{index}].url"),
+                "must be an http:// or https:// URL without credentials or a fragment",
+            )?;
             for (name, value) in &endpoint.headers {
-                let _: reqwest::header::HeaderName = name.parse()?;
-                let _: reqwest::header::HeaderValue = value.parse()?;
+                name.parse::<reqwest::header::HeaderName>()
+                    .at_setting(&format!("endpoints[{index}].headers"))?;
+                value
+                    .parse::<reqwest::header::HeaderValue>()
+                    .at_setting(&format!("endpoints[{index}].headers"))?;
             }
         }
         Ok(())
     }
-    /// Snapshots fail closed on mapping errors, pagination cycles and
-    /// page-limit exhaustion rather than reporting a partial snapshot as complete.
-    pub(crate) fn bounded(
+    /// Returns a reader whose response bodies are read up to
+    /// `max_response_bytes`.
+    pub(crate) fn new(
         config: HttpBootstrapSettings,
         client: Client,
         max_response_bytes: usize,
     ) -> Result<Self> {
         anyhow::ensure!(max_response_bytes > 0, "response limit must be positive");
-        Self::validate_bounded_config(&config)?;
-        Self::build(config, client, Some(max_response_bytes))
-    }
-
-    fn build(
-        config: HttpBootstrapSettings,
-        client: Client,
-        response_limit: Option<usize>,
-    ) -> Result<Self> {
+        Self::validate_settings(&config)?;
         let timeout = Duration::from_millis(config.timeout_ms);
-        let mut endpoints = Vec::new();
-        for endpoint in &config.endpoints {
-            let auth = match &endpoint.auth {
-                Some(auth_config) => Some(match response_limit {
-                    Some(_) => auth::resolve_auth_bounded(auth_config, &client, timeout, 65_536)
-                        .context("Failed to resolve authentication")?,
-                    None => auth::resolve_auth(auth_config, &client, timeout),
-                }),
-                None => None,
-            };
-            endpoints.push(ResolvedEndpoint {
+        let endpoints = config
+            .endpoints
+            .iter()
+            .map(|endpoint| ResolvedEndpoint {
                 config: endpoint.clone(),
-                auth,
-            });
-        }
-
-        let engine = TemplateEngine::new();
-
+                auth: endpoint.auth.as_ref().map(|auth| {
+                    auth::resolve_auth(auth, &client, timeout, MAX_OAUTH2_RESPONSE_BYTES)
+                }),
+            })
+            .collect();
         Ok(Self {
             config,
             client,
             endpoints,
-            engine,
-            response_limit,
+            engine: TemplateEngine::new(),
+            response_limit: max_response_bytes,
         })
     }
 
@@ -181,32 +167,17 @@ impl HttpSnapshotReader {
 
             // Prevent infinite loops
             let max_pages = self.config.max_pages.unwrap_or(DEFAULT_MAX_PAGES);
-            if page_num > max_pages {
-                anyhow::ensure!(
-                    self.response_limit.is_none(),
-                    "HTTP bootstrap exceeded maxPages ({max_pages}) before completion"
-                );
-                error!(
-                    "Reached maximum page limit ({max_pages}) for endpoint '{}', stopping pagination. \
-                     Configure 'maxPages' to increase this limit.",
-                    endpoint.url
-                );
-                break;
-            }
+            anyhow::ensure!(
+                page_num <= max_pages,
+                "HTTP bootstrap exceeded maxPages ({max_pages}) before completion"
+            );
 
             // Detect cycles: same URL + same params seen before
             let current_key = (current_url.clone(), current_params.clone());
-            if !seen_requests.insert(current_key) {
-                anyhow::ensure!(
-                    self.response_limit.is_none(),
-                    "HTTP bootstrap pagination cycle detected"
-                );
-                warn!(
-                    "Pagination cycle detected for endpoint '{}', stopping",
-                    endpoint.url
-                );
-                break;
-            }
+            anyhow::ensure!(
+                seen_requests.insert(current_key),
+                "HTTP bootstrap pagination cycle detected"
+            );
 
             debug!("Fetching page {page_num} from endpoint: {}", endpoint.url);
 
@@ -252,39 +223,27 @@ impl HttpSnapshotReader {
 
             for (result, mapping) in element_results.zip(endpoint.response.mappings.iter().cycle())
             {
-                match result {
-                    Ok(mapped) => {
-                        // Filter by requested labels
-                        if !should_include_change(&mapped, request, &mapping.element_type) {
-                            continue;
-                        }
-
-                        let source_change = match mapped {
-                            response::MappedChange::Upsert {
-                                element,
-                                update: true,
-                            } => SourceChange::update(element),
-                            response::MappedChange::Upsert {
-                                element,
-                                update: false,
-                            } => SourceChange::Insert { element },
-                            response::MappedChange::Delete { metadata } => {
-                                SourceChange::Delete { metadata }
-                            }
-                        };
-                        emit(source_change)
-                            .await
-                            .context("Failed to send bootstrap event")?;
-
-                        total_sent += 1;
-                    }
-                    Err(e) => {
-                        if self.response_limit.is_some() {
-                            return Err(e.context("Failed to map HTTP snapshot item"));
-                        }
-                        warn!("Failed to map item to element: {e}");
-                    }
+                let mapped = result.context("Failed to map HTTP snapshot item")?;
+                if !should_include_change(&mapped, request, &mapping.element_type) {
+                    continue;
                 }
+                let source_change = match mapped {
+                    response::MappedChange::Upsert {
+                        element,
+                        update: true,
+                    } => SourceChange::update(element),
+                    response::MappedChange::Upsert {
+                        element,
+                        update: false,
+                    } => SourceChange::Insert { element },
+                    response::MappedChange::Delete { metadata } => {
+                        SourceChange::Delete { metadata }
+                    }
+                };
+                emit(source_change)
+                    .await
+                    .context("Failed to send bootstrap event")?;
+                total_sent += 1;
             }
 
             // Check pagination for next page
@@ -295,17 +254,15 @@ impl HttpSnapshotReader {
                             current_params = params;
                         }
                         Some(NextPage::NewUrl(url)) => {
-                            if self.response_limit.is_some() {
-                                let next = reqwest::Url::parse(&url)?;
-                                let origin = reqwest::Url::parse(&endpoint.url)?;
-                                anyhow::ensure!(
-                                    next.origin() == origin.origin()
-                                        && next.username().is_empty()
-                                        && next.password().is_none()
-                                        && next.fragment().is_none(),
-                                    "HTTP bootstrap pagination must remain on the endpoint origin"
-                                );
-                            }
+                            let next = reqwest::Url::parse(&url)?;
+                            let origin = reqwest::Url::parse(&endpoint.url)?;
+                            anyhow::ensure!(
+                                next.origin() == origin.origin()
+                                    && next.username().is_empty()
+                                    && next.password().is_none()
+                                    && next.fragment().is_none(),
+                                "HTTP bootstrap pagination must remain on the endpoint origin"
+                            );
                             current_url = url;
                             current_params = Vec::new();
                         }
@@ -316,7 +273,7 @@ impl HttpSnapshotReader {
             }
         }
 
-        info!(
+        debug!(
             "Completed fetching from endpoint '{}': {} pages, {} elements",
             endpoint.url, page_num, total_sent
         );
@@ -441,68 +398,39 @@ impl HttpSnapshotReader {
         // Send request
         let mut response = builder.send().await.context("HTTP request failed")?;
 
-        if let Some(limit) = self.response_limit {
-            let status = response.status();
-            let headers = response.headers().clone();
-            if let Some(length) = response.content_length() {
-                anyhow::ensure!(
-                    length <= limit as u64,
-                    "HTTP snapshot response exceeds byte limit"
-                );
-            }
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .context("Failed to read response body")?
-            {
-                anyhow::ensure!(
-                    chunk.len() <= limit.saturating_sub(body.len()),
-                    "HTTP snapshot response exceeds byte limit"
-                );
-                body.extend_from_slice(&chunk);
-            }
-            if !status.is_success() {
-                return Err(StatusError::new(
-                    status,
-                    &headers,
-                    format!("HTTP snapshot request returned {status}"),
-                )
-                .into());
-            }
-            return Ok((
-                String::from_utf8(body).context("HTTP snapshot body is not UTF-8")?,
-                headers,
-            ));
+        let limit = self.response_limit;
+        let status = response.status();
+        let headers = response.headers().clone();
+        if let Some(length) = response.content_length() {
+            anyhow::ensure!(
+                length <= limit as u64,
+                "HTTP snapshot response exceeds byte limit"
+            );
         }
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let headers = response.headers().clone();
-            let body = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unable to read error response".to_string());
-            let truncated = if body.len() > 256 {
-                format!("{}... (truncated)", safe_truncate(&body, 256))
-            } else {
-                body
-            };
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .context("Failed to read response body")?
+        {
+            anyhow::ensure!(
+                chunk.len() <= limit.saturating_sub(body.len()),
+                "HTTP snapshot response exceeds byte limit"
+            );
+            body.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
             return Err(StatusError::new(
                 status,
                 &headers,
-                format!("HTTP request returned error status {status}: {truncated}"),
+                format!("HTTP snapshot request returned {status}"),
             )
             .into());
         }
-
-        let headers = response.headers().clone();
-        let body_text = response
-            .text()
-            .await
-            .context("Failed to read response body")?;
-
-        Ok((body_text, headers))
+        Ok((
+            String::from_utf8(body).context("HTTP snapshot body is not UTF-8")?,
+            headers,
+        ))
     }
 }
 
@@ -604,25 +532,12 @@ impl HttpSnapshotReader {
         Fut: Future<Output = Result<()>>,
     {
         let mut total_events: u64 = 0;
-
         for resolved in &self.endpoints {
-            match self
+            total_events += self
                 .fetch_endpoint(&resolved.config, &resolved.auth, &request, &mut emit)
                 .await
-            {
-                Ok(count) => {
-                    total_events += count;
-                }
-                Err(e) => {
-                    error!(
-                        "Failed to bootstrap from endpoint '{}': {}",
-                        resolved.config.url, e
-                    );
-                    return Err(e);
-                }
-            }
+                .with_context(|| format!("HTTP bootstrap endpoint '{}'", resolved.config.url))?;
         }
-
         Ok(total_events)
     }
 }
@@ -678,7 +593,7 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        let reader = HttpSnapshotReader::bounded(config, client, 1 << 20).unwrap();
+        let reader = HttpSnapshotReader::new(config, client, 1 << 20).unwrap();
         let source =
             drasi_plugin_sdk::types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c")
                 .unwrap();

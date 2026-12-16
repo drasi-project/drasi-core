@@ -60,6 +60,11 @@ The remaining source settings (`startPosition`, `pollIntervalMs`,
 `reconnectBudgetMs`) are accepted and checked with the source's rules and
 defaults.
 
+The snapshot has no activation credentials, so `user` and `password` are
+required. A configuration without them, without `tables`, or with
+`barrierTable` is refused when the graph asks for the provider's
+description, before any connection; the refusal names the setting.
+
 ## Example
 
 ```yaml

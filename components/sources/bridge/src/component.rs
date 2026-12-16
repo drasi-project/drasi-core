@@ -23,7 +23,7 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
-        ResumeContext, StartContext, StopContext,
+        ResumeContext, StartContext, StopContext, StopMode,
     },
     HostAdmission, PluginComponent, PluginSource,
 };
@@ -375,20 +375,33 @@ impl PluginComponent for BridgeSource {
         Ok(())
     }
 
-    /// Cancels the listeners and joins their workers within the hook's
-    /// deadline, bounded by the link timeout.
+    /// `Drain` stops taking connections and frames, lets the admission in
+    /// flight complete and answer, and joins the workers; `Abort` cancels
+    /// them at once. Both join within the hook's deadline, bounded by the
+    /// link timeout; workers still running then stay owned, and a later Stop
+    /// finishes the join.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         let Some(runtime) = &self.runtime else {
             return Ok(());
         };
         self.observations.stopping.store(true, Ordering::Release);
-        runtime.receiver.cancel.cancel();
-        self.starting.end();
+        let receiver = runtime.receiver.clone();
+        match ctx.mode() {
+            StopMode::Drain => receiver.drain(),
+            StopMode::Abort => {
+                receiver.cancel.cancel();
+                self.starting.end();
+            }
+        }
         let mut budget = self.config.limits.timeout();
         if let Some(remaining) = ctx.scope().remaining() {
             budget = budget.min(remaining);
         }
-        ctx.scope().run(self.join(budget)).await
+        ctx.scope().run(self.join(budget)).await?;
+        // The admission a Drain let finish has updated the starting state.
+        receiver.cancel.cancel();
+        self.starting.end();
+        Ok(())
     }
 
     /// Does nothing, erasing too: the source owns no state, and the Host

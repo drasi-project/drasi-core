@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The bridge sender: its link to the receiver, the link keeper and the
+//! lifecycle.
+
 use std::{
     path::Path,
     sync::{
@@ -19,7 +22,7 @@ use drasi_bridge_common::{
     BridgeConfig, BridgeError, ErrorCode, PortableEnvelopeCodec, Profile, TlsResource,
 };
 use drasi_plugin_sdk::contracts::{
-    runtime::workers::{join_owned_worker_gracefully, spawn_component_worker},
+    runtime::workers::{join_owned_worker_gracefully, spawn_component_worker, WorkerCleanupError},
     ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope, PortId,
     ProducerSession, ReactionCompletion, SnapshotReader,
 };
@@ -29,7 +32,7 @@ use drasi_plugin_sdk::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
         ResumeContext, StartContext, StopContext,
     },
-    PluginComponent, PluginReaction,
+    log, PluginComponent, PluginReaction,
 };
 use tokio::{
     sync::{watch, Mutex},
@@ -292,7 +295,7 @@ async fn keep(
             _ = stopping.wait_for(|stopping| *stopping) => return,
             checked = link.check() => {
                 if let Err(error) = checked {
-                    drasi_plugin_sdk::log::debug!("Bridge link check failed: {error:#}");
+                    log::debug!("Bridge link check failed: {error:#}");
                 }
             }
         }
@@ -408,11 +411,18 @@ impl BridgeReaction {
     async fn release(&mut self, budget: Duration) -> anyhow::Result<()> {
         if let Some(keeper) = &mut self.keeper {
             keeper.stopping.send_replace(true);
-            join_owned_worker_gracefully(&mut keeper.worker, budget)
-                .await
-                .map_err(|error| {
-                    anyhow::Error::new(error).context("bridge link keeper did not finish")
-                })?;
+            match join_owned_worker_gracefully(&mut keeper.worker, budget).await {
+                Ok(_) => {}
+                // The SDK reported the panic to the graph when it happened.
+                Err(WorkerCleanupError::Join(error)) if error.is_panic() => {
+                    log::debug!("Bridge link keeper had panicked before stop");
+                }
+                Err(error) => {
+                    return Err(
+                        anyhow::Error::new(error).context("bridge link keeper did not finish")
+                    )
+                }
+            }
         }
         self.keeper = None;
         self.control = None;
@@ -441,7 +451,13 @@ impl PluginComponent for BridgeReaction {
         Ok(())
     }
 
+    /// Loads (and locks) the sender mapping within the Start scope, opens the
+    /// client lazily and spawns the link keeper. A pre-cancelled Start loads
+    /// nothing and leaves the sender startable.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        if ctx.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
         if self.keeper.is_some() || self.link.lock().await.is_some() {
             return Err(LifecycleError::terminal(anyhow::anyhow!(
                 "bridge reaction requires completed cleanup before restart"
@@ -503,6 +519,10 @@ impl PluginComponent for BridgeReaction {
         Ok(())
     }
 
+    /// Stops the link keeper within the link timeout and the Stop deadline,
+    /// then releases the connection and the mapping lock. The Host has
+    /// already settled or dropped the in-flight `handle`. On expiry the
+    /// keeper is kept and the error is retryable.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         let mut budget = self.config.limits.timeout();
         if let Some(remaining) = ctx.scope().remaining() {

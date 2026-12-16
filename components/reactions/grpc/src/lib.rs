@@ -51,7 +51,8 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use config::{
-    Compression, GrpcDeliveryConfig, GrpcReactionConfig, OutputFormat, PermanentFailurePolicy,
+    Compression, GrpcDeliveryReactionConfig, GrpcReactionConfig, OutputFormat,
+    PermanentFailurePolicy,
 };
 pub use drasi_network_common::proto;
 
@@ -95,7 +96,6 @@ fn managed() -> Capabilities {
         binds_inputs: true,
         management: true,
         update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-        erases_owned_state: true,
         ..Capabilities::default()
     }
 }
@@ -173,7 +173,7 @@ impl Factory for GrpcDeliveryReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let config = GrpcDeliveryConfig::parse(request.request.configuration.clone())?;
+        let config = GrpcDeliveryReactionConfig::parse(request.request.configuration.clone())?;
         check_outputs(config.settings(), &request.request.inputs)?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
@@ -181,13 +181,13 @@ impl Factory for GrpcDeliveryReactionFactory {
         ))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        GrpcDeliveryConfig::definition()
+        GrpcDeliveryReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             NETWORK_GRPC_DELIVERY,
-            &GrpcDeliveryConfig::definition(),
+            &GrpcDeliveryReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -206,7 +206,7 @@ impl Factory for GrpcDeliveryReactionFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = GrpcDeliveryConfig::parse(request.configuration.clone())?;
+        let config = GrpcDeliveryReactionConfig::parse(request.configuration.clone())?;
         let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.settings().outputs)?;
         Ok(
             Component::DeliveryReaction(Box::new(delivery::GrpcDeliveryReaction::new(

@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_plugin_sdk::contracts::TableKey;
 use drasi_plugin_sdk::types::models::Element;
-use drasi_sqlite_common::TableKey;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::json;
 use std::{
@@ -37,8 +37,8 @@ fn settings(path: &Path) -> SqliteBootstrapConfig {
     }
 }
 
-fn provider(config: SqliteBootstrapConfig) -> Result<SqliteBootstrapProvider> {
-    SqliteBootstrapProvider::new(
+fn provider(config: SqliteBootstrapConfig) -> Result<SqliteSnapshot> {
+    SqliteSnapshot::new(
         ComponentId::try_new(SOURCE_ID)?,
         StreamId::try_new("source/out")?,
         config,
@@ -52,7 +52,7 @@ fn seed(sql: &str) -> Result<(tempfile::TempDir, PathBuf)> {
     Ok((directory, path))
 }
 
-async fn collect(provider: &SqliteBootstrapProvider) -> Result<Vec<SourceChange>> {
+async fn collect(provider: &SqliteSnapshot) -> Result<Vec<SourceChange>> {
     let snapshot = provider.snapshot().await?;
     assert!(snapshot.watermarks.is_empty());
     let envelopes: Vec<_> =

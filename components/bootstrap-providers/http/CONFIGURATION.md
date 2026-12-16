@@ -17,7 +17,8 @@ the graph, never from configuration. What the provider does is in the
 
 One object. Keys are camelCase at every level and an unknown key at any level
 is refused when the graph asks for the provider's description, before any
-I/O. `settings` is required; every other field has the default shown.
+I/O; a refusal names the setting (`settings.endpoints[0].url`). `settings`
+is required; every other field has the default shown.
 
 The **Change** column says what changing the field means: `state` (the
 starting state no longer applies), `runtime` (the provider is built again)
@@ -46,7 +47,7 @@ starting state no longer applies), `runtime` (the provider is built again)
 | `timeoutMs` | integer | `30000` | runtime | Deadline of one request, OAuth2 token requests included, at least 1 |
 | `maxRetries` | integer | `3` | runtime | Retries of a failed request, `0..=100` |
 | `retryDelayMs` | integer | `1000` | runtime | Ceiling of the first retry delay. It doubles per retry, with jitter, up to 60 s; a 429 or 503 response's `Retry-After` raises it |
-| `maxPages` | integer | `10000` | state | Pages read from one endpoint at most, at least 1 |
+| `maxPages` | integer | `10000` | runtime | Pages read from one endpoint at most, at least 1. A snapshot that needs more fails |
 
 ### Endpoint
 

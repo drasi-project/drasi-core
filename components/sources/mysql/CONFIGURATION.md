@@ -152,8 +152,8 @@ source as a new one is: `stream`, `database`, `tables`, `tableKeys`,
 
 ## Removal and erase
 
-The source owns no server-side state. Erase is an idempotent no-op that
-refuses while running. Binlogs are never purged by the source.
+The source owns no server-side state. The erasing disposal of a removal is an
+idempotent no-op. Binlogs are never purged by the source.
 
 ## Failures
 

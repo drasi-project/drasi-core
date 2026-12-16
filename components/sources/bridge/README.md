@@ -20,11 +20,14 @@ bound, and volatile otherwise, when it admits frames into a bounded queue that
 server identity for the `tls` transport.
 
 Pause refuses new data with a retryable `Busy` and returns once no admission is
-in flight; receipts and control stay live. Stop cancels the listeners and joins
-their workers within the hook deadline (bounded by `timeoutMs`); an unjoined
-worker keeps ownership and a retried Stop finishes it. The source owns no state
-and refuses erasing disposal. Seal and drain are served on the link's control
-lane (`BridgeEndpointControl`).
+in flight; receipts and control stay live. Stop with `Drain` stops taking
+connections and frames and lets the admission in flight finish and answer; with
+`Abort` it cancels the listeners at once. Either joins the workers within the
+hook deadline (bounded by `timeoutMs`); an unjoined
+worker keeps ownership and a retried Stop finishes it. The source owns no state:
+an erasing disposal is a no-op, and the Host erases the admission journal it
+keeps. Seal and drain are served on the link's control lane
+(`BridgeEndpointControl`).
 
 Its output declares a snapshot (`output_snapshots`): on a volatile link, the
 producer's current contents the link carries, at the position of its last
@@ -34,3 +37,8 @@ snapshot is refused (see [Starting state](../../bridge-common/README.md#starting
 The [shared bridge contract](../../bridge-common) covers configuration, volatile
 versus durable admission, namespace preservation, transport limits, TLS, explicit
 cuts and shutdown.
+
+- **[DESIGN.md](DESIGN.md)**: profiles, data mapping, numbering, starting
+  state, lifecycle, security and limitations.
+- **[CONFIGURATION.md](CONFIGURATION.md)**: every field, the transports and
+  limits, and an example.

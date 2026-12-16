@@ -117,7 +117,6 @@ impl Factory for ContinuousOptimizerFactory {
                 bootstrap_optional: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
-                erases_owned_state: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 ..Capabilities::default()

@@ -5,6 +5,7 @@
 
 use anyhow::{Context, Result};
 use drasi_mssql_common::capture::{definition, provider::DEFAULT_STOP_TIMEOUT_MS, CdcSettings};
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 
 /// Upper bound on `stopTimeoutMs`.
@@ -26,7 +27,8 @@ pub struct MsSqlBootstrapConfig {
 }
 
 impl MsSqlBootstrapConfig {
-    /// Parses and validates a configuration object.
+    /// Parses and validates a configuration object. Each refusal of a rule
+    /// names its setting.
     ///
     /// # Errors
     ///
@@ -38,16 +40,33 @@ impl MsSqlBootstrapConfig {
             .clone();
         let labels = match object.remove("labels") {
             None => Vec::new(),
-            Some(value) => serde_json::from_value(value).context("labels must be strings")?,
+            Some(value) => serde_json::from_value(value)
+                .context("labels must be strings")
+                .at_setting("labels")?,
         };
         let stop_timeout_ms = match object.remove("stopTimeoutMs") {
             None => DEFAULT_STOP_TIMEOUT_MS,
             Some(value) => value
                 .as_u64()
                 .filter(|ms| (1..=MAX_STOP_TIMEOUT_MS).contains(ms))
-                .context("stopTimeoutMs must be an integer in 1..=3600000")?,
+                .with_context(|| {
+                    format!("stopTimeoutMs must be an integer in 1..={MAX_STOP_TIMEOUT_MS}")
+                })
+                .at_setting("stopTimeoutMs")?,
         };
         let settings = CdcSettings::from_value(serde_json::Value::Object(object))?;
+        // A standalone snapshot has no activation credentials.
+        settings.validate_credentials(false)?;
+        ConfigurationRefusal::ensure(
+            !settings.tables.is_empty(),
+            "tables",
+            "a read-only SQL Server snapshot requires an explicit table list",
+        )?;
+        ConfigurationRefusal::ensure(
+            settings.barrier_table.is_none(),
+            "barrierTable",
+            "a read-only SQL Server snapshot writes no barrier markers",
+        )?;
         Ok(Self {
             labels,
             stop_timeout_ms,
@@ -57,9 +76,8 @@ impl MsSqlBootstrapConfig {
 }
 
 /// Returns the read-only snapshot's published configuration: `labels` and
-/// `stopTimeoutMs` beside the source's own settings options (from the shared
-/// `drasi_mssql_common::capture::definition`), without the source-only
-/// `barrierTable`.
+/// `stopTimeoutMs` beside the source's own settings options that a snapshot
+/// takes (`drasi_mssql_common::capture::definition::snapshot_options`).
 pub fn definition() -> Schema {
     let mut options = vec![
         Field::new("labels", ValueType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
@@ -72,10 +90,6 @@ pub fn definition() -> Schema {
             .maximum(MAX_STOP_TIMEOUT_MS)
             .change(drasi_plugin_sdk::contracts::ChangeClass::Runtime),
     ];
-    options.extend(
-        definition::options()
-            .into_iter()
-            .filter(|option| option.name() != "barrierTable"),
-    );
+    options.extend(definition::snapshot_options());
     Schema::new(options)
 }

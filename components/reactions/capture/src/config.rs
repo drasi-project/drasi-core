@@ -6,6 +6,7 @@
 use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use serde::{Deserialize, Serialize};
 
+/// The published configuration schema.
 pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::contracts::ChangeClass::Runtime;
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
@@ -31,17 +32,22 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     ])
 }
 
+/// A capture reaction's configuration.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Configuration {
+pub(crate) struct CaptureReactionConfig {
+    /// The output file (`path`).
     pub(crate) path: String,
+    /// Whether Start appends to the file instead of truncating it (`append`).
     #[serde(default)]
     pub(crate) append: bool,
+    /// What the graph does with an input that failed permanently.
     #[serde(default)]
     pub(crate) on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl Configuration {
+impl CaptureReactionConfig {
+    /// Parses and validates a configuration object.
     pub(crate) fn parse(configuration: serde_json::Value) -> anyhow::Result<Self> {
         let configuration: Self = serde_json::from_value(configuration)?;
         drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(

@@ -1,8 +1,7 @@
 # SQLite bootstrap providers
 
-Independent bootstrap library (ComputationGraph ABI 0.1.0),
-implementation/configuration version `1`. It exports no processing component,
-dummy service or Source-plugin callback. Its configuration is in
+Independent bootstrap library (plugin ABI 0.1.0),
+implementation/configuration version `1`. It exports no component factory. Its configuration is in
 [CONFIGURATION.md](CONFIGURATION.md) and uses the same field names (`path`,
 `tables`, `tableKeys`) as the [SQLite source](../../sources/sqlite). Every factory declares its
 bootstrap output, which the graph checks when the provider's edge binds; see
@@ -57,8 +56,9 @@ handover state. Use the source's coordinated persistent snapshot when that
 stronger initialization/recovery contract is needed; it is not provided by the
 file factory.
 
-Rust callers can use `SqliteBootstrapProvider` with the SDK's
-`QuiescentBootstrapProvider` interface.
+Rust callers can build `SqliteSnapshot` directly. It implements the SDK's
+`QuiescentBootstrapProvider`; built without a subscriber scope, it serves
+any subscriber.
 
 Element IDs preserve SQLite key types and delimiters: BLOB and TEXT keys cannot
 collide. Tables without a primary key use an unshadowed physical-rowid alias,
@@ -73,18 +73,19 @@ read from, cancel or join a replacement. This provider returns no source
 watermark or persisted handover state, and never fabricates a sequence-zero
 checkpoint.
 
-The production dependency graph contains no query evaluator, parser, graph
-runtime. The Host publishes this factory as a bootstrap provider
-graph node. Connect its `snapshot` output to a source's `bootstrap` input, or to
-a query's `bootstrap` input as the local provider of a query that reads one
-SQLite source; it needs no `source_progress` dependency. Catalogue discovery, YAML/configuration
-round-trips and memory-backed query loading are covered by the Server
-integration suite. The independently packaged
-[`drasi-source-sqlite`](../../sources/sqlite) can supply live changes
-and REST writes to the same graph after file initialization. The two-query
-Server example is `drasi-server/examples/native-sqlite.rs`, using its `file` mode.
-This does not turn file initialization into coordinated journal ownership:
-writers must remain quiescent until both queries finish loading.
+The crate depends on no query evaluator, parser or graph runtime. The Host
+publishes this factory as a bootstrap provider graph node. Connect its
+`snapshot` output to a source's `bootstrap` input, or to a query's
+`bootstrap` input as the local provider of a query that reads one SQLite
+source; it needs no `source_progress` dependency. The independently
+packaged [`drasi-source-sqlite`](../../sources/sqlite) can supply live
+changes and REST writes to the same graph after file initialization. This
+does not turn file initialization into coordinated journal ownership:
+writers must remain quiescent until every subscriber finishes loading.
+
+A configuration the provider cannot use is refused when the graph asks for
+its description, before the file is opened; a refusal of one setting names
+it (`path`, `outputCapacity`).
 
 A [`drasi.continuous-model/query`](../../continuous-models/query/README.md#durable-provider-bootstrap)
 query configured with `bootstrap: true`, or the standard

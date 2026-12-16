@@ -314,7 +314,7 @@ impl ContinuousOptimizer {
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
             execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
-            port: PortId::try_new("out")?,
+            port: PortId::output(),
             envelope,
         }])
     }
@@ -591,7 +591,7 @@ impl PluginBootstrapInput<BoundedBootstrapCuts> for ContinuousOptimizer {
             "Continuous Optimizer is not loading a starting state"
         );
         ensure!(
-            input.port.as_str() == "in",
+            input.port == PortId::input(),
             "unknown optimization input port"
         );
         self.clock = self.ingest(GraphChangeCodec::decode_changes(&input.envelope)?)?;
@@ -637,7 +637,7 @@ impl PluginContinuousModel for ContinuousOptimizer {
             "Continuous Optimizer has not loaded its starting state"
         );
         ensure!(
-            input.port.as_str() == "in",
+            input.port == PortId::input(),
             "unknown optimization input port"
         );
         ensure!(

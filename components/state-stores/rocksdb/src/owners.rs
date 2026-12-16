@@ -167,37 +167,6 @@ pub(crate) fn forget(root: &Path, directory: &str) -> Result<(), IndexError> {
     Ok(())
 }
 
-/// The scope and owner a plain directory name encodes
-/// ([`StorageScope::component_key`]), or `None` for any other name.
-pub(crate) fn decode(name: &str) -> Option<(StorageScope, ComponentId)> {
-    let mut rest = name.strip_prefix("drasi_scope_v1")?;
-    let mut segments = Vec::new();
-    loop {
-        let tail = rest.strip_prefix('_')?;
-        if let Ok(owner) = ComponentId::try_new(tail) {
-            let scope =
-                segments
-                    .into_iter()
-                    .fold(None::<StorageScope>, |scope, segment: String| {
-                        let inner = StorageScope::new(segment);
-                        Some(match scope {
-                            Some(scope) => scope.nested(&inner),
-                            None => inner,
-                        })
-                    })?;
-            return (scope.component_key(&owner) == name).then_some((scope, owner));
-        }
-        let (length, after) = tail.split_once('_')?;
-        let length: usize = length.parse().ok()?;
-        let hex = after.get(..length.checked_mul(2)?)?;
-        let bytes = (0..length)
-            .map(|index| u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
-        segments.push(String::from_utf8(bytes).ok()?);
-        rest = &after[hex.len()..];
-    }
-}
-
 /// Every database directory of `root`: its scope and owner where known,
 /// else its path relative to the root.
 pub(crate) fn list(
@@ -221,7 +190,7 @@ pub(crate) fn list(
         if name == LONG_IDENTIFIERS {
             continue;
         }
-        match decode(&name) {
+        match drasi_state_store_common::storage_keys::owner_of(&name) {
             Some(owner) => owners.push(owner),
             None => unmapped.push(name),
         }
@@ -251,29 +220,6 @@ mod tests {
 
     fn owner(value: u128) -> ComponentId {
         ComponentId::from_uuid(uuid::Uuid::from_u128(value))
-    }
-
-    #[test]
-    fn plain_directory_names_decode_to_their_scope_and_owner() {
-        for scope in [
-            StorageScope::new("computation").nested(&StorageScope::new("graph")),
-            StorageScope::new("computation")
-                .nested(&StorageScope::new("qos/5/inst/__drasi_lib_runtime__")),
-            StorageScope::new("one"),
-        ] {
-            let key = scope.component_key(&owner(7));
-            assert_eq!(decode(&key), Some((scope, owner(7))), "{key}");
-        }
-        for name in [
-            "",
-            "other",
-            "drasi_scope_v1",
-            "drasi_scope_v1_3_6162",
-            "drasi_scope_v1_2_zz_00000000-0000-0000-0000-000000000007",
-            &owner(7).to_string(),
-        ] {
-            assert_eq!(decode(name), None, "{name}");
-        }
     }
 
     #[test]

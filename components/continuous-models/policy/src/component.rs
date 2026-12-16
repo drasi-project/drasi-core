@@ -212,7 +212,7 @@ impl ContinuousPolicy {
         self.sequence = sequence;
         Ok(OutputEnvelope {
             execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
-            port: PortId::try_new("out")?,
+            port: PortId::output(),
             envelope,
         })
     }
@@ -520,7 +520,7 @@ impl PluginBootstrapInput<BoundedBootstrapCuts> for ContinuousPolicy {
             self.started && !self.retired && !self.initialized,
             "Continuous Policy is not loading a starting state"
         );
-        ensure!(input.port.as_str() == "in", "unknown policy input port");
+        ensure!(input.port == PortId::input(), "unknown policy input port");
         let (touched, staged) = self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
         self.retain(touched, staged);
         Ok(())
@@ -610,7 +610,7 @@ impl PluginContinuousModel for ContinuousPolicy {
 
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         self.ensure_running()?;
-        ensure!(input.port.as_str() == "in", "unknown policy input port");
+        ensure!(input.port == PortId::input(), "unknown policy input port");
         ensure!(
             input.envelope.system().control().is_none(),
             "policy transforms accept graph data, not scheduling or recovery controls"

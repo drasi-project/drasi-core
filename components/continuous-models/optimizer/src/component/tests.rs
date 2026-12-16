@@ -710,7 +710,7 @@ fn metadata_is_valid() -> Result<()> {
     assert_eq!(&*metadata.implementation.name, crate::STANDARD_OPTIMIZATION);
     assert_eq!(metadata.role, ComponentRole::ContinuousModel);
     let capabilities = &metadata.capabilities;
-    assert!(capabilities.wakeups && capabilities.management && capabilities.erases_owned_state);
+    assert!(capabilities.wakeups && capabilities.management);
     assert_eq!(capabilities.output_progress, Some(OutputProgress::Origin));
     assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     let details = ContinuousOptimizerFactory.configuration().details();
@@ -1468,4 +1468,11 @@ fn each_optimizer_refusal_lands_at_its_setting() {
             "{configuration}"
         );
     }
+}
+
+#[test]
+fn the_optimizer_publishes_camel_case_keys() -> Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(
+        &crate::config::OptimizationConfig::definition().published(),
+    )
 }

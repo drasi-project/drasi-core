@@ -3,31 +3,24 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_middleware_common::{Mode, Pipeline};
+use drasi_middleware_common::Pipeline;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, InputBinding, InputEnvelope, OutputCursor, OutputEnvelope,
-    OutputReadError, OutputReaders, PortId, StateProjector, StreamId,
+    OutputReadError, OutputReaders, PortId, StateProjector,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
-use drasi_plugin_sdk::types::models::{SourceChange, SourceMiddlewareConfig};
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{PluginComponent, PluginContinuousModel, PluginInputBindings};
-use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 
+use crate::config::MiddlewareConfig;
+
 #[cfg(test)]
 mod tests;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Configuration {
-    stream: StreamId,
-    middleware: Vec<SourceMiddlewareConfig>,
-    pipeline: Vec<String>,
-}
 
 struct ProcessingGuard {
     failed: Arc<AtomicBool>,
@@ -91,7 +84,7 @@ impl StateProjector for Mapping {
 
 pub(super) struct ContinuousMiddleware {
     descriptor: ComponentDescriptor,
-    configuration: Configuration,
+    configuration: MiddlewareConfig,
     mapping: Arc<Mapping>,
     projectable: bool,
     single_input: Option<InputBinding>,
@@ -105,48 +98,14 @@ pub(super) struct ContinuousMiddleware {
     failed: Arc<AtomicBool>,
 }
 
-impl Configuration {
-    /// The middleware steps the pipeline runs.
-    fn steps(&self) -> impl Iterator<Item = &SourceMiddlewareConfig> + '_ {
-        self.middleware
-            .iter()
-            .filter(|step| self.pipeline.iter().any(|name| name == step.name.as_ref()))
-    }
-
-    /// Whether the output's current state is the input's, transformed on
-    /// read. An event map may create or delete unrelated identities.
-    /// Selecting its insert rules alone cannot reconstruct the state of that
-    /// history; the stateful middleware maintains that state instead.
-    pub(crate) fn projectable(&self) -> bool {
-        !self.steps().any(|step| step.kind.as_ref() == "map")
-    }
-}
-
-/// The configuration, with its pipeline built as construction builds it.
-pub(crate) fn parse(value: serde_json::Value) -> Result<Configuration> {
-    use drasi_plugin_sdk::contracts::RefusesSetting;
-    let configuration: Configuration = serde_json::from_value(value)?;
-    Pipeline::new(
-        Mode::Events,
-        &configuration.middleware,
-        &configuration.pipeline,
-    )
-    .at_setting("middleware")?;
-    Ok(configuration)
-}
-
 impl ContinuousMiddleware {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
         value: serde_json::Value,
         scope: Option<&drasi_plugin_sdk::wire::Scope>,
     ) -> Result<Self> {
-        let configuration: Configuration = serde_json::from_value(value)?;
-        let pipeline = Pipeline::new(
-            Mode::Events,
-            &configuration.middleware,
-            &configuration.pipeline,
-        )?;
+        let configuration: MiddlewareConfig = serde_json::from_value(value)?;
+        let pipeline = configuration.build()?;
         let scope = (
             scope
                 .map_or("volatile", |scope| scope.instance_id.as_str())
@@ -251,7 +210,7 @@ impl PluginComponent for ContinuousMiddleware {
 impl PluginInputBindings for ContinuousMiddleware {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> Result<()> {
         self.single_input = match bindings {
-            [binding] if binding.input_port.as_str() == "in" => Some(binding.clone()),
+            [binding] if binding.input_port == PortId::input() => Some(binding.clone()),
             _ => None,
         };
         Ok(())
@@ -270,7 +229,10 @@ impl PluginContinuousModel for ContinuousMiddleware {
             failed: self.failed.clone(),
             complete: false,
         };
-        anyhow::ensure!(input.port.as_str() == "in", "unknown middleware input port");
+        anyhow::ensure!(
+            input.port == PortId::input(),
+            "unknown middleware input port"
+        );
         let sequence = self
             .sequence
             .checked_add(1)
@@ -309,7 +271,7 @@ impl PluginContinuousModel for ContinuousMiddleware {
         guard.complete = true;
         Ok(vec![OutputEnvelope {
             execution_context: input.execution_context,
-            port: PortId::try_new("out")?,
+            port: PortId::output(),
             envelope,
         }])
     }

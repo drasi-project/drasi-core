@@ -33,6 +33,7 @@ use drasi_contracts::{
     GraphChangeCodec, OutputAliases, PermanentFailurePolicy, PipeRequirements, PortDescriptor,
     PortDirection, PortId, ReactionCompletion, ReactionOutputs,
 };
+use drasi_plugin_sdk::log;
 use drasi_plugin_sdk::{
     config::Schema,
     lifecycle::{
@@ -878,16 +879,19 @@ impl<B: StoredProcBackend> DeliveryHandler for StoredProcReaction<B> {
     }
 }
 
+/// A `Drop` runs outside the component's telemetry scope, so its records
+/// name the component.
 impl<B: StoredProcBackend> Drop for StoredProcReaction<B> {
     fn drop(&mut self) {
+        let id = self.descriptor.id();
         if self.started {
-            log::warn!("{} dropped without a Stop", B::NAME);
+            log::warn!("{} {id} dropped without a Stop", B::NAME);
         } else if self
             .delivery
             .as_ref()
             .is_some_and(|delivery| B::cleanup_pending(delivery.connector()))
         {
-            log::warn!("{} dropped with an unproven session cleanup", B::NAME);
+            log::warn!("{} {id} dropped with an unproven session cleanup", B::NAME);
         }
     }
 }

@@ -31,9 +31,10 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     ])
 }
 
+/// The parsed configuration; [`definition`] publishes its schema.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Configuration {
+pub(crate) struct CounterSourceConfig {
     pub(crate) stream: StreamId,
     #[serde(default = "count_default")]
     pub(crate) count: u64,
@@ -47,7 +48,9 @@ pub(crate) struct Configuration {
     pub(crate) paused: bool,
 }
 
-impl Configuration {
+impl CounterSourceConfig {
+    /// Parses and validates a configuration: the rules `declare` and
+    /// `create` share.
     pub(crate) fn parse(value: serde_json::Value) -> anyhow::Result<Self> {
         let configuration: Self = serde_json::from_value(value)?;
         let last = i128::from(configuration.start)

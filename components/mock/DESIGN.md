@@ -75,8 +75,9 @@ type (no I/O): one node label with the properties above, plus the
 Changes are emitted in generation order; injected changes go before
 generated ones not yet queued. The source claims nothing: its output
 carries no producer identity and is not restartable. Reconstruction (a new
-object) restarts element IDs, sensors and sequence numbers, so downstream
-state can see `counter_1` again; a persistent subscriber, which requires a
+object) restarts element IDs and sensors, so downstream state can see
+`counter_1` again, while its transport sequence continues above the floor
+the Host reports for `out` at Start; a persistent subscriber, which requires a
 restartable input, is refused. `dataType` is a `state` field and `intervalMs`
 a `live` one.
 
@@ -89,7 +90,7 @@ a `live` one.
 | `pause` | No workers to gate: the Host does not pull a paused source, and injection is refused while paused. A cancelled Pause leaves the source running. A `next` pulled while paused waits until it is cancelled. |
 | `resume` | Reopens injection; the interval continues (one immediate tick if ticks were missed). |
 | `stop` | Drain and Abort are the same: no unit of work is in flight between pulls. Queued changes and generator state are kept, so a restarted object continues where it stopped. |
-| `dispose` | Owns nothing. `erases_owned_state` is declared and both intents are a no-op that repeats safely. |
+| `dispose` | Owns nothing, so it declares no `erases_owned_state`; both intents are a no-op that repeats safely. |
 
 ## Management
 
@@ -113,9 +114,8 @@ and `name` (the element ID) and `effective_from` 0. A query whose labels exclude
 receives nothing. The stream owns no workers, so `stop` has nothing to do.
 
 Its `Arc<str>` labels and properties cross the library boundary only as
-serialized envelopes; the Host SDK test `mock_source` drives it
-through the loaded library and keeps the bootstrap-regression role of issue
-#602 for plugins.
+serialized envelopes; the Host SDK test `mock_source` drives it through the
+loaded library.
 
 ## Test injection
 

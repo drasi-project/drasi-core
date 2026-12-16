@@ -3,7 +3,7 @@
 
 //! The Continuous Arithmetic's configuration.
 
-use drasi_plugin_sdk::contracts::StreamId;
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, StreamId};
 use serde::{Deserialize, Serialize};
 
 fn value_field() -> String {
@@ -58,7 +58,7 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Configuration {
+pub(crate) struct ArithmeticConfig {
     pub(crate) stream: StreamId,
     #[serde(default = "value_field")]
     pub(crate) field: String,
@@ -68,4 +68,21 @@ pub(crate) struct Configuration {
     pub(crate) multiply: i64,
     #[serde(default = "counter_field")]
     pub(crate) counter_property: String,
+}
+
+impl ArithmeticConfig {
+    /// The configuration, with the rule the schema cannot express: `field`
+    /// and `counterProperty` are nonempty and distinct.
+    pub(crate) fn parse(configuration: serde_json::Value) -> anyhow::Result<Self> {
+        let configuration: Self = serde_json::from_value(configuration)?;
+        let message = "arithmetic fields must be nonempty and distinct";
+        ConfigurationRefusal::ensure(!configuration.field.is_empty(), "field", message)?;
+        ConfigurationRefusal::ensure(
+            !configuration.counter_property.is_empty()
+                && configuration.field != configuration.counter_property,
+            "counterProperty",
+            message,
+        )?;
+        Ok(configuration)
+    }
 }

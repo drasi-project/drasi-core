@@ -16,7 +16,8 @@ use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
-use drasi_plugin_sdk::update_planning;
+use drasi_plugin_sdk::log;
+use drasi_plugin_sdk::update_planning::{self, ensure_same_component, inputs_changed};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
     PluginReaction,
@@ -96,7 +97,7 @@ impl LogReaction {
             if let Some(error) = rendered.fallback {
                 log::warn!(
                     target: config.target.as_str(),
-                    "[{id}] log template for output '{}' (sequence {}, {}) failed to render; emitting the {:?} format instead: {error}",
+                    "Log template for output '{}' (sequence {}, {}) failed to render; emitting the {:?} format instead: {error}",
                     notification.alias(),
                     notification.sequence(),
                     notification.change().operation(),
@@ -139,12 +140,7 @@ pub(crate) fn plan(
 /// the proposed inputs when the request carries them, otherwise templates
 /// only.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    ensure!(
-        request.current.id == request.proposed.id
-            && request.current.implementation == request.proposed.implementation
-            && request.current.configuration_version == request.proposed.configuration_version,
-        "updates cannot change component identity, implementation or configuration version"
-    );
+    ensure_same_component(request)?;
     let current = LogReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
     let proposed = LogReactionConfig::parse(request.proposed.configuration.clone())
@@ -155,11 +151,7 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
         let outputs = ReactionOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
         Renderer::new(&proposed, &outputs)?;
     }
-    Ok(plan(
-        &current,
-        &proposed,
-        request.current.inputs != request.proposed.inputs,
-    ))
+    Ok(plan(&current, &proposed, inputs_changed(request)))
 }
 
 #[async_trait]
@@ -220,8 +212,8 @@ impl PluginComponent for LogReaction {
         Ok(())
     }
 
-    /// The reaction owns no state: emitted lines belong to the log destination.
-    /// `Preserve` and `Erase` are idempotent no-ops.
+    /// The reaction owns no state: emitted lines belong to the log destination,
+    /// so `Erase` removes nothing.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         Ok(())
     }
@@ -257,12 +249,9 @@ impl PluginManagement for LogReaction {
         let proposed = LogReactionConfig::parse(update.request.proposed.configuration.clone())
             .map_err(ApplyError::refused)?;
         update_planning::confirm_update(update, "reaction", current == self.live.config, || {
-            Ok(plan(
-                &current,
-                &proposed,
-                update.request.current.inputs != update.request.proposed.inputs,
-            ))
+            Ok(plan(&current, &proposed, inputs_changed(&update.request)))
         })?;
+        update_planning::ensure_plan_boundary(&update.plan, ctx.boundary())?;
         update_planning::instance_boundary(ctx.boundary(), "reaction", self.started, self.paused)?;
         // Built completely before the swap, so a failure leaves the reaction unchanged.
         self.live = Live::new(proposed, &self.outputs).map_err(ApplyError::refused)?;

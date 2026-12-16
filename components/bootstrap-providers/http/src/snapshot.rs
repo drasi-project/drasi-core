@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The query-scoped HTTP snapshot: one owned reader per snapshot, whose
+//! elements reach the subscriber through a bounded channel.
+
 use crate::rest::reader::{HttpSnapshotReader, SnapshotRequest};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
@@ -18,6 +21,9 @@ use tokio::sync::mpsc;
 
 use crate::config::HttpBootstrapConfig;
 
+/// What the provider and its snapshot stream share: the owned reader, whose
+/// run reports whether the snapshot completed, and the lock that orders
+/// `snapshot`, the stream's final join and `stop`.
 struct Shared {
     worker: SnapshotWorker<bool>,
     lifecycle: tokio::sync::Mutex<()>,
@@ -81,10 +87,23 @@ pub(crate) fn requested(labels: Option<&BootstrapLabels>, change: &SourceChange)
     }
 }
 
+/// The snapshot stream's side of a run; dropping it cancels the run.
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
     cancel: SnapshotRun,
+}
+
+impl Reader {
+    /// Refuses a stream whose run was stopped or replaced, so it never reads
+    /// from or joins a later run.
+    fn ensure_run(&self) -> Result<()> {
+        ensure!(
+            self.shared.worker.is_current(&self.cancel),
+            "HTTP snapshot stopped"
+        );
+        Ok(())
+    }
 }
 
 impl Drop for Reader {
@@ -129,7 +148,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
                 )?
                 .build()
                 .context("Failed to build HTTP client")?;
-                let reader = HttpSnapshotReader::bounded(
+                let reader = HttpSnapshotReader::new(
                     config.settings.clone(),
                     client,
                     config.max_response_bytes,
@@ -143,29 +162,28 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
                             relation_labels: &config.relation_labels,
                         },
                         |change| {
-                            let selected = requested(labels.as_ref(), &change);
-                            let next = if selected {
-                                sequence.checked_add(1)
-                            } else {
-                                Some(sequence)
-                            };
-                            if let (true, Some(next)) = (selected, next) {
-                                sequence = next;
-                            }
-                            let stream = served.stream.clone();
+                            // Only the requested elements are numbered, from 1.
+                            let envelope = requested(labels.as_ref(), &change)
+                                .then(|| -> Result<ChangeEnvelope> {
+                                    sequence = sequence
+                                        .checked_add(1)
+                                        .context("HTTP snapshot sequence exhausted")?;
+                                    Ok(GraphChangeCodec::encode_change(
+                                        change,
+                                        served.stream.clone(),
+                                        sequence,
+                                        Some(chrono::Utc::now()),
+                                    )?)
+                                })
+                                .transpose();
                             let outputs = &outputs;
                             async move {
-                                if !selected {
-                                    return Ok(());
+                                if let Some(envelope) = envelope? {
+                                    outputs
+                                        .send(envelope)
+                                        .await
+                                        .context("HTTP snapshot reader closed")?;
                                 }
-                                let sequence = next.context("HTTP snapshot sequence exhausted")?;
-                                let envelope = GraphChangeCodec::encode_change(
-                                    change,
-                                    stream,
-                                    sequence,
-                                    Some(chrono::Utc::now()),
-                                )?;
-                                outputs.send(envelope).await.context("HTTP snapshot reader closed")?;
                                 Ok(())
                             }
                         },
@@ -190,7 +208,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {
-                    ensure!(!reader.cancel.is_cancelled(), "HTTP snapshot stopped");
+                    reader.ensure_run()?;
                     let change = tokio::select! {
                         biased;
                         _ = reader.cancel.cancelled() => anyhow::bail!("HTTP snapshot stopped"),
@@ -200,7 +218,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
                         return Ok(Some((change, reader)));
                     }
                     let _lifecycle = reader.shared.lifecycle.lock().await;
-                    ensure!(!reader.cancel.is_cancelled(), "HTTP snapshot stopped");
+                    reader.ensure_run()?;
                     ensure!(
                         reader.shared.worker.join().await?.unwrap_or(false),
                         "HTTP snapshot did not complete"
@@ -215,7 +233,87 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         self.shared.worker.cancel();
-        self.shared.worker.join().await?;
+        if let Err(error) = self.shared.worker.join().await {
+            // A worker still owned did not stop in time; one that is gone
+            // failed, and its stream and the worker already reported that.
+            if self.shared.worker.is_owned().await {
+                return Err(error);
+            }
+            log::debug!("HTTP snapshot failure seen again at stop: {error:#}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_plugin_sdk::contracts::StreamId;
+    use futures::{StreamExt, TryStreamExt};
+
+    fn provider(url: String) -> Result<HttpBootstrapProvider> {
+        let config = HttpBootstrapConfig::from_value(&serde_json::json!({
+            "settings": {
+                "endpoints": [{
+                    "url": url,
+                    "response": {"mappings": [{"elementType": "node",
+                        "template": {"id": "{{item.id}}", "labels": ["Item"]}}]}
+                }],
+                "maxRetries": 0
+            }
+        }))?;
+        HttpBootstrapProvider::new(
+            config,
+            ServedSource {
+                source: ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c")?,
+                stream: StreamId::try_new("items/out")?,
+            },
+            None,
+        )
+    }
+
+    /// A run that failed is reported by its stream and the worker, not again
+    /// by `stop`.
+    #[tokio::test]
+    async fn stop_does_not_report_a_failed_run_again() -> Result<()> {
+        // Nothing listens on the port once the listener is dropped.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port(); // DevSkim: ignore DS137138
+        let provider = provider(format!("http://127.0.0.1:{port}/items"))?; // DevSkim: ignore DS137138
+        let _unpolled = provider.snapshot().await?;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !provider.shared.worker.is_finished().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        provider.stop().await?;
+        assert!(!provider.shared.worker.is_owned().await);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stopped_stream_cannot_read_from_or_join_a_later_run() -> Result<()> {
+        let app = axum::Router::new().route(
+            "/items",
+            axum::routing::get(|| async { axum::Json(serde_json::json!([{"id": 1}, {"id": 2}])) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?; // DevSkim: ignore DS137138
+        let port = listener.local_addr()?.port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let provider = provider(format!("http://127.0.0.1:{port}/items"))?; // DevSkim: ignore DS137138
+        let mut stale = provider.snapshot().await?.changes;
+        provider.stop().await?;
+        let current = provider.snapshot().await?.changes;
+        assert!(
+            stale.next().await.is_some_and(|item| item.is_err()),
+            "the stopped run's stream is refused"
+        );
+        drop(stale);
+        let records: Vec<_> = current.try_collect().await?;
+        assert_eq!(records.len(), 2, "the later run is untouched");
+        provider.stop().await?;
         Ok(())
     }
 }

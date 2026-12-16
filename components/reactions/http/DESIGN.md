@@ -58,7 +58,7 @@ Neither component owns external state, runs a worker or opens a listener.
 | `HttpReactionConfig` | `src/config.rs` | Fields, published defaults, validation (URLs, headers, secrets, TLS, templates) |
 | `Renderer` | `src/render.rs` | Compiles every template once at construction and checks helper names |
 | Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), one delivery attempt, classification, capped body reads |
-| `HttpDeliveryReaction`, `HttpDeliveryConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
+| `HttpDeliveryReaction`, `HttpDeliveryReactionConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
 | `HttpDeliveryHandler` | `src/delivery.rs` | Confirmation protocol client |
 | `HttpDeliveryEndpoint` | `src/delivery/receiver.rs` | Reference receiver (feature `delivery-receiver`, depends on `drasi-lib`) |
 | Per-input outcome, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
@@ -249,8 +249,8 @@ again from its configured delivery scope, is described in
 ## Owned and borrowed state
 
 Neither component owns destination state. Delivery progress for the delivery reaction
-belongs to the host runner. Both declare `erases_owned_state`: erasing
-disposal has nothing to remove and is idempotent.
+belongs to the host runner. Neither declares `erases_owned_state`: an erasing
+disposal has nothing to remove and repeats safely.
 
 ## Lifecycle
 

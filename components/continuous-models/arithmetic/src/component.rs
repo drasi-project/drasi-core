@@ -5,7 +5,7 @@ use anyhow::Context as _;
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginContinuousModel};
 
-use crate::config::Configuration;
+use crate::config::ArithmeticConfig;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
@@ -17,7 +17,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 pub(super) struct ContinuousArithmetic {
     descriptor: ComponentDescriptor,
-    configuration: Configuration,
+    configuration: ArithmeticConfig,
     /// The output's construction scope and graph.
     scope: (String, String),
     /// The output's identity, with the incarnation the graph assigned this
@@ -26,28 +26,12 @@ pub(super) struct ContinuousArithmetic {
     sequence: u64,
     running: bool,
 }
-/// The configuration, with the rule the schema cannot express: `field` and
-/// `counterProperty` are nonempty and distinct.
-pub(super) fn parse(configuration: serde_json::Value) -> anyhow::Result<Configuration> {
-    use drasi_plugin_sdk::contracts::ConfigurationRefusal;
-    let configuration: Configuration = serde_json::from_value(configuration)?;
-    let message = "arithmetic fields must be nonempty and distinct";
-    ConfigurationRefusal::ensure(!configuration.field.is_empty(), "field", message)?;
-    ConfigurationRefusal::ensure(
-        !configuration.counter_property.is_empty()
-            && configuration.field != configuration.counter_property,
-        "counterProperty",
-        message,
-    )?;
-    Ok(configuration)
-}
-
 impl ContinuousArithmetic {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
     ) -> anyhow::Result<Self> {
-        let configuration = parse(configuration)?;
+        let configuration = ArithmeticConfig::parse(configuration)?;
         let scope: (String, String) = ("volatile".into(), "volatile".into());
         Ok(Self {
             descriptor,
@@ -133,7 +117,7 @@ impl PluginComponent for ContinuousArithmetic {
 impl PluginContinuousModel for ContinuousArithmetic {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
-            self.running && input.port.as_str() == "in",
+            self.running && input.port == PortId::input(),
             "arithmetic requires a running input port"
         );
         let sequence = self
@@ -173,7 +157,7 @@ impl PluginContinuousModel for ContinuousArithmetic {
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
             execution_context: input.execution_context,
-            port: PortId::try_new("out")?,
+            port: PortId::output(),
             envelope,
         }])
     }
@@ -332,11 +316,11 @@ mod tests {
     #[test]
     fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
         drasi_plugin_sdk::config::ensure_camel_case(&crate::config::definition().published())?;
-        let parsed: Configuration = serde_json::from_value(
+        let parsed: ArithmeticConfig = serde_json::from_value(
             serde_json::json!({"stream": "out/arithmetic", "counterProperty": "n"}),
         )?;
         assert_eq!(parsed.counter_property, "n");
-        assert!(serde_json::from_value::<Configuration>(
+        assert!(serde_json::from_value::<ArithmeticConfig>(
             serde_json::json!({"stream": "out/arithmetic", "counter_property": "n"})
         )
         .is_err());

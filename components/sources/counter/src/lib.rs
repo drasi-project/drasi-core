@@ -9,8 +9,8 @@
 //! `intervalMs` apart, and the source then reports the end of its output.
 //! It owns no state, so a reconstructed source starts again from `start`. The
 //! `drasi.counter.pause` and `drasi.counter.resume` custom controls hold and
-//! release the output; `intervalMs` can be updated in place. See `README.md`
-//! in this crate.
+//! release the output; `intervalMs` can be updated in place. See `DESIGN.md`
+//! and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -65,7 +65,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 impl CounterSourceFactory {
     /// The factory's own rules that its schema cannot express.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        config::Configuration::parse(request.request.configuration.clone()).map(drop)
+        config::CounterSourceConfig::parse(request.request.configuration.clone()).map(drop)
     }
 }
 

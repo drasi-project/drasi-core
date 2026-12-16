@@ -10,7 +10,7 @@
 
 use crate::changes::{change_wire_size, request_overhead};
 use crate::component::{self, Connection, Live};
-use crate::config::GrpcDeliveryConfig;
+use crate::config::GrpcDeliveryReactionConfig;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_network_common::config::DELIVERY_ID_HEADER;
@@ -36,9 +36,9 @@ const METADATA_ENTRY_FRAMING_BYTES: usize = 8;
 /// change to the bound inputs replaces the component.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = GrpcDeliveryConfig::parse(request.current.configuration.clone())
+    let current = GrpcDeliveryReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = GrpcDeliveryConfig::parse(request.proposed.configuration.clone())
+    let proposed = GrpcDeliveryReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     if !request.proposed.inputs.is_empty() {
         let outputs =
@@ -56,7 +56,7 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
 
 pub(crate) struct GrpcDeliveryReaction {
     descriptor: ComponentDescriptor,
-    config: GrpcDeliveryConfig,
+    config: GrpcDeliveryReactionConfig,
     outputs: ReactionOutputs,
     live: Live,
     connection: Option<Connection>,
@@ -66,7 +66,7 @@ pub(crate) struct GrpcDeliveryReaction {
 impl GrpcDeliveryReaction {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: GrpcDeliveryConfig,
+        config: GrpcDeliveryReactionConfig,
         outputs: ReactionOutputs,
     ) -> Result<Self> {
         config.settings().validate_outputs(&outputs)?;
@@ -172,10 +172,12 @@ impl PluginManagement for GrpcDeliveryReaction {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current = GrpcDeliveryConfig::parse(update.request.current.configuration.clone())
-            .map_err(ApplyError::refused)?;
-        let proposed = GrpcDeliveryConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(ApplyError::refused)?;
+        let current =
+            GrpcDeliveryReactionConfig::parse(update.request.current.configuration.clone())
+                .map_err(ApplyError::refused)?;
+        let proposed =
+            GrpcDeliveryReactionConfig::parse(update.request.proposed.configuration.clone())
+                .map_err(ApplyError::refused)?;
         update_planning::confirm_update(
             update,
             "delivery reaction",

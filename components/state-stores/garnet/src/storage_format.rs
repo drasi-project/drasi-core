@@ -7,6 +7,33 @@ use redis::{aio::MultiplexedConnection, AsyncCommands};
 const FORMAT_KEY: &str = "drasi:storage-identity-format";
 const FORMAT_VERSION: u32 = 2;
 
+/// The prefixes of the keys this crate writes. Every such key is
+/// `<prefix>:{<partition>}…`, where the hash tag is the owner's storage key
+/// ([`drasi_core::interface::StorageScope::component_key`]).
+const KEY_PREFIXES: [&str; 10] = [
+    "ei",
+    "eai",
+    "archive",
+    "ari",
+    "fqi",
+    "ss",
+    "outbox",
+    "outbox_data",
+    "live",
+    "metadata",
+];
+
+/// The partition (hash tag) of a key this crate writes, or `None` for any
+/// other key.
+pub(crate) fn partition_of(key: &str) -> Option<&str> {
+    let (prefix, rest) = key.split_once(":{")?;
+    if !KEY_PREFIXES.contains(&prefix) {
+        return None;
+    }
+    let (partition, _) = rest.split_once('}')?;
+    Some(partition)
+}
+
 fn incompatible() -> IndexError {
     IndexError::other(std::io::Error::new(
         std::io::ErrorKind::InvalidData,
@@ -36,22 +63,7 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
             .query_async(&mut connection)
             .await
             .map_err(IndexError::other)?;
-        if keys.iter().any(|key| {
-            [
-                "ei:{",
-                "eai:{",
-                "archive:{",
-                "ari:{",
-                "fqi:{",
-                "ss:{",
-                "outbox:{",
-                "outbox_data:{",
-                "live:{",
-                "metadata:{",
-            ]
-            .iter()
-            .any(|prefix| key.starts_with(prefix))
-        }) {
+        if keys.iter().any(|key| partition_of(key).is_some()) {
             let version: Option<u32> = connection
                 .get(FORMAT_KEY)
                 .await
@@ -79,4 +91,25 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
         return Err(incompatible());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::partition_of;
+
+    #[test]
+    fn only_keys_this_crate_writes_have_a_partition() {
+        for (key, partition) in [
+            ("ei:{p}:0:a", Some("p")),
+            ("outbox_data:{p}:query:61", Some("p")),
+            ("live:{p}", Some("p")),
+            ("ss:{p}:seq:source", Some("p")),
+            ("other:{p}", None),
+            ("ei:p", None),
+            ("ei:{p", None),
+            ("drasi:storage-identity-format", None),
+        ] {
+            assert_eq!(partition_of(key), partition, "{key}");
+        }
+    }
 }

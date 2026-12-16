@@ -6,7 +6,7 @@
 //!
 //! Every field, its default, range, secrecy and update boundary is listed in
 //! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] and
-//! [`GrpcDeliveryConfig::definition`] publish the same defaults the
+//! [`GrpcDeliveryReactionConfig::definition`] publish the same defaults the
 //! constructors apply.
 
 pub mod routing;
@@ -474,9 +474,9 @@ impl GrpcReactionConfig {
 /// [`GrpcReactionConfig`] except the host-batching ones
 /// ([`BATCHING_FIELDS`]). Each request carries one change.
 #[derive(Clone, Debug, PartialEq)]
-pub struct GrpcDeliveryConfig(GrpcReactionConfig);
+pub struct GrpcDeliveryReactionConfig(GrpcReactionConfig);
 
-impl GrpcDeliveryConfig {
+impl GrpcDeliveryReactionConfig {
     /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         drasi_plugin_sdk::config::Schema::new(

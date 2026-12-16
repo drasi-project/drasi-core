@@ -1,14 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
-use drasi_plugin_sdk::{PluginComponent, PluginReaction};
+//! The capture reaction component: the capture file and the lifecycle.
 
-use crate::config::Configuration;
+use crate::config::CaptureReactionConfig;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, EnvelopeCodec, GraphChangeCodec, InputEnvelope, ReactionCompletion,
 };
+use drasi_plugin_sdk::lifecycle::{LifecycleError, LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 use std::{io::SeekFrom, num::NonZeroUsize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -94,18 +95,20 @@ async fn complete_length(file: &mut tokio::fs::File) -> anyhow::Result<u64> {
     Ok(0)
 }
 
+/// Writes each input as one JSON frame per line to the configured file.
 pub(super) struct CaptureReaction {
     descriptor: ComponentDescriptor,
-    configuration: Configuration,
+    configuration: CaptureReactionConfig,
     codec: EnvelopeCodec,
     output: Option<Output>,
 }
 impl CaptureReaction {
+    /// Parses the configuration; nothing is opened until Start.
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
     ) -> anyhow::Result<Self> {
-        let configuration = Configuration::parse(configuration)?;
+        let configuration = CaptureReactionConfig::parse(configuration)?;
         let mut codec = EnvelopeCodec::new(CAPTURE_ENVELOPE_LIMIT);
         codec.register_schema(GraphChangeCodec::schema())?;
         Ok(Self {
@@ -124,33 +127,48 @@ impl PluginComponent for CaptureReaction {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.configuration)?)
     }
+    // Construction checked the configuration; nothing is opened before Start.
     drasi_plugin_sdk::passive_lifecycle!(initialize);
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
-        Ok(self.start_activation().await?)
-    }
-    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
-    async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
-        Ok(self.stop_activation().await?)
-    }
-    drasi_plugin_sdk::passive_lifecycle!(dispose);
-}
-
-impl CaptureReaction {
-    async fn start_activation(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.output.is_none(), "capture already started");
-        self.output =
-            Some(Output::open(&self.configuration.path, self.configuration.append).await?);
+    /// Opens the file within the Start scope: truncated, or, with `append`,
+    /// cut back to its last complete frame. A pre-cancelled Start opens
+    /// nothing and leaves the reaction startable.
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        if ctx.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
+        if self.output.is_some() {
+            return Err(anyhow::anyhow!("capture reaction already started").into());
+        }
+        let (path, append) = (&self.configuration.path, self.configuration.append);
+        let output = ctx
+            .scope()
+            .run(async {
+                Output::open(path, append)
+                    .await
+                    .map_err(LifecycleError::from)
+            })
+            .await?;
+        self.output = Some(output);
         Ok(())
     }
-    async fn stop_activation(&mut self) -> anyhow::Result<()> {
+    // Host-driven: the Host calls no `handle` while paused, and the reaction
+    // has no worker of its own.
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
+    /// Cuts back a frame a dropped `handle` left partial, flushes and closes
+    /// the file. Nothing else is in flight, so Drain and Abort are the same.
+    async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         if let Some(output) = &mut self.output {
             output.repair().await?;
-            output.file.flush().await?;
+            output.file.flush().await.map_err(anyhow::Error::from)?;
         }
         self.output = None;
         Ok(())
     }
+    // The file belongs to the operator, not the reaction: Erase removes
+    // nothing.
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
+
 #[async_trait]
 impl PluginReaction for CaptureReaction {
     fn completion(&self) -> ReactionCompletion {
@@ -164,7 +182,7 @@ impl PluginReaction for CaptureReaction {
         let output = self
             .output
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("capture is not running"))?;
+            .ok_or_else(|| anyhow::anyhow!("capture reaction is not running"))?;
         let mut bytes = self.codec.encode(&input.envelope)?.to_vec();
         bytes.push(b'\n');
         output.write_frame(&bytes).await
@@ -228,9 +246,8 @@ mod tests {
     /// restart in append mode drops a partial tail left by a crash.
     #[tokio::test(flavor = "multi_thread")]
     async fn interrupted_writes_never_leave_a_partial_frame() -> anyhow::Result<()> {
-        let directory = std::env::temp_dir().join(format!("capture-{}", std::process::id()));
-        std::fs::create_dir_all(&directory)?;
-        let path = directory.join("frames.jsonl");
+        let directory = crate::tests::Scratch::new("interrupted")?;
+        let path = directory.path().join("frames.jsonl");
         let configuration = serde_json::json!({"path": path, "append": true});
         let mut reaction = CaptureReaction::new(
             crate::CaptureReactionFactory
@@ -267,7 +284,6 @@ mod tests {
         reaction.start(&mut contexts::start()).await?;
         reaction.handle(input(3, 16)?).await?;
         assert_eq!(frames(&path, &reaction.codec)?, [1, 2, 3]);
-        std::fs::remove_dir_all(&directory)?;
         Ok(())
     }
 }

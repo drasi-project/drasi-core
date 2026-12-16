@@ -3,9 +3,10 @@
 
 //! The SQLite snapshot's published configuration and its settings.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::config::{Field, Schema, ValueType};
-use drasi_sqlite_common::{validate_selection, TableKey};
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, TableKey};
+use drasi_sqlite_common::validate_selection;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -16,15 +17,15 @@ use std::{
 use tokio::time::Instant;
 
 /// Default `maxTables`.
-pub const DEFAULT_MAX_TABLES: usize = 1024;
+pub(crate) const DEFAULT_MAX_TABLES: usize = 1024;
 /// Default `maxBytes`.
-pub const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Default `maxDurationMs`.
-pub const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
+pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
 /// Default `outputCapacity`.
-pub const DEFAULT_OUTPUT_CAPACITY: usize = 16;
+pub(crate) const DEFAULT_OUTPUT_CAPACITY: usize = 16;
 /// Default `shutdownTimeoutMs`.
-pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
+pub(crate) const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
 
 fn default_max_tables() -> NonZeroUsize {
     const { NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant") }
@@ -42,50 +43,11 @@ fn default_shutdown_timeout_ms() -> NonZeroU64 {
     const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
 }
 
-/// The flat `drasi.bootstrap-provider/sqlite-snapshot` configuration.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Configuration {
-    pub(crate) path: PathBuf,
-    #[serde(default)]
-    pub(crate) tables: Vec<String>,
-    #[serde(default)]
-    pub(crate) table_keys: Vec<TableKey>,
-    #[serde(default = "default_max_tables")]
-    pub(crate) max_tables: NonZeroUsize,
-    #[serde(default = "default_max_bytes")]
-    pub(crate) max_bytes: NonZeroUsize,
-    #[serde(default = "default_max_duration_ms")]
-    pub(crate) max_duration_ms: NonZeroU64,
-    #[serde(default = "default_output_capacity")]
-    pub(crate) output_capacity: NonZeroUsize,
-    #[serde(default = "default_shutdown_timeout_ms")]
-    pub(crate) shutdown_timeout_ms: NonZeroU64,
-}
-
-impl Configuration {
-    pub(crate) fn table_keys(&self) -> Vec<TableKey> {
-        self.table_keys.clone()
-    }
-
-    pub(crate) fn settings(&self) -> SqliteBootstrapConfig {
-        SqliteBootstrapConfig {
-            path: self.path.clone(),
-            tables: self.tables.clone(),
-            table_keys: self.table_keys.clone(),
-            max_tables: self.max_tables,
-            max_bytes: self.max_bytes,
-            max_duration_ms: self.max_duration_ms,
-            output_capacity: self.output_capacity,
-            shutdown_timeout_ms: self.shutdown_timeout_ms,
-        }
-    }
-}
-
-/// Returns the published `drasi.bootstrap-provider/sqlite-snapshot` configuration.
+/// Returns the published `drasi.bootstrap-provider/sqlite-snapshot`
+/// configuration, with the defaults of [`SqliteBootstrapConfig`].
 pub fn definition() -> Schema {
-    // The database file and selection decide what readers start from; the
-    // bounds, buffering and deadlines only build the provider again.
+    // The database file and selection decide what subscribers start from;
+    // the bounds, buffering and deadlines only build the provider again.
     let integer = |name: &str, description: &str, default: u64| {
         Field::new(name, ValueType::Integer, false, description)
             .default(default)
@@ -145,53 +107,84 @@ pub fn definition() -> Schema {
     ])
 }
 
-/// Explicit bounds for a streamed file snapshot, not a whole-result row limit.
-#[derive(Clone, Debug)]
+/// The `drasi.bootstrap-provider/sqlite-snapshot` configuration: one flat
+/// camelCase object. Its bounds limit a streamed snapshot, not the number of
+/// rows it reads.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SqliteBootstrapConfig {
     /// Database file, opened read-only. It must exist.
     pub path: PathBuf,
-    /// Empty selects all ordinary application tables in the main database.
+    /// Tables to read; empty reads every regular table.
+    #[serde(default)]
     pub tables: Vec<String>,
     /// Explicit keys, as {"table": "name", "keyColumns": [..]}. Must equal the served
     /// source's keys (checked when the provider's edge binds).
+    #[serde(default)]
     pub table_keys: Vec<TableKey>,
     /// Most tables in the selection.
+    #[serde(default = "default_max_tables")]
     pub max_tables: NonZeroUsize,
     /// Bounds schema metadata and each emitted row independently.
+    #[serde(default = "default_max_bytes")]
     pub max_bytes: NonZeroUsize,
     /// Deadline for the whole snapshot, in milliseconds.
+    #[serde(default = "default_max_duration_ms")]
     pub max_duration_ms: NonZeroU64,
     /// Rows buffered between the reader and the query.
+    #[serde(default = "default_output_capacity")]
     pub output_capacity: NonZeroUsize,
     /// Bound on waiting for the reader to stop, in milliseconds.
+    #[serde(default = "default_shutdown_timeout_ms")]
     pub shutdown_timeout_ms: NonZeroU64,
 }
 
 impl SqliteBootstrapConfig {
+    /// Parses and validates a configuration; unknown keys are refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or an invalid value.
+    pub fn from_value(value: &serde_json::Value) -> Result<Self> {
+        let config: Self = serde_json::from_value(value.clone())?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Checks the rules the schema cannot express. A refusal of one setting
+    /// names it.
     pub(crate) fn validate(&self) -> Result<()> {
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             !self.path.as_os_str().is_empty(),
-            "SQLite snapshot needs a file path"
-        );
+            "path",
+            "must name a database file",
+        )?;
         validate_selection(&self.tables, &self.table_keys)?;
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             self.output_capacity.get() <= tokio::sync::Semaphore::MAX_PERMITS,
-            "SQLite snapshot channel capacity exceeds Tokio's supported bound"
-        );
-        anyhow::ensure!(
+            "outputCapacity",
+            "exceeds Tokio's channel capacity bound",
+        )?;
+        ConfigurationRefusal::ensure(
             self.max_bytes.get() <= i32::MAX as usize,
-            "SQLite snapshot byte limit must fit signed 32-bit lengths"
-        );
-        anyhow::ensure!(
+            "maxBytes",
+            "must fit SQLite's signed 32-bit lengths",
+        )?;
+        ConfigurationRefusal::ensure(
             self.max_duration_ms.get() <= i32::MAX as u64,
-            "SQLite snapshot duration exceeds its busy-timeout bound"
-        );
-        Instant::now()
-            .checked_add(self.duration())
-            .context("SQLite snapshot deadline is not representable")?;
-        Instant::now()
-            .checked_add(self.timeout())
-            .context("SQLite snapshot cleanup deadline is not representable")?;
+            "maxDurationMs",
+            "exceeds SQLite's busy-timeout bound",
+        )?;
+        for (field, duration) in [
+            ("maxDurationMs", self.duration()),
+            ("shutdownTimeoutMs", self.timeout()),
+        ] {
+            ConfigurationRefusal::ensure(
+                Instant::now().checked_add(duration).is_some(),
+                field,
+                "is not representable",
+            )?;
+        }
         Ok(())
     }
 

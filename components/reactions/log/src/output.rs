@@ -5,6 +5,7 @@
 
 use crate::config::{LogLevel, LogOutput};
 use anyhow::{Context, Result};
+use drasi_plugin_sdk::log;
 use std::{
     io::Write,
     sync::{mpsc, OnceLock},

@@ -388,6 +388,10 @@ impl MsSqlSource {
                     )
                     .into())
             }
+            // The SDK reported the panic to the graph when it happened.
+            Err(WorkerCleanupError::Join(error)) if error.is_panic() => {
+                log::debug!("SQL Server worker had already panicked: {error}");
+            }
             Err(error) => return Err(anyhow::Error::from(error).into()),
         }
         self.receiver = None;
@@ -595,9 +599,18 @@ impl PluginSource for MsSqlSource {
             return Ok(Some(envelope));
         }
         let timeout = self.settings()?.command_timeout();
-        match join_owned_worker(&mut self.worker, timeout).await? {
-            WorkerCompletion::Completed(Err(error)) => Err(error),
-            _ => bail!("SQL Server polling ended; stop and restart the source"),
+        match join_owned_worker(&mut self.worker, timeout).await {
+            Ok(WorkerCompletion::Completed(Err(error))) => Err(error),
+            // The same retryable activation failure the SDK reports for the
+            // panic, whichever the graph observes first.
+            Err(WorkerCleanupError::Join(error)) if error.is_panic() => {
+                Err(LifecycleError::retryable(anyhow::anyhow!(
+                    "SQL Server polling worker panicked: {error}"
+                ))
+                .into())
+            }
+            Err(error) => Err(error.into()),
+            Ok(_) => bail!("SQL Server polling ended; stop and restart the source"),
         }
     }
 }

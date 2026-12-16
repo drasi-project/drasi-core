@@ -62,8 +62,10 @@ The remaining source settings (`heartbeatIntervalMs`, `startGtidSet`,
 defaults.
 
 A snapshot without a nonempty `tables`, or with a `startFrom` other than
-`end`, is refused when the provider is created: "standalone MySQL snapshots
-require explicit tables, change output, end mode and no replay claim".
+`end`, is refused when the graph asks for the provider's description, before
+any connection; the refusal names `tables` or `startFrom`. The source's own
+rules (`host`, `port`, TLS, `tables`, the `start*` fields) are checked the
+same way.
 
 ## Example
 

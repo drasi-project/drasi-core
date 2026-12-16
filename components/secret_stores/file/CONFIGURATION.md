@@ -2,7 +2,7 @@
 
 `drasi-secret-store-file` resolves secret references from one JSON file whose
 top-level object maps secret names to string values. The file is read once,
-when the store opens, and kept in memory. What it is is in the
+when the secret store opens, and kept in memory. What it is is in the
 [README](README.md).
 
 ## Kinds
@@ -17,10 +17,10 @@ One flat object; unknown keys are refused.
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
-| `path` | string | required | runtime | The secrets file. Nonempty. A change builds the store again ([change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)) |
+| `path` | string | required | runtime | The secrets file. Nonempty. A change builds the secret store again ([change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)) |
 
-A secret store's own configuration cannot read a secret from that store; it
-may use environment references (`${env:SECRETS_FILE}`).
+A secret store's own configuration cannot read a secret; it may use
+environment references (`${env:SECRETS_FILE}`).
 
 | Failure | Reason |
 |---|---|
@@ -29,7 +29,8 @@ may use environment references (`${env:SECRETS_FILE}`).
 | A name is not in the file | `notFound` |
 
 Messages name the file and never contain its content or a secret value.
-Changes to the file take effect when the store is built again.
+Changes to the file take effect when the secret store is built again: at the
+next start of its graph, or when its `secretStores` entry changes.
 
 ## Example
 

@@ -17,7 +17,7 @@ use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, 
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_plugin_sdk::{__host::ExportedPlugin, PluginComponent};
+use drasi_plugin_sdk::{__host::ExportedPlugin, log, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 
@@ -235,7 +235,7 @@ fn metadata_is_valid() -> Result<()> {
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     let capabilities = &metadata.capabilities;
     assert!(
-        capabilities.binds_inputs && capabilities.management && capabilities.erases_owned_state
+        capabilities.binds_inputs && capabilities.management && !capabilities.erases_owned_state
     );
     assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     Ok(())
@@ -287,11 +287,6 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
     config["defaultTemplate"] = templates("{{json after}}", "", "");
     config["level"] = json!("debug");
     conformance(inputs()).lifecycle(config, &probe).await
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn erase_is_idempotent() -> Result<()> {
-    conformance(inputs()).erase(json!({})).await
 }
 
 #[tokio::test(flavor = "current_thread")]

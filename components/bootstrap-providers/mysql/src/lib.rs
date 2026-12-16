@@ -29,25 +29,23 @@
         clippy::print_stderr
     )
 )]
-pub mod config;
+mod config;
 mod snapshot;
 #[cfg(test)]
 mod tests;
 
 use anyhow::Result;
-use async_trait::async_trait;
-use config::MySqlBootstrapConfig;
-use drasi_mysql_common::capture::coordination;
-use drasi_plugin_sdk::contracts::{
-    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
-    GraphChangeCodec, SourceProgressView,
-};
+use drasi_mysql_common::capture::{coordination, standalone_snapshot::StandaloneSnapshot};
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, DurableBootstrapProvider, ElementNamespace,
-    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
+    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
+    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
+use snapshot::MySqlSnapshot;
 use std::sync::Arc;
+
+pub use config::{definition, MySqlBootstrapConfig};
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -92,6 +90,8 @@ impl BootstrapFactory for MySqlSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, &config::definition())
     }
+    /// Describes a durable, unpaired provider in the served source's
+    /// namespace.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
         MySqlBootstrapConfig::from_value(configuration)?;
@@ -116,23 +116,17 @@ impl BootstrapFactory for MySqlSnapshotFactory {
             "standalone MySQL snapshot has no recovery owner"
         );
         let config = MySqlBootstrapConfig::from_value(&request.configuration)?;
+        let scope = SubscriberScope::of_request(request, "MySQL standalone snapshot")?;
         let served = session.served()?;
-        let settings = config.engine_config(&served.source)?;
+        let inner = StandaloneSnapshot::new(
+            served.source.clone(),
+            served.stream.clone(),
+            config.engine_config(&served.source)?,
+        )?
+        .for_labels(&config.labels)
+        .for_request(session.labels.as_ref());
         Ok(PluginBootstrapProvider::Durable(Arc::new(
-            snapshot::Provider {
-                scope: drasi_plugin_sdk::SubscriberScope::of_request(
-                    request,
-                    "MySQL standalone snapshot",
-                )?,
-                refresh_pending: std::sync::atomic::AtomicBool::new(false),
-                inner: drasi_mysql_common::capture::standalone_snapshot::StandaloneSnapshot::new(
-                    served.source.clone(),
-                    served.stream.clone(),
-                    settings,
-                )?
-                .for_labels(&config.labels)
-                .for_request(session.labels.as_ref()),
-            },
+            MySqlSnapshot::new(scope, inner),
         )))
     }
 }

@@ -213,15 +213,15 @@ reactions:
 `delivery` requires `persistence` of the component's store (a durable store
 such as `drasi.state-store/rocksdb`). Each request's
 `x-drasi-delivery-id` is the operation's delivery ID (see
-[DESIGN.md](DESIGN.md#delivery-reaction-drasinetworkgrpc-delivery)). Under
+[DESIGN.md](DESIGN.md#delivery-reaction-drasireactiongrpc-delivery)). Under
 `onPermanentFailure: skip` an operation the receiver can never accept is
 recorded as completed in the ledger and counted as skipped.
 
 ## Removal and Erase
 
-The reaction owns no destination-side state. Removal with `StateIntent::Erase` is
-an idempotent no-op and the factory declares `erases_owned_state`. Receiver
-data is never touched.
+The reaction owns no destination-side state and declares no
+`erases_owned_state`. Removal with `StateIntent::Erase` removes nothing and
+repeats safely. Receiver data is never touched.
 
 ## Operations
 

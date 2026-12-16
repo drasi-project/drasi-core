@@ -195,3 +195,45 @@ fn refusals_name_their_setting() {
         assert_eq!(refusal.field.as_deref(), Some(field), "{extra}: {refusal}");
     }
 }
+
+/// The kit's pure scenarios: the change class of representative fields for
+/// every factory, and the configuration round trip of the factories that
+/// construct without bound progress. The lifecycle scenarios need a server
+/// (`tests/live_replication`).
+#[test]
+fn conformance() -> anyhow::Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{None as Unchanged, Runtime, State};
+    use drasi_plugin_sdk::testing::SourceConformance;
+    let id = "8b637385-6167-54c4-9589-3dda2fcd1d21";
+    for (factory, mode) in factories() {
+        let suite = SourceConformance::new(factory, id)?;
+        let base = configuration(mode, json!({}));
+        suite.change_matrix(
+            &base,
+            &[
+                // A secret's value enters no fingerprint.
+                (
+                    configuration(mode, json!({"password": "rotated"})),
+                    Some(Unchanged),
+                ),
+                (
+                    configuration(mode, json!({"reconnectBudgetMs": 10})),
+                    Some(Unchanged),
+                ),
+                (
+                    configuration(mode, json!({"host": "db.internal"})),
+                    Some(Runtime),
+                ),
+                (
+                    configuration(mode, json!({"database": "other"})),
+                    Some(State),
+                ),
+                (configuration(mode, json!({"unknown": true})), None),
+            ],
+        )?;
+        if mode != Mode::Transactions {
+            suite.configuration_round_trip(&[base])?;
+        }
+    }
+    Ok(())
+}

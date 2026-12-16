@@ -1619,6 +1619,10 @@ async fn durable_sender_erase_removes_its_mapping_idempotently() -> Result<()> {
             )?)
             .await?;
         assert!(!path.exists());
+        let left: Vec<_> = std::fs::read_dir(directory.path().join("sender"))?
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<std::io::Result<_>>()?;
+        assert!(left.is_empty(), "erase leaves nothing behind: {left:?}");
     }
     Ok(())
 }

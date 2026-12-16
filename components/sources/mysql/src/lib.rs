@@ -13,8 +13,8 @@
 //! Every factory takes one flat camelCase configuration (shared with the
 //! MySQL bootstrap providers in `drasi-bootstrap-provider-mysql`), pauses at
 //! transaction boundaries, reconnects after transport failures, supports
-//! managed updates, and declares an idempotent no-op erase because it owns
-//! no server-side state.
+//! managed updates, and completes an erasing disposal as a no-op because it
+//! owns no server-side state.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
@@ -105,7 +105,6 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-            erases_owned_state: true,
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {

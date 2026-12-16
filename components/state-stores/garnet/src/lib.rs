@@ -22,7 +22,8 @@
 //! one `MULTI`/`EXEC`. The provider declares no storage durability until
 //! [`provider::GarnetGraphStateStore::with_durability`] states what the
 //! server's persistence guarantees, so persistent queries refuse it until
-//! then.
+//! then. The provider lists and erases its owners for orphan pruning; the
+//! README says where the data lives and what survives which failure.
 //!
 //! # Usage
 //!
@@ -65,6 +66,7 @@ pub mod future_queue;
 pub mod live_results;
 pub mod outbox;
 mod output_scope;
+mod owners;
 mod plugin;
 /// The accumulator (result) index of aggregations.
 pub mod result_index;

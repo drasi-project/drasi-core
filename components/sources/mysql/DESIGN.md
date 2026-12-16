@@ -342,10 +342,10 @@ sessions).
 
 The source owns no server-side state: no slot, no table, no registration that
 outlives its connection (a replica registration ends with the connection).
-Query progress is host-owned. The factories declare
-`erases_owned_state`, and Dispose with `StateIntent::Erase` is an idempotent
-no-op beyond retiring the schema reader (the HTTP and gRPC sources follow the
-same rule). Because erase connects to nothing, it needs no activation
+Query progress is host-owned. The factories do not declare
+`erases_owned_state`, and Dispose with `StateIntent::Erase`, which the Host
+requests on every removal, is an idempotent no-op beyond retiring the schema
+reader. Because erase connects to nothing, it needs no activation
 credentials and works on a source that never started in this process. Binlog files are
 never purged.
 

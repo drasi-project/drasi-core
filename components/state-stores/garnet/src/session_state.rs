@@ -481,17 +481,34 @@ impl SessionInner {
 pub struct GarnetSessionState {
     connection: MultiplexedConnection,
     inner: Mutex<SessionInner>,
+    /// The graph partition every resource sharing this state belongs to,
+    /// held open while any of them lives.
+    _open: Option<crate::owners::Open>,
 }
 
 impl GarnetSessionState {
     /// Creates the session state over `connection`.
     pub fn new(connection: MultiplexedConnection) -> Self {
+        Self::with_partition(connection, None)
+    }
+
+    /// Creates the session state of a graph bundle, which holds its
+    /// partition open.
+    pub(crate) fn holding(connection: MultiplexedConnection, open: crate::owners::Open) -> Self {
+        Self::with_partition(connection, Some(open))
+    }
+
+    fn with_partition(
+        connection: MultiplexedConnection,
+        open: Option<crate::owners::Open>,
+    ) -> Self {
         Self {
             connection,
             inner: Mutex::new(SessionInner {
                 buffer: None,
                 depth: 0,
             }),
+            _open: open,
         }
     }
 

@@ -9,8 +9,10 @@
 //! paired source's coordinator uses the source's own settings.
 
 use anyhow::{Context, Result};
-use drasi_mysql_common::capture::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
-use drasi_plugin_sdk::contracts::ComponentId;
+use drasi_mysql_common::capture::{
+    definition, MySqlConfig, MySqlOutput, MySqlSourceSettings, StartFrom,
+};
+use drasi_plugin_sdk::contracts::{ComponentId, ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 
@@ -25,7 +27,8 @@ pub struct MySqlBootstrapConfig {
 }
 
 impl MySqlBootstrapConfig {
-    /// Parses `value`, rejecting unknown and foreign fields.
+    /// Parses and validates `value`, rejecting unknown and foreign fields.
+    /// Each refusal of a rule names its setting.
     ///
     /// # Errors
     ///
@@ -38,10 +41,23 @@ impl MySqlBootstrapConfig {
             .clone();
         let labels = match object.remove("labels") {
             None => Vec::new(),
-            Some(value) => serde_json::from_value(value).context("labels must be strings")?,
+            Some(value) => serde_json::from_value(value)
+                .context("labels must be strings")
+                .at_setting("labels")?,
         };
         let settings: MySqlSourceSettings =
             serde_json::from_value(Value::Object(object)).context("invalid MySQL settings")?;
+        settings.validate_static()?;
+        ConfigurationRefusal::ensure(
+            !settings.tables.is_empty(),
+            "tables",
+            "a standalone MySQL snapshot requires an explicit table list",
+        )?;
+        ConfigurationRefusal::ensure(
+            settings.start_from == StartFrom::End,
+            "startFrom",
+            "a standalone MySQL snapshot requires startFrom end",
+        )?;
         Ok(Self { labels, settings })
     }
 
@@ -87,6 +103,7 @@ mod tests {
         names.retain(|name| name != "labels");
         assert!(names.iter().eq(source.published().fields.keys()));
         drasi_plugin_sdk::config::ensure_camel_case(&published).unwrap();
+        definition().validate().unwrap();
         let mut nested = base();
         // The shared TableKey accepts only `keyColumns`.
         nested["tableKeys"] = json!([{"table": "items", "key_columns": ["id"]}]);

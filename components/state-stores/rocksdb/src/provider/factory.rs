@@ -15,22 +15,20 @@
 //! The in-process `drasi.state-store/rocksdb` provider factory.
 
 use std::{
-    path::{Component, Path, PathBuf},
+    path::{Component, PathBuf},
     sync::{Arc, OnceLock},
 };
 
 use async_trait::async_trait;
-use drasi_contracts::{
-    Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
-};
+use drasi_contracts::{Capability, Claim, ConfigurationRefusal, KindCapabilities};
 use drasi_core::graph::StateStore;
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderFactory,
-    ProviderFactoryMetadata, ResourceRole, StateStoreFactory, StateStoreRequest,
+    PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole, StateStoreFactory,
+    StateStoreRequest,
 };
 use serde_json::Value;
 
-use super::RocksDbGraphStateStore;
+use super::{config, RocksDbGraphStateStore};
 use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 
 /// The provider kind.
@@ -58,56 +56,6 @@ fn plugin_definition(factory: RocksDbStateStoreFactory) -> anyhow::Result<Plugin
     )
 }
 
-fn configuration() -> Schema {
-    Schema::new([
-        Field::new(
-            "path",
-            ValueType::String,
-            false,
-            "Directory of the RocksDB databases, relative to the host's storage directory for \
-             this provider. Parent-directory components are refused. DrasiLib fills it for a \
-             temporary store.",
-        )
-        .default(Value::from("."))
-        .location(),
-        Field::new(
-            "enableArchive",
-            ValueType::Boolean,
-            false,
-            "Keep the archive index for point-in-time queries.",
-        )
-        .default(Value::from(false)),
-        Field::new(
-            "directIo",
-            ValueType::Boolean,
-            false,
-            "Use direct I/O for reads and flushes (recommended for SSDs).",
-        )
-        .default(Value::from(false))
-        .change(ChangeClass::Runtime),
-        Field::new(
-            "memoryBudgetBytes",
-            ValueType::Integer,
-            false,
-            "Combined capacity for cached blocks and memtable reservations of this provider, in \
-             bytes; half becomes the memtable budget.",
-        )
-        .default_description("the host's shared RocksDB memory budget")
-        .minimum(1024 * 1024)
-        .change(ChangeClass::Runtime),
-        Field::new(
-            "syncWrites",
-            ValueType::Boolean,
-            false,
-            "Sync the write-ahead log before each commit returns, so acknowledged data survives \
-             an operating-system crash or power loss. Either way the provider declares one \
-             `persistence`: surviving a process restart.",
-        )
-        .default(Value::from(false))
-        .change(ChangeClass::Runtime),
-    ])
-}
-
 /// A store provides both storage services, `indexedState` and
 /// `keyValueState`. It keeps its data across a process restart, so it
 /// provides `persistence`; a `temporary` one is removed at shutdown, so it
@@ -133,68 +81,20 @@ impl RocksDbStateStoreFactory {
     }
 }
 
-struct Settings {
-    path: PathBuf,
-    archive: bool,
-    direct_io: bool,
-    sync_writes: bool,
-    budget: Option<usize>,
-}
-
-fn settings(configuration: &Value) -> anyhow::Result<Settings> {
-    let path = configuration
-        .get("path")
-        .and_then(Value::as_str)
-        .unwrap_or(".");
-    ConfigurationRefusal::ensure(
-        !path.trim().is_empty(),
-        "path",
-        "RocksDB index 'path' must not be empty",
-    )?;
-    ConfigurationRefusal::ensure(
-        !Path::new(path)
-            .components()
-            .any(|component| matches!(component, Component::ParentDir)),
-        "path",
-        "RocksDB index 'path' must not contain parent directory ('..') components",
-    )?;
-    let flag = |key: &str| {
-        configuration
-            .get(key)
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    };
-    let budget = configuration
-        .get("memoryBudgetBytes")
-        .and_then(Value::as_u64)
-        .map(usize::try_from)
-        .transpose()?;
-    Ok(Settings {
-        path: PathBuf::from(path),
-        archive: flag("enableArchive"),
-        direct_io: flag("directIo"),
-        sync_writes: flag("syncWrites"),
-        budget,
-    })
-}
-
 #[async_trait]
 impl StateStoreFactory for RocksDbStateStoreFactory {
-    // INVARIANT: valid RocksDB state store identity
-    #[allow(clippy::expect_used)]
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new(ROCKSDB_STATE_STORE, "1")
-                .expect("valid RocksDB state store identity"),
+            drasi_plugin_sdk::implementation(ROCKSDB_STATE_STORE),
             ResourceRole::StateStore,
             CONFIGURATION_VERSION,
-            &configuration(),
+            &config::definition(),
         )
         .with_kind_capabilities(kind_capabilities())
     }
 
     fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
-        settings(&request.request.configuration).map(|_| ())
+        config::RocksDbStateStoreConfig::parse(&request.request.configuration).map(|_| ())
     }
 
     /// A RocksDB store provides both storage services and keeps its data in
@@ -202,20 +102,20 @@ impl StateStoreFactory for RocksDbStateStoreFactory {
     /// temporary one is removed at shutdown, which DrasiLib knows from the
     /// store's `temporary`).
     fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
-        settings(configuration)?;
+        config::RocksDbStateStoreConfig::parse(configuration)?;
         Ok(drasi_contracts::state_store_claims(
             drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
         ))
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
-        let Settings {
+        let config::RocksDbStateStoreConfig {
             path,
-            archive,
+            enable_archive,
             direct_io,
             sync_writes,
-            budget,
-        } = settings(&request.request.configuration)?;
+            memory_budget_bytes,
+        } = config::RocksDbStateStoreConfig::parse(&request.request.configuration)?;
         let path = match &request.storage_root {
             Some(root) => {
                 ConfigurationRefusal::ensure(
@@ -232,7 +132,7 @@ impl StateStoreFactory for RocksDbStateStoreFactory {
             }
             None => path,
         };
-        let budget = match budget {
+        let budget = match memory_budget_bytes {
             Some(bytes) => RocksDbMemoryBudget::from_total_budget_bytes(bytes)?,
             None => self
                 .budget
@@ -241,7 +141,7 @@ impl StateStoreFactory for RocksDbStateStoreFactory {
         };
         Ok(Arc::new(RocksDbGraphStateStore::new(
             path,
-            RocksIndexOptions::new(archive, direct_io, budget).with_sync_writes(sync_writes),
+            RocksIndexOptions::new(enable_archive, direct_io, budget).with_sync_writes(sync_writes),
         )))
     }
 }
@@ -256,7 +156,7 @@ mod tests {
     fn request(configuration: Value, root: Option<PathBuf>) -> StateStoreRequest {
         StateStoreRequest {
             request: ProviderCreateRequest {
-                implementation: ImplementationIdentity::try_new(ROCKSDB_STATE_STORE, "1").unwrap(),
+                implementation: drasi_plugin_sdk::implementation(ROCKSDB_STATE_STORE),
                 configuration_version: CONFIGURATION_VERSION,
                 configuration,
                 scope: ProviderScope {
@@ -296,10 +196,11 @@ mod tests {
     }
 
     /// Every provider survives a process restart, with or without synced
-    /// writes, so each provides `persistence` (a `temporary` store's
-    /// provides none: the Host drops its claims).
+    /// writes, so `declare` gives `persistence` for every configuration and
+    /// the built store's durability agrees (a `temporary` store provides
+    /// none: DrasiLib drops the claim).
     #[tokio::test]
-    async fn every_provider_provides_persistence() -> anyhow::Result<()> {
+    async fn every_configuration_declares_persistence() -> anyhow::Result<()> {
         let (metadata, factory) = factory()?;
         let directory = tempfile::tempdir()?;
         for (configuration, durability) in [
@@ -316,14 +217,7 @@ mod tests {
                 drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
             ),
         ] {
-            let provider = factory
-                .create(&request(
-                    configuration.clone(),
-                    Some(directory.path().into()),
-                ))
-                .await?;
-            assert_eq!(provider.durability(), durability, "{configuration}");
-            let claims = drasi_contracts::state_store_claims(provider.durability());
+            let claims = factory.declare(&configuration)?;
             assert_eq!(
                 claims,
                 vec![
@@ -331,6 +225,18 @@ mod tests {
                     Claim::component(Capability::IndexedState),
                     Claim::component(Capability::KeyValueState),
                 ],
+                "{configuration}"
+            );
+            let provider = factory
+                .create(&request(
+                    configuration.clone(),
+                    Some(directory.path().into()),
+                ))
+                .await?;
+            assert_eq!(provider.durability(), durability, "{configuration}");
+            assert_eq!(
+                drasi_contracts::state_store_claims(provider.durability()),
+                claims,
                 "{configuration}"
             );
             metadata.kind_capabilities.admits(
@@ -386,14 +292,18 @@ mod tests {
         let (_, factory) = factory()?;
         let directory = tempfile::tempdir()?;
         for invalid in [json!({"path": "../escape"}), json!({"path": " "})] {
-            let error = factory
-                .validate(&request(invalid.clone(), None))
-                .unwrap_err();
-            assert_eq!(
-                ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
-                Some("path"),
-                "{invalid}"
-            );
+            for error in [
+                factory
+                    .validate(&request(invalid.clone(), None))
+                    .unwrap_err(),
+                factory.declare(&invalid).unwrap_err(),
+            ] {
+                assert_eq!(
+                    ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
+                    Some("path"),
+                    "{invalid}"
+                );
+            }
         }
         let error = factory
             .create(&request(

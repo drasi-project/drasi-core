@@ -904,6 +904,35 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
     assert!(f.source.worker.is_none());
 }
 
+async fn panics() -> Result<()> {
+    panic!("the worker panicked")
+}
+
+/// The SDK reports a worker panic when it happens, so Stop does not report
+/// it again; `next` reports it as the same retryable activation failure.
+#[tokio::test]
+async fn a_worker_panic_is_not_a_stop_failure_and_next_reports_it_retryable() {
+    let mut f = fixture();
+    own_component_worker(&mut f.source.worker, panics()).unwrap();
+    step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
+        .await
+        .expect("a reported panic is not a Stop failure");
+    assert!(f.source.worker.is_none());
+
+    let mut f = fixture();
+    let (_, receiver) = tokio::sync::mpsc::channel(1);
+    f.source.receiver = Some(receiver);
+    own_component_worker(&mut f.source.worker, panics()).unwrap();
+    let error = step(f.source.next())
+        .await
+        .expect_err("a panicked worker ends the output");
+    assert_eq!(
+        drasi_plugin_sdk::contracts::failure_kind(&error),
+        Some(FailureKind::Transient),
+        "{error:#}"
+    );
+}
+
 /// Orphan pruning: through a live source, the markers of a removed source
 /// (a candidate DrasiLib names) are listed and erased; a live source's and
 /// a non-candidate's markers are never listed.

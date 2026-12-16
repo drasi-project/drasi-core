@@ -18,7 +18,8 @@
 //! [`storage_models`] defines the protobuf messages both backends persist for
 //! element, value and accumulator data. Their encoding is a stored format:
 //! changing a tag, a field type or the nested binary encoding breaks existing
-//! databases.
+//! databases. [`storage_keys`] reads an owner back from the storage key that
+//! names its partition, for both backends' inventories.
 
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -34,6 +35,7 @@
         clippy::print_stderr
     )
 )]
+pub mod storage_keys;
 pub mod storage_models;
 
 use std::hash::{Hash, Hasher};

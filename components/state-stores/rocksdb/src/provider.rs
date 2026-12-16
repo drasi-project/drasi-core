@@ -19,6 +19,7 @@
 //! clearing preserves committed output heads and generations.
 
 mod checkpoint;
+mod config;
 mod factory;
 mod output;
 mod session;
@@ -307,6 +308,48 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(listed(provider.inventory().await.unwrap()).0, [plain, kept]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_owner_in_two_graphs_has_two_partitions() {
+        use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
+        let root = tempfile::tempdir().unwrap();
+        let provider = RocksDbGraphStateStore::new(
+            root.path(),
+            crate::RocksIndexOptions::new(false, false, crate::RocksDbMemoryBudget::default()),
+        );
+        let reference = ElementReference::new("source", "node");
+        let first = provider.create_indexes("first", &owner(6)).await.unwrap();
+        let second = provider.create_indexes("second", &owner(6)).await.unwrap();
+        let written = first.indexes();
+        written.session_control.begin().await.unwrap();
+        written
+            .element_index
+            .set_element(
+                &Element::Node {
+                    metadata: ElementMetadata {
+                        reference: reference.clone(),
+                        labels: std::sync::Arc::from([std::sync::Arc::from("Node")]),
+                        effective_from: 1,
+                    },
+                    properties: ElementPropertyMap::default(),
+                },
+                &vec![0],
+            )
+            .await
+            .unwrap();
+        written.session_control.commit().await.unwrap();
+        for (bundle, present) in [(&first, true), (&second, false)] {
+            let indexes = bundle.indexes();
+            indexes.session_control.begin().await.unwrap();
+            let found = indexes.element_index.get_element(&reference).await.unwrap();
+            indexes.session_control.rollback().unwrap();
+            assert_eq!(
+                found.is_some(),
+                present,
+                "the other graph's partition of the same owner is empty"
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

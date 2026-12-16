@@ -15,10 +15,14 @@
 //! Graph-scoped Garnet resources. Indexes, checkpoints, outbox retention, and
 //! live rows share one session buffer and commit through one MULTI/EXEC.
 //! Primary output keeps the existing graph partition keys; auxiliary output
-//! identities are isolated within the same Redis Cluster hash tag.
+//! identities are isolated within the same Redis Cluster hash tag. Every
+//! operation of a bundle runs in its `BlockingScope`, which owns a command
+//! whose caller stopped waiting until the server has answered it.
 
 mod checkpoint;
+mod config;
 mod factory;
+mod session;
 
 pub use factory::{plugin, GarnetStateStoreFactory, CONFIGURATION_VERSION, GARNET_STATE_STORE};
 
@@ -26,7 +30,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{BundleResource, IndexBundle, StateStore, TransactionDomain},
+    graph::{
+        BlockingScope, BundleResource, IndexBundle, ScopedIndex, StateStore, StorageOwner,
+        StoreInventory, TransactionDomain,
+    },
     interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
@@ -38,9 +45,10 @@ use crate::{
 };
 
 use checkpoint::ScopedCheckpointStore;
+use session::SessionCleanup;
 
-/// The graph-scoped Garnet/Redis state store: each query's indexes live
-/// under its own key prefix, scoped by instance, graph and query.
+/// The graph-scoped Garnet/Redis state store: each component's keys carry its
+/// own hash tag, the storage key of its graph scope and component ID.
 pub struct GarnetGraphStateStore {
     connection_string: String,
     enable_archive: bool,
@@ -65,22 +73,31 @@ impl GarnetGraphStateStore {
         self.durability = durability;
         self
     }
+
+    async fn connect(&self) -> Result<redis::aio::MultiplexedConnection, IndexError> {
+        redis::Client::open(self.connection_string.as_str())
+            .map_err(IndexError::connection_failed)?
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(IndexError::connection_failed)
+    }
 }
 
+/// The namespace of this provider's partitions within a database.
+const NAMESPACE: &str = "computation";
+
 fn partition(graph_id: &str) -> Result<StorageScope, IndexError> {
-    for id in [graph_id] {
-        if id.is_empty()
-            || id
-                .chars()
-                .any(|value| value.is_control() || value.is_whitespace())
-        {
-            return Err(IndexError::other(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "index storage scope identifiers must be nonempty without whitespace or controls",
-            )));
-        }
+    if graph_id.is_empty()
+        || graph_id
+            .chars()
+            .any(|value| value.is_control() || value.is_whitespace())
+    {
+        return Err(IndexError::other(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "index storage scope identifiers must be nonempty without whitespace or controls",
+        )));
     }
-    Ok(StorageScope::new("computation").nested(&StorageScope::new(graph_id)))
+    Ok(StorageScope::new(NAMESPACE).nested(&StorageScope::new(graph_id)))
 }
 
 #[async_trait]
@@ -91,34 +108,37 @@ impl StateStore for GarnetGraphStateStore {
         query_id: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         let partition = partition(graph_id)?;
-        let connection = redis::Client::open(self.connection_string.as_str())
-            .map_err(IndexError::connection_failed)?
-            .get_multiplexed_async_connection()
-            .await
-            .map_err(IndexError::connection_failed)?;
+        let connection = self.connect().await?;
         crate::storage_format::ensure_current(&connection).await?;
-        let session = Arc::new(GarnetSessionState::new(connection.clone()));
-        let control: Arc<dyn SessionControl> = Arc::new(GarnetSessionControl::new(session.clone()));
+        let session = Arc::new(GarnetSessionState::holding(
+            connection.clone(),
+            crate::owners::Open::hold(&partition, query_id)?,
+        ));
+        let work = Arc::new(BlockingScope::default());
+        let control: Arc<dyn SessionControl> = Arc::new(ScopedIndex::new(
+            GarnetSessionControl::new(session.clone()),
+            work.clone(),
+        ));
         let domain = TransactionDomain::new(control.clone());
-        let elements = Arc::new(GarnetElementIndex::new(
-            &partition,
-            query_id,
-            connection.clone(),
-            self.enable_archive,
-            session.clone(),
+        let elements = Arc::new(ScopedIndex::new(
+            GarnetElementIndex::new(
+                &partition,
+                query_id,
+                connection.clone(),
+                self.enable_archive,
+                session.clone(),
+            ),
+            work.clone(),
         ));
-        let results = Arc::new(GarnetResultIndex::new(
-            &partition,
-            query_id,
-            connection.clone(),
-            session.clone(),
+        let results = Arc::new(ScopedIndex::new(
+            GarnetResultIndex::new(&partition, query_id, connection.clone(), session.clone()),
+            work.clone(),
         ));
-        let futures = Arc::new(GarnetFutureQueue::new(
-            &partition,
-            query_id,
-            connection.clone(),
-            session.clone(),
+        let futures = Arc::new(ScopedIndex::new(
+            GarnetFutureQueue::new(&partition, query_id, connection.clone(), session.clone()),
+            work.clone(),
         ));
+        let cleanup = Arc::new(SessionCleanup::new(session.clone(), work.clone()));
         IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
@@ -129,31 +149,73 @@ impl StateStore for GarnetGraphStateStore {
             },
             Some(domain.clone()),
             Some(BundleResource::participating(
-                Arc::new(ScopedCheckpointStore::new(
-                    &partition,
-                    query_id,
-                    connection.clone(),
-                    session.clone(),
+                Arc::new(ScopedIndex::new(
+                    ScopedCheckpointStore::new(
+                        &partition,
+                        query_id,
+                        connection.clone(),
+                        session.clone(),
+                    ),
+                    work.clone(),
                 )),
                 &domain,
             )),
             Some(BundleResource::participating(
-                Arc::new(
+                Arc::new(ScopedIndex::new(
                     GarnetOutboxWriter::new(&partition, query_id, connection.clone())
                         .with_session_state(session.clone()),
-                ),
+                    work.clone(),
+                )),
                 &domain,
             )),
             Some(BundleResource::participating(
-                Arc::new(
+                Arc::new(ScopedIndex::new(
                     GarnetLiveResultsWriter::new(&partition, query_id, connection)
                         .with_session_state(session),
-                ),
+                    work,
+                )),
                 &domain,
             )),
         )
-        .map(|indexes| indexes.with_durability(self.durability))
+        .map(|indexes| {
+            indexes
+                .with_cleanup(cleanup)
+                .with_durability(self.durability)
+        })
         .map_err(IndexError::other)
+    }
+
+    /// Every partition of the database in this provider's `computation`
+    /// namespace, by graph scope and owner; a hash tag that names no owner
+    /// is unmapped. Partitions of another namespace in the same database are
+    /// another provider's and are not listed.
+    async fn inventory(&self) -> Result<StoreInventory, IndexError> {
+        let connection = self.connect().await?;
+        let (owners, mut unmapped) = crate::owners::list(&connection).await?;
+        let mut listed = Vec::new();
+        for (scope, owner) in owners {
+            match scope.segments() {
+                [namespace, graph] if namespace == NAMESPACE => listed.push(StorageOwner {
+                    scope: graph.clone(),
+                    owner,
+                }),
+                [namespace, ..] if namespace != NAMESPACE => {}
+                _ => unmapped.push(scope.component_key(&owner)),
+            }
+        }
+        unmapped.sort();
+        Ok(StoreInventory::Listed {
+            owners: listed,
+            unmapped,
+        })
+    }
+
+    /// Deletes every key of the owner's partition; refused while a bundle of
+    /// this process holds it.
+    async fn erase_owner(&self, owner: &StorageOwner) -> Result<(), IndexError> {
+        let partition = partition(&owner.scope)?;
+        let connection = self.connect().await?;
+        crate::owners::erase(&connection, &partition, &owner.owner).await
     }
 
     fn durability(&self) -> StorageDurability {

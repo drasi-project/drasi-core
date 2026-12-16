@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Reaction configuration and rendering shared by the reaction plugins.
+//! Route template configuration shared by the templating reaction plugins.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -18,4 +18,4 @@
 )]
 pub mod templates;
 
-pub use templates::{input_alias, input_aliases, OperationType, RouteTemplates, TemplateSpec};
+pub use templates::{OperationType, RouteTemplates, TemplateSpec};

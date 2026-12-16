@@ -48,7 +48,7 @@ fn max_message_bytes() -> usize {
 /// Settings of the batch-confirming delivery reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HttpDeliveryConfig {
+pub struct HttpDeliveryReactionConfig {
     /// Absolute http/https URL of the confirming delivery endpoint, for example
     /// `https://receiver.example/drasi/delivery/v1`.
     pub url: String,
@@ -79,7 +79,7 @@ pub struct HttpDeliveryConfig {
     pub on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl HttpDeliveryConfig {
+impl HttpDeliveryReactionConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
@@ -153,7 +153,10 @@ impl HttpDeliveryConfig {
 
 /// Pause (in place): token, timeout and message limit. Stop (restart): URL,
 /// TLS and connect timeout.
-pub(crate) fn plan(current: &HttpDeliveryConfig, proposed: &HttpDeliveryConfig) -> Assessment {
+pub(crate) fn plan(
+    current: &HttpDeliveryReactionConfig,
+    proposed: &HttpDeliveryReactionConfig,
+) -> Assessment {
     use UpdateBoundary::*;
     let mut planner = BoundaryPlanner::default();
     let (c, p) = (current, proposed);
@@ -187,9 +190,9 @@ pub(crate) fn plan(current: &HttpDeliveryConfig, proposed: &HttpDeliveryConfig) 
 
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = HttpDeliveryConfig::parse(request.current.configuration.clone())
+    let current = HttpDeliveryReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = HttpDeliveryConfig::parse(request.proposed.configuration.clone())
+    let proposed = HttpDeliveryReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     Ok(plan(&current, &proposed))
 }
@@ -197,7 +200,7 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
 /// The delivery reaction object. It owns a client only while started.
 pub struct HttpDeliveryReaction {
     descriptor: ComponentDescriptor,
-    config: HttpDeliveryConfig,
+    config: HttpDeliveryReactionConfig,
     handler: Option<HttpDeliveryHandler>,
     paused: bool,
 }
@@ -209,7 +212,10 @@ impl HttpDeliveryReaction {
     /// # Errors
     ///
     /// Returns an error if the configuration is invalid.
-    pub fn new(descriptor: ComponentDescriptor, config: HttpDeliveryConfig) -> Result<Self> {
+    pub fn new(
+        descriptor: ComponentDescriptor,
+        config: HttpDeliveryReactionConfig,
+    ) -> Result<Self> {
         Ok(Self {
             descriptor,
             config,
@@ -308,10 +314,12 @@ impl PluginManagement for HttpDeliveryReaction {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current = HttpDeliveryConfig::parse(update.request.current.configuration.clone())
-            .map_err(ApplyError::refused)?;
-        let proposed = HttpDeliveryConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(ApplyError::refused)?;
+        let current =
+            HttpDeliveryReactionConfig::parse(update.request.current.configuration.clone())
+                .map_err(ApplyError::refused)?;
+        let proposed =
+            HttpDeliveryReactionConfig::parse(update.request.proposed.configuration.clone())
+                .map_err(ApplyError::refused)?;
         update_planning::confirm_update(
             update,
             "delivery reaction",

@@ -208,6 +208,14 @@ fn make_valid_config() -> HttpBootstrapSettings {
     }
 }
 
+/// The setting a refused configuration names.
+fn refused_at(config: &HttpBootstrapSettings) -> String {
+    let error = config.validate().unwrap_err();
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error)
+        .and_then(|refusal| refusal.field.clone())
+        .unwrap_or_else(|| panic!("{error:#} names no setting"))
+}
+
 #[test]
 fn test_validate_valid_config() {
     let config = make_valid_config();
@@ -218,24 +226,21 @@ fn test_validate_valid_config() {
 fn test_validate_no_endpoints() {
     let mut config = make_valid_config();
     config.endpoints.clear();
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("at least one endpoint"));
+    assert_eq!(refused_at(&config), "endpoints");
 }
 
 #[test]
 fn test_validate_empty_url() {
     let mut config = make_valid_config();
     config.endpoints[0].url = String::new();
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("url cannot be empty"));
+    assert_eq!(refused_at(&config), "endpoints[0].url");
 }
 
 #[test]
 fn test_validate_no_mappings() {
     let mut config = make_valid_config();
     config.endpoints[0].response.mappings.clear();
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("at least one mapping"));
+    assert_eq!(refused_at(&config), "endpoints[0].response.mappings");
 }
 
 #[test]
@@ -247,16 +252,14 @@ fn test_validate_zero_page_size() {
         page_size: 0,
         total_path: None,
     });
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("page_size must be greater than 0"));
+    assert_eq!(refused_at(&config), "endpoints[0].pagination.pageSize");
 }
 
 #[test]
 fn test_validate_zero_timeout() {
     let mut config = make_valid_config();
     config.timeout_ms = 0;
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("timeoutMs must be greater than 0"));
+    assert_eq!(refused_at(&config), "timeoutMs");
 }
 
 #[test]
@@ -264,8 +267,10 @@ fn test_validate_relation_missing_from() {
     let mut config = make_valid_config();
     config.endpoints[0].response.mappings[0].element_type = ElementType::Relation;
     // from is None
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("from is required"));
+    assert_eq!(
+        refused_at(&config),
+        "endpoints[0].response.mappings[0].template.from"
+    );
 }
 
 #[test]
@@ -275,8 +280,10 @@ fn test_validate_empty_labels() {
         .template
         .labels
         .clear();
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("at least one label"));
+    assert_eq!(
+        refused_at(&config),
+        "endpoints[0].response.mappings[0].template.labels"
+    );
 }
 
 #[test]
@@ -297,8 +304,10 @@ fn test_validate_relation_update_requires_from_to() {
     config.endpoints[0].response.mappings[0].operation = OperationType::Update;
     config.endpoints[0].response.mappings[0].template.from = None;
     config.endpoints[0].response.mappings[0].template.to = None;
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("from is required"));
+    assert_eq!(
+        refused_at(&config),
+        "endpoints[0].response.mappings[0].template.from"
+    );
 }
 
 #[test]
@@ -308,6 +317,8 @@ fn test_validate_relation_insert_requires_from_to() {
     config.endpoints[0].response.mappings[0].operation = OperationType::Insert;
     config.endpoints[0].response.mappings[0].template.from = None;
     config.endpoints[0].response.mappings[0].template.to = Some("{{item.to}}".to_string());
-    let err = config.validate().unwrap_err();
-    assert!(err.to_string().contains("from is required"));
+    assert_eq!(
+        refused_at(&config),
+        "endpoints[0].response.mappings[0].template.from"
+    );
 }

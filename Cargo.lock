@@ -2179,7 +2179,6 @@ dependencies = [
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
- "drasi-contracts",
  "serde",
  "serde_json",
 ]
@@ -2222,7 +2221,6 @@ dependencies = [
  "drasi-plugin-sdk",
  "drasi-reaction-common",
  "drasi-template-common",
- "log",
  "reqwest",
  "serde",
  "serde_json",
@@ -2240,7 +2238,6 @@ dependencies = [
  "async-trait",
  "drasi-plugin-sdk",
  "drasi-template-common",
- "log",
  "serde",
  "serde_json",
  "tokio",
@@ -2253,7 +2250,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "drasi-plugin-sdk",
- "log",
  "serde",
  "serde_json",
  "tokio",
@@ -2274,7 +2270,6 @@ dependencies = [
  "drasi-reaction-common",
  "drasi-template-common",
  "futures",
- "log",
  "reqwest",
  "serde",
  "serde_json",
@@ -2332,7 +2327,6 @@ dependencies = [
  "drasi-reaction-common",
  "drasi-storedproc-common",
  "drasi-template-common",
- "log",
  "serde",
  "serde_json",
  "shared-tests",
@@ -2642,7 +2636,6 @@ dependencies = [
  "drasi-plugin-sdk",
  "drasi-reaction-common",
  "drasi-template-common",
- "log",
  "serde",
  "serde_json",
  "sha2 0.10.9",

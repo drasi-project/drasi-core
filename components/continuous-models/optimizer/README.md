@@ -1,12 +1,15 @@
-# drasi-continuous-model-optimizer
+# Continuous Optimizer
 
-The Continuous Optimizer `drasi.continuous-model/optimization`: a declarative
+`drasi-continuous-model-optimizer` provides the Continuous Optimizer,
+`drasi.continuous-model/optimization`, built by `ContinuousOptimizerFactory`: a declarative
 mixed-integer/linear model over its current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
 
 The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
-`microlp` backend, so the plugin needs no plugin libraries.
+`microlp` backend, so the plugin needs no system libraries. It is a volatile
+continuous model with bounded bootstrap and wakeups, as the
+[continuous model standard](../STANDARD.md) describes.
 
 ## Behaviour
 

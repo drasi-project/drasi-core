@@ -44,11 +44,14 @@ the producing component, its actual output port and the stream that carries that
 port's data (`InputBinding`). Nothing is written by hand, and a reaction with no
 declared incoming edge fails to construct.
 
-The optional `outputs` setting only **names** incoming outputs. It maps an
-**alias** to `{component, port?}`. The alias names the output in routes, URLs
-and templates; an output without an alias is named after its producing
+The `outputs` setting only **names** incoming outputs. It maps an **alias**
+to `{component, port?}` and is the derived `inputLabels` setting: DrasiLib
+fills it from the labels (`as`) of the graph definition's inputs, and an
+author never writes it. The alias names the output in routes, URLs and
+templates; an output without an alias is named after its producing
 component. A component with several incoming outputs needs an alias for each,
-and an alias that selects no incoming edge fails.
+and an alias that selects no incoming edge fails. A filled setting looks
+like this:
 
 ```json
 "outputs": {
@@ -78,8 +81,8 @@ and an alias that selects no incoming edge fails.
 
 | Reaction | Incoming outputs |
 |---|---|
-| HTTP, gRPC, SSE | declared edges; optional `outputs` aliases |
-| PostgreSQL, MySQL, SQL Server stored procedures | declared edges; optional `outputs` aliases |
+| HTTP, gRPC, SSE, log | declared edges; `outputs` aliases from input labels |
+| PostgreSQL, MySQL, SQL Server stored procedures | declared edges; `outputs` aliases from input labels |
 
 ## Truthful change projection
 
@@ -143,7 +146,7 @@ element is a no-op.
 | `drasi.reaction/grpc-delivery` | One `ChangeService.ProcessChanges` request per operation, carrying the operation's delivery ID | Delivery reaction (`External`): each operation completes on an exact acknowledgement; only the one in flight at a failure can repeat |
 | `drasi.reaction/sse` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
 | `drasi.reaction/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
-| `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
+| `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | Delivery reaction (`External`): each operation commits with its destination cursor row |
 | `drasi.reaction/bridge` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
 PostgreSQL and MySQL live qualification against the new shapes is pending final

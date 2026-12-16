@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_plugin_sdk::contracts::ComponentId;
+use drasi_plugin_sdk::contracts::{ComponentId, StreamId};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference,

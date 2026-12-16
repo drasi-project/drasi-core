@@ -70,7 +70,7 @@ async fn started(configuration: Value) -> Result<Box<dyn PluginReaction>> {
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     let reaction = HttpReactionFactory.metadata();
-    assert!(reaction.capabilities.management && reaction.capabilities.erases_owned_state);
+    assert!(reaction.capabilities.management && !reaction.capabilities.erases_owned_state);
     assert!(reaction.capabilities.binds_inputs);
     for secret in ["token", "tlsClientPrivateKeyPem"] {
         assert!(reaction.configuration.fields[secret].secret, "{secret}");
@@ -87,7 +87,7 @@ fn metadata_is_valid() -> Result<()> {
         Some(DeliveryReactionMode::External)
     );
     DeliveryReactionMode::External.validate_factory(&subscriber)?;
-    assert!(subscriber.capabilities.management && subscriber.capabilities.erases_owned_state);
+    assert!(subscriber.capabilities.management && !subscriber.capabilities.erases_owned_state);
     Ok(())
 }
 
@@ -119,9 +119,9 @@ async fn retry_after_failure_conformance() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn erase_is_idempotent() -> Result<()> {
+async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     let server = Server::start().await?;
-    conformance().erase(base(&server)).await
+    conformance().dispose_matrix(base(&server)).await
 }
 
 #[tokio::test(flavor = "current_thread")]

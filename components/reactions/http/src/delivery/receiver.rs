@@ -16,6 +16,7 @@ use axum::{
 use drasi_lib::graph::{DeliveryError, DeliveryRunner};
 use drasi_network_common::config::sanitize;
 use drasi_plugin_sdk::contracts::{DeliveryHandler, EnvelopeCodec, InputEnvelope, ReplayRejection};
+use drasi_plugin_sdk::log;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;

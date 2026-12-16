@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use drasi_core::{
-    graph::{IndexBundle, StateStore},
+    graph::{IndexBundle, StateStore, StorageOwner, StoreInventory},
     interface::{
         CheckpointKey, IndexBackendPlugin, OutboxWriter, OutputPartition, RowMutation,
         SessionGuard, StorageScope,
@@ -828,5 +828,166 @@ async fn retention_handles_staged_appends_and_full_width_sequences() {
         .await
         .expect("reopened past maximum")
         .is_empty());
+    redis.cleanup().await;
+}
+
+async fn commit_output(resources: &IndexBundle, owner: &ComponentId, sequence: u64) {
+    let session = SessionGuard::begin(resources.indexes().session_control.clone())
+        .await
+        .expect("begin session");
+    stage_output(resources, owner, sequence).await;
+    session.commit().await.expect("commit output");
+}
+
+fn listed(inventory: StoreInventory) -> (Vec<StorageOwner>, Vec<String>) {
+    match inventory {
+        StoreInventory::Listed {
+            mut owners,
+            unmapped,
+        } => {
+            owners.sort();
+            (owners, unmapped)
+        }
+        StoreInventory::Unlisted => panic!("Garnet lists its owners"),
+    }
+}
+
+async fn keys_tagged(connection: &mut redis::aio::MultiplexedConnection, tag: &str) -> usize {
+    let keys: Vec<String> = redis::cmd("KEYS")
+        .arg(format!("*:{{{tag}}}*"))
+        .query_async(connection)
+        .await
+        .expect("list keys");
+    keys.len()
+}
+
+#[tokio::test]
+#[ignore = "requires Docker through the existing Redis fixture"]
+async fn inventory_lists_owners_and_erase_removes_exactly_one() {
+    let redis = setup_redis().await;
+    let provider = GarnetGraphStateStore::new(redis.url(), true);
+    let mut connection = redis::Client::open(redis.url())
+        .expect("client")
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connection");
+    assert_eq!(
+        listed(provider.inventory().await.expect("empty inventory")),
+        (Vec::new(), Vec::new()),
+        "an empty database holds nothing"
+    );
+    let other = ComponentId::try_new("00000000-0000-0000-0000-0000000000a2").expect("owner");
+    let erased = StorageOwner {
+        scope: "first".into(),
+        owner: query_id(),
+    };
+    let same_owner_other_graph = StorageOwner {
+        scope: "second".into(),
+        owner: query_id(),
+    };
+    let other_owner = StorageOwner {
+        scope: "first".into(),
+        owner: other,
+    };
+    for (sequence, entry) in [&erased, &same_owner_other_graph, &other_owner]
+        .into_iter()
+        .enumerate()
+    {
+        let resources = provider
+            .create_indexes(&entry.scope, &entry.owner)
+            .await
+            .expect("graph resources");
+        commit_output(&resources, &entry.owner, sequence as u64 + 1).await;
+    }
+    // A key of another application, a partition this crate's encoding did
+    // not produce, and another namespace's partition.
+    let elsewhere = StorageScope::new("elsewhere").component_key(&query_id());
+    for key in [
+        "other:{application}".to_owned(),
+        "ei:{stray}:0:node".to_owned(),
+        format!("ei:{{{elsewhere}}}:0:node"),
+    ] {
+        redis::cmd("SET")
+            .arg(&key)
+            .arg("value")
+            .query_async::<()>(&mut connection)
+            .await
+            .expect("foreign key");
+    }
+    let (owners, unmapped) = listed(provider.inventory().await.expect("inventory"));
+    let mut expected = vec![
+        erased.clone(),
+        same_owner_other_graph.clone(),
+        other_owner.clone(),
+    ];
+    expected.sort();
+    assert_eq!(owners, expected);
+    assert_eq!(unmapped, ["stray"]);
+
+    let tag = StorageScope::new("computation")
+        .nested(&StorageScope::new(erased.scope.clone()))
+        .component_key(&erased.owner);
+    assert!(keys_tagged(&mut connection, &tag).await > 0);
+    let open = provider
+        .create_indexes(&erased.scope, &erased.owner)
+        .await
+        .expect("open owner");
+    assert!(
+        provider.erase_owner(&erased).await.is_err(),
+        "a partition open in this process is not erased"
+    );
+    drop(open);
+    provider.erase_owner(&erased).await.expect("erase");
+    provider.erase_owner(&erased).await.expect("erase again");
+    assert_eq!(keys_tagged(&mut connection, &tag).await, 0);
+    let (owners, unmapped) = listed(provider.inventory().await.expect("inventory"));
+    let mut expected = vec![same_owner_other_graph.clone(), other_owner];
+    expected.sort();
+    assert_eq!(owners, expected, "only the erased owner is gone");
+    assert_eq!(unmapped, ["stray"]);
+    let foreign: Option<String> = redis::cmd("GET")
+        .arg("other:{application}")
+        .query_async(&mut connection)
+        .await
+        .expect("foreign key");
+    assert_eq!(foreign.as_deref(), Some("value"));
+
+    let kept = provider
+        .create_indexes(&same_owner_other_graph.scope, &query_id())
+        .await
+        .expect("kept owner");
+    assert_committed_output(&kept, &OutputPartition::Component(query_id()), Some(2)).await;
+    let reopened = provider
+        .create_indexes(&erased.scope, &erased.owner)
+        .await
+        .expect("reopened owner");
+    assert_committed_output(&reopened, &OutputPartition::Component(query_id()), None).await;
+    redis.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Docker through the existing Redis fixture"]
+async fn a_cancelled_bundle_refuses_new_work_and_shuts_down() {
+    let redis = setup_redis().await;
+    let provider = GarnetGraphStateStore::new(redis.url(), false);
+    let resources = provider
+        .create_indexes("cleanup", &query_id())
+        .await
+        .expect("graph resources");
+    commit_output(&resources, &query_id(), 1).await;
+    let cleanup = resources.cleanup().expect("cleanup owner").clone();
+    cleanup.quiesce().await.expect("nothing outstanding");
+    cleanup.cancel();
+    assert!(
+        resources.indexes().session_control.begin().await.is_err(),
+        "a cancelled bundle accepts no new operation"
+    );
+    cleanup.shutdown().await.expect("shutdown");
+    drop(resources);
+    let reopened = provider
+        .create_indexes("cleanup", &query_id())
+        .await
+        .expect("reopened");
+    assert_committed_output(&reopened, &OutputPartition::Component(query_id()), Some(1)).await;
     redis.cleanup().await;
 }

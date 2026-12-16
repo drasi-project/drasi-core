@@ -4,9 +4,10 @@
 //! The HTTP bootstrap provider's configuration and its published definition.
 
 use crate::rest::{config::HttpBootstrapSettings, reader::HttpSnapshotReader};
-use anyhow::{ensure, Context, Result};
+use anyhow::Result;
 use drasi_http_common::http_client::{HttpVersion, MAX_REDIRECTS};
-use drasi_network_common::{client_tls::ClientTls, config::SecretString};
+use drasi_network_common::client_tls::ClientTls;
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting, SecretString};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -113,34 +114,36 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("pagination", Object, false, "Pagination: {type: offsetLimit|pageNumber|cursor|linkHeader|nextUrl, ...} (see the README)."),
         Field::new("response", Object, true, "Response parsing and element mapping: {itemsPath, contentType, mappings} (see the README)."),
     ]);
+    // What is read (the endpoints, their requests and mappings, and the
+    // labels kept) is `state`. Credentials, bounds, buffering and the
+    // transport only build the provider again: `runtime`.
+    let runtime = ChangeClass::Runtime;
     let settings = Schema::new([
         Field::array("endpoints", true, "HTTP endpoints to read, in order.", Field::item(Object, "One endpoint.").members(endpoint)),
-        Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1).change(ChangeClass::Runtime),
-        Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100).change(ChangeClass::Runtime),
-        Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0).change(ChangeClass::Runtime),
-        Field::new("maxPages", Integer, false, "Pages read from one endpoint at most.").default(10_000).minimum(1),
+        Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1).change(runtime),
+        Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100).change(runtime),
+        Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0).change(runtime),
+        Field::new("maxPages", Integer, false, "Pages read from one endpoint at most; a snapshot that needs more fails.").default(10_000).minimum(1).change(runtime),
     ]);
     Schema::new(
         [
             Field::object("settings", true, "HTTP endpoints to read. Every key is camelCase at every level; unknown keys are refused.", settings),
             Field::new("nodeLabels", Array, false, "Upper bound on the node labels read; empty reads every label. Each query's labels narrow it further.").default(json!([])),
             Field::new("relationLabels", Array, false, "Upper bound on the relation labels read; empty reads every label.").default(json!([])),
-            Field::new("maxResponseBytes", Integer, false, "Largest response body accepted, in bytes.").default(DEFAULT_MAX_RESPONSE_BYTES as u64).minimum(1).maximum(MAX_RESPONSE_BYTES as u64),
-            Field::new("outputCapacity", Integer, false, "Elements buffered between the HTTP reader and the query.").default(DEFAULT_OUTPUT_CAPACITY as u64).minimum(1).maximum(MAX_OUTPUT_CAPACITY as u64),
-            Field::new("maxDurationMs", Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
-            Field::new("shutdownTimeoutMs", Integer, false, "Bound on waiting for the reader to stop.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1),
-            Field::new("maxRedirects", Integer, false, "Redirects followed within the endpoint's origin (scheme, host and port); 0 follows none and fails on a redirect status.").default(0).minimum(0).maximum(u64::from(MAX_REDIRECTS)),
-            Field::new("httpVersion", String, false, "http1 (HTTP/1.1 only), http2 (HTTP/2 only: ALPN over TLS, prior knowledge over http://) or auto (HTTP/2 when the server offers it through ALPN).").default(json!(HttpVersion::default())).allowed(HttpVersion::VALUES.map(|version| json!(version))),
+            Field::new("maxResponseBytes", Integer, false, "Largest response body accepted, in bytes.").default(DEFAULT_MAX_RESPONSE_BYTES as u64).minimum(1).maximum(MAX_RESPONSE_BYTES as u64).change(runtime),
+            Field::new("outputCapacity", Integer, false, "Elements buffered between the HTTP reader and the query.").default(DEFAULT_OUTPUT_CAPACITY as u64).minimum(1).maximum(MAX_OUTPUT_CAPACITY as u64).change(runtime),
+            Field::new("maxDurationMs", Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1).change(runtime),
+            Field::new("shutdownTimeoutMs", Integer, false, "Bound on waiting for the reader to stop.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1).change(runtime),
+            Field::new("maxRedirects", Integer, false, "Redirects followed within the endpoint's origin (scheme, host and port); 0 follows none and fails on a redirect status.").default(0).minimum(0).maximum(u64::from(MAX_REDIRECTS)).change(runtime),
+            Field::new("httpVersion", String, false, "http1 (HTTP/1.1 only), http2 (HTTP/2 only: ALPN over TLS, prior knowledge over http://) or auto (HTTP/2 when the server offers it through ALPN).").default(json!(HttpVersion::default())).allowed(HttpVersion::VALUES.map(|version| json!(version))).change(runtime),
         ]
         .into_iter()
-        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true))
-        .map(|field| match field.name() {
-            // What is read: the endpoints and the labels kept.
-            "settings" | "nodeLabels" | "relationLabels" => field,
-            // Bounds, buffering and the transport: a provider is built again
-            // with them, and its subscribers' starting state still applies.
-            _ => field.change(ChangeClass::Runtime),
-        }),
+        // The shared TLS options carry no change class of their own.
+        .chain(
+            ClientTls::fields("The default roots are the bundled Mozilla roots.", true)
+                .into_iter()
+                .map(|field| field.change(runtime)),
+        ),
     )
 }
 
@@ -212,37 +215,50 @@ impl HttpBootstrapConfig {
         }
     }
 
+    /// Checks the rules the schema cannot express. Each refusal names its
+    /// setting.
     pub(crate) fn validate(&self) -> Result<()> {
-        HttpSnapshotReader::validate_bounded_config(&self.settings)?;
+        HttpSnapshotReader::validate_settings(&self.settings).within("settings")?;
         self.client_tls().validate()?;
-        ensure!(
+        ConfigurationRefusal::ensure(
             self.max_redirects <= MAX_REDIRECTS,
-            "maxRedirects must not exceed {MAX_REDIRECTS}"
-        );
-        ensure!(
+            "maxRedirects",
+            format!("must not exceed {MAX_REDIRECTS}"),
+        )?;
+        ConfigurationRefusal::ensure(
             (1..=MAX_RESPONSE_BYTES).contains(&self.max_response_bytes),
-            "maxResponseBytes must be in 1..=33554432"
-        );
-        ensure!(
+            "maxResponseBytes",
+            format!("must be in 1..={MAX_RESPONSE_BYTES}"),
+        )?;
+        ConfigurationRefusal::ensure(
             (1..=MAX_OUTPUT_CAPACITY).contains(&self.output_capacity),
-            "outputCapacity must be in 1..=65536"
-        );
-        ensure!(
-            self.settings.max_retries <= 100 && self.settings.max_pages.unwrap_or(10_000) > 0,
-            "maxRetries must not exceed 100 and maxPages must be positive"
-        );
+            "outputCapacity",
+            format!("must be in 1..={MAX_OUTPUT_CAPACITY}"),
+        )?;
+        ConfigurationRefusal::ensure(
+            self.settings.max_retries <= 100,
+            "settings.maxRetries",
+            "must not exceed 100",
+        )?;
+        ConfigurationRefusal::ensure(
+            self.settings.max_pages.is_none_or(|pages| pages > 0),
+            "settings.maxPages",
+            "must be positive",
+        )?;
         for (name, millis) in [
             ("maxDurationMs", self.max_duration_ms),
             ("shutdownTimeoutMs", self.shutdown_timeout_ms),
+            ("settings.timeoutMs", self.settings.timeout_ms),
         ] {
-            ensure!(millis > 0, "{name} must be positive");
-            Instant::now()
-                .checked_add(Duration::from_millis(millis))
-                .with_context(|| format!("{name} is not representable"))?;
+            ConfigurationRefusal::ensure(millis > 0, name, "must be positive")?;
+            ConfigurationRefusal::ensure(
+                Instant::now()
+                    .checked_add(Duration::from_millis(millis))
+                    .is_some(),
+                name,
+                "is not representable",
+            )?;
         }
-        Instant::now()
-            .checked_add(Duration::from_millis(self.settings.timeout_ms))
-            .context("timeoutMs is not representable")?;
         Ok(())
     }
 }

@@ -33,19 +33,19 @@ fn with(changes: Value) -> Value {
 
 #[test]
 fn the_query_declares_the_claims_of_its_storage_profile_within_its_lists() {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     assert_stateful_continuous_model_claims(&KindDeclarations::new(&factory), &base());
 }
 
 #[test]
 fn shared_options_have_their_change_classes_and_retention_is_live() {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     assert_stateful_continuous_model_marks(&KindDeclarations::new(&factory), &base(), true);
 }
 
 #[test]
 fn each_query_setting_moves_the_fingerprint_its_meaning_requires() {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let declarations = KindDeclarations::new(&factory);
     let bound: &[(&str, bool)] = &[("processing", true)];
     let transactions = json!({"maxChanges": 10, "maxBytes": 1000, "maxDurationMs": 100});
@@ -104,7 +104,7 @@ fn each_query_setting_moves_the_fingerprint_its_meaning_requires() {
 
 #[test]
 fn a_placeholder_never_moves_a_fingerprint() {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let declarations = KindDeclarations::new(&factory);
     let bound: &[(&str, bool)] = &[("processing", true)];
     let placeholder = |label: &str| {
@@ -119,7 +119,7 @@ fn a_placeholder_never_moves_a_fingerprint() {
 
 #[test]
 fn each_refusal_lands_at_its_setting() {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let declarations = KindDeclarations::new(&factory);
     let bound: &[(&str, bool)] = &[("processing", true)];
     let transactions = json!({"maxChanges": 10, "maxBytes": 1000, "maxDurationMs": 100});
@@ -173,4 +173,73 @@ fn the_settings_structs_are_current() -> anyhow::Result<()> {
         &plugin()?,
         concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings.rs"),
     )
+}
+
+fn with_middleware(kind: &str) -> serde_json::Value {
+    json!({"query": "MATCH (n) RETURN n",
+           "middleware": [{"name": "m", "kind": kind, "config": {}}]})
+}
+
+#[test]
+fn the_factory_declares_exactly_the_registered_middleware_kinds() {
+    let factory = ContinuousQueryFactory::default();
+    let schema = factory.metadata().configuration;
+    for kind in default_middleware_registry().kinds() {
+        assert!(schema.validate(&with_middleware(kind)).is_ok(), "{kind}");
+    }
+    assert!(schema.validate(&with_middleware("unregistered")).is_err());
+    assert!(schema
+        .validate(&json!({"query": "MATCH (n) RETURN n",
+                          "middleware": [{"name": "m", "kind": "map"}]}))
+        .is_err());
+
+    let mut registry = MiddlewareTypeRegistry::new();
+    registry.register(Arc::new(
+        drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
+    ));
+    let narrowed = ContinuousQueryFactory::new(Arc::new(registry))
+        .metadata()
+        .configuration;
+    assert!(narrowed.validate(&with_middleware("relabel")).is_ok());
+    assert!(narrowed.validate(&with_middleware("map")).is_err());
+}
+
+#[test]
+fn retention_defaults_to_drasi_libs_declared_query_default() -> anyhow::Result<()> {
+    let factory = ContinuousQueryFactory::default();
+    let id =
+        drasi_plugin_sdk::contracts::ComponentId::try_new("b42ba71c-93dc-40ce-bb84-a191fb06bbf3")?;
+    let request = drasi_plugin_sdk::testing::create_request(
+        &factory,
+        &id,
+        json!({"query": "MATCH (n) RETURN n"}),
+    );
+    let (definition, _) = config::parse(&request, &default_middleware_registry())?;
+    assert_eq!(definition.outbox_capacity.get(), 1000);
+    Ok(())
+}
+
+#[test]
+fn the_query_publishes_the_runtimes_shared_options() {
+    let shared = Schema::new(continuous_model::configuration_fields());
+    let query = ContinuousQueryFactory::default().configuration();
+    let (published, details) = (query.published(), query.details());
+    for name in shared.published().fields.keys() {
+        let field = &published.fields[name];
+        if name == "outboxCapacity" {
+            // A query keeps more retention, and grows it in place.
+            assert_eq!(
+                field.change,
+                Some(drasi_plugin_sdk::contracts::ChangeClass::Live)
+            );
+            assert_eq!(field.value_type, shared.published().fields[name].value_type);
+        } else {
+            assert_eq!(field, &shared.published().fields[name], "{name}");
+            assert_eq!(
+                details.fields[name],
+                shared.details().fields[name],
+                "{name}"
+            );
+        }
+    }
 }

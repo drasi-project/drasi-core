@@ -279,3 +279,41 @@ fn refusals_name_their_setting() {
         );
     }
 }
+
+/// The kit's change matrix, through `declare` as the Host plans a change:
+/// both kinds need bound progress to be constructed, so the kit's other
+/// scenarios run in the component tests and the container suite.
+#[test]
+fn conformance_change_matrix() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{None as Unchanged, Runtime, State};
+    for mode in [Mode::Transactions, Mode::Changes] {
+        let password = |extra: Value| {
+            let mut value = with(json!({"password": "p"}));
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            value
+        };
+        drasi_plugin_sdk::testing::SourceConformance::new(factory(mode), ID)?.change_matrix(
+            &password(json!({})),
+            &[
+                // A secret's value enters no fingerprint.
+                (password(json!({"password": "rotated"})), Some(Unchanged)),
+                (
+                    password(json!({"reconnectBudgetMs": 1000})),
+                    Some(Unchanged),
+                ),
+                (password(json!({"host": "db2"})), Some(Runtime)),
+                (
+                    password(json!({"stoppedHistoryLimitBytes": 1024})),
+                    Some(Runtime),
+                ),
+                (password(json!({"database": "other"})), Some(State)),
+                (password(json!({"publication": "other"})), Some(State)),
+                (password(json!({"unknown": true})), None),
+            ],
+        )?;
+    }
+    Ok(())
+}

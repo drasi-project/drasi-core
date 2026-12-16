@@ -412,8 +412,7 @@ impl ContinuousModelLogic for QueryLogic {
     }
 
     fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {
-        let (definition, _) =
-            super::query_configuration(&request.request.proposed, &self.middleware)?;
+        let (definition, _) = crate::config::parse(&request.request.proposed, &self.middleware)?;
         Ok(definition.outbox_capacity)
     }
 }

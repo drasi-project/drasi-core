@@ -101,7 +101,6 @@ impl Factory for LogReactionFactory {
             binds_inputs: true,
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace],
-            erases_owned_state: true,
             ..Capabilities::default()
         })
     }

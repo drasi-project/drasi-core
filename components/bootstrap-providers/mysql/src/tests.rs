@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_plugin_sdk::contracts::{BootstrapLabels, StreamId};
+use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, StreamId};
 use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
 #[test]
@@ -84,4 +84,27 @@ fn the_labels_are_state() {
         &serde_json::json!({"database": "app", "user": "drasi", "tables": ["items"]}),
         &[("/labels", serde_json::json!(["items"]), State)],
     );
+}
+
+#[test]
+fn describe_names_the_refused_setting() -> Result<()> {
+    for (key, value, field) in [
+        ("tables", serde_json::json!([]), "tables"),
+        ("startFrom", serde_json::json!("beginning"), "startFrom"),
+        ("port", serde_json::json!(0), "port"),
+        ("labels", serde_json::json!([1]), "labels"),
+    ] {
+        let mut configuration = request()?.configuration;
+        configuration[key] = value;
+        let error = MySqlSnapshotFactory
+            .describe(&configuration)
+            .expect_err("refused");
+        assert_eq!(
+            drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error)
+                .and_then(|refusal| refusal.field.as_deref()),
+            Some(field),
+            "{error:#}"
+        );
+    }
+    Ok(())
 }

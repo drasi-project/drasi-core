@@ -13,9 +13,9 @@ not published. What it is for is in the [README](README.md).
 
 ## Fields
 
-One flat object; unknown keys are refused and every field is optional. The
-provider keeps no data, so every field is marked `runtime`: a change builds
-the provider again
+One flat object; unknown keys are refused and every field is optional. No
+field is secret. The provider keeps no data, so every field is marked
+`runtime`: a change builds the provider again
 ([change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)).
 
 | Field | Type | Default | Meaning |
@@ -25,9 +25,8 @@ the provider again
 | `failWith` | `notFound`, `denied`, `invalid` or `unavailable` | none | Fail every request with this reason instead |
 | `echoProperties` | boolean | `false` | Return `{"properties": …, "call": n}` as the password or token, so a test can observe the request's context and refreshes |
 
-The library also exports `drasi_test_identity_get_credentials_calls` and
-`drasi_test_identity_reset`, which count requests across every provider it
-created.
+The crate's `drasi_test_identity_get_credentials_calls()` counts the
+requests served by every provider it created in the process.
 
 ## Example
 

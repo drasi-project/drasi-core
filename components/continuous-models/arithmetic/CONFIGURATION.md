@@ -26,9 +26,12 @@ carries a change mark, so changing any of them is a `state` change
 | `multiply` | integer | `1` | Signed multiplier applied after the addition, any `i64` |
 | `counterProperty` | string | `batch_count` | Output property holding the batch count. Nonempty; differs from `field` |
 
-Overflow and a non-integer `field` fail the record. Updates need the complete
+Overflow and a non-integer `field` fail the batch. Updates need the complete
 numeric value unless the component is a transaction step, where a patch merges
 with the element's previous state.
+
+The kind has no management, so every configuration change rebuilds the
+component and its batch count starts again.
 
 ## Example
 

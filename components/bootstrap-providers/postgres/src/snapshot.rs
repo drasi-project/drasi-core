@@ -234,7 +234,14 @@ impl QuiescentBootstrapProvider for PostgresSnapshot {
             .await
             .context("PostgreSQL snapshot initialization cleanup timed out")?;
         self.shared.worker.cancel();
-        self.shared.worker.join().await?;
+        if let Err(error) = self.shared.worker.join().await {
+            // A worker still owned did not stop in time; one that is gone
+            // failed, and its stream and the worker already reported that.
+            if self.shared.worker.is_owned().await {
+                return Err(error);
+            }
+            log::debug!("PostgreSQL snapshot failure seen again at stop: {error:#}");
+        }
         Ok(())
     }
 }

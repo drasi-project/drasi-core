@@ -1,110 +1,369 @@
 # Secret store standard
 
-This guide states what a secret store (a `SecretStoreFactory` and the
-`SecretStore` it creates) must do beyond compiling against the plugin SDK. It
-applies to every crate in this directory. `drasi-secret-store-file` is the
-reference implementation. The developer guide teaches writing one in
-[Write services and providers](../../lib/docs/developer-guide/README.md#write-a-secret-store).
+This is the definitive guide to writing a secret store: a
+`SecretStoreFactory` and the `SecretStore` it creates. It applies to every
+crate in this directory. It states the types you use, the rules you must
+follow and what the Host and DrasiLib do around your code. The file secret
+store (`drasi-secret-store-file`, `file/`) is the reference implementation;
+every example below is taken from it. The developer guide teaches the same
+material as a tutorial in
+[Write a secret store](../../lib/docs/developer-guide/README.md#write-a-secret-store).
 
-A secret store is a resource, not a graph component. The host constructs it
-for a `secretStore` resource, opens it once, sends it requests and closes it
-once. It has no lifecycle hooks, ports or host services, and it resolves the
-`${secret:…}` and `${secret-json:…}` references of the components bound to
-its resource.
+In these rules, MUST and MUST NOT are requirements, SHOULD is the default
+you need a reason to depart from, and MAY is a permitted choice.
 
-## Declaration
+## What a secret store is
 
-- The factory returns
-  `ProviderFactoryMetadata::new(implementation, ResourceRole::SecretStore, configuration_version, &schema)`.
-  The kind is written `<publisher>.secret-store/<name>`, for example
-  `drasi.secret-store/file`. The SDK refuses a kind whose role segment is not
-  `secret-store`.
-- The kind's lists provide `secrets` and nothing else:
-  `KindCapabilities::new().with_provides(Claim::component(Capability::Secrets))`.
-- `max_concurrency` (1 to 64, 16 by default) is the number of requests the
-  secret store serves at once; the host refuses more as busy. Lower it when
-  the backend cannot take 16.
-- A secret store keeps no data of its own, so mark each setting `runtime`
-  (`Field::change`): a change builds the secret store again, and the
-  components that use it keep their state. The fingerprints come from the
-  marks (`ProviderFactoryMetadata::fingerprints`). Raise
-  `with_fingerprint_version` when the meaning of the fingerprints changes.
+A secret store is a resource, not a graph component
+([Know the resource roles](../../lib/docs/developer-guide/README.md#know-the-resource-roles)).
+It resolves one named secret at a time into a string. Its only users are the
+`${secret:…}` and `${secret-json:…}` references in the configuration of
+components and identity providers: the Host resolves each one with one
+request when it builds the component or identity provider that holds it. A secret store has no ports, no
+lifecycle hooks, no Host services and no state, and there is no call that
+lists secrets.
 
-## Configuration
+The Host constructs a secret store for a `secretStores` entry of a graph
+definition (or for a named host instance,
+`HostManagementResources::with_provider_instance`), opens it once, sends it
+requests and closes it once. Every call crosses the plugin ABI's `providers`
+extension, whether the plugin is linked statically or loaded as a library.
 
-- One flat object; keys are lowerCamelCase at every level, every field is
-  described, every configuration type rejects unknown fields, and each
-  published default equals the parser's default.
-- A secret store's own configuration may use only environment references
-  (`${env:…}`, `${env-json:…}`), never a secret: a secret store never depends
-  on a secret store. Mark a credential the secret store needs for its backend
-  with `Field::secret()`; a definition then accepts only an environment
-  reference without a default there.
-- `validate` is pure. It refuses a configuration the schema cannot refuse
-  with a `ConfigurationRefusal` naming the setting.
+A program can also supply its own resolver object for an entry of kind
+`drasi.secret-store/application` (`ApplicationProvider::SecretStore` in the
+Host SDK). That object is not a plugin, and this standard does not cover it.
+
+## Types and functions
+
+A secret store crate depends on `drasi-plugin-sdk` alone. Import each item by
+the path below.
+
+| Item | Path | What it is for |
+|---|---|---|
+| `SecretStoreFactory` | `drasi_plugin_sdk` | The factory. Required: `metadata`, `create`. Optional: `validate` (the default accepts everything). |
+| `SecretStore` | `drasi_plugin_sdk` | The secret store (`#[async_trait]`). Required: `get_secret`. Optional: `open` and `close` (the defaults do nothing). |
+| `SecretValue` | `drasi_plugin_sdk` | A resolved value. `SecretValue::new` refuses one over 64 KiB with `invalid`. It has no `Display`, and its `Debug` prints `SecretValue([REDACTED])`. |
+| `ProviderError`, `ProviderErrorReason` | `drasi_plugin_sdk` | A failed request: `ProviderError::not_found`, `denied`, `invalid` or `unavailable`, with a message. Only `unavailable` is retryable. |
+| `ProviderCreateRequest` | `drasi_plugin_sdk` | One construction: `implementation`, `configuration_version`, the resolved `configuration` (its `Debug` is redacted) and the `scope`. |
+| `ProviderScope` | `drasi_plugin_sdk` | Where the secret store is built: `instance`, `graph` (for a graph-owned resource) and `resource`. |
+| `ProviderFactoryMetadata`, `ResourceRole` | `drasi_plugin_sdk` | The factory's declaration: `ProviderFactoryMetadata::new(implementation, ResourceRole::SecretStore, configuration_version, &schema)`, then `with_kind_capabilities`. The public `max_concurrency` field (1 to 64, default 16) bounds concurrent requests. |
+| `implementation` | `drasi_plugin_sdk` | Version `"1"` of a kind: `drasi_plugin_sdk::implementation(FILE_SECRET_STORE)`. |
+| `ProviderFactory` | `drasi_plugin_sdk` | Wraps the factory for a plugin definition: `ProviderFactory::SecretStore(Arc::new(factory))`. |
+| `PluginDefinition` | `drasi_plugin_sdk` | `PluginDefinition::new_with_providers(id, version, providers)`, or `with_providers(providers)` on a definition that also has component factories. |
+| `export_plugin!` | `drasi_plugin_sdk` | Exports the definition as the library's C entry points. |
+| `Schema`, `Field`, `ValueType` | `drasi_plugin_sdk::config` | The published configuration schema: `Field::new(name, type, required, description)`, `.default`, `.change`, `.secret`. |
+| `KindCapabilities`, `Claim`, `Capability` | `drasi_plugin_sdk::contracts` | The kind's capability lists. |
+| `ChangeClass`, `FingerprintChange` | `drasi_plugin_sdk::contracts` | Change marks (`Field::change`) and the result of `Fingerprints::change_from`. |
+| `ConfigurationRefusal` | `drasi_plugin_sdk::contracts` | A refusal of one setting: `ConfigurationRefusal::at(field, message)` or `ensure(condition, field, message)`. |
+| `secret_store_conformance`, `ProviderUnderTest` | `drasi_plugin_sdk::testing` (SDK feature `test-support`) | The conformance kit, and a secret store created through the exported ABI for your own tests. |
+
+You do not check secret names yourself: the SDK refuses a name that is empty,
+longer than 1,024 bytes or contains a control character, with `invalid`,
+before `get_secret` runs.
 
 ## Lifecycle
 
-- `create` builds the secret store from its configuration alone: no I/O, no
-  clock, no connection.
-- `open` runs once, before any request, and does the secret store's readiness
-  I/O.
-  A failure fails the resource's construction; classify it as
-  `unavailable` when it can pass, otherwise `invalid` or `denied`.
-- `get_secret` resolves one name. Calls run concurrently up to the declared
-  concurrency, and the host bounds each by its 30-second deadline.
-- `close` runs once, when the resource is retired; no request follows.
-- A panic damages the secret store: every later request fails.
-- The host caches nothing; each reference is resolved by one request when a
-  component is built. Say in `README.md` whether the secret store reads its
-  backend at every request, so a changed value is used at the next resolution,
-  or once at `open`, so a rotation needs a new secret store (a changed entry
-  recreates the resource).
+Each step in order, what runs it and what the secret store does there.
 
-## Values and errors
+| Step | Who calls it, and when | What the secret store must do | What it must never do |
+|---|---|---|---|
+| `plugin()` | The Host, when it registers the library (`PluginLibrary::from_definition(plugin()?)`, or through `export_plugin!` when it loads the library). The SDK validates the metadata here. | Return the definition. | Perform I/O or read the environment. |
+| `metadata()` | The SDK, when the definition is built. | Return the same constant declaration every time. | Read configuration, the environment or the clock. |
+| Schema check | The SDK, before every `validate` and `create`. | Nothing: it refuses unknown keys, wrong types and missing required fields from the published schema. | — |
+| `validate(request)` | The Host when it checks an entry (only when every value is a literal, and with a placeholder scope), and the SDK again before every `create`. | Check every rule the schema cannot express and refuse with a `ConfigurationRefusal` naming the setting. | Perform I/O, read the scope or keep anything. |
+| `create(request)` | The Host when it builds the resource: when its graph starts, and again after its entry changes. Environment references in the configuration are resolved by then. | Parse the configuration and return the secret store. | Perform I/O, read the clock, connect, or start a task. |
+| `open()` | The Host, once, immediately after `create` and before any request. It holds every request permit, and the 30-second deadline applies. | Do the readiness I/O: read the file, connect, authenticate. Fail with a `ProviderError`. | Run longer than the deadline, or leave a partial state that a request could see. |
+| `get_secret(name)` | The Host, once for each reference, when it builds the component that holds it. Concurrently, up to `max_concurrency`; each request is bounded by the 30-second deadline and its future is dropped when the deadline passes. | Return the value, or fail with a `ProviderError`. Be cancel-safe. | Log, cache to disk or otherwise keep the value outside memory; serve names its configuration does not cover. |
+| `close()` | The Host, once, when the resource is retired (the graph stops, the entry changes or is removed), after every in-flight request has finished. A failed `open` is followed by `close`. | Release connections and files. | Expect another request: every later request fails as closed. |
 
-- Return values with `SecretValue::new` (at most 64 KiB). `SecretValue` has
-  no `Display` and its `Debug` is redacted; never log, print or format a
-  value. Secret names are 1 to 1024 bytes without control characters. There
-  is no listing call.
-- Fail with a `ProviderError` whose reason is `notFound` (no such secret),
-  `denied` (the backend refused access), `invalid` (a malformed request or
-  backend content) or `unavailable` (the backend cannot be reached). Only
-  `unavailable` is retried.
-- A message never contains secret material: not a value, not the content of
-  a file or response. Report a parse failure by position, as the file secret
-  store does. The host logs the messages of `open`, a request and `close`
-  only at debug level, on target `drasi::providers`, and its own errors name
-  the secret store's kind, the secret and the reason, never a value. It
-  returns the messages of `validate` and `create` to the caller as written,
-  so those must never quote a configuration value.
+Around these steps:
+
+- A failed `open` fails the resource's construction, as retryable when the
+  reason is `unavailable` and as terminal otherwise.
+- A panic in any call damages the secret store: every later operation except
+  `close` fails as panicked, and the Host reports `provider panicked`. Return
+  an error instead (the crate root lints of the root `AGENTS.md` apply).
+- The SDK does not refuse a request that arrives before `open`. The Host
+  never sends one, but a secret store whose state `open` builds answers it
+  with `unavailable` rather than panicking, as `FileSecretStore::get_secret`
+  does (`file/src/store.rs`).
+- DrasiLib builds a secret store again whenever its entry changes, and
+  recreates the components whose references resolve through it, keeping
+  their data, so they read the new values.
+
+## Declaration
+
+- The kind is `<publisher>.secret-store/<name>`; this repository publishes
+  `drasi.secret-store/<name>`. The SDK refuses a kind whose role segment is not
+  `secret-store` (`FILE_SECRET_STORE` in `file/src/lib.rs`).
+- The factory MUST return
+  `ProviderFactoryMetadata::new(implementation(kind), ResourceRole::SecretStore, CONFIGURATION_VERSION, &config::definition())`
+  (`FileSecretStoreFactory::metadata`, `file/src/lib.rs`).
+- The kind's lists MUST provide `secrets` and nothing else:
+  `KindCapabilities::new().with_provides(Claim::component(Capability::Secrets))`.
+  A provider's only site is itself (`ProviderFactoryMetadata::kind_sites`).
+  DrasiLib gives every secret store resource `secrets` by its role and checks
+  that each component with a secret reference can see one; the SDK does not
+  check the lists, so the crate's own test MUST (see [Tests](#tests)).
+- `max_concurrency` SHOULD stay at 16. Lower it when the backend cannot serve
+  16 requests at once; the SDK has no builder for it, so set the field on the
+  metadata. No secret store in this directory changes it.
+- Mark every setting `runtime` (`Field::change(ChangeClass::Runtime)`): a
+  secret store keeps no data, so a change only builds it again. The SDK
+  computes the fingerprints from the marks
+  (`ProviderFactoryMetadata::fingerprints`); leave `fingerprint_version` at 1
+  ([fingerprints and change marks](../../docs/reference/capabilities.md#fingerprints-and-change-marks)).
+
+## Configuration
+
+- The configuration MUST be one flat object of lowerCamelCase keys; the SDK
+  refuses any other key when the definition is built. Every field MUST be
+  described, and the SDK refuses an undescribed one. A field's published
+  default MUST equal the default the parser applies.
+- Unknown keys are refused by the published schema (`Schema::new` refuses
+  them unless `allow_additional` is called; do not call it). A serde
+  configuration type MUST also carry `#[serde(deny_unknown_fields)]`.
+- Put the schema in `config.rs` as `definition()`, and the parsed
+  configuration in `<Name>SecretStoreConfig` with one `parse` that both
+  `validate` and `create` call, so they cannot disagree
+  (`config::definition` and `FileSecretStoreConfig::parse`,
+  `file/src/config.rs`).
+- `validate` MUST be pure and MUST refuse each rule the schema cannot express
+  with a `ConfigurationRefusal` naming the setting. The file secret store
+  refuses a blank `path` with `ConfigurationRefusal::at("path", …)`. Across the
+  ABI the refusal reaches the Host as the text `path: …`.
+- A secret store's own configuration MUST NOT need a secret reference: secret
+  stores are built before, and independently of, each other. It may use
+  environment references (`${env:NAME}`, `${env-json:NAME}`), and the Host
+  refuses any other reference there.
+- Mark a credential the secret store needs for its backend (a token, a
+  password, a client key) as a top-level `Field::secret()` field. A definition
+  then accepts only `${env:NAME}` there: a literal, a default or a parameter
+  is refused, and the value never enters a fingerprint. No secret store in
+  this directory has such a field yet.
+- The request's `scope` says where the secret store is built: a graph-owned
+  entry has `instance`, `graph` and its resource ID (`secret-store/<name>`), a
+  host instance has `host` and its name. A secret store that partitions a
+  shared backend by scope MUST derive the partition in `create`, never in
+  `validate`, which the Host calls with a placeholder scope (`instance`
+  `validation`, `resource` `provider`). No secret store in this directory
+  reads the scope.
+
+## Resolving secrets
+
+How a reference reaches the secret store:
+
+1. A component's `config` names a secret with `${secret:NAME}` or
+   `${secret:<store>/NAME}`, and `${secret-json:…}` for a JSON value, always
+   as the whole value of a setting
+   ([values and references](../../docs/reference/graph-definition.md#values-and-references)).
+   `${secret:NAME}` needs exactly one secret store in the definition; with
+   several, the reference names its store.
+2. DrasiLib stores the reference, never a value. Checks, `declare`, previews
+   and fingerprints see the reference as a placeholder.
+3. When the Host builds the component, it sends the secret store one request
+   for `NAME`. With `secret-json:` it parses the returned string as JSON and
+   fails the build, without the value, when the string is not JSON.
+
+The rules for `get_secret`:
+
+- It MUST resolve exactly the name it is given. There is no listing, no
+  wildcard and no default value. A name that does not exist MUST fail
+  `notFound`.
+- It MUST return the value as `SecretValue::new(value)`, the stored text
+  unchanged. A JSON secret is returned as its JSON text: the Host parses it.
+- It never learns which component asked: the request carries only the name.
+  Confine the secret store to what its configuration names (one file, one
+  vault path, one key prefix), so that a definition can reach only those
+  secrets. The file secret store serves exactly the names in its file.
+- Values the secret store keeps in memory MUST NOT be reachable through
+  `Debug`: hold them as `SecretValue`, or in a type without a `Debug`
+  derive, as `FileSecretStore` does (`file/src/store.rs`).
+
+Caching and rotation:
+
+- The Host caches nothing, and every reference is resolved again each time a
+  component is built. What the secret store caches is its own choice, and its
+  `README.md` MUST say which it is:
+  - read the backend at every request, so a changed value is used the next
+    time a component is built (the developer guide's Stockroom secret store,
+    `lib/docs/developer-guide/stockroom/src/extensions/secrets.rs`); or
+  - read it once at `open` and serve from memory, so a changed value is used
+    only after the secret store is built again (`drasi.secret-store/file`).
+- A secret store that caches values with an expiry owns that expiry.
+
+## What is never logged or stored
+
+- A resolved value MUST NOT appear in a log record, an error message, a
+  metric, or a `Debug` or `Display` rendering. The same holds for the value
+  of a `Field::secret()` setting and for backend content that may hold
+  secrets (a file's text, a response body).
+- A secret store keeps values only in memory: it MUST NOT write a value, or
+  a cache of values, to a file or any other store. DrasiLib keeps only
+  references in its stored configuration, exports and inspection, and never
+  makes a secret permanent, so the stored state never holds a resolved
+  value.
+- Report a parse failure by position, never by quoting: a JSON parser's own
+  message quotes the offending value. `FileSecretStore::open` reports only the
+  line and column (`file/src/store.rs`).
+- A secret's name and the secret store's non-secret settings (a file path)
+  MAY appear in messages; the Host's own messages name the secret too.
+
+## Errors
+
+Every failure of `open`, `get_secret` and `close` MUST be a `ProviderError`;
+return it with `?` (the SDK finds it in the `anyhow::Error` of `open` and
+`close`). A plain `anyhow::Error` reaches the Host without a reason, which
+it reports as `failed`.
+
+A failed request fails the build of the component that holds the
+reference; a failed `open` fails the construction of the secret store. The
+Host classifies each failure by its reason:
+
+| Situation | Reason | Classification |
+|---|---|---|
+| The secret does not exist | `notFound` | Terminal |
+| The backend refuses access | `denied` | Terminal |
+| A malformed request, or backend content the secret store cannot use (a file that is not a JSON object of strings) | `invalid` | Terminal |
+| The backend cannot be reached (an unreadable file, a refused connection, a timeout) | `unavailable` | Retryable |
+| The 30-second deadline passes | (the Host's own `unavailable`) | Retryable |
+| More requests than `max_concurrency` | (busy, from the SDK) | Retryable |
+
+- Classify a failure that can pass on its own as `unavailable`, and every
+  other failure by its cause. The file secret store fails `open` with
+  `unavailable` for an unreadable file and `invalid` for bad content
+  (`FileSecretStore::open`).
+- Messages are bounded to 4,096 bytes when they cross the ABI.
+- The Host logs the message of a failed `open`, request or `close` only at
+  debug level, on target `drasi::providers`. The error it returns carries
+  only the reason: `provider <kind> could not be opened: <reason>`, `secret
+  store <resource> could not resolve <name>: <reason>` and `provider <kind>
+  did not close cleanly: <reason>`.
+- The messages of `validate` and `create` reach the caller as written, with
+  no redaction ([What is never logged or stored](#what-is-never-logged-or-stored)).
+
+## Observability
+
+- A secret store need not log. If it does, it logs through the `log` facade
+  and names its resource (`ProviderScope::resource`) in the text, because it
+  runs outside any component's telemetry scope. No secret store in this
+  directory logs.
+- Report failures as `ProviderError` values, not as log records: the Host
+  logs each one once.
 
 ## Packaging
 
-- Publish the factory with
-  `PluginDefinition::new_with_providers(id, version, vec![ProviderFactory::SecretStore(…)])`,
-  or with `with_providers` beside component factories. Export it with
-  `export_plugin!` behind the crate's `dynamic-plugin` feature: a secret store
-  loads statically (`PluginLibrary::from_definition`) or as a library, through
-  the `providers` extension.
-- Name the package `drasi-secret-store-<name>`.
+- Name the package `drasi-secret-store-<name>`; the SDK refuses a kind of
+  another role in it (`check_package_role`). Declare
+  `[package.metadata.drasi-plugin]` with `abi-version` and `name`
+  (`secret-store-<name>`), `crate-type = ["lib", "cdylib"]`, a
+  `dynamic-plugin` feature and `[lints] workspace = true`
+  (`file/Cargo.toml`).
+- `lib.rs` holds the kind constant, `PLUGIN_ID`, `CONFIGURATION_VERSION`,
+  `plugin()`, the export and the factory; `config.rs` the configuration;
+  `store.rs` the secret store, which stays private to the crate; tests in
+  `tests.rs` (`file/src/`).
+- `plugin()` MUST return
+  `PluginDefinition::new_with_providers(PLUGIN_ID, env!("CARGO_PKG_VERSION"), vec![ProviderFactory::SecretStore(…)])`,
+  or add the factory with `with_providers` to a definition with component
+  factories.
+- Export it with `export_plugin!(plugin())` under
+  `#[cfg(feature = "dynamic-plugin")]` only. A secret store loads statically
+  (`PluginLibrary::from_definition`) or as a library, through the same
+  `providers` extension.
+- The crate root carries the no-panic lint attributes of the root
+  `AGENTS.md`.
 
 ## Tests
 
-Each secret store crate must cover:
+Each secret store crate MUST cover:
 
-- `drasi_plugin_sdk::testing::secret_store_conformance(definition, kind, configuration, cases)`
-  with present and missing names: it drives the secret store through the
-  exported `providers` extension, checking open, the listed secrets, bounds,
-  redaction, the declared concurrency and close;
-- `open` failures (an unreachable or malformed backend) and that their
-  messages carry no content (`testing::ProviderUnderTest`);
-- the change class of each setting (`ProviderFactoryMetadata::fingerprints`
-  and `change_from`);
-- `validate` refusals, each naming its setting;
-- the kind's lists: `secrets` provided, valid at the kind's sites.
+- the conformance kit,
+  `drasi_plugin_sdk::testing::secret_store_conformance(plugin()?, kind, configuration, cases)`,
+  with present and missing names. Through the exported `providers`
+  extension, it checks camelCase keys, a refused second `open`, each case's
+  value or `notFound`, redaction, refused oversized and invalid names, `busy`
+  beyond the declared concurrency, and closed after `close`
+  (`file_store_passes_secret_store_conformance`, `file/src/tests.rs`);
+- `open` failures for an unreachable and a malformed backend, each with its
+  reason, and messages that carry no value or content
+  (`testing::ProviderUnderTest`;
+  `unreadable_or_invalid_files_fail_open_without_their_content`);
+- each `validate` refusal naming its setting (`refusals_name_the_path`), and
+  schema refusals of a missing, blank and unknown key;
+- the change class of each setting, with `ProviderFactoryMetadata::fingerprints`
+  and `change_from` (`a_new_path_rebuilds_the_store`);
+- the kind's lists: exactly `secrets` provided, valid at the kind's sites
+  (`every_store_provides_secrets`);
+- for a secret store with a `Field::secret()` setting, that no message carries
+  its value.
 
 ## Documentation
 
-`README.md` says what the secret store reads and when; `CONFIGURATION.md` lists
-every field with its default and an example `secretStores` entry.
+- `README.md` says what the secret store reads, when it reads it, what it
+  caches, and when a changed value takes effect.
+- `CONFIGURATION.md` lists every field with its type, default and change
+  class, the failure reasons, and an example `secretStores` entry with a
+  component that references it.
+
+## Checklist
+
+Declaration and packaging
+
+- [ ] The package is `drasi-secret-store-<name>`, with
+      `[package.metadata.drasi-plugin]` (`abi-version`, `name`),
+      `crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and
+      `[lints] workspace = true`, and depends on `drasi-plugin-sdk` alone
+      among the Drasi crates.
+- [ ] The kind is `<publisher>.secret-store/<name>`, built with
+      `implementation(kind)`, and the metadata uses
+      `ResourceRole::SecretStore`.
+- [ ] The kind's lists provide exactly `secrets`.
+- [ ] `max_concurrency` is 16, or lowered for a stated backend limit.
+- [ ] `plugin()` uses `new_with_providers` (or `with_providers`), and
+      `export_plugin!` is gated behind `dynamic-plugin`.
+- [ ] The files are `lib.rs`, `config.rs`, `store.rs` and `tests.rs`; the
+      secret store type is private to the crate; the crate root carries the
+      no-panic lints.
+
+Configuration
+
+- [ ] One flat object; lowerCamelCase keys; every field described; unknown
+      keys refused; published defaults equal the parser's.
+- [ ] Every setting is marked `runtime`, and `fingerprint_version` stays 1.
+- [ ] `config.rs` holds `definition()` and `<Name>SecretStoreConfig`, whose
+      one `parse` both `validate` and `create` call; `validate` is pure and
+      refuses with a `ConfigurationRefusal` naming the setting.
+- [ ] A backend credential is a top-level `Field::secret()` field; the
+      configuration needs no secret reference.
+- [ ] Any use of the scope is in `create`, not `validate`.
+
+Behaviour
+
+- [ ] `create` does no I/O; `open` does the readiness I/O within the
+      deadline; `close` releases what `open` acquired.
+- [ ] `get_secret` resolves exactly the given name, fails `notFound` for a
+      missing one, returns the stored text unchanged with
+      `SecretValue::new`, is cancel-safe and
+      answers a request before `open` without panicking.
+- [ ] The secret store serves only the secrets its configuration names.
+- [ ] Every failure is a `ProviderError` with the right reason; only a
+      failure that can pass on its own is `unavailable`.
+- [ ] No value, secret setting or backend content appears in a message, log
+      record, metric or `Debug` output; parse failures are reported by
+      position.
+- [ ] No value, or cache of values, is written to a file or other store.
+- [ ] Any log record goes through `log` and names the resource.
+
+Tests and documentation
+
+- [ ] `secret_store_conformance` passes with present and missing names.
+- [ ] `open` failures are tested for their reasons and value-free messages.
+- [ ] Each `validate` refusal, the schema refusals, each change class and
+      the kind's lists are tested.
+- [ ] A `Field::secret()` setting's value is tested to stay out of every
+      message.
+- [ ] `README.md` says what is read, when, what is cached and when a change
+      takes effect.
+- [ ] `CONFIGURATION.md` lists every field, the failure reasons and an
+      example entry.

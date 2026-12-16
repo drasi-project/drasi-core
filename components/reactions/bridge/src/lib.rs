@@ -9,7 +9,7 @@
 //! sequence and is never admitted twice. A volatile sender carries the
 //! producer's current contents too: its input is a snapshot input, and it
 //! sends them at the start of each receiver session, before any change. See
-//! `README.md` in this crate;
+//! `DESIGN.md` and `CONFIGURATION.md` in this crate;
 //! configuration, transports and TLS are described in `drasi-bridge-common`.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -180,7 +180,43 @@ mod tests {
     use super::*;
 
     mod declaration;
+    mod lifecycle;
     mod owned_state;
+
+    /// A directory of its own under the workspace's `target/`, removed when
+    /// the test ends.
+    pub(crate) struct Directory(std::path::PathBuf);
+
+    impl Directory {
+        pub(crate) fn new(name: &str) -> anyhow::Result<Self> {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../target/test-scratch/drasi-reaction-bridge")
+                .join(format!(
+                    "{name}-{}",
+                    drasi_plugin_sdk::contracts::ComponentId::generate()
+                ));
+            std::fs::create_dir_all(&path)?;
+            // Bridge paths may not traverse a parent directory.
+            let path = std::fs::canonicalize(path)?;
+            // A mapping directory must be private to its owner.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(Self(path))
+        }
+
+        pub(crate) fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn plugin_definition_is_valid() {

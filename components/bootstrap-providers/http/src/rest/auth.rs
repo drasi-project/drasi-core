@@ -24,18 +24,6 @@ use tokio::sync::RwLock;
 
 use super::config::{ApiKeyLocation, AuthConfig};
 
-/// Returns the largest byte index <= `max` that is a valid UTF-8 char boundary.
-fn find_char_boundary(s: &str, max: usize) -> usize {
-    if max >= s.len() {
-        return s.len();
-    }
-    let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
-}
-
 /// Resolved authentication that can be applied to requests.
 pub(crate) enum ResolvedAuth {
     Bearer {
@@ -58,7 +46,8 @@ pub(crate) enum ResolvedAuth {
     },
 }
 
-/// OAuth2 token provider with caching.
+/// OAuth2 token provider with caching. Each token request is bounded by
+/// `timeout`, and its response by `response_limit` bytes.
 pub(crate) struct Oauth2TokenProvider {
     token_url: String,
     client_id: String,
@@ -66,8 +55,8 @@ pub(crate) struct Oauth2TokenProvider {
     scopes: Vec<String>,
     client: Client,
     cached_token: RwLock<Option<CachedToken>>,
-    response_limit: Option<usize>,
-    timeout: Option<Duration>,
+    response_limit: usize,
+    timeout: Duration,
 }
 
 #[derive(Clone)]
@@ -90,6 +79,8 @@ impl Oauth2TokenProvider {
         client_secret: String,
         scopes: Vec<String>,
         client: Client,
+        timeout: Duration,
+        response_limit: usize,
     ) -> Self {
         Self {
             token_url,
@@ -98,8 +89,8 @@ impl Oauth2TokenProvider {
             scopes,
             client,
             cached_token: RwLock::new(None),
-            response_limit: None,
-            timeout: None,
+            response_limit,
+            timeout,
         }
     }
 
@@ -142,64 +133,37 @@ impl Oauth2TokenProvider {
             form.push(("scope", self.scopes.join(" ")));
         }
 
-        let mut request = self.client.post(&self.token_url).form(&form);
-        if let Some(timeout) = self.timeout {
-            request = request.timeout(timeout);
-        }
-        let mut response = request
+        let mut response = self
+            .client
+            .post(&self.token_url)
+            .form(&form)
+            .timeout(self.timeout)
             .send()
             .await
             .context("Failed to request OAuth2 token")?;
-
-        if let Some(limit) = self.response_limit {
-            let status = response.status();
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .context("Failed to read OAuth2 response")?
-            {
-                anyhow::ensure!(
-                    chunk.len() <= limit.saturating_sub(body.len()),
-                    "OAuth2 token response exceeds byte limit"
-                );
-                body.extend_from_slice(&chunk);
-            }
-            anyhow::ensure!(
-                status.is_success(),
-                "OAuth2 token request returned {status}"
-            );
-            let token_response: Oauth2TokenResponse =
-                serde_json::from_slice(&body).context("Failed to parse OAuth2 token response")?;
-            anyhow::ensure!(
-                !token_response.access_token.is_empty(),
-                "OAuth2 response contains an empty token"
-            );
-            return cached_token(token_response);
-        }
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Unable to read response".to_string());
-            let truncated = if body.len() > 256 {
-                let end = find_char_boundary(&body, 256);
-                format!("{}... (truncated)", &body[..end])
-            } else {
-                body
-            };
-            return Err(anyhow::anyhow!(
-                "OAuth2 token request failed with status {status}: {truncated}"
-            ));
-        }
-
-        let token_response: Oauth2TokenResponse = response
-            .json()
+        let status = response.status();
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .context("Failed to parse OAuth2 token response")?;
-
+            .context("Failed to read OAuth2 response")?
+        {
+            anyhow::ensure!(
+                chunk.len() <= self.response_limit.saturating_sub(body.len()),
+                "OAuth2 token response exceeds byte limit"
+            );
+            body.extend_from_slice(&chunk);
+        }
+        anyhow::ensure!(
+            status.is_success(),
+            "OAuth2 token request returned {status}"
+        );
+        let token_response: Oauth2TokenResponse =
+            serde_json::from_slice(&body).context("Failed to parse OAuth2 token response")?;
+        anyhow::ensure!(
+            !token_response.access_token.is_empty(),
+            "OAuth2 response contains an empty token"
+        );
         cached_token(token_response)
     }
 }
@@ -216,40 +180,13 @@ fn cached_token(response: Oauth2TokenResponse) -> Result<CachedToken> {
 }
 
 /// Resolves the authentication of one endpoint, with the configured (Host-resolved)
-/// secret values. `timeout` bounds each OAuth2 token request.
+/// secret values. `timeout` bounds each OAuth2 token request and
+/// `response_limit` its response, in bytes.
 pub(crate) fn resolve_auth(
     config: &AuthConfig,
     client: &Client,
     timeout: Duration,
-) -> ResolvedAuth {
-    resolve_auth_inner(config, client, timeout, None)
-}
-
-/// [`resolve_auth`] with OAuth2 token responses read up to
-/// `max_response_bytes`.
-pub(crate) fn resolve_auth_bounded(
-    config: &AuthConfig,
-    client: &Client,
-    timeout: Duration,
-    max_response_bytes: usize,
-) -> Result<ResolvedAuth> {
-    anyhow::ensure!(
-        max_response_bytes > 0,
-        "OAuth2 response limit must be positive"
-    );
-    Ok(resolve_auth_inner(
-        config,
-        client,
-        timeout,
-        Some(max_response_bytes),
-    ))
-}
-
-fn resolve_auth_inner(
-    config: &AuthConfig,
-    client: &Client,
-    timeout: Duration,
-    response_limit: Option<usize>,
+    response_limit: usize,
 ) -> ResolvedAuth {
     match config {
         AuthConfig::Bearer { token } => ResolvedAuth::Bearer {
@@ -278,20 +215,17 @@ fn resolve_auth_inner(
             client_id,
             client_secret,
             scopes,
-        } => {
-            let mut provider = Oauth2TokenProvider::new(
+        } => ResolvedAuth::Oauth2 {
+            token_provider: Arc::new(Oauth2TokenProvider::new(
                 token_url.clone(),
                 client_id.clone(),
                 client_secret.expose().to_owned(),
                 scopes.clone(),
                 client.clone(),
-            );
-            provider.response_limit = response_limit;
-            provider.timeout = Some(timeout);
-            ResolvedAuth::Oauth2 {
-                token_provider: Arc::new(provider),
-            }
-        }
+                timeout,
+                response_limit,
+            )),
+        },
     }
 }
 
@@ -371,6 +305,8 @@ mod tests {
             "client-secret".to_string(),
             vec!["read".to_string()],
             client,
+            Duration::from_secs(5),
+            65_536,
         );
 
         // First call fetches from server
@@ -432,6 +368,8 @@ mod tests {
             "client-secret".to_string(),
             vec![],
             client,
+            Duration::from_secs(5),
+            65_536,
         );
 
         // First call — token expires immediately (1s - 60s safety = already expired)
@@ -449,7 +387,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_oauth2_error_is_truncated() {
+    async fn oauth2_error_names_the_status_without_the_response_body() {
         let app = axum::Router::new().route(
             "/token",
             axum::routing::post(|| async {
@@ -476,14 +414,15 @@ mod tests {
             "client-secret".to_string(),
             vec![],
             client,
+            Duration::from_secs(5),
+            65_536,
         );
 
-        let err = provider.token().await.unwrap_err();
-        let err_msg = format!("{err}");
+        let err_msg = format!("{:#}", provider.token().await.unwrap_err());
+        assert!(err_msg.contains("400"), "{err_msg}");
         assert!(
-            err_msg.contains("truncated"),
-            "Error should be truncated: {err_msg}"
+            !err_msg.contains("xxx"),
+            "the body is not echoed: {err_msg}"
         );
-        assert!(err_msg.len() < 400, "Error message should be bounded");
     }
 }

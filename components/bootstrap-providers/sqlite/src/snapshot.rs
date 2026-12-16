@@ -26,7 +26,7 @@ mod tests;
 use crate::config::SqliteBootstrapConfig;
 
 /// A query-scoped, bounded, read-only snapshot. Each query needs its own provider.
-pub struct SqliteBootstrapProvider {
+pub struct SqliteSnapshot {
     source: ComponentId,
     stream: StreamId,
     config: SqliteBootstrapConfig,
@@ -35,12 +35,15 @@ pub struct SqliteBootstrapProvider {
     pub(super) subscriber_scope: Option<SubscriberScope>,
 }
 
+/// What the provider and its snapshot stream share: the owned reader, whose
+/// run reports whether the snapshot completed, and the lock that orders
+/// `snapshot`, the stream's final join and `stop`.
 struct Shared {
     worker: SnapshotWorker<bool>,
     lifecycle: tokio::sync::Mutex<()>,
 }
 
-impl SqliteBootstrapProvider {
+impl SqliteSnapshot {
     /// Creates a provider emitting in `source`'s namespace and `stream`.
     ///
     /// # Errors
@@ -74,6 +77,7 @@ impl SqliteBootstrapProvider {
     }
 }
 
+/// The snapshot stream's side of a run; dropping it cancels the run.
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
@@ -97,7 +101,7 @@ impl Drop for Reader {
 }
 
 #[async_trait]
-impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
+impl QuiescentBootstrapProvider for SqliteSnapshot {
     fn validate_subscriber_scope(
         &self,
         instance_id: &str,
@@ -175,7 +179,16 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         self.shared.worker.cancel();
-        self.shared.worker.join().await?;
+        if let Err(error) = self.shared.worker.join().await {
+            // A worker still owned did not stop in time; one that is gone
+            // failed, and its stream and the worker already reported that.
+            if self.shared.worker.is_owned().await {
+                return Err(error);
+            }
+            drasi_plugin_sdk::log::debug!(
+                "SQLite file snapshot failure seen again at stop: {error:#}"
+            );
+        }
         Ok(())
     }
 }

@@ -141,7 +141,11 @@ async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let metadata = GrpcSourceFactory.metadata();
-    assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+    assert!(metadata.capabilities.management);
+    assert!(
+        !metadata.capabilities.erases_owned_state,
+        "the source owns no external state"
+    );
     Ok(())
 }
 
@@ -180,6 +184,11 @@ async fn cancelled_start_conformance() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn erase_is_idempotent() -> Result<()> {
     conformance().erase(base(free_port())).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn every_dispose_reason_ends_an_initialized_source() -> Result<()> {
+    conformance().dispose_matrix(base(free_port())).await
 }
 
 #[test]

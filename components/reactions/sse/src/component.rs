@@ -31,6 +31,7 @@ use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, StopMode,
 };
+use drasi_plugin_sdk::log;
 use drasi_plugin_sdk::update_planning::{self, InstanceBoundary};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, HostOutputSnapshot, HostOutputSnapshots,

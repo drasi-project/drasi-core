@@ -133,3 +133,50 @@ fn both_kinds_refuse_a_pipeline_at_the_step_or_declaration_it_names() {
         Some("recovery")
     );
 }
+
+#[test]
+fn both_kinds_publish_camel_case_keys() -> anyhow::Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(&config::definition().published())?;
+    drasi_plugin_sdk::config::ensure_camel_case(&config::stateful_definition().published())
+}
+
+/// A reconstruction keeps the configured startup: with `bootstrap` it
+/// initializes from its input again, so it refuses a directive to reset.
+#[test]
+fn stateful_middleware_refuses_a_reconstruction_that_contradicts_its_startup() -> anyhow::Result<()>
+{
+    use drasi_plugin_sdk::contracts::{
+        ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
+    };
+    let id =
+        drasi_plugin_sdk::contracts::ComponentId::try_new("2f0c8d1e-5a4b-4c3d-9e2f-1a0b9c8d7e6f")?;
+    let mut configuration = base();
+    configuration["bootstrap"] = json!(true);
+    let mut request = drasi_plugin_sdk::testing::create_request(
+        &StatefulContinuousMiddlewareFactory,
+        &id,
+        configuration,
+    );
+    request.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
+        operation_id: "update-1".into(),
+        plan: ComponentUpdatePlan {
+            mode: ComponentUpdateMode::Recreate,
+            data: ComponentUpdateData::Reset,
+        },
+    });
+    let refused = StatefulContinuousMiddlewareFactory
+        .create(
+            &request,
+            drasi_plugin_sdk::ControlSender::default(),
+            drasi_plugin_sdk::ServiceBindings::none(),
+        )
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        refused
+            .as_deref()
+            .is_some_and(|error| error.contains("reconstruction")),
+        "{refused:?}"
+    );
+    Ok(())
+}

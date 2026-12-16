@@ -41,6 +41,7 @@ use crate::cursor::{decide, CursorError, CursorRow, CursorWrite, Decision, Posit
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::{DeliveryFailure, PermanentFailurePolicy};
+use drasi_plugin_sdk::log;
 use std::time::Duration;
 
 /// How a database error affects the operation and the session.

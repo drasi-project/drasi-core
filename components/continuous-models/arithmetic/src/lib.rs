@@ -63,7 +63,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 impl ContinuousArithmeticFactory {
     /// The factory's own rules that its schema cannot express.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        component::parse(request.request.configuration.clone()).map(drop)
+        config::ArithmeticConfig::parse(request.request.configuration.clone()).map(drop)
     }
 }
 

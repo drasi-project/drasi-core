@@ -22,6 +22,7 @@
     )
 )]
 mod component;
+mod config;
 mod stateful;
 #[cfg(test)]
 mod tests;
@@ -51,10 +52,6 @@ fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
 /// Stateless middleware. Its current state is its input's current state,
 /// transformed on read; [`StatefulContinuousMiddlewareFactory`] maintains that state.
 pub struct ContinuousMiddlewareFactory;
-
-fn definition() -> drasi_plugin_sdk::config::Schema {
-    drasi_plugin_sdk::config::Schema::new(drasi_middleware_common::Mode::Events.options())
-}
 
 /// Returns the plugin definition, linked statically or exported by the
 /// dynamic library.
@@ -87,7 +84,7 @@ impl Factory for ContinuousMiddlewareFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let configuration = component::parse(request.request.configuration.clone())?;
+        let configuration = config::MiddlewareConfig::parse(request.request.configuration.clone())?;
         let declaration = request.volatile_continuous_model();
         Ok(if configuration.projectable() {
             let relations = declaration
@@ -102,11 +99,11 @@ impl Factory for ContinuousMiddlewareFactory {
         })
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_MIDDLEWARE, &definition())
+        FactoryMetadata::continuous_model(STANDARD_MIDDLEWARE, &config::definition())
             .with_capabilities(Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),

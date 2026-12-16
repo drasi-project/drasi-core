@@ -46,3 +46,13 @@ sources:
 
 It accepts control messages. Its output carries no persistent producer
 identity, so do not feed it to subscribers that need restart-stable input.
+
+## Updates and removal
+
+| Change | What happens |
+|---|---|
+| `intervalMs` | Applied to the live counter in place, inside a Pause or while it is stopped |
+| `paused` | A new counter is built (`runtime`) |
+| `count`, `start`, `step` | A new counter is built and its subscribers' state is rebuilt or reset (`state`) |
+
+Removing the counter erases nothing: it owns no state.

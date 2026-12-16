@@ -1,24 +1,45 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
+//! The standalone MySQL snapshot: a repeatable-read transaction over the
+//! configured tables, read by `drasi_mysql_common`'s standalone snapshot.
+
+use anyhow::Result;
+use async_trait::async_trait;
+use bytes::Bytes;
 use drasi_mysql_common::capture::standalone_snapshot::StandaloneSnapshot;
+use drasi_plugin_sdk::contracts::{
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
+    SourceProgressView,
+};
 use drasi_plugin_sdk::types::interface::FailureSurvival;
-use drasi_plugin_sdk::SubscriberScope;
+use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The standalone snapshot is not quiescent: a volatile query that completed
-/// its snapshot refreshes it on restart (the live source does not replay what
-/// it missed), so it declares a durable completion. It never returns a
+/// One subscriber's standalone MySQL snapshot.
+///
+/// It is not quiescent: a volatile subscriber that completed its snapshot
+/// takes it again when it restarts (the live source does not replay what it
+/// missed), so it declares a durable completion. It never returns a
 /// watermark or completion state.
-pub(crate) struct Provider {
-    pub(crate) scope: SubscriberScope,
-    pub(crate) inner: StandaloneSnapshot,
-    pub(crate) refresh_pending: AtomicBool,
+pub(crate) struct MySqlSnapshot {
+    scope: SubscriberScope,
+    inner: StandaloneSnapshot,
+    refresh_pending: AtomicBool,
+}
+
+impl MySqlSnapshot {
+    pub(crate) fn new(scope: SubscriberScope, inner: StandaloneSnapshot) -> Self {
+        Self {
+            scope,
+            inner,
+            refresh_pending: AtomicBool::new(false),
+        }
+    }
 }
 
 #[async_trait]
-impl DurableBootstrapProvider for Provider {
+impl DurableBootstrapProvider for MySqlSnapshot {
     fn validate_subscriber_scope(
         &self,
         instance: &str,
@@ -31,6 +52,9 @@ impl DurableBootstrapProvider for Provider {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         None
     }
+    /// `RefreshVolatile` once for a volatile subscriber whose snapshot
+    /// completed, then `Ready`; a persistent subscriber keeps what it
+    /// committed.
     async fn prepare(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
         self.inner.prepare().await?;
         let Some(state) = state else {
@@ -60,7 +84,7 @@ impl DurableBootstrapProvider for Provider {
         self.inner.complete().await?;
         Ok(Vec::new())
     }
-    fn completion_state(&self) -> Result<Option<bytes::Bytes>> {
+    fn completion_state(&self) -> Result<Option<Bytes>> {
         Ok(None)
     }
     async fn stop(&self) -> Result<()> {

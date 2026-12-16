@@ -103,7 +103,7 @@ impl BootstrapFactory for HttpBootstrapFactory {
             .validate(&request.configuration)?;
         let scope = SubscriberScope::of_request(request, "HTTP bootstrap")?;
         let mut provider = HttpBootstrapProvider::new(
-            serde_json::from_value(request.configuration.clone())?,
+            HttpBootstrapConfig::from_value(&request.configuration)?,
             session.served()?.clone(),
             session.labels.clone(),
         )?;

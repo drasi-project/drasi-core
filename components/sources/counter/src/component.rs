@@ -1,23 +1,24 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_plugin_sdk::{
-    lifecycle::{ApplyContext, ApplyError, Assessment, LifecycleResult, StartContext, StopContext},
-    PluginComponent, PluginManagement, PluginSource,
-};
+//! The counter component: a pull source with no workers of its own.
 
-use crate::config::Configuration;
+use crate::config::CounterSourceConfig;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ComponentDescriptor, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-    ContextEntry, ContextValue, GraphChangeCodec, OutputEnvelope, PortId,
+    ComponentDescriptor, ContextEntry, ContextValue, GraphChangeCodec, OutputEnvelope, PortId,
+};
+use drasi_plugin_sdk::lifecycle::{
+    ApplyContext, ApplyError, Assessment, LifecycleError, LifecycleResult, PauseContext,
+    ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
+use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, ControlMessage, ControlNotification,
-    ControlSender, PluginControlHandler,
+    ControlSender, PluginComponent, PluginControlHandler, PluginManagement, PluginSource,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
@@ -25,53 +26,72 @@ use tokio::sync::watch;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn plan_update(request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan> {
-    anyhow::ensure!(
-        request.current.id == request.proposed.id
-            && request.current.implementation == request.proposed.implementation
-            && request.current.configuration_version == request.proposed.configuration_version,
-        "counter updates cannot change identity, implementation or configuration version"
+/// Assesses an update without side effects: `intervalMs` applies in place,
+/// and the live counter takes no other change.
+pub(super) fn assess(request: &UpdateRequest) -> anyhow::Result<Assessment> {
+    let (current, proposed) = update_planning::configurations(request, |value| {
+        CounterSourceConfig::parse(value.clone())
+    })?;
+    Ok(plan(&current, &proposed))
+}
+
+fn plan(current: &CounterSourceConfig, proposed: &CounterSourceConfig) -> Assessment {
+    let mut retimed = current.clone();
+    retimed.interval_ms = proposed.interval_ms;
+    if &retimed != proposed {
+        return Assessment::unsupported(
+            "a live counter applies intervalMs only; other changes build a new counter",
+        );
+    }
+    let mut planner = BoundaryPlanner::default();
+    planner.field(
+        "intervalMs",
+        current.interval_ms != proposed.interval_ms,
+        UpdateBoundary::Pause,
     );
-    let mut current = Configuration::parse(request.current.configuration.clone())?;
-    let proposed = Configuration::parse(request.proposed.configuration.clone())?;
-    current.interval_ms = proposed.interval_ms;
-    anyhow::ensure!(
-        current == proposed,
-        "counter live updates support intervalMs only; other changes require a new component"
-    );
-    Ok(ComponentUpdatePlan {
-        mode: ComponentUpdateMode::InPlace,
-        data: ComponentUpdateData::Preserve,
-    })
+    planner.assessment()
 }
 
 pub(super) struct CounterSource {
     descriptor: ComponentDescriptor,
-    configuration: Configuration,
-    paused: watch::Receiver<bool>,
+    configuration: CounterSourceConfig,
+    /// Held by the `drasi.counter.pause` control, released by
+    /// `drasi.counter.resume`.
+    held: watch::Receiver<bool>,
+    /// Counter values emitted by this object: the next value's index.
     emitted: u64,
+    /// The last transport sequence on `out`.
+    sequence: u64,
     running: bool,
+    /// The Host paused the running counter.
+    paused: bool,
 }
+
+/// The handler of the counter's custom controls.
 pub(super) struct CounterControl(watch::Sender<bool>);
+
 impl CounterSource {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
     ) -> anyhow::Result<(Self, CounterControl)> {
-        let configuration = Configuration::parse(configuration)?;
-        let (sender, paused) = watch::channel(configuration.paused);
+        let configuration = CounterSourceConfig::parse(configuration)?;
+        let (sender, held) = watch::channel(configuration.paused);
         Ok((
             Self {
                 descriptor,
                 configuration,
-                paused,
+                held,
                 emitted: 0,
+                sequence: 0,
                 running: false,
+                paused: false,
             },
             CounterControl(sender),
         ))
     }
 }
+
 #[async_trait]
 impl PluginComponent for CounterSource {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -83,56 +103,76 @@ impl PluginComponent for CounterSource {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
+    // Construction validated the configuration; there is nothing to prepare.
     drasi_plugin_sdk::passive_lifecycle!(initialize);
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    /// Continues the numbering `out` carried in this process, so a recreated
+    /// counter emits above the Host's floor.
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        if ctx.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
         if self.running {
-            return Err(anyhow::anyhow!("counter already started").into());
+            return Err(LifecycleError::terminal(anyhow::anyhow!(
+                "counter already started"
+            )));
+        }
+        if let Some(floor) = ctx.output_sequence_floors().get(&PortId::output()) {
+            self.sequence = self.sequence.max(*floor);
         }
         self.running = true;
+        self.paused = false;
         Ok(())
     }
-    // The host pulls `next`; the counter owns no independent workers.
-    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
+    /// The Host pulls `next` and does not call it while paused; the counter
+    /// has no worker to gate, so Pause only records the boundary that an
+    /// in-place update needs.
+    async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
+        self.paused = self.running;
+        Ok(())
+    }
+    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
+        self.paused = false;
+        Ok(())
+    }
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         self.running = false;
+        self.paused = false;
         Ok(())
     }
+    // The counter owns no state: a preserving and an erasing dispose are the
+    // same no-op and repeat safely.
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
+
 #[async_trait]
 impl PluginManagement for CounterSource {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        plan_update(request).map(Assessment::from)
+        assess(request)
     }
+    /// Applies an `intervalMs` change inside a completed Pause or to a
+    /// stopped counter, keeping the emitted count, the next value and the
+    /// sequence.
     async fn apply(
         &mut self,
-        _ctx: &ApplyContext,
+        ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        Ok(self.apply_update(update)?)
-    }
-}
-impl CounterSource {
-    fn apply_update(&mut self, update: &ApplyUpdateRequest) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.running,
-            "counter update requires an activated instance"
-        );
-        anyhow::ensure!(
-            self.descriptor.id() == &update.request.current.id
-                && update.plan == plan_update(&update.request)?,
-            "counter update does not match the approved intent"
-        );
-        anyhow::ensure!(
-            self.configuration
-                == Configuration::parse(update.request.current.configuration.clone())?,
-            "counter configuration changed before the update"
-        );
-        let proposed = Configuration::parse(update.request.proposed.configuration.clone())?;
-        self.configuration.interval_ms = proposed.interval_ms;
+        if &update.request.current.id != self.descriptor.id() {
+            return Err(ApplyError::refused("the update names another component"));
+        }
+        let (current, proposed) = update_planning::configurations(&update.request, |value| {
+            CounterSourceConfig::parse(value.clone())
+        })
+        .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "counter", current == self.configuration, || {
+            Ok(plan(&current, &proposed))
+        })?;
+        update_planning::instance_boundary(ctx.boundary(), "counter", self.running, self.paused)?;
+        self.configuration = proposed;
         Ok(())
     }
 }
+
 #[async_trait]
 impl PluginSource for CounterSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
@@ -140,8 +180,8 @@ impl PluginSource for CounterSource {
         if self.emitted == self.configuration.count {
             return Ok(None);
         }
-        while *self.paused.borrow_and_update() {
-            self.paused.changed().await?;
+        while *self.held.borrow_and_update() {
+            self.held.changed().await?;
         }
         if self.configuration.interval_ms > 0 {
             tokio::time::sleep(Duration::from_millis(self.configuration.interval_ms)).await;
@@ -150,8 +190,12 @@ impl PluginSource for CounterSource {
             i128::from(self.configuration.start)
                 + i128::from(self.configuration.step) * i128::from(self.emitted),
         )?;
-        let sequence = self
+        let index = self
             .emitted
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("counter index exhausted"))?;
+        let sequence = self
+            .sequence
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("counter sequence exhausted"))?;
         let mut properties = ElementPropertyMap::new();
@@ -162,10 +206,10 @@ impl PluginSource for CounterSource {
                     metadata: ElementMetadata {
                         reference: ElementReference::new(
                             self.descriptor.id().as_str(),
-                            &sequence.to_string(),
+                            &index.to_string(),
                         ),
                         labels: Arc::from([Arc::from("Counter")]),
-                        effective_from: sequence,
+                        effective_from: index,
                     },
                     properties,
                 },
@@ -179,14 +223,16 @@ impl PluginSource for CounterSource {
             "drasi.standard.counter.volatile",
             ContextValue::Bool(true),
         )?)?;
-        self.emitted = sequence;
+        self.emitted = index;
+        self.sequence = sequence;
         Ok(Some(OutputEnvelope {
             execution_context: Default::default(),
-            port: PortId::try_new("out")?,
+            port: PortId::output(),
             envelope,
         }))
     }
 }
+
 #[async_trait]
 impl PluginControlHandler for CounterControl {
     async fn on_message(

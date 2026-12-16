@@ -1,43 +1,21 @@
-// Copyright 2025 The Drasi Authors.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
 
-//! Common template configuration types for reactions.
-//!
-//! This module provides shared template structures that can be used across
-//! different reaction implementations (SSE, Logger, StoredProc, etc.) to support
-//! Handlebars template syntax for formatting outputs based on operation types.
+//! The route template configuration the templating reactions share: one
+//! template per operation group, with a reaction's own extension fields.
+//! Templates are compiled and rendered by `drasi-template-common`.
 
 use serde::{Deserialize, Serialize};
 
-/// Specification for template-based output.
+/// One operation's template, with a reaction's extension fields beside it.
 ///
-/// This type is used to configure templates for different operation types (added, updated, deleted).
-/// Template fields support Handlebars template syntax for dynamic content generation.
-///
-/// # Type Parameter
-///
-/// - `T` - Optional extension type for reaction-specific fields. Use `()` (default) if no extensions needed.
-///
-/// # Template Variables
-///
-/// Templates have access to the following variables:
-/// - `after` - The data after the change (available for ADD and UPDATE)
-/// - `before` - The data before the change (available for UPDATE and DELETE)
-/// - `data` - The raw data field (available for UPDATE)
-/// - `query_name` - The name of the query that produced the result
-/// - `operation` - The operation type ("ADD", "UPDATE", or "DELETE")
-/// - `timestamp` - The timestamp of the event (if available)
+/// `T` is the reaction's extension (`()` when it has none), flattened next to
+/// `template`. The template is Handlebars source rendered by
+/// `drasi-template-common` against the change context
+/// (`drasi_template_common::change_context`): `operation`, `identity`,
+/// `element`, `before`, `after`, `removedProperties`, `effectiveFrom`,
+/// `output`, `sequence` and `timestamp`, each present only when the change
+/// carries it (see `components/reactions/REACTION-INPUT.md`).
 ///
 /// # Example (Basic)
 ///
@@ -77,8 +55,8 @@ pub struct TemplateSpec<T = ()>
 where
     T: Default,
 {
-    /// Output template as a Handlebars template.
-    /// If empty, the reaction may use a default format (typically raw JSON).
+    /// The Handlebars template. Empty means the reaction's own default
+    /// (no call, or its default payload).
     #[serde(default)]
     pub template: String,
 
@@ -207,14 +185,9 @@ impl<T: Default> Default for TemplateSpec<T> {
     }
 }
 
-/// The templates of one route: the output of one query, or the default route.
-///
-/// Defines different template specifications for each operation type (added, updated, deleted).
-/// Each operation type can have its own formatting template.
-///
-/// # Type Parameter
-///
-/// - `T` - Optional extension type for reaction-specific fields. Use `()` (default) if no extensions needed.
+/// The templates of one route (one output alias, or the default route), one
+/// per operation group: `added` (ADD), `updated` (REPLACE and PATCH) and
+/// `deleted` (DELETE). `T` is the reaction's extension of each template.
 ///
 /// # Example
 ///
@@ -257,15 +230,15 @@ pub struct RouteTemplates<T = ()>
 where
     T: Default,
 {
-    /// Template specification for ADD operations (new rows in query results).
+    /// The template of an ADD.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<TemplateSpec<T>>,
 
-    /// Template specification for UPDATE operations (modified rows in query results).
+    /// The template of a REPLACE or PATCH.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated: Option<TemplateSpec<T>>,
 
-    /// Template specification for DELETE operations (removed rows from query results).
+    /// The template of a DELETE.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted: Option<TemplateSpec<T>>,
 }
@@ -292,34 +265,14 @@ impl<T: Default> RouteTemplates<T> {
     }
 }
 
-/// Resolves presentation routing without substituting a query UUID for its name.
-pub fn input_alias<'a>(
-    alias: Option<&'a str>,
-    name: Option<&'a drasi_contracts::ComponentName>,
-) -> Option<&'a str> {
-    alias.or_else(|| name.map(|name| name.as_str()))
-}
-
-/// Default presentation aliases for explicitly declared input references.
-/// An ID-selected input uses its UUID text as an alias, not a component name.
-pub fn input_aliases(inputs: &[drasi_contracts::ComponentReference]) -> Vec<String> {
-    inputs
-        .iter()
-        .map(|input| match input {
-            drasi_contracts::ComponentReference::Name(name) => name.to_string(),
-            drasi_contracts::ComponentReference::Id { id } => id.to_string(),
-        })
-        .collect()
-}
-
-/// Operation type for query results
+/// The operation group a template route is chosen by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationType {
-    /// Adds operation (new row).
+    /// An ADD.
     Add,
-    /// Updates operation (modified row).
+    /// A REPLACE or PATCH.
     Update,
-    /// Deletes operation (removed row).
+    /// A DELETE.
     Delete,
 }
 

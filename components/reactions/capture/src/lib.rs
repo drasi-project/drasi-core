@@ -8,7 +8,8 @@
 //! `path`, truncating it at Start unless `append` is set. An input completes
 //! (`Handled`) once its frame is written and flushed, not synced to disk; a
 //! failed write is cut back to the last complete frame, so a retry never
-//! follows a partial one. See `README.md` in this crate.
+//! follows a partial one. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -65,7 +66,8 @@ impl Factory for CaptureReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let configuration = config::Configuration::parse(request.request.configuration.clone())?;
+        let configuration =
+            config::CaptureReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

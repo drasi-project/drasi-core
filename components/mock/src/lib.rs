@@ -117,8 +117,6 @@ impl Factory for MockSourceFactory {
                 control: cfg!(test),
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
-                // The mock owns no state; its erasing dispose is a no-op.
-                erases_owned_state: true,
                 ..Capabilities::default()
             })
             .with_record_namespace(

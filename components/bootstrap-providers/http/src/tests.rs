@@ -244,6 +244,7 @@ fn camel_case_authentication_and_pagination_shapes_are_accepted() -> Result<()> 
 #[test]
 fn published_defaults_are_the_parsed_defaults() -> Result<()> {
     let definition = definition();
+    definition.validate()?;
     let schema = definition.published();
     assert!(HttpBootstrapFactory
         .metadata()
@@ -315,6 +316,9 @@ fn what_is_read_is_state_and_how_it_is_read_is_runtime() {
             ("/nodeLabels", json!(["Item"]), State),
             ("/settings/timeoutMs", json!(5), Runtime),
             ("/settings/maxRetries", json!(0), Runtime),
+            ("/settings/maxPages", json!(5), Runtime),
+            ("/relationLabels", json!(["PLACED"]), State),
+            ("/tlsCaPem", json!("pem"), Runtime),
             ("/maxDurationMs", json!(5), Runtime),
             ("/httpVersion", json!("http1"), Runtime),
             ("/outputCapacity", json!(5), Runtime),
@@ -331,4 +335,36 @@ fn what_is_read_is_state_and_how_it_is_read_is_runtime() {
         with_token("${secret:a}").change_from(&with_token("${secret:b}")),
         None
     );
+}
+
+#[test]
+fn describe_names_the_refused_setting() -> Result<()> {
+    for (parent, key, value, field) in [
+        ("/settings", "maxPages", json!(0), "settings.maxPages"),
+        (
+            "/settings/endpoints/0",
+            "url",
+            json!("https://example.invalid/items#fragment"),
+            "settings.endpoints[0].url",
+        ),
+        ("", "outputCapacity", json!(0), "outputCapacity"),
+        ("", "maxRedirects", json!(11), "maxRedirects"),
+    ] {
+        let mut configuration = configuration();
+        configuration
+            .pointer_mut(parent)
+            .and_then(Value::as_object_mut)
+            .expect("an object")
+            .insert(key.into(), value);
+        let error = HttpBootstrapFactory
+            .describe(&configuration)
+            .expect_err("refused");
+        let refusal = drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error);
+        assert_eq!(
+            refusal.and_then(|refusal| refusal.field.as_deref()),
+            Some(field),
+            "{error:#}"
+        );
+    }
+    Ok(())
 }

@@ -218,45 +218,47 @@ fn source_identity_is_bound_only_from_the_descriptor() -> Result<()> {
     Ok(())
 }
 
+async fn failing(runtime: &mut SourceRuntime, panics: bool) -> Result<()> {
+    runtime
+        .start(&token(), None, move |_listener, _ingress| async move {
+            if panics {
+                panic!("listener panic probe");
+            }
+            anyhow::bail!("listener error probe");
+        })
+        .await
+        .map_err(LifecycleError::into_source)?;
+    runtime
+        .running
+        .as_ref()
+        .expect("running owner")
+        .shutdown
+        .cancelled()
+        .await;
+    Ok(())
+}
+
+/// A listener failure or panic is reported once, when it happens (and
+/// through `next`); Stop does not report it again, and the source starts
+/// afresh after it.
 #[tokio::test(flavor = "current_thread")]
-async fn failed_or_panicked_listeners_require_cleanup_but_do_not_poison_retries() -> Result<()> {
+async fn reported_listener_failures_are_not_stop_failures_and_do_not_poison_retries() -> Result<()>
+{
     for panics in [false, true] {
+        let probe = if panics {
+            "listener panic probe"
+        } else {
+            "listener error probe"
+        };
         let mut runtime = runtime()?;
-        runtime
-            .start(&token(), None, move |_listener, _ingress| async move {
-                if panics {
-                    panic!("listener panic probe");
-                }
-                anyhow::bail!("listener error probe");
-            })
-            .await
-            .map_err(LifecycleError::into_source)?;
-        runtime
-            .running
-            .as_ref()
-            .expect("running owner")
-            .shutdown
-            .cancelled()
-            .await;
-        let error = runtime
-            .stop(StopMode::Drain, None)
-            .await
-            .expect_err("listener failure");
-        assert!(
-            format!("{:#}", error.source_error()).contains(if panics {
-                "listener panic probe"
-            } else {
-                "listener error probe"
-            }),
-            "{error:#}"
-        );
-        assert!(
-            runtime
-                .start(&token(), None, |_, _| async { Ok(()) })
-                .await
-                .is_err(),
-            "failed cleanup still owns the run"
-        );
+        failing(&mut runtime, panics).await?;
+        runtime.stop(StopMode::Drain, None).await?;
+        started(&mut runtime).await?;
+        runtime.stop(StopMode::Drain, None).await?;
+
+        failing(&mut runtime, panics).await?;
+        let error = runtime.next().await.expect_err("listener failure");
+        assert!(format!("{error:#}").contains(probe), "{error:#}");
         runtime.stop(StopMode::Drain, None).await?;
         started(&mut runtime).await?;
         runtime.stop(StopMode::Drain, None).await?;
