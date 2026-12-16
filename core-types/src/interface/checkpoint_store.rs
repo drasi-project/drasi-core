@@ -17,7 +17,7 @@
 //! Atomic checkpoint persistence for source sequence tracking, opaque source
 //! position bytes (for resuming a source's own change stream), and config hashing.
 //!
-//! Implementations are paired with an index backend and share the same session
+//! Implementations are paired with a state store's indexes and share the same session
 //! state. [`CheckpointStore::stage_checkpoint`] and
 //! [`CheckpointStore::stage_clear_checkpoints`] write
 //! into the currently-active session transaction (opened by
@@ -25,7 +25,7 @@
 //! session's outer commit alongside the index updates. All other methods operate
 //! outside a session transaction and commit independently.
 //!
-//! Index plugins implement this contract without depending on the evaluator.
+//! State store plugins implement this contract without depending on the evaluator.
 
 use std::collections::HashMap;
 

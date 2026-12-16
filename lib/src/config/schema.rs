@@ -258,8 +258,8 @@ pub struct $name {
     /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_queue_capacity: Option<usize>,
-    /// Storage backend for this query (default: in-memory)
-    /// Can reference a named backend or provide inline configuration
+    /// The state store for this query (default: inline memory): the name
+    /// of a registered state store, or inline storage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_store: Option<StateStoreRef>,
     /// Recovery policy when a source cannot honor a requested resume position.

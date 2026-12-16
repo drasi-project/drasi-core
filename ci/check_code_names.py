@@ -19,6 +19,13 @@ components/legacy/ are kept for reference only and are not checked. Only
 files tracked by git are checked, so untracked build output (such as
 target-* folders) is ignored.
 
+The state store role must not be named by its earlier names: "index plugin",
+"index backend" or "index provider", in any case and with a space, hyphen,
+underscore or nothing between the words, in code and strings of every
+checked file and in file names. A store keeps indexes; it is not one
+(docs/glossary.md, "State store"). The query engine's own trait for a store
+that creates a query's indexes keeps its reviewed name (STORE_ROLE_ALLOWED).
+
 "transformer" is retired everywhere outside components/legacy/: the role is a
 continuous model (docs/glossary.md). It is refused, in any case, in the names
 and contents of every tracked text file: identifiers, serialized names,
@@ -296,6 +303,36 @@ def transitional_violations(path, code):
     return found
 
 
+# The state store role under its earlier names.
+STORE_ROLE = re.compile(r"index(?:es)?[ _-]?(?:backend|plugin|provider)s?", re.IGNORECASE)
+# Reviewed names that keep the phrase.
+STORE_ROLE_ALLOWED = [
+    # The query engine's trait for a store that creates a query's indexes, and
+    # its module (core/src/interface/index_backend.rs).
+    re.compile(r"\bIndexBackendPlugin\b"),
+    re.compile(r"\bindex_backend\b"),
+]
+STORE_ROLE_ALLOWED_FILES = {"core/src/interface/index_backend.rs"}
+
+
+def store_role_violations(path, code):
+    """An earlier name of the state store role, in code, strings or a path."""
+    found = []
+    for pattern in STORE_ROLE_ALLOWED:
+        code = pattern.sub(lambda m: " " * len(m.group(0)), code)
+    for number, line in enumerate(code.splitlines(), 1):
+        for match in STORE_ROLE.finditer(line):
+            start, end = match.start(), match.end()
+            while start and (line[start - 1].isalnum() or line[start - 1] == "_"):
+                start -= 1
+            while end < len(line) and (line[end].isalnum() or line[end] == "_"):
+                end += 1
+            found.append((number, line[start:end]))
+    if path not in STORE_ROLE_ALLOWED_FILES and STORE_ROLE.search(path):
+        found.insert(0, (0, path))
+    return found
+
+
 RETIRED_ROLE = re.compile(r"transformer", re.IGNORECASE)
 # Reviewed occurrences of "transformer", by file, each with its reason.
 RETIRED_ROLE_ALLOWED = {
@@ -329,6 +366,7 @@ def retired_role_violations(path, text):
 def violations(path, text):
     code = code_of(path, text)
     transitional = transitional_violations(str(path), code)
+    transitional += store_role_violations(str(path), code)
     for pattern in ALLOWED:
         code = pattern.sub(lambda m: " " * len(m.group(0)), code)
     found = []

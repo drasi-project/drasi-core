@@ -751,8 +751,8 @@ async fn run_inner(
     anyhow::bail!("host operation owner exited without successful shutdown")
 }
 
-/// Host resources with the manifest's provider instances. RocksDB indexes are
-/// statically linked and share the host's memory budget; secret stores and
+/// Host resources with the manifest's provider instances. The RocksDB state
+/// store is statically linked and shares the host's memory budget; secret stores and
 /// identity providers come from the allowlisted plugins already registered.
 /// Secret stores are constructed first, since other providers may
 /// reference them by name.
@@ -761,7 +761,7 @@ pub(crate) async fn provider_resources(
     plugins: &mut PluginRegistry,
     middleware: drasi_core::middleware::MiddlewareTypeRegistry,
 ) -> Result<HostManagementResources> {
-    // RocksDB indexes are statically linked and share the host's budget.
+    // The RocksDB state store is statically linked and shares the host's budget.
     if config
         .providers
         .values()

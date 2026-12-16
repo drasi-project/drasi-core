@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! # DrasiLib with RocksDB Index Example
+//! # DrasiLib with the RocksDB state store
 //!
 //! This example demonstrates how to use a state store plugin (RocksDB)
 //! with drasi-lib. By default, queries use in-memory indexes which are
@@ -87,7 +87,7 @@ async fn main() -> Result<()> {
     let _logging = drasi_lib::init_default_subscriber()?;
 
     println!("========================================");
-    println!("  DrasiLib with RocksDB Index Example");
+    println!("  DrasiLib with the RocksDB state store");
     println!("========================================\n");
 
     let temporary = tempfile::tempdir()?;
@@ -348,7 +348,7 @@ async fn run(core: &Arc<DrasiLib>, data_dir: &Path) -> Result<()> {
     core.start().await?;
 
     println!("\n----------------------------------------");
-    println!(" RocksDB Index Example Started!");
+    println!(" RocksDB state store example started!");
     println!("----------------------------------------");
     println!(" State Store: RocksDB (persistent)");
     println!(" Data Dir: {}", data_dir.display());

@@ -93,12 +93,12 @@ impl fmt::Debug for CreatedIndexes {
 /// ```ignore
 /// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability};
 ///
-/// pub struct MyIndexProvider {
+/// pub struct MyStateStore {
 ///     // configuration fields
 /// }
 ///
 /// #[async_trait]
-/// impl IndexBackendPlugin for MyIndexProvider {
+/// impl IndexBackendPlugin for MyStateStore {
 ///     async fn create_indexes(&self, query_id: &str) -> Result<CreatedIndexes, IndexError> {
 ///         // Create and return all indexes (and an optional checkpoint store)
 ///         // from a shared backend instance

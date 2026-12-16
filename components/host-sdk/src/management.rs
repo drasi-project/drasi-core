@@ -147,7 +147,7 @@ fn resolve_delivery_reaction(
     let dependency = dependencies
         .values()
         .next()
-        .context("missing delivery reaction indexes")?;
+        .context("missing delivery reaction state store")?;
     let provider = dependency.get::<QueryStateStoreResource>()?.0.clone();
     anyhow::ensure!(
         provider.transaction_group().is_none(),
@@ -416,7 +416,7 @@ impl HostManagementResources {
         implementation.validate()?;
         anyhow::ensure!(
             configuration_version > 0,
-            "invalid index configuration version"
+            "invalid state store configuration version"
         );
         self.register_indexes(
             name.into(),
@@ -574,7 +574,7 @@ impl HostManagementResources {
             ProviderReference::Factory(_) => {
                 anyhow::ensure!(
                     implementation.is_none() && configuration_version.is_none(),
-                    "indexes pins apply only to a host provider instance"
+                    "state store pins apply only to a host provider instance"
                 );
                 let handle = self
                     .construct_provider(
@@ -630,7 +630,7 @@ impl HostManagementResources {
                 );
             }
             _ => anyhow::bail!(
-                "version-pinned indexes require implementation and a positive configurationVersion"
+                "a version-pinned state store requires implementation and a positive configurationVersion"
             ),
         }
         instance.handle(&BTreeMap::new(), false)
@@ -675,7 +675,7 @@ impl HostManagementResources {
             };
             anyhow::ensure!(
                 !indexes.durability().is_volatile(),
-                "durable QoS cannot use volatile indexes"
+                "durable QoS cannot use a volatile state store"
             );
             let scope = format!("qos/{}/{instance}/{graph}", instance.len());
             let component =
@@ -719,7 +719,7 @@ impl HostManagementResources {
             let provider = store_provider(dependencies)?;
             anyhow::ensure!(
                 !provider.durability().is_volatile(),
-                "durable retained history cannot use volatile indexes"
+                "durable retained history cannot use a volatile state store"
             );
             let scope = format!("retained/{}/{instance}/{graph}", instance.len());
             let component =
@@ -1052,7 +1052,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     if let ProviderReference::Factory(_) = provider {
                         anyhow::ensure!(
                             implementation.is_none() && configuration_version.is_none(),
-                            "indexes pins apply only to a host provider instance"
+                            "state store pins apply only to a host provider instance"
                         );
                         self.validate_provider(
                             resource,

@@ -17,7 +17,7 @@
 //! A query keeps its indexes, checkpoints, outbox and live results in a
 //! state store. [`StateStoreRef`] on a query selects it:
 //!
-//! - **Inline memory** (`kind: memory`, the default): volatile in-process
+//! - **Inline memory** (`kind: drasi.state-store/memory`, the default): volatile in-process
 //!   indexes owned by the query. `enableArchive` keeps element history.
 //! - **Named**: a state store registered on the instance under that name
 //!   with [`crate::builder::DrasiLibBuilder::with_state_store`] or
@@ -36,16 +36,16 @@
 //! A query on a persistent store publishes its results atomically with its
 //! input; the store must prove that shared transaction.
 //!
+//! The `stateStore` setting of a query, in its two forms:
+//!
 //! ```yaml
-//! queries:
-//!   - name: my_query
-//!     query: "MATCH (n) RETURN n"
-//!     stateStore: rocks        # a registered state store
-//!   - name: scratch
-//!     query: "MATCH (n) RETURN n"
-//!     stateStore:
-//!       kind: memory
-//!       enableArchive: true
+//! stateStore: rocks        # a registered state store
+//! ```
+//!
+//! ```yaml
+//! stateStore:
+//!   kind: drasi.state-store/memory
+//!   enableArchive: true
 //! ```
 //!
 //! ```no_run

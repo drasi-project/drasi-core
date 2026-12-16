@@ -15,6 +15,34 @@ def words(path, text):
 
 
 class CodeNameTests(unittest.TestCase):
+    def test_earlier_names_of_the_state_store_role_are_refused(self):
+        text = "\n".join([
+            "struct RocksIndexPlugin;",
+            "fn index_backend_for(name: &str) {}",
+            'let message = "no index provider is registered";',
+            'let other = "the Indexes-Backend failed";',
+            "// An index plugin, described in a comment.",
+            "let indexes = bundle.create_indexes();",
+            'let slot = "indexes";',
+        ])
+        self.assertEqual(
+            words("src/lib.rs", text),
+            ["RocksIndexPlugin", "index_backend_for", "index provider", "Indexes-Backend"],
+        )
+        self.assertEqual(
+            words("Cargo.toml", 'description = "Drasi RocksDB Index Plugin"\n'),
+            ["Index Plugin"],
+        )
+        self.assertEqual(
+            words("components/index-plugins/src/lib.rs", "fn plain() {}"),
+            ["components/index-plugins/src/lib.rs"],
+        )
+
+    def test_the_query_engine_index_trait_keeps_its_name(self):
+        text = "use drasi_core::interface::IndexBackendPlugin;\nmod index_backend;\n"
+        self.assertEqual(words("src/lib.rs", text), [])
+        self.assertEqual(words("core/src/interface/index_backend.rs", "fn plain() {}"), [])
+
     def test_rust_identifiers_strings_and_doc_tests_are_checked(self):
         text = "\n".join([
             "struct NativeThing;",

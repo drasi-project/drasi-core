@@ -32,7 +32,7 @@ pub enum RecoveryPolicy {
     /// Requires manual intervention. Favors correctness over availability.
     #[default]
     Strict,
-    /// Automatically wipe the query's persistent index and perform a full
+    /// Automatically erase the query's stored state and perform a full
     /// re-bootstrap on gap detection. Favors availability over consistency.
     AutoReset,
 }
