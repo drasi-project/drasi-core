@@ -54,8 +54,8 @@ impl ScalarFunction for Substring {
                     }
                     None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
-                let start = char_offset(original, start_index)
-                    .ok_or_else(|| FunctionError::invalid_argument(&expression.name, 1))?;
+                // A start past the end of the string gives the empty string.
+                let start = char_offset(original, start_index).unwrap_or(original.len());
                 return Ok(VariableValue::String(original[start..].to_string()));
             }
             (VariableValue::String(_), _, None) => {
@@ -91,14 +91,9 @@ impl ScalarFunction for Substring {
                     }
                     None => return Err(FunctionError::invalid_argument(&expression.name, 2)),
                 };
-                // A length greater than the length of the string is an
-                // error. A start plus a length past the end of the string
-                // takes the rest of it.
-                let start = char_offset(original, start_index)
-                    .filter(|_| len <= original.chars().count())
-                    .ok_or_else(|| {
-                        FunctionError::invalid_type(&expression.name, "Valid index or length")
-                    })?;
+                // A start past the end of the string gives the empty string,
+                // and a start plus a length past the end takes the rest of it.
+                let start = char_offset(original, start_index).unwrap_or(original.len());
                 let rest = &original[start..];
                 let end = char_offset(rest, len).unwrap_or(rest.len());
                 return Ok(VariableValue::String(rest[..end].to_string()));

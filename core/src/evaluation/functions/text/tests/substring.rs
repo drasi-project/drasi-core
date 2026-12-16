@@ -130,43 +130,64 @@ async fn test_substring_too_few_args() {
     ));
 }
 
+/// As in openCypher, a start past the end gives the empty string and a length
+/// past the end takes the rest of the string.
+#[tokio::test]
+async fn test_substring_past_the_end() {
+    let substring = text::Substring {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for (args, want) in [
+        (
+            vec![
+                VariableValue::String("drasi".to_string()),
+                VariableValue::Integer(10.into()),
+            ],
+            "",
+        ),
+        (
+            vec![
+                VariableValue::String("drasi".to_string()),
+                VariableValue::Integer(5.into()),
+            ],
+            "",
+        ),
+        (
+            vec![
+                VariableValue::String("drasiReactivegraph".to_string()),
+                VariableValue::Integer(4.into()),
+                VariableValue::Integer(19.into()),
+            ],
+            "iReactivegraph",
+        ),
+        (
+            vec![
+                VariableValue::String("drasi".to_string()),
+                VariableValue::Integer(10.into()),
+                VariableValue::Integer(2.into()),
+            ],
+            "",
+        ),
+    ] {
+        let result = substring
+            .call(&context, &get_func_expr(), args.clone())
+            .await;
+        assert_eq!(
+            result.unwrap(),
+            VariableValue::String(want.to_string()),
+            "{args:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_substring_invalid_input_values() {
     let substring = text::Substring {};
     let binding = QueryVariables::new();
     let context =
         ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
-
-    let args = vec![
-        VariableValue::String("drasi".to_string()),
-        VariableValue::Integer(10.into()),
-    ];
-    let result = substring
-        .call(&context, &get_func_expr(), args.clone())
-        .await;
-    assert!(matches!(
-        result.unwrap_err(),
-        FunctionError {
-            function_name: _,
-            error: FunctionEvaluationError::InvalidArgument(1),
-        }
-    ));
-
-    let args = vec![
-        VariableValue::String("drasiReactivegraph".to_string()),
-        VariableValue::Integer(4.into()),
-        VariableValue::Integer(19.into()),
-    ];
-    let result = substring
-        .call(&context, &get_func_expr(), args.clone())
-        .await;
-    assert!(matches!(
-        result.unwrap_err(),
-        FunctionError {
-            function_name: _,
-            error: FunctionEvaluationError::InvalidType { expected: _ },
-        }
-    ));
 
     let args = vec![
         VariableValue::String("drasiReactivegraph".to_string()),
