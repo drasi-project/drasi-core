@@ -3,7 +3,7 @@
 **drasi-lib is an embedded data-processing runtime for Rust applications.**
 You connect **components** into a **graph** to ingest data, transform it,
 maintain **state**, and perform actions. A graph can use custom processing logic,
-**continuous queries** that maintain answers as data changes, or both. An extensible
+**Continuous Queries** that maintain answers as data changes, or both. An extensible
 library of **plugins** connects the graph to external systems, handling
 change detection or ingestion and notification delivery for supported
 integrations. Your application controls the graph's configuration, resources,
@@ -13,7 +13,7 @@ This is the **definitive developer guide for drasi-lib**: building applications
 and extending the runtime with plugins of every role. It teaches you to design,
 build, extend, and operate data-processing applications. It covers the library's programming
 model and capabilities, from data ingestion and component composition to
-continuous queries, state, recovery, configuration, lifecycle management, and
+Continuous Queries, state, recovery, configuration, lifecycle management, and
 deployment. The chapters build on one another, taking you from your first
 working application to advanced processing and operational concerns.
 
@@ -31,13 +31,6 @@ of Drasi, graph databases, or stream-processing frameworks is assumed.
 
 Follow the main Stockroom path first; sections marked **Alternative** or
 **Host profile** are choices, not additional steps required by that path.
-
-| Running variant | What it teaches | What survives reopening |
-|---|---|---|
-| File lessons, beginning with `cargo run --locked` | Changing facts, queries, views and composition | The input file; processing is rebuilt |
-| `--features persistence -- --state ...` in Part III | SQLite capture, query storage, retained alerts and saved reorders | Processing and reaction completion in the same state directory |
-| `--features management -- managed ...` in Part IV | Graph definitions, factories and revisioned configuration | Configuration; this variant rebuilds its memory query from the file |
-| `--features plugins -- ...` in Chapters 5, 9 and 18 and Part V | Loading plugins, plugins configured in a graph definition, and plugins Stockroom writes | The external system's own data; processing is rebuilt |
 
 Read Parts I and II in order to build and operate an application. Continue with
 Part III when it must survive a restart, Part IV when it needs saved
@@ -57,7 +50,7 @@ how to combine them.
 
 1. [Run your first application](#1-run-your-first-application)
 2. [Model changing data](#2-model-changing-data)
-3. [Write continuous queries](#3-write-continuous-queries)
+3. [Write Continuous Queries](#3-write-continuous-queries)
 4. [Maintain an application view](#4-maintain-an-application-view)
 
 **Part II - Compose and operate**
@@ -88,7 +81,7 @@ how to combine them.
 
 20. [Write a source plugin](#20-write-a-source-plugin)
 21. [Write a reaction plugin](#21-write-a-reaction-plugin)
-22. [Write a continuous model plugin](#22-write-a-continuous-model-plugin)
+22. [Write a Continuous Model plugin](#22-write-a-continuous-model-plugin)
 23. [Write a bootstrap provider plugin](#23-write-a-bootstrap-provider-plugin)
 24. [Write services and resource plugins](#24-write-services-and-providers)
 25. [Test, package, sign and publish a plugin](#25-test-package-sign-and-publish-a-plugin)
@@ -100,24 +93,11 @@ how to combine them.
 
 ## Part I - Build a working application
 
-Many applications need a current picture of their data and a way to respond
-when something important changes. drasi-lib lets you maintain state such as
-running totals, current inventory, or devices needing attention, and connect
-changes in that state to notifications and actions.
-
-An extensible library of source and reaction plugins connects that processing
-to external systems. Sources automate the system-specific work of detecting or
-receiving changes; reactions deliver results and notifications to external
-destinations. For supported integrations, you configure and compose plugins
-rather than develop custom change-capture and delivery code.
-
-Continuous queries are a key use case. You declare the answer to maintain, and
-the runtime reports additions, updates, and removals as input changes. A query
-can join data from different external systems, maintain aggregates, and detect
-time-based conditions without application code repeatedly fetching whole
-datasets and comparing snapshots. You can also compose processing components
-without a query, enabling live views, monitoring, data integration, and
-event-driven workflows.
+Part I builds a working application. You run Stockroom from your own copy,
+then learn the data model it maintains, the Continuous Queries that maintain
+its answers, and the view an application keeps of them. At the end of the
+part you can build an in-memory drasi-lib application that responds to
+changes in its data; if that is all you need, you can stop there.
 
 ### 1. Run your first application
 
@@ -129,21 +109,18 @@ the starter and answering your edits.
 
 #### Copy and run the starter
 
-Install Rust through rustup. Start in the root of the `drasi-core` checkout
+Install Rust through rustup. Start in the root of the drasi-core repository checkout
 containing this book. The examples use that checkout's APIs, rather than an
-arbitrary crates.io release. To obtain this development edition:
+arbitrary crates.io release. To get this branch:
 
 ```sh
-git clone --branch agentofreality-parallel-computation-graph https://github.com/drasi-project/drasi-core.git drasi-core
+git clone --branch agentofreality-parallel-computation-graph-recovery https://github.com/drasi-project/drasi-core.git drasi-core
 cd drasi-core
 ```
 
-If you already have this edition locally, use that checkout instead.
-Keep the book and its `stockroom` folder together with the matching library
-revision; a different branch or a registry package is not a substitute.
-
-Build plugin libraries from the same revision as the host application;
-shared-library interfaces and record encodings must agree.
+If you already have this branch checked out, use it. Keep the book and its
+`stockroom` folder together with the matching library revision; a different
+branch or a registry package is not a substitute.
 
 The final directory name **`drasi-core`** is significant: the supplied Cargo
 paths expect it beside your application. The [starter project](stockroom)
@@ -156,10 +133,8 @@ cd ../stockroom
 cargo run --locked
 ```
 
-**Platform status:** these PowerShell commands have not been verified end to end
-on Windows. The local walkthroughs have been exercised on macOS; the repository's
-book-checking job runs on Linux. Qualify your chosen platform and backend before
-depending on them in a deployment.
+**Platform status:** Linux and macOS steps are tested. The PowerShell commands
+and Windows prerequisites are untested.
 
 In Windows PowerShell, use the same clone command, then:
 
@@ -189,8 +164,8 @@ stockroom/
   destination.json
   webhook_receiver.py
   connect.yaml  feed.yaml  notify.yaml  priority.yaml  snapshot.yaml
-  summary.yaml  secrets.yaml  identity.yaml  tracked.yaml  current.yaml
-  stored.yaml
+  snapshot-priority.yaml  summary.yaml  secrets.yaml  identity.yaml
+  tracked.yaml  current.yaml  stored.yaml  view.yaml
   src/
     main.rs
     cli.rs
@@ -205,33 +180,41 @@ stockroom/
     cli.rs
 ```
 
-Begin with `inventory.json` and `src/main.rs`. The plugin-loading lessons of
-Chapters 5 and 18 use `src/network.rs`. Chapter 9 and Part V run the YAML
-graph definitions through `src/connect.rs`. Part III uses `src/persistence.rs`
-and Part IV `src/managed.rs`. Stockroom's own plugin, written in Part V, is in
-`src/extensions/`, and `plugin/` packages it as a loadable library
-(Chapter 25); `src/ledger.rs` is its state store, which a host links
-(Chapter 24). `src/cli.rs` owns terminal signals, concise error reporting,
-and key generation. Cargo features select the optional integration and storage
-dependencies.
+Begin with `inventory.json` and `src/main.rs`. The plugin lessons of
+Chapters 5 and 18 use `src/network.rs`. The YAML files are graph definitions,
+which Chapter 9 and later chapters run through `src/connect.rs`. Part III
+uses `src/persistence.rs` and Part IV `src/managed.rs`. Stockroom's own
+plugin, written in Part V, is in `src/extensions/`, and `plugin/` packages it
+as a library a program loads (Chapter 25). `src/ledger.rs` is Stockroom's own
+state store, linked into the program (Chapter 24). `src/cli.rs` handles
+Ctrl-C, error messages and the signing-key command (Chapter 25). Cargo
+features select the optional integration and storage dependencies.
+
+The starter's `Cargo.toml` names the crates a drasi-lib application depends
+on, as path dependencies on your checkout:
+
+| Crate | What Stockroom uses it for |
+|---|---|
+| `drasi-lib` | The instance, its graph, components and their lifecycle |
+| `drasi-core` | The element model, the query evaluator and the in-memory state store |
+| `drasi-host-sdk` | Loading plugins, linked into the program or from a library |
+| `drasi-continuous-model-query` | The query plugin, which runs Continuous Queries |
 
 #### Build prerequisites
 
 The included `rust-toolchain.toml` selects the compiler. Rust needs the platform's
-linker; the native-storage lessons also compile C/C++ code and use libclang:
+linker; the SQLite and RocksDB lessons also compile C/C++ code and use libclang:
 
 | Platform | Initial build | SQLite/RocksDB lessons |
 |---|---|---|
 | macOS | Xcode Command Line Tools | The tools' C/C++ compiler and libclang normally suffice |
 | Linux | C/C++ build tools, such as `build-essential` | Clang and libclang development libraries when absent |
-| Windows | Visual Studio C++ Build Tools and a Windows SDK | A discoverable libclang; these instructions remain unqualified |
+| Windows | Visual Studio C++ Build Tools and a Windows SDK | A discoverable libclang; untested |
 
-For example, Debian/Ubuntu's later native-build packages are
+For example, the Debian/Ubuntu packages those lessons need are
 `build-essential clang libclang-dev`. If bindgen cannot locate libclang,
 set `LIBCLANG_PATH` to the directory containing its shared library.
-The starter and its selected normalization middleware do not require libjq.
-libjq is needed only when you explicitly choose the jq middleware build.
-The selected lessons do not require CMake.
+No lesson needs libjq or CMake.
 
 Both the starter and repository root track `Cargo.lock`. Commands use `--locked`
 so dependency resolution cannot silently change underneath a lesson. Use the
@@ -245,13 +228,12 @@ Starting Stockroom for low-stock. Press Ctrl-C to stop.
 Ready. Watching inventory.json for saved changes.
 ```
 
-Leave this terminal running. The first line always precedes result output;
-an initial aggregate can appear before the final readiness line.
+Leave this terminal running.
 
 Stockroom sends diagnostic warnings to stderr and result lines to stdout.
 For more diagnostics use `RUST_LOG=info cargo run --locked`; in PowerShell set
 `$env:RUST_LOG = "info"` first. Stockroom sets up this logging itself before it
-builds its instance; [Chapter 8](#own-the-applications-logging) explains how.
+builds DrasiLib; [Chapter 8](#own-the-applications-logging) explains how.
 
 #### Make your first change
 
@@ -288,19 +270,21 @@ each one:
 | Lower quantity to 3 again | `low-stock: [{"quantity":3,"sku":"bolts"}]` |
 | Remove the product object, leaving `[]` | `low-stock: []` |
 
-Restocking removes a result even though the product still exists. Removing the
-product also retracts its result, but for a different reason. Both changes
-matter to a subscriber maintaining the current low-stock view.
+Restocking removes the row because the product no longer matches `WHERE`.
+Deleting the product removes it because the product no longer exists. A
+reaction that keeps the low-stock view must handle both.
 
 Try changing a quantity between two values above the minimum. There is no new
 low-stock output: the input changed, but the answer did not. Saving the same
 inventory again likewise produces no notification.
 
 The file source checks for a valid snapshot every 250 milliseconds and emits
-changes only for products that were added, modified, or removed. Invalid JSON
-or a read error produces a warning and leaves the last valid inventory intact;
-fix and save the file to continue. It samples the file's current state, so edits
-between reads can be coalesced. It is not a durable change log.
+changes only for products that were added, modified, or removed. While
+Stockroom runs, invalid JSON or a read error produces a warning and leaves the
+last valid inventory intact; fix and save the file to continue. If the file is
+invalid when Stockroom starts, Stockroom stops with the error: fix the file and
+run it again. The source samples the file's current state, so edits between
+reads can be coalesced; it is not a durable change log.
 
 Restore the original product with quantity 8 before continuing. Press **Ctrl-C**
 when you want to stop; the application awaits runtime shutdown.
@@ -315,7 +299,9 @@ WHERE p.quantity < p.minimum
 RETURN p.sku AS sku, p.quantity AS quantity
 ```
 
-`MATCH` finds product nodes. `WHERE` decides which products belong in the answer.
+Stockroom turns each object in the file into a node with the label `Product`.
+`MATCH (p:Product)` matches every such node and calls it `p`. `WHERE` decides
+which products belong in the answer.
 `RETURN` determines the fields visible to the application. Quantity changes
 are input; membership and value changes in this answer are output.
 
@@ -331,16 +317,17 @@ flowchart LR
 ```
 
 The runtime owns `Inventory`, the query, and `Alerts`. `Inventory` compares
-valid file snapshots and turns product changes into graph messages. The query
-updates its answer, and `Alerts` maintains and prints the resulting view.
-Bounded graph pipes connect the components.
+valid file snapshots and turns product changes into change envelopes
+(Chapter 2). The query updates its answer, and `Alerts` maintains and prints
+the resulting view. Bounded pipes connect the components.
 
-A **source** produces changes; a **query** or **continuous model** processes them;
+A **source** produces changes; a **continuous model**, such as a **query**, processes them;
 a **reaction** receives them and acts on them. A component that receives
 another component's output is that component's **subscriber**. **Ports** name a component's inputs and outputs,
 **edges** connect ports, and **pipes** implement transport and buffering.
-A **stream** identifies one output's ordered emissions. Each component also
-returns a **description** of what it guarantees, such as whether its progress
+A **stream** is the ordered sequence of changes one output emits; a
+`StreamId` such as `inventory/out` names it. Each component also
+declares what it guarantees as **claims**, such as whether its progress
 survives a restart, so the graph can check connections before data flows
 ([Chapter 5](#declare-what-a-component-guarantees)).
 The reaction is where the application responds to changes. Reaction plugins
@@ -348,23 +335,23 @@ deliver the same changes to external systems.
 
 #### Build components and give them names
 
-Stockroom implements a small source and reaction directly in Rust. They implement
-the graph's processing traits in process; they are not plugins.
-Each `DrasiLib` owns one graph.
+A `DrasiLib` value is an **instance**. It owns one **graph**: the connected
+components, their resources and their lifecycle.
 
-Stockroom runs its queries through the continuous query plugin
-(`drasi-continuous-model-query`), loaded statically with
-`PluginLibrary::from_definition`; `DrasiLib` has no built-in query runtime.
-Every application that runs queries registers the plugin's query factory with
-`with_query_factory`, `register_query_factory` or pipeline `query_factory`.
-The [query plugin guide](../../../components/continuous-models/query/README.md)
-shows both static plugin registration and dynamic loading. Both paths run
-the same query implementation, with the evaluator in the `drasi-core` crate.
+Stockroom writes a small source and reaction itself: plain Rust types that
+implement drasi-lib's `Source`, `Reaction` and `Component` traits. Its query
+isn't built into DrasiLib. It comes from the query plugin, the
+`drasi-continuous-model-query` crate, which Stockroom links and loads once
+with `drasi_host_sdk::plugins::PluginLibrary::from_definition`. The plugin
+supplies a query factory, and Stockroom gives DrasiLib the factory and the
+query's settings in the batch of components it builds the instance from.
+Chapter 5 shows a shorter way to declare a query
+(`DrasiLib::add_continuous_model`), and Chapter 9 shows graph definitions.
 
 Use an existing component when it supports your integration. The small
 file source makes the first exercise self-contained; Chapter 5 replaces it
-with a packaged HTTP source and adds an SSE notification reaction without writing
-network handlers.
+with a packaged HTTP source and adds a server-sent events (SSE) reaction
+without writing network handlers.
 
 The [complete source](stockroom/src/main.rs) and its adjacent modules form the
 running companion for all five parts of the book. Its
@@ -377,21 +364,18 @@ the runtime. A `ComponentName`, such as `inventory`, is unique within the
 instance and can be changed. A `ComponentId` is an immutable UUID. Connections
 and stored state refer to IDs, so renaming a component does not disconnect it.
 
-Normally you let Drasi assign IDs when accepting factory declarations, or derive
-predictable ones from what makes each component the same; Chapter 16 shows both
-paths. The first Stockroom intentionally constructs its objects
-directly so you can follow their code without first learning factories. Its
-small `component_id` helper supplies fixed example UUIDs, and its builder
-explicitly permits external IDs. Those numeric values are arbitrary example
-identities, not a way to turn names into UUIDs. Keep them unchanged when reopening
-the persistent lesson's state. The saved-configuration lesson instead uses
-library-assigned IDs and preserves them in its configuration store.
+Stockroom builds its components itself and gives them fixed IDs:
+`component_id(757)` turns a number into a UUID. Its builder's
+`with_allow_external_component_ids(true)` lets the instance accept both the
+objects the program built and the IDs it chose; without it, DrasiLib refuses
+the batch. Applications normally let DrasiLib assign IDs, or derive them
+predictably (Chapter 16).
 
 The first lesson declares one query for the low-stock answer. The companion's
-`query_factory` loads the query plugin once and returns its query factory; its
-`PluginQuery` helper builds the query's specification from that factory and
-declares the resources the query uses. `low_stock_query` creates it and obtains
-its result handle:
+`query_factory` loads the query plugin once and returns its query factory;
+Stockroom's `PluginQuery` helper builds the query's specification from that
+factory and declares the resources the query uses. `low_stock_query` creates
+it and obtains its readiness handle:
 
 <!-- excerpt: stockroom/src/main.rs#query-construction -->
 ```rust
@@ -402,7 +386,7 @@ let query = PluginQuery::new(
     &QueryExecutionSettings::default(),
     Arc::new(InMemoryStateStore),
 )?;
-let results = query.results();
+let readiness = query.readiness();
 ```
 
 The imports and query text are at the top of the companion. The memory
@@ -410,11 +394,11 @@ store, `InMemoryStateStore`, supplies the state needed to evaluate the
 query. `PluginQuery::new` writes the plugin's settings: the query text, its
 output stream and `outboxCapacity`, which bounds the recent outputs the query
 retains for its subscribers. It is not the capacity of the connecting pipe.
-Chapter 6 separates the buffers and Part III adds durable delivery tracking.
-`query.results()` returns a `QueryReader`, which the program uses to wait until
-the query has started. The application receives the query's results only
+Chapter 6 separates the buffers, and Part III keeps unhandled output across a
+restart. `query.readiness()` returns a `QueryReadiness`, Stockroom's helper
+for waiting until the query has started. The application receives the query's results only
 through its reactions: DrasiLib has no call that reads or subscribes to a
-query's results directly. Obtain the reader before adding the query to the
+query's results directly. Obtain the readiness handle before adding the query to the
 component batch. Later lessons introduce configurable construction and query
 settings.
 
@@ -430,8 +414,12 @@ let mut batch = query
     .reaction(ComponentName::try_new("alerts")?, Box::new(alerts));
 ```
 
+Each component has a **descriptor** (`ComponentDescriptor`): its ID and its
+ports. Each port names the **schema** of the records it carries; all of
+Stockroom's ports use the graph-change schema, `GraphChangeCodec::schema()`.
 An output has a named port and a stream identity. The companion's `endpoint`
-helper builds a component/port pair. For example:
+helper builds a component/port pair; in the examples, 757 is the query, 758
+the inventory source and 759 the alerts reaction:
 
 <!-- illustration: input-edge -->
 ```rust
@@ -450,22 +438,21 @@ batch = batch
 ```
 
 The query output is bound and connected to the `in` port of the component named
-`alerts` in the same way.
-Declaring a port and connecting it are separate operations. Ports on known
-components must have the declared names and compatible schemas; missing
-dependencies can remain waiting for later connections.
-`DrasiLib::start()` accepts those waits, so successful instance startup alone
-does not establish that every component is processing. Stockroom bounds its
-required components' readiness waits and reports the specific missing
-connection when a deadline expires.
+`alerts` in the same way. `bind_stream` names an output's stream, and
+`connect` joins two ports. The graph checks that both ports exist and that
+their schemas match. If something a component needs is missing, such as the
+component at the other end of an edge, the component waits for it, and
+`start()` still succeeds. So Stockroom waits for each component it needs and,
+on timeout, reports what that component is waiting for.
 
 If a requested component fails to start, `start()` returns an error with a
-`PartialStartError` cause.
-Independent components may already be running, so inspect their observations and
-call `stop()` or `shutdown()` before retrying. `is_running()` indicates that the
-instance still owns started work; it does not certify every component's readiness.
+`PartialStartError` cause. Independent components may already be running, so
+check each component's observed state (`ComponentHandle::observed()`,
+Chapter 7) and call `stop()` or `shutdown()` before retrying. `is_running()`
+says that the instance still owns started work, not that every component is
+ready.
 
-Finally, the application gives the batch to its runtime owner:
+Finally, the application builds DrasiLib with the batch:
 
 <!-- excerpt: stockroom/src/main.rs#instance-build -->
 ```rust
@@ -478,9 +465,7 @@ let core = DrasiLib::builder()
     .await?;
 ```
 
-`DrasiLib` owns a **graph**: the connected processing components, their
-resources, and their lifecycle. Starting the instance drives the file source,
-query, and reaction together.
+Starting the instance drives the file source, query, and reaction together.
 
 `with_component_logging` connects the instance to the logging that Stockroom
 installed at the start of `main`, which writes to stderr because stdout carries
@@ -497,7 +482,7 @@ the components the application needs:
 ```rust
 core.start().await?;
 cli::wait_started(&core, "alerts", Duration::from_secs(5)).await?;
-results
+readiness
     .wait_ready(&core)
     .await
     .context("wait for query 'low-stock' readiness")?;
@@ -505,7 +490,7 @@ results
 
 The complete program waits for all three components. Its `cli::wait_started`
 helper includes the component name and observed dependency waits in timeout
-errors. `QueryReader::wait_ready` bounds its wait with a deadline and reports
+errors. `QueryReadiness::wait_ready` bounds its wait with a deadline and reports
 either a missed deadline or a failed start.
 
 Processing continues while `main` waits for Ctrl-C. Each query output updates
@@ -521,12 +506,25 @@ On Ctrl-C, the program awaits `core.shutdown()` and reports any cleanup failure
 before returning. This pattern matters even in a small program: Rust cannot
 await runtime cleanup in `Drop`.
 
-**Summary.** You have a complete embedded application with a live query, explicit
-data connections, bounded queues, and awaited startup and shutdown. Next, make
-the meaning of its input precise; query correctness begins with data identity.
+**Try it.** Lower bolts to 3 and, in the same save, add a second product:
+`{"sku": "nuts", "quantity": 1, "minimum": 4, "warehouse": "west"}`. The
+terminal shows both rows:
 
-**Try it.** Add a second product with a different SKU and quantity below its
-minimum. Restock only the first product and predict which row remains.
+```text
+low-stock: [{"quantity":1,"sku":"nuts"},{"quantity":3,"sku":"bolts"}]
+```
+
+Restock bolts to 8, and only nuts remains:
+
+```text
+low-stock: [{"quantity":1,"sku":"nuts"}]
+```
+
+Remove nuts again before you go on.
+
+**Summary.** You have a complete embedded application with a live query, explicit
+data connections, bounded pipes, and awaited startup and shutdown. Next, make
+the meaning of its input precise; query correctness begins with data identity.
 
 ### 2. Model changing data
 
@@ -538,8 +536,8 @@ inserts, replacements and deletions of stable elements.
 
 #### Describe entities, not query results
 
-A property graph contains **nodes** and **relationships**. Both have identity,
-labels, properties, and an effective time. A node might represent a product or
+A property graph contains **nodes** and **relationships**, which are both
+**elements**. Each has an identity, labels, properties, and an effective time. A node might represent a product or
 warehouse; a relationship might say that a product is stored in a warehouse.
 The source describes these facts. It should not pre-filter products using the
 low-stock condition: a restock must still reach the query so it can remove the
@@ -586,23 +584,24 @@ fn metadata(sku: &str, time: u64) -> ElementMetadata {
 ```
 
 The element's identity is the pair **dataset namespace, element ID**, held in
-`ElementReference`'s `namespace` and `element_id` fields. The namespace names a
-set of data, never a component's editable name. An application source such
-as Stockroom's file source chooses a dataset name, `inventory`. A source
-plugin such as the PostgreSQL or HTTP source uses its component ID, the stable
-UUID that renaming does not change ([Chapter 20](#publish-changes-from-next));
-the gRPC source takes the namespace each change it receives carries. Either
-way, `inventory/bolts` and
-`catalog/bolts` are different elements. The `"Product"`
+`ElementReference`'s `namespace` and `element_id` fields, and it prints as
+`namespace:element_id`. The namespace names a set of data, never a
+component's editable name. Stockroom's file source chooses its namespace,
+`inventory`. Source plugins such as PostgreSQL and HTTP use their component
+ID, which stays the same when the component is renamed
+([Chapter 20](#publish-changes-from-next)). The gRPC source uses the
+namespace each change carries. Either way, `inventory:bolts` and
+`catalog:bolts` are different elements. The `"Product"`
 label describes the element's type; it does not identify an individual
 product. A mutable property such as a display name is usually a poor element ID.
 Renaming the `inventory` component leaves the `"inventory"` dataset namespace
 unchanged. Conversely, changing that namespace makes the data describe different
 elements even if the same component publishes it.
 
-Use source-qualified references for relationship endpoints too.
+Use namespace-qualified references for relationship endpoints too.
 `Element::Relation` contains `in_node` and `out_node` references as well as its
-own metadata and properties. Changing a referenced node does not create a new
+own metadata and properties. In `(a)-[:STORED_IN]->(b)`, `in_node` refers to
+`a`, the node the relationship starts from, and `out_node` to `b`. Changing a referenced node does not create a new
 relationship identity. When the relationship itself has a business identity or
 properties, publish it as an element rather than inferring it from equal values.
 
@@ -614,21 +613,23 @@ may know only the changed fields. For a quantity-only update, they can send:
 <!-- illustration: quantity-patch -->
 ```rust
 fn quantity_update(sku: &str, quantity: i64, time: u64) -> SourceChange {
-    SourceChange::Update {
-        element: Element::Node {
-            metadata: metadata(sku, time),
-            properties: ElementPropertyMap::from(serde_json::json!({"quantity": quantity})),
-        },
-        removed_properties: std::collections::BTreeSet::new(),
-    }
+    SourceChange::update(Element::Node {
+        metadata: metadata(sku, time),
+        properties: ElementPropertyMap::from(serde_json::json!({"quantity": quantity})),
+    })
 }
 ```
 
-`removed_properties` names properties to delete from the element. It is empty
-here because the update only sets `quantity`. An empty list is the usual case, but
-it is explicit: removing a property is different from setting it to null.
+`SourceChange::update` sets the element's properties and removes nothing. An
+update's `removed_properties` names properties to delete from the element;
+`SourceChange::update_with_removals` builds one, and refuses a name that the
+update also sets (`SourceChangeError::ConflictingProperty`), as the query does
+for such an update. An empty set is the usual case, but it is explicit:
+removing a property is different from setting it to null.
 
-The query retains `sku` and `minimum`. At the graph-change boundary:
+After this update the query still has the product's `sku` and `minimum`,
+because an `Update` merges into the stored element. The four kinds of change
+mean:
 
 | Change | Meaning |
 |---|---|
@@ -676,7 +677,7 @@ A live node and relationship cannot share one element identity; that collision
 fails before modifying state.
 
 Properties can contain scalars, lists, objects, temporal values, and the other
-rich values Drasi represents (unsigned integers, durations, ranges and
+rich values DrasiLib represents (unsigned integers, durations, ranges and
 references, for example). `ElementValue` and `ElementPropertyMap` preserve the
 typed model, and the graph-change records carry those values without reducing
 them to JSON. A string that looks like a date is still a string unless you
@@ -684,48 +685,14 @@ construct or parse a temporal value.
 
 #### Follow an element into an envelope
 
-An **element** is a domain fact: a Product node or a relationship. A **record**
-is its schema-defined identity and encoded image. A **change operation** says
-what to do with a record. A **change set** groups operations under one schema,
-and a **ChangeEnvelope** carries that set with stream metadata and context:
-
-```text
-SourceChange / Element
-  -> GraphChangeCodec
-  -> ChangeEnvelope
-       system metadata: emitting stream, sequence, optional timestamp, ordering
-       change set: schema + identity + ordered operations
-         operation: kind + record/reference + available images
-       annotations and lineage: attribution and derivation context
-```
-
-The operation and the image answer different questions. `RecordImage::Full`
-claims a complete image; `Patch` carries changes to known fields; `Partial`
-contains only available information and does not claim completeness. Null is a
-value, not a removal. A subscriber must understand the image it receives.
-
-| Domain change | Shared operation | How to apply it |
-|---|---|---|
-| `SourceChange::Insert` | Added with a full `after` image | Upsert the complete element |
-| `SourceChange::Update` | Updated in Patch mode | Set supplied properties and remove explicitly named properties; keep other known fields |
-| `SourceChange::Replace` | Updated in Replace mode with full `after` | Replace the old image, dropping omitted properties |
-| `SourceChange::Delete` | Deleted with a validated record reference | Remove by identity; a before image is optional |
-| Query result update | Updated in Replace mode with full result-node `after` | Replace that row in a keyed view; Chapter 4 uses this guarantee |
-
-Applying a patch without a saved base can construct an element from the known
-properties. That does not turn partial knowledge into a producer-authoritative
-full image. Whether those fields suffice for a query or another subscriber is a separate
-question.
-
-The standard graph encoding preserves rich values and their numeric meaning,
-but not always the integer variant: a nonnegative integer you send as a signed
-integer may come back as an unsigned one, with the same value. JSON remains a
-presentation boundary.
-
-Several operations in one envelope are processed together by the receiving
-contract, but collection alone is not proof of a database commit. A complete
-source transaction also carries validated completeness metadata; Part III
-introduces that separate promise.
+The source encodes each `SourceChange` into a **ChangeEnvelope**: the change,
+as an operation on a record that holds the element's identity and image,
+together with the stream it was emitted on, its sequence and optional
+timestamp. A subscriber decodes the envelope; Chapter 4 reads a query's
+output envelopes this way. The standard graph encoding keeps rich values and
+their numeric meaning, but not always the integer variant: a nonnegative
+integer you send as a signed integer may come back as an unsigned one, with
+the same value. Convert values to JSON only to display them.
 
 <a id="keep-the-layers-of-identity-separate"></a>
 
@@ -737,7 +704,7 @@ Start with three everyday distinctions:
 |---|---|---|
 | Component name | `inventory` | Editable name used by application code and operators |
 | Component ID | A `ComponentId` UUID | Stable identity used by graph connections and processing state |
-| Element reference | `inventory/bolts` | A particular product in a dataset |
+| Element reference | `inventory:bolts` | A particular product in a dataset |
 
 `ComponentName::try_new` validates a nonempty, case-sensitive name without
 whitespace or control characters. It does not register a component.
@@ -757,17 +724,19 @@ let after = core.get_continuous_model_status_by_id(&id).await?;
 ```
 
 The two calls can see different states if the query changes between them, but
-they address the same query. Names are unique across component kinds in an instance.
+they address the same query. Names are unique across all roles in an instance.
 Renaming does not change connections, saved state, or an already obtained handle.
 If another component later takes the old name, a new name lookup finds that
 new component; an ID lookup still identifies the original.
 
-Name-based operations resolve once to an ID when the operation is admitted.
-A later rename or name reuse does not redirect an operation already in flight.
-Use `*_by_name(&ComponentName)` for a current human-facing selection and
-`*_by_id(&ComponentId)` when retaining a specific component's identity.
-Handles additionally identify a construction generation, so replacing an
-object can invalidate an old handle without changing the component's UUID.
+A name-based operation resolves the name to an ID once, when DrasiLib accepts
+the operation; a later rename or name reuse doesn't redirect an operation
+already in flight. Use `*_by_name(&ComponentName)` for a current human-facing
+selection and `*_by_id(&ComponentId)` when retaining a specific component's
+identity. A handle also records which built object it refers to, called its
+**generation**. If the component's object is replaced, for example by a
+configuration change in Part IV, the old handle stops working, even though the
+UUID stays the same.
 
 Configuration uses the same explicit distinction:
 
@@ -785,21 +754,24 @@ fn references(id: ComponentId) -> anyhow::Result<()> {
 ```
 
 A JSON string selects a name; `{"id":"<uuid>"}` selects an ID. A port name such
-as `out`, an output alias such as `low-stock`, and a `StreamId` are separate
-values. Renaming a component does not rewrite those strings. This is why
+as `out`, the label Stockroom prints (`low-stock`) and a `StreamId` are
+separate strings. Renaming a component does not rewrite them. This is why
 Stockroom's data namespace and notification label can remain unchanged after
 a component rename.
 
 **Try it.** Run
 `cargo test --locked component_identity_and_lifecycle -- --nocapture`.
 The test renames a component, reuses its former name for a second component,
-and proves that the original ID and handle still select the original object.
-Chapter 7 explains the lifecycle trace printed by the same test.
+and checks that the original ID and handle still select the original object.
+Among the test's output are these two lines, with the UUIDs in place of
+`<id>`:
 
-Use those identities for everyday application code. The additional counters
-used to resume delivery belong in
-[Chapter 12](#distinguish-input-output-and-replay-positions), where you will have
-a persistent application to apply them to.
+```text
+Renamed component <id>; reused 'alerts' for <id>.
+Lifecycle: [...]
+```
+
+Chapter 7 explains the lifecycle trace.
 
 #### Supply meaningful time
 
@@ -810,15 +782,16 @@ Unix epoch milliseconds. That is an observation time: the file source does not
 claim to know the exact instant a person made each edit. A connector with an
 upstream change timestamp should preserve that timestamp instead.
 
-The evaluator reports and skips mutations that are strictly older than the
-element's accepted source time. Equal-time changes follow admitted order.
+For source data, which is ordered by source time, the evaluator reports and
+skips mutations that are strictly older than the element's accepted source
+time. Equal-time changes follow admitted order.
 Deleting an absent element still records the deletion's effective time, so an older
-insertion cannot resurrect it after recovery. Those recorded times are not
-automatically expired without an appropriate retention contract.
+insertion cannot resurrect it after recovery. The query keeps these deletion
+times.
 
-Do not use a receive timestamp to disguise unavailable source time. If an
-upstream system cannot provide ordering or time guarantees, that limitation
-belongs in the source's contract.
+Don't use a receive timestamp to disguise unavailable source time. If the
+upstream system gives no reliable time, stamp each change when the source
+observes it, as Stockroom does, and say so in the source's documentation.
 
 #### Publish through a source
 
@@ -839,24 +812,24 @@ if let Some(change) = self.pending.pop_front() {
             change,
             self.stream.clone(),
             self.sequence,
-            None,
+            Some(self.read_at.into()),
         )?,
     }));
 }
 ```
 
-`GraphChangeCodec` translates the typed graph change into a `ChangeEnvelope`.
-The source does not write its own JSON wire format. `None` in the codec call
-means that this example supplies no envelope-level source timestamp; the
-element still has `effective_from`. A source-time merger needs that additional
-timestamp, as Chapter 6 explains.
+`GraphChangeCodec` translates the typed graph change into a `ChangeEnvelope`
+and encodes it, so the source never builds the bytes itself. The last argument
+is the envelope's source timestamp: the time the source read the file, the
+same time the element's `effective_from` holds in milliseconds. A source-time
+merge orders by it (Chapter 6).
 
 `execution_context` carries tracing metadata alongside the envelope. It is
 never stored and never changes processing results. A source that receives
 trace headers, such as an HTTP request's `traceparent`, builds it with
 `ExecutionContext::from_w3c_headers`; the file source has no incoming trace, so
-it uses the default. Continuous models pass their input's context on to their
-outputs, as `Audit` does in Chapter 5.
+it uses the default. A continuous model copies its input's `execution_context`
+to each output, as `Audit` does in Chapter 5.
 [Chapter 8](#enable-observability-in-your-application) shows how to export traces.
 
 Returning `Ok(None)` means **finite exhaustion**, not "no data right now."
@@ -865,19 +838,19 @@ surface an error or an explicit recovery operation, not masquerade as normal
 end of input.
 
 `Inventory` also implements `Component`. Its descriptor declares
-one output, `out`, with the `GraphChangeCodec` schema, and its description
-says that its progress lives in memory; Chapter 5 explains descriptions. Its
+one output, `out`, with the `GraphChangeCodec` schema. It claims nothing,
+because its progress lives in memory; Chapter 5 explains claims. Its
 `initialize` hook validates
 and loads the file once for that object. A later stop/start preserves any changes still awaiting
 emission. The graph owns the polling work, so the source has no independently
 spawned watcher to stop or join. Chapter 7 shows all of its lifecycle hooks.
 
-**Summary.** Stable source-qualified identity makes updates and deletions
+**Summary.** Stable namespace-qualified identity makes updates and deletions
 meaningful. Explicit images and timestamps prevent accidental replacement,
 stale resurrection, and invented ordering. The source now supplies facts the
 query can maintain rather than approximations of the desired answer.
 
-### 3. Write continuous queries
+### 3. Write Continuous Queries
 
 The first query finds individual low-stock products. Extend that answer to
 warehouse totals, joined catalog data, and conditions that depend on time.
@@ -887,7 +860,7 @@ maintained as the file changes.
 
 #### Think in changing answer sets
 
-For each accepted input, Drasi updates the query's graph and emits differences
+For each accepted input, DrasiLib updates the query's graph and emits differences
 in its answer. A change can add a result, change its values, remove it, or
 produce no visible difference. One input can affect several result rows.
 
@@ -904,9 +877,14 @@ Conversely, a running component is not evidence that an expected business
 condition occurred.
 
 The query plugin's `language` setting, `cypher` (the default) or `gql`,
-selects the parser; both use the continuous evaluator. GQL is the graph query language,
-not GraphQL. Use the syntax and functions supported by Drasi rather than
-assuming compatibility with every feature of another graph database.
+selects the parser; both use the continuous evaluator. GQL is the ISO graph
+query language, not GraphQL. Its `MATCH`, `WHERE` and `RETURN` read as
+Cypher's do, so the low-stock query is the same text in GQL; GQL also has an
+explicit `GROUP BY` for aggregates. To run a query as GQL, add
+`"language": "gql"` to the settings `PluginQuery::new` writes, or declare it
+with `Query::gql` (Chapter 5). Use the syntax and functions the parsers
+support rather than assuming compatibility with every feature of another
+graph database ([Appendix C](#appendix-c-query-language-essentials)).
 
 #### Aggregate by warehouse
 
@@ -925,12 +903,14 @@ MATCH (p:Product)
 RETURN p.warehouse AS warehouse, sum(p.quantity) AS total
 ```
 
-The non-aggregate projection groups the answer by warehouse. Its initial total
-comes from the current file:
+`p.warehouse` isn't an aggregate, so the query groups rows by warehouse, as
+SQL's `GROUP BY` would. Its initial total comes from the current file:
 
 ```text
 stock-by-warehouse: [{"total":8.0,"warehouse":"west"}]
 ```
+
+This first total can print before `Ready.`
 
 Change quantity to 3 and save. The total becomes 3.0. Change it to 2, then 8,
 saving each time: both edits change the total, even though 8 did not belong in
@@ -944,9 +924,9 @@ default zero for the emptied group. Deleting the last product therefore does
 not have the same output shape as deleting a low-stock match.
 
 For grouped applications, include keys that identify the business group in
-the projection. A terminal `sum` can keep a default-valued row after its last
-contribution disappears, as this example does. To remove zero-total groups,
-filter **after aggregation**:
+the projection. A `sum` in the final `RETURN` can keep a default-valued row
+after its last contribution disappears, as this example does. To remove
+zero-total groups, filter **after aggregation**:
 
 ```cypher
 MATCH (p:Product)
@@ -956,36 +936,41 @@ RETURN warehouse, total
 ```
 
 Keep the original `west` product at quantity 8. In `totals` mode, add a second
-product with a distinct SKU, warehouse `east`, and quantity 3; save, then remove
-only that second product and save again. The `east` group remains at 0.0 and
-`west` remains at 8.0.
+product and save. Every product needs all four fields, `minimum` included,
+even though this query doesn't use it; Stockroom refuses a product without
+one with a warning and keeps the old inventory:
 
-Repeat those edits with `cargo run --locked -- totals-filtered`. The `east`
-row disappears, leaving only `west` at 8.0. The whole result becomes `[]` only
-when every group fails the post-aggregation filter. This contrast separates
-an empty group from an empty answer.
-Optional matches can retain a result when a related record is absent; decide
-how the application should represent those null values.
+```json
+{"sku": "washers", "quantity": 3, "minimum": 5, "warehouse": "east"}
+```
 
-For a small ungrouped example, `MATCH (p:Product) RETURN sum(p.quantity) AS total`
-illustrates the default-row boundary:
+```text
+stock-by-warehouse: [{"total":3.0,"warehouse":"east"},{"total":8.0,"warehouse":"west"}]
+```
 
-| Change | Maintained terminal sum |
-|---|---|
-| First product has quantity 0 | A visible row with total 0 is established |
-| Delete that zero-valued product | The row stays 0; there is no visible 0-to-0 notification |
-| Add a product with quantity 10 | The same maintained total becomes 10 |
-| Delete it | The total returns to its default 0 rather than deleting the row |
+Remove only that second product and save again. The `east` group stays, at
+0.0:
 
-An intermediate aggregate can have a different row lifecycle:
-`MATCH (p:Product) WITH sum(p.quantity) AS total RETURN total` adds a zero row for
-a first zero contributor and removes that row when the last contributor leaves.
-Do not convert aggregate default flags into unconditional deletion instructions;
-they describe contribution/default state, not a universal rule for every aggregate.
+```text
+stock-by-warehouse: [{"total":0.0,"warehouse":"east"},{"total":8.0,"warehouse":"west"}]
+```
+
+Repeat those edits with `cargo run --locked -- totals-filtered`. Removing the
+`east` product now removes its row, leaving
+`stock-by-warehouse: [{"total":8.0,"warehouse":"west"}]`. The whole result
+becomes `[]` only when every group fails the post-aggregation filter. This
+contrast separates an empty group from an empty answer.
 
 Continuous answers are not an ordered page. `ORDER BY`, `LIMIT`, and `SKIP`
 are not supported. Sort and page a maintained application view when presenting
 results to a user.
+
+A Continuous Query only reads the graph: both parsers refuse `SET` and
+`DELETE`, and the Cypher parser names the clause
+(`no SET clause: a continuous query is read-only`). A `MATCH` after `WITH` is
+refused too (`Unsupported query feature: MATCH after WITH`). Write every
+pattern in the first `MATCH`, or chain a second query
+([Chapter 5](#chain-maintained-outputs)).
 
 #### Join another source
 
@@ -1004,13 +989,24 @@ warehouse-alerts: [{"quantity":3,"sku":"bolts","warehouse":"West warehouse"}]
 ```
 
 Change the warehouse name to `"West depot"` in `catalog.json` and save it.
-The result changes even though you did not touch inventory. Remove the catalog
-entry and the inner join retracts the row. Restore both files afterward.
+The result changes even though you did not touch inventory:
+
+```text
+warehouse-alerts: [{"quantity":3,"sku":"bolts","warehouse":"West depot"}]
+```
+
+Remove the catalog entry, leaving `[]`, and the inner join retracts the row:
+
+```text
+warehouse-alerts: []
+```
+
+Restore both files afterward.
 
 Here `inventory` supplies products with `warehouse`, and `catalog`
-supplies warehouses with `code` and `name`. Connect both sources to the
-query's `in` port. They contribute elements to one query graph; they are not
-two previously computed result sets.
+supplies warehouses with `code` and `name`. Stockroom connects both sources to
+the query's `in` port. They contribute elements to one query graph; they are
+not two previously computed result sets.
 
 If the sources do not publish relationship elements, declare a synthetic join:
 
@@ -1044,19 +1040,20 @@ WHERE p.quantity < p.minimum
 RETURN p.sku AS sku, p.quantity AS quantity, w.name AS warehouse
 ```
 
-Pass these execution settings to `PluginQuery::new`; the query factory
-receives them as its `execution` configuration. The join is maintained when
-either side changes.
+Pass these execution settings to `PluginQuery::new`, which writes their
+joins into the plugin's `joins` setting. The join is maintained when
+either side changes, including when a node loses its join property: the node
+then leaves the join, and its joined row is removed.
 
 The join declaration describes a relationship between equal key values. It does
 not make keys unique or repair inconsistent identifiers. Prefer explicit
 relationship records when the relationship has its own properties or business
 lifecycle.
 
-Adding a source name to configuration alone does not connect it to a
-query. Data routing still belongs to the graph. Later, `QueryExecutionSettings`
-also selects source-specific middleware; those settings do not create data
-edges.
+The query plugin's settings never create connections; in Stockroom's batch,
+`connect` does. DrasiLib's `Query` builder (Chapter 5) is different: its
+inputs tell DrasiLib which edges to add. Chapter 5 adds input middleware, as
+its own component or through the query's `middleware` and `inputs` settings.
 
 #### Ask questions about time
 
@@ -1067,37 +1064,35 @@ cargo run --locked -- sustained
 ```
 
 Begin with quantity 8, lower it to 3, and save. Leave the file alone: after
-five seconds the application emits a low-stock result. Restocking retracts
+five seconds the application prints
+`sustained-low-stock: [{"quantity":3,"sku":"bolts"}]`. Restocking retracts
 it. Try restocking before five seconds elapse; that short-lived shortage
 does not become a sustained alert.
 
 ```cypher
 MATCH (p:Product)
 WHERE drasi.trueFor(p.quantity < p.minimum, duration({ seconds: 5 }))
-RETURN p.sku AS sku
+RETURN p.sku AS sku, p.quantity AS quantity
 ```
 
 The query schedules reevaluation. It does not need another inventory update
 or a periodic application task to wake it.
 
-**Optional time-function catalogue.** The `trueFor` exercise above is complete.
-For other conditions, `drasi.trueLater`
+**Alternative: other time functions.** For other conditions, `drasi.trueLater`
 schedules a future condition; `drasi.trueNowOrLater` permits an immediate match
 when appropriate; `drasi.trueUntil` supports expiry. These are distinct
 policies, not alternative names for one timer. The
 [heartbeat query examples](../../../shared-tests/src/use_cases/sensor_heartbeat/queries.rs)
-show their time arguments in context.
+show `drasi.trueLater` and `drasi.trueNowOrLater` in context, and the
+[overdue-invoice examples](../../../shared-tests/src/use_cases/overdue_invoice/queries.rs)
+show `drasi.trueUntil`.
 
-**Recovery preview (Chapters 10 and 14).** Scheduled work shares the query's state
-and publication boundary. In a durable
-query, removing a due notification, reevaluating it, and saving its output
-belong to the transaction. A scheduling hint is not itself a completed timer,
-and it must not advance a real source's checkpoint.
+Chapter 10 shows how a durable query saves a timer's result with the rest of
+its state, so a restart neither loses nor repeats it.
 
 #### Compare with previous and historical values
 
-These optional function families are not required by the Stockroom progression.
-`drasi.previousValue` and `drasi.previousDistinctValue` compare with preceding
+**Alternative.** `drasi.previousValue` and `drasi.previousDistinctValue` compare with preceding
 values; `drasi.slidingWindow` supports rolling calculations. Historical element
 versions are a different facility:
 
@@ -1112,7 +1107,7 @@ Here `observed_at` is a supplied integer millisecond property.
 Version access requires an archive-enabled state store; Chapter 10 shows
 where to select that capability.
 
-An archive contains versions Drasi received. It does not import the source
+An archive contains versions the query received. It does not import the source
 database's earlier history, and an in-memory archive does not survive process
 loss. Saving historical versions and saving future scheduled work are separate
 requirements.
@@ -1140,14 +1135,14 @@ each change, and tests that check both.
 
 #### Choose the reaction for the job
 
-Choose a starting-state and completion contract before choosing an API:
+First decide whether the reaction needs the current answer when it starts, and
+when its work counts as done:
 
-| Need | Interface | Starting state and failure policy |
-|---|---|---|
-| Observe future query changes | A callback or channel reaction connected to the query | No current-state load unless the application reaction declares a snapshot input; a volatile channel needs an explicit gap policy |
-| Display current contents and then follow changes | An application reaction with a snapshot input | Its inputs' current contents at every start, then their changes |
-| Restore a materialized view at every start | An application reaction with a snapshot input | The reaction receives its inputs' current contents at every start, then their changes; Chapter 12 |
-| Finish local durable work or a remote business effect | `DeliveryRunner` and the appropriate handler | Per-operation completion; remote effects additionally need destination idempotency/confirmation; Chapter 13 |
+| The reaction needs | Use |
+|---|---|
+| Only future changes | A callback or channel reaction connected to the query (this chapter) |
+| The current answer, then its changes | A reaction with a **snapshot input**, which receives its inputs' current rows each time it starts, then their changes ([Chapter 12](#recover-a-keyed-view-at-every-start)) |
+| Work that must finish even after a crash | A reaction whose `DeliveryRunner` records each completed operation; an effect on another system also needs that system's confirmation ([Chapter 13](#13-complete-business-work)) |
 
 The first Stockroom starts its reaction before sending file data, so its
 live-only view sees the initial inserts. A reaction added later receives the
@@ -1156,13 +1151,14 @@ current answer only when it declares a snapshot input.
 #### Use the application callback
 
 For in-process reactions, the library already supplies an application reaction.
-Run:
+Run the lesson; the `callbacks` feature only compiles this Stockroom lesson,
+and `ApplicationReaction` needs no drasi-lib feature:
 
 ```sh
 cargo run --locked --features callbacks -- callback
 ```
 
-Lower a product's quantity and save. The callback prints
+Lower bolts to 3 and save. The callback prints
 `callback: [{"quantity":3,"sku":"bolts"}]`. It receives the input envelope,
 updates the view, and completes directly in the graph's owned task.
 
@@ -1196,11 +1192,14 @@ fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<d
 }
 ```
 
-`ApplicationReaction::callback` reports Handled after the callback future
+`ApplicationReaction::callback` reports `Handled` after the callback future
 finishes. If the future returns an error, the graph treats it as a delivery
-failure. `apply` fails only when the change itself cannot be read, and calling
-again with the same change would fail the same way, so the callback marks that
-error permanent with `DeliveryFailure::permanent`. Any other error, such as a
+failure. `apply` fails when it can't decode a change, or when it receives a
+snapshot (a query's whole answer, which a query sends when it is reset) or a
+progress-only envelope: this live view applies changes only, and can't
+rebuild itself from either. Calling again with the same envelope would fail
+the same way, so the callback marks that error permanent with
+`DeliveryFailure::permanent`; Chapter 12 shows a view that takes snapshots. Any other error, such as a
 failed write to standard output, is transient: the graph keeps the change and
 calls the callback again with the same envelope after a short delay. A callback
 can therefore run more than once for one change. This one is safe to repeat
@@ -1210,7 +1209,7 @@ full.
 
 `ApplicationReaction::channel` instead returns a bounded
 `mpsc::Receiver<InputEnvelope>` for an application-owned receiving loop and reports
-Accepted when the message enters that channel. Choose the channel when your
+`Accepted` when the message enters that channel. Choose the channel when your
 application needs to control its receiving loop; choose a callback for a direct
 asynchronous action. Both are built into DrasiLib as
 `drasi_lib::application::ApplicationReaction`; it is a graph reaction, not a plugin.
@@ -1234,15 +1233,18 @@ performed after receiving the envelope.
 
 #### Act on each change
 
-Run `cargo run --locked -- reorders` and repeat the quantity changes.
-This mode maintains a local set of pending reorders as well as printing the
-view. Entering low stock creates a reorder, a changed quantity revises it,
-and leaving low stock cancels it:
+Run `cargo run --locked -- reorders` and change the quantity from 8 to 3,
+then 2, then 8, saving each time. This mode prints a reorder message for each
+change to the answer, followed by the view. Entering low stock creates a
+reorder, a changed quantity revises it, and leaving low stock cancels it:
 
 ```text
 reorder created: {"quantity":3,"sku":"bolts"}
+low-stock: [{"quantity":3,"sku":"bolts"}]
 reorder revised: {"quantity":3,"sku":"bolts"} -> {"quantity":2,"sku":"bolts"}
+low-stock: [{"quantity":2,"sku":"bolts"}]
 reorder cancelled: {"quantity":2,"sku":"bolts"}
+low-stock: []
 ```
 
 `reorder_messages` handles `ChangeOperation::Added`, `Updated`, and `Deleted`.
@@ -1257,7 +1259,7 @@ contract needed for remote effects.
 
 #### Receive query output
 
-The query emits ordinary graph-change records: each result row is a node in the
+The query emits graph-change records: each result row is a node in the
 query's own output namespace, not one of the source graph's elements. Its
 properties are the `RETURN` aliases. `QueryChangeCodec::schema()` is the same
 schema as `GraphChangeCodec::schema()`, so a reaction that handles graph changes
@@ -1289,9 +1291,10 @@ impl Reaction for Alerts {
 `handle` renders the change into the keyed view described below and a display
 message, writes and flushes the message, and then publishes the new view. The
 [complete implementation](stockroom/src/main.rs) of `render` also contains the
-reorder and audit branches introduced in Chapter 5. Rendering fails only when
-the change cannot be read, so `handle` marks that failure permanent; a failed
-write stays transient and is retried, as in the callback above.
+reorder branch from earlier in this chapter and the audit branch of Chapter 5.
+Rendering fails only when the change cannot be read, so `handle` marks that
+failure permanent; a failed write stays transient and is retried, as in the
+callback above.
 
 `Handled` means this reaction finished its declared work: updating and printing a
 volatile view. It does not mean the rows were saved to disk or a replenishment
@@ -1323,13 +1326,32 @@ The companion stores:
 struct ResultView(HashMap<RecordId, serde_json::Value>);
 ```
 
-Its update method is:
-
 Query result additions contain full result-node images. Query updates use
 **Replace**, with a full new row and an optional before image; deletions carry
 the row identity. Therefore this query-specific view can assign `after` directly.
 It is **not** a general materializer for source patches: those must merge fields
 and apply explicit property removals as described in Chapter 2.
+
+Each operation carries a record image of a stated kind: `RecordImage::Full`
+claims a complete image, `Patch` carries changes to known fields, and
+`Partial` holds only the information available, without claiming
+completeness. Null is a value, not a removal. Each change arrives as:
+
+| Change | Operation | How a subscriber applies it |
+|---|---|---|
+| `SourceChange::Insert` | Added, with a full `after` image | Upsert the complete element |
+| `SourceChange::Update` | Updated, in Patch mode | Set the supplied properties and remove the named ones; keep the other fields |
+| `SourceChange::Replace` | Updated, in Replace mode with a full `after` | Replace the old image, dropping omitted properties |
+| `SourceChange::Delete` | Deleted, with the record's reference | Remove by identity; a before image is optional |
+| A query result update | Updated, in Replace mode with the full result row | Replace that row in a keyed view, as `ResultView` does |
+
+If a subscriber applies a patch to an element it has never seen, the result
+has only the patched properties; it isn't a complete element. A subscriber
+applies the operations in one envelope together, but that doesn't prove they
+came from one database transaction; Chapter 14 shows how a source marks a
+complete transaction.
+
+`ResultView`'s update methods are:
 
 <!-- excerpt: stockroom/src/main.rs#view-methods -->
 ```rust
@@ -1338,7 +1360,7 @@ impl ResultView {
         ensure!(
             !QueryChangeCodec::is_snapshot(envelope)
                 && !QueryChangeCodec::is_progress_only(envelope),
-            "this live-only view requires a coordinated recovery owner for resets"
+            "this live view applies changes only, not a snapshot or progress-only envelope"
         );
         // Publish the batch only after every row has decoded successfully.
         let mut next = self.0.clone();
@@ -1381,27 +1403,33 @@ default-value flags) in the envelope's query projection, available from
 implementing logic that depends on how the aggregate changed.
 
 `decode_row` yields a `DecodedQueryRow`: typed `VariableValue` values keyed by
-`RETURN` alias, the node's dataset and label, and its opaque identity. Some
-identities can also expose an evaluator signature; application code should retain
-the complete `RecordId`, not parse or reconstruct it from that implementation detail.
+`RETURN` alias, the node's dataset and label, and its opaque identity; keep the
+complete `RecordId` rather than parsing or rebuilding it.
 `DecodedQueryRow` does not contain a query
 ID or row kind; those belong to the envelope. `row_values_to_json` is useful for
 a JSON presentation. Keep the typed values when business logic depends on
 temporal types, element references, or distinctions a JSON projection cannot
 adequately represent.
 
-The query's logical sequence counts output emissions, not products, source
-events, or individual operations. A query that publishes retained output again
-after a restart uses a fresh transport sequence and keeps the logical query
-sequence. Use
-`QueryChangeCodec::query_sequence`, `query_generation`, and `metadata` instead
-of inferring those identities from unrelated fields.
+Each query output carries two numbers. The envelope's own sequence orders
+delivery and can start again after a restart. `QueryChangeCodec::query_sequence`
+is the query's count of the outputs it has published, not of products or
+operations, and it stays the same when the query publishes saved output again.
+Read it, and the envelope's other query metadata (`metadata`), instead of
+inferring them from unrelated fields; Chapter 12 explains the rest.
 
-#### Consume live output asynchronously
+#### Receive live output asynchronously
 
-Run `cargo run --locked -- stream`. Save a low-stock edit and see a logical
-query sequence and operation count. The application is reading query envelopes
-asynchronously rather than polling snapshots.
+Run `cargo run --locked -- stream` and lower bolts to 3. For each query output
+Stockroom prints its query sequence and number of operations, and it doesn't
+print the view in this mode:
+
+```text
+stream sequence 1: 1 operations
+```
+
+The application is reading query envelopes asynchronously rather than polling
+snapshots.
 
 Query results leave DrasiLib only through a reaction. Construction adds a
 `live-results` reaction that forwards each query output it receives to a Tokio
@@ -1446,19 +1474,10 @@ and both current-thread and multi-threaded executors.
 The sustained-condition test waits for a real scheduled result without another
 input edit. A fixed sleep followed by an unchecked read is not an equivalent test.
 
-For applications using builder-declared queries, the optional `test-support`
-feature provides `QueryTestControl`. Attach it before building with
-`with_query_test_control_by_name`, passing a `ComponentName` and a cloned
-control. After the query has applied your input, `advance_to` moves its test
-clock forward and waits for due work and immediate output delivery;
-`wake` checks due work without advancing time. This avoids wall-clock sleeps
-in timer tests. It does not wait for downstream business effects or change
-logical event timestamps. Stockroom's direct-constructor lesson uses the real
-clock; the [query-control tests](../../tests/queries/query_test_control.rs) show the
-builder-based alternative.
-
 **Try it.** Add a regression test for two low-stock products, then restock one.
-Assert both the remaining view and the cancellation identity.
+Assert that the view keeps only the low product and that `reorder_messages`
+reports `reorder cancelled:` for the restocked one. The tests in `src/main.rs`
+already have `inventory`, `save` and `expect_view` helpers.
 
 **Summary.** A result view is keyed state, not a list of notifications.
 Use row identity, apply additions, before/after updates and deletions,
@@ -1490,7 +1509,9 @@ From your `drasi-core` checkout, build just those two plugin libraries:
 cargo build --locked -p drasi-source-http -p drasi-reaction-sse --features dynamic-plugin
 ```
 
-Return to your copied Stockroom project and run:
+Build plugin libraries from the same revision as the program that loads them:
+the library interfaces and record encodings must agree. Return to your copied
+Stockroom project and run:
 
 ```sh
 cargo run --locked --features plugins -- plugins ../drasi-core/target/debug
@@ -1525,15 +1546,18 @@ curl --fail-with-body -H "Content-Type: application/json" --data-binary @http-re
 The source path uses the starter's `inventory` component UUID, not its name.
 
 Use `curl.exe` in Windows PowerShell. The supplied JSON requests insert the
-product at quantity 3 and update it to 8. Each SSE data message contains
-`output` (the alias, component and port of the producing output), `sequence`,
-`publishedAt` (the reaction's own clock) and a `changes` array. Each change states its
-`operation`, a canonical `identity`, and only the images the record carries. The
-first request produces an `ADD` with `after`; a `REPLACE` carries the changed
-row as `after` plus its `before`; the removal is a `DELETE` with `before`. There
-is no query ID or row signature, so the same shape serves a source or a
-continuous model too. Heartbeat frames are transport liveness messages, not
-inventory changes.
+product at quantity 3 and update it to 8, so the query adds the low-stock row
+and then removes it.
+
+Each SSE data message contains `output` (the alias, component and port of the
+producing output), `sequence`, `publishedAt` (the reaction's own clock) and a
+`changes` array. Each change states its `operation`, the row's `identity`, and
+the images the record carries: the insert produces an `ADD` with `after`, and
+the restock a `DELETE` with `before`. A changed row arrives as a `REPLACE` with
+both `after` and `before`: to see one, copy `http-restock.json`, set the
+copy's quantity to 2, and submit it before you restock. The same message shape
+serves a source or any continuous model. Heartbeat frames only keep the
+connection alive; they carry no inventory changes.
 
 The HTTP response confirms volatile ingress acceptance. The SSE reaction is also
 volatile and **Accepted**: a disconnected browser receives no retained history,
@@ -1555,10 +1579,14 @@ trusted library -> plugin factory -> validated specification -> ComponentBatch
 The **Host SDK** (`drasi-host-sdk`) is the library a host application uses to
 load plugins and give them the services they need.
 `drasi_host_sdk::plugins::load` loads a trusted plugin library and supplies its
-factories. A factory's
+factories. Each factory has a **kind**, `<publisher>.<role>/<name>`, such as
+the HTTP source's `drasi.source/http` and the SSE reaction's
+`drasi.reaction/sse`, and Stockroom looks each one up by kind. A factory's
 `specification` method validates configuration and supplies the component's
-ports and schemas. Stockroom connects the source's graph-change output to the
-query, then fans the query's output out to its local view and the SSE reaction.
+ports and schemas, and `ComponentBatchBuilder::component` adds the result to
+the batch. Stockroom connects the source's graph-change output to the query,
+then fans the query's output out to its local view and the SSE reaction;
+[Chapter 19](#load-trusted-code-at-the-host) walks through this code.
 
 **Try it.** Inspect `http-insert.json`, change its ID and SKU to a second
 product, and submit it. Verify that restocking one product retracts only
@@ -1615,16 +1643,23 @@ delivery 00000000-0000-0000-0000-0000000002f5/out/1797184778564272/1.0
 ```
 
 It reads `{component}/{port}/{incarnation}/{sequence}.{ordinal}`: the query's
-ID and output port, the output's incarnation, and the change's sequence and
-position within its change set. A retried or replayed request carries the same
-ID, so a receiver can recognize a repeat.
+ID and output port, the output's **incarnation** (a number that marks when
+this run of the query started numbering its output), and the change's
+sequence and position within its change set. A retried request carries the
+same ID, so a receiver can recognize a repeat.
 
-**Try it.** Note the incarnation, the long number in the middle. Stop Stockroom
-with Ctrl-C, start it again with the same command, and restock the product.
+**Try it.** Lower the quantity to 3 again, and note the incarnation of the
+addition the receiver prints, the long number in the middle. Leave the
+quantity at 3, stop Stockroom with Ctrl-C, start it again with the same
+command, and restock the product.
 The query is an in-memory object, so the new process begins a new numbering of
 its output. The deletion carries a higher incarnation, the time the new
-numbering began, and a low sequence again; here it is 2, because sequence 1 was
-the row the new query loaded before the webhook connected:
+numbering began, and a low sequence again. Here it is 2: this lesson adds the
+webhook to the running instance after startup, and the file source sends the
+saved quantity 3 as an ordinary insert, so the query published that row as
+sequence 1 before the webhook connected. (A query's starting answer loaded
+from a snapshot is not published; see
+[Chain maintained outputs](#chain-maintained-outputs).)
 
 ```text
 delivery 00000000-0000-0000-0000-0000000002f5/out/1797184812149733/2.0
@@ -1660,9 +1695,10 @@ never accept.
    component 'webhook' is retrying: error 3: HTTP delivery failed: transient delivery failure: error sending request: client error (Connect): tcp connect error: Connection refused (os error 61)
    ```
 
-   The end of the message comes from your operating system and varies. The
-   graph also logs a warning for each failed attempt, with the delay before
-   the next one.
+   `error 3` is the plugin interface's status code for a failed call; the text
+   after it is the plugin's own error. The end of the message comes from your
+   operating system and varies. The graph also logs a warning for each failed
+   attempt, with the delay before the next one.
 2. Start the receiver again. It prints the held addition within the current
    retry delay (at most 30 seconds), and Stockroom prints
    `component 'webhook' recovered`. The change waited; it was not lost.
@@ -1693,9 +1729,15 @@ When a reaction's `handle` method returns an error, the graph looks for a
 | `DeliveryFailure::permanent(error)` | Applies the reaction's permanent-failure policy |
 
 A transient failure never skips an input; the graph retries until the
-destination accepts it. Meanwhile the reaction stays `Running`, its health is
-`Degraded`, and its observed failure is the latest error, marked as a retryable
-processing failure. A successful delivery clears it. Those are the states
+destination accepts it. The graph decides only by the `DeliveryFailure` it
+finds in the error chain. An error without one is retried in the same way,
+with no attempt limit, even if it carries a `permanent`, `configuration` or
+`authentication` kind (a `drasi_contracts::ClassifiedError`, Chapter 7); to
+stop the retries, wrap the error in `DeliveryFailure::permanent`. Only the
+failures that end the reaction's run, described below, fail it instead. While
+the graph retries, the reaction stays `Running`, its health is `Degraded`, and
+its observed failure is the latest error, marked retryable. The next
+successful delivery clears it. Those are the states
 Stockroom reports as `is retrying` and `recovered`;
 [Chapter 8](#start-with-state-then-inspect-history) shows how it watches them.
 Pausing or stopping the reaction ends the wait at once without acknowledging the
@@ -1716,10 +1758,12 @@ HTTP reaction exposes the same choice as `onPermanentFailure`. Choose Skip
 only when losing that change is acceptable and someone watches the count.
 Stall keeps every later change waiting until the problem is fixed.
 
-A panic, an interrupted activation, or a terminal or unsupported
-`LifecycleError` ([Chapter 7](#follow-an-object-from-creation-to-disposal)) from
-`handle` fails the reaction regardless of delivery class, because that activation
-can no longer deliver anything.
+Three errors from `handle` fail the reaction whatever their delivery class: a
+panic, an interruption of the reaction's current **activation** (one run of
+the component, from a successful `start` to its `stop`), and a `LifecycleError`
+whose kind is not retried
+([Chapter 7](#follow-an-object-from-creation-to-disposal)). After any of them
+the reaction delivers nothing until it is started again.
 
 Classify a failure where you understand it. Stockroom's `Alerts` reaction and
 callback mark a change they cannot read as permanent and leave output errors
@@ -1754,7 +1798,7 @@ flowchart LR
     LowStock --> Alerts
 ```
 
-The `Audit` component has a graph-change input and output. Its transform method
+The `Audit` component has a graph-change input and output. Its `transform` method
 derives a new envelope, assigns its own output stream and sequence, and appends
 context:
 
@@ -1793,8 +1837,13 @@ Repeated annotation keys are history entries, not assignments that overwrite
 old entries.
 
 Every component also implements `Component`, which supplies its
-description, its descriptor and its lifecycle hooks. `Audit` opens nothing and
-runs no work of its own, so a macro writes its hooks:
+description, its descriptor and its lifecycle hooks. The two similar names
+mean different things: the *descriptor* (`ComponentDescriptor`, Chapter 1) is
+the component's ID and ports, fixed for its life, and the *description*
+(`ComponentDescription`) holds its **relational facts**, the facts about how
+it relates to the components it connects to, such as a reaction's
+permanent-failure policy. `Audit` opens nothing and runs no work of its own,
+so a macro writes its hooks:
 
 <!-- excerpt: stockroom/src/main.rs#audit-component -->
 ```rust
@@ -1820,7 +1869,7 @@ explains the six hooks and when to write them yourself.
 
 The batch replaces `inventory -> low-stock` with two edges, adds the continuous model,
 and binds `audit/out`. It also verifies that the annotation reaches the query's
-output. This is ordinary composition within the same `DrasiLib`, not a nested
+output. This is composition within the same `DrasiLib`, not a nested
 runtime.
 
 The annotation is not a durable audit record. This component has volatile
@@ -1829,34 +1878,36 @@ needs storage and a defined completion boundary.
 
 #### Use component roles deliberately
 
-The graph supports five kinds of work, the five execution roles of
-`ComponentRole`:
+A graph component has one of five roles, the values of `ComponentRole`:
 
 | Role | Processing contract |
 |---|---|
 | Source | `Source` produces envelopes |
-| Continuous model | `ContinuousModel` consumes an envelope and produces zero or more outputs |
+| Continuous model | `ContinuousModel` receives an envelope and returns zero or more outputs |
 | Reaction | `Reaction` accepts or handles input without data outputs |
 | Service | `Service` runs an activity with no data ports |
 | Bootstrap provider | `BootstrapProvider` serves snapshots on bootstrap outputs and has no data ports; see [Chapter 11](#connect-a-bootstrap-provider) |
 
-A query is a continuous model that maintains results: its descriptor names its
-semantic kind, `ContinuousQuery`, which is not another role. All roles
-implement `Component` for description and lifecycle. Several complete pipelines can coexist in one instance. A pipeline can also
-contain no query at all: normalization, routing, and custom calculations do
-not require inventing query text.
+A query is a continuous model that maintains results: its descriptor
+carries the Continuous Query flag (`is_continuous_query()`), which is not
+another role. All roles implement `Component` for their claims, description
+and lifecycle. Several complete pipelines can coexist in one instance. A
+pipeline can also contain no query at all: normalization, routing, and custom
+calculations do not require inventing query text.
 
 Connections must agree on the **complete schema descriptor**, including
 version, encoding, and definition. Stockroom's sources, middleware, and queries publish
-the standard graph-change schema, and a query's result rows are ordinary nodes,
-so their ordinary data can share graph-change inputs without format conversion.
-The receiver must also support the event protocol: a graph schema does not
-authorize scheduling controls or snapshot/progress recovery frames everywhere.
+the standard graph-change schema, and a query's result rows are graph nodes,
+so they can share graph-change inputs without format conversion.
+Matching schemas is not always enough. Some envelopes carry more than data:
+a query's scheduled-work notices, and the snapshot and progress messages that
+recovery uses (Part III). A subscriber receives those only if it declares
+that it accepts them.
 
 | Subscriber | Accepted contract |
 |---|---|
 | Reaction | Standard graph changes from any source, continuous model or query bound to it; no query projection required |
-| Query input | Graph-change data, plus separately configured initialization/transaction protocols when requested |
+| Query input | Graph-change data, plus the snapshot and source-transaction messages it is configured to take (Parts III and IV) |
 
 A custom schema connects directly to ports declaring the same complete schema,
 provided both factories explicitly implement it. A multi-format factory can select
@@ -1885,7 +1936,11 @@ fn file_source_declaration() -> InstanceDeclaration {
 }
 ```
 
-The capabilities that decide whether an edge can carry data are:
+An input **keys** delivery on a producer when it records, for each producer
+identity, the last position it handled, so that it can recognize a repeat. A
+keyed input requires an output identity of its producer; an unkeyed input
+requires nothing. The capabilities that decide whether an edge can carry data
+are:
 
 | Capability | Claimed at | Meaning |
 |---|---|---|
@@ -1899,38 +1954,49 @@ The capabilities that decide whether an edge can carry data are:
 
 `InstanceDeclaration::undeclared()` claims nothing; `.providing(claim)` and
 `.requiring(claim)` add claims, and `.providing_on_outputs(descriptor, ...)` and
-`.requiring_on_inputs(descriptor, ...)` add one at every data port.
+`.requiring_on_inputs(descriptor, ...)` add one at every data port. Make a
+claim with `Claim::component(capability)`, `Claim::output(capability, port)`,
+`Claim::input(capability, port)`, `Claim::any_output(capability)`,
+`Claim::any_input(capability)` or, for a resource slot,
+`Claim::slot(capability, slot)`.
 
 A **producer identity** names the stream an output publishes, so that a
-subscriber can key what it has received on it. A durable identity, and positions
-within its stream, survive a restart; a volatile identity changes each time
-the producer is constructed. Each identity carries an **incarnation**: a `u64`
-the graph assigns when a numbering of the output begins. It is the time in
-microseconds since the Unix epoch, or one above the highest incarnation recorded
-for that output (by a persistent channel it writes to, or earlier in the
-process) when the clock is not ahead of it. Components never choose one. A
-producer that restarts with fresh numbering, such as an in-memory continuous
-model, begins a new incarnation and numbers its changes from the start again.
-Subscribers order each producer's changes by incarnation, then sequence, so a
-restarted producer's first change follows everything its earlier incarnation
-sent. A lower incarnation from a running producer means its clock went back,
-and its subscriber refuses the change instead of reordering it. A durable
-output keeps its incarnation with its data. The
-file source and `Audit` attach no producer progress to what they publish, so
-they claim no identity; a component that does, such as middleware, provides
-`outputIdentity(volatile)` or `outputIdentity(durable)`. A durable identity
-also provides the volatile one, and requires the component to provide
-`persistence`. Queries provide identities that follow their index storage: an
-in-memory query's outputs are volatile and a RocksDB query's outputs are durable
-(Chapter 10).
+subscriber can key what it has received on it. A durable identity, and the
+positions within its stream, survive a restart; a volatile identity changes
+each time the producer is constructed.
 
-The graph checks each data edge when it binds it:
+Each identity carries an **incarnation**: a number the graph assigns when an
+output starts numbering, never the component. It is the start time in
+microseconds since the Unix epoch, raised when needed so that it is higher
+than any incarnation used before, including one a persistent channel the
+output writes to has recorded. A producer that restarts with fresh numbering,
+such as an in-memory continuous model after a process restart, begins a new
+incarnation and numbers its changes from the start again; one rebuilt inside a
+running host continues above the port's last sequence (Chapter 20). Subscribers order each producer's changes by
+incarnation, then sequence, so a restarted producer's first change follows
+everything its earlier incarnation sent. A lower incarnation from a running
+producer means its clock went back, and its subscriber refuses the change
+instead of reordering it. A durable output keeps its incarnation with its
+data.
+
+The file source and `Audit` claim no identity: they attach no producer
+position to what they publish. A component that does, such as the middleware
+model of [Normalize input with middleware](#normalize-input-with-middleware),
+provides `outputIdentity(volatile)`, or `outputIdentity(durable)` when its
+progress survives a restart. Queries provide identities that follow their
+state store: an in-memory query's outputs are volatile and a RocksDB query's
+outputs are durable (Chapter 10). A durable identity also provides the
+volatile one, and requires the component to provide `persistence`.
+
+The main rules the graph checks when it binds a data edge are these; the
+reference lists [every connection rule](../../../docs/reference/capabilities.md#connection-rules),
+including `startingState` and `atomicCommit`:
 
 | The subscriber's input requires | The producer's output must provide |
 |---|---|
 | Nothing | Anything |
 | `outputIdentity(volatile)` | A volatile or durable identity |
-| `restartableOutput` | `restartableOutput`, or a connection that provides `persistence`, such as a persistent QoS channel ([Chapter 6](#select-a-transport-policy)), a journal that keeps what the producer sent |
+| `restartableOutput` | `restartableOutput`, or a connection that provides `persistence`: a persistent quality-of-service (QoS) channel, a journal that keeps what the producer sent (Chapter 12) |
 | `exactlyOnceDelivery` | A durable identity, and `replay`, by the output itself or by a replaying pipe between them |
 
 The connection counts as well as the producer. A persistent query requires
@@ -1967,8 +2033,9 @@ Starting Stockroom for low-stock. Press Ctrl-C to stop.
 Stockroom: component 'alerts' failed: the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)` …
 ```
 
-The message ends with a short bracketed code naming the rule in the library's
-source. Depending on timing, the failure reaches `start` first, and Stockroom
+The message ends with a bracketed code, here `[M1.b]`, that names the
+compatibility rule; [Compatibility rules](../../../docs/reference/errors.md#compatibility-rules)
+lists them. Depending on timing, the failure reaches `start` first, and Stockroom
 prints the start report instead: `Stockroom: start Stockroom: components: …`,
 with the same cause or with only each component's state. Chapter 8 shows how to
 [inspect the failed component](#start-with-state-then-inspect-history).
@@ -1990,11 +2057,10 @@ permanent-failure policy, as described in
 [Handle delivery failures](#handle-delivery-failures). The graph checks each
 edge when it binds, so changing what a component guarantees means replacing the
 component (Chapter 18). A factory's `declare` method must return the same claims
-as the components it creates (Chapter 16). The
-[capability module](../../../components/contracts/src/component/capability.rs)
-lists every capability, and the
-[description module](../../../components/contracts/src/component/description.rs)
-documents the relational facts.
+as the components it creates (Chapter 16). The reference lists
+[every capability](../../../docs/reference/capabilities.md#the-capability-set);
+the `Capability`, `Claim` and `ComponentDescription` rustdoc describes the
+types.
 
 #### Chain maintained outputs
 
@@ -2007,30 +2073,38 @@ RETURN r.total AS total
 ```
 
 The batch connects `first/out` to `second/in` like any other edge. `Result`
-is the default label of a result node; the properties are the first query's
-`RETURN` aliases. When the first query's answer is corrected, the second query
+is the default label of a result node; choose another with the `Query`
+builder's `with_result_label`, or the query plugin's `result: {label: …}`
+setting. The properties are the first query's `RETURN` aliases. When the first query's answer is corrected, the second query
 updates too, even if the correction carries an older business time, because the
 query stream is ordered by its producer's output sequence rather than by the
 clock. Use one query with `WITH` when that is enough; chain when the maintained
 intermediate answer is itself useful.
 
-**A live edge does not load existing state.** Query output contains changes,
-not repeated full snapshots. Select the starting-state contract deliberately:
+**Query output contains changes, not repeated full snapshots.** A subscriber
+that attaches to a running producer chooses where its starting state comes
+from:
 
-| Situation | Required starting boundary |
+| Situation | What happens |
 |---|---|
-| Both explicit queries start empty, before any input | Connect and ready the downstream path before sending initial changes |
-| Attach downstream after upstream already has rows | Bind live input before capturing a real snapshot; install the snapshot and skip buffered changes it covers |
-| Reopen a volatile downstream query | Refresh its input view, including removals that happened while it was stopped |
-| Resume a persistent downstream query | Validate the saved producer identity and replay after its committed cursor; do not substitute a new scan silently |
-| Intentionally consume only future changes | Explicitly disable bootstrap for that input; do not treat missing snapshot support as an empty source |
+| Both queries start empty, before any input | Connect the downstream query before sending changes; it sees every change |
+| Add the downstream query after the upstream already has rows | The new query takes a snapshot of the upstream's answer and skips the changes the snapshot already covers |
+| Follow only future changes | Decline the starting state for that input; the new query sees only later changes |
 
-In an explicit `ComponentBatch`, a data edge establishes transport only.
-To start from the upstream's current answer, also connect `upstream.snapshot` to
-`downstream.bootstrap`, or attach a query-scoped provider;
-[Chapter 11](#choose-where-a-querys-initial-data-comes-from) explains both.
+What a chained query does after a restart depends on whether it is
+persistent; [Chapter 11](#choose-where-a-querys-initial-data-comes-from)
+explains it.
 
-The query builder makes both connections for you. Stockroom's `chain` lesson
+A data edge carries its producer's starting state as well as its changes: a
+subscriber that bootstraps asks the producer for its current contents over the
+edge, then follows the changes after them. In an explicit `ComponentBatch`,
+decline the starting state with
+`.relationship_policy(edge, RelationshipPolicy { initial_state: Some(false), ..Default::default() })`;
+in a graph definition, write `initialState: false` on the input. Or attach a
+query-scoped bootstrap provider instead
+([Chapter 11](#choose-where-a-querys-initial-data-comes-from)).
+
+The query builder sets this up for you. Stockroom's `chain` lesson
 adds a second query, `low-stock-count`, while `low-stock` is already running:
 
 <!-- excerpt: stockroom/src/main.rs#late-query -->
@@ -2039,7 +2113,8 @@ async fn add_low_stock_count(
     core: &DrasiLib,
     bootstrap: bool,
 ) -> anyhow::Result<watch::Receiver<ResultView>> {
-    // `add_continuous_model` constructs queries with the instance's registered query factory.
+    // `add_continuous_model_with_handle` constructs queries with the instance's
+    // registered query factory, and returns the new query's handle.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
     let query = core
@@ -2059,11 +2134,17 @@ async fn add_low_stock_count(
 }
 ```
 
-`add_continuous_model` constructs a query from the `Query` builder with the instance's registered query factory.
-Stockroom builds `low-stock` directly, so this lesson registers the reference
-factory first. `with_input_by_name` connects `low-stock`'s output to the new
-query's input. With bootstrap enabled, it also connects `low-stock`'s
-`snapshot` output to the new query's `bootstrap` input. `wait_started` returns
+`add_continuous_model_with_handle`, the form of `add_continuous_model` that
+also returns the new component's `ComponentHandle`, constructs a query from
+the `Query` builder with the instance's registered query factory. `low-stock`
+came in a component batch together with its own factory, so the instance has
+no registered query factory yet; the lesson registers the query plugin's
+factory first with `register_query_factory` (`DrasiLibBuilder::with_query_factory`
+does the same before the instance is built, and a graph definition's
+`FactoryRegistry` holds it instead, Chapter 9). `with_input_by_name` connects
+`low-stock`'s output to the new query's input. With bootstrap enabled, that
+data edge also carries `low-stock`'s starting state: the new query asks
+`low-stock` for its current answer over it. `wait_started` returns
 after the new query has loaded that snapshot and is running. `add_display`
 then connects another `Alerts` reaction to the new query, which prints each
 change to its answer with the label `low-stock-count`.
@@ -2101,7 +2182,7 @@ low-stock: [{"quantity":2,"sku":"bolts"}]
 low-stock-count: [{"items":1}]
 ```
 
-Without the bootstrap edge, the new query sees only changes made after it
+Without the starting state, the new query sees only changes made after it
 subscribed. It counts the existing row when that row next changes, and never counts
 a row that does not change.
 
@@ -2109,18 +2190,27 @@ This uses the same query implementation as `low-stock`; the builder only
 assembles its inputs. `with_input_port_by_name(component, port)` selects an
 explicit output. Without a port, resolution uses the factory's declared primary
 output or its only output; several outputs without a primary are an error.
-YAML/JSON uses `inputs: [low-stock]` or `inputs: [{component: low-stock, port: out}]`;
-`sources` and `sourceId` declarations are rejected.
+A graph definition (Chapter 9) writes the input as `inputs: [low-stock]`,
+`inputs: [low-stock.out]` or `inputs: [{from: low-stock, port: out}]`; a
+serialized `QueryConfig` writes `inputs: [{component: low-stock, port: out}]`.
 
-With bootstrap enabled, the upstream query serves its committed results with
-their output cursor while the live pipe is already bound, and the downstream
-query skips the output that cursor covers. A persistent downstream query
-cannot bootstrap from a volatile upstream.
+With bootstrap enabled, `low-stock` sends its current answer with the
+position of its latest output, while new changes already flow on the
+connection. The new query skips the changes that answer already includes, so
+it neither misses nor double-counts a row. Choose `enable_bootstrap(false)`
+for future-only input.
 
-Choose `enable_bootstrap(false)` for future-only input. What a chained
-query does after a restart depends on whether it is persistent;
-[Chapter 11](#choose-where-a-querys-initial-data-comes-from) explains it once
-Part III has introduced persistent queries.
+For tests of queries declared this way, drasi-lib's `test-support` feature,
+which the starter enables in its `[dev-dependencies]`, provides
+`QueryTestControl`. Attach it before building with
+`with_query_test_control_by_name`, passing a `ComponentName` and a cloned
+control. After the query has applied your input, `advance_to` moves its test
+clock forward and waits for due work and immediate output delivery; `wake`
+checks due work without advancing time. This avoids wall-clock sleeps in timer
+tests. It applies only to queries that `add_continuous_model` declares, and it
+doesn't wait for downstream business effects or change logical event
+timestamps; the [query-control tests](../../tests/queries/query_test_control.rs)
+show it.
 
 Data connections form a directed acyclic graph. Control relationships, covered
 in Chapter 7, carry readiness signals separately from the acyclic data path.
@@ -2186,42 +2276,55 @@ Add it as a continuous model, bind `normalize/out`, and connect
 in the input, or map them as well. A normalization pipeline cannot manufacture
 business fields it was never supplied.
 
-`middleware` declares named instances; `pipeline` selects them in execution
-order. Declaring a middleware instance does not automatically run it.
-Unknown kinds, duplicate names, and missing pipeline entries are errors.
-The registry contains the implementations enabled in the build.
+`onError: fail` makes a change the step cannot process an error. For
+`parseJson`, an insert or replacement without `payload` is such a change; an
+update that leaves `payload` out passes unchanged, because it does not touch
+the property. Stockroom's source replaces each changed product with its full
+row, so every change it sends carries `payload`.
 
-The same normalization can run inside a query: the query's `middleware`
-setting declares the instances, and each entry of its `inputs` setting names
-the pipeline applied to that input. The query plugin builds its registry from
-the same middleware implementations. For example, an input entry is:
+`middleware` declares named instances; `pipeline` selects them in execution
+order. Declaring a middleware instance does not automatically run it. Each
+entry's `kind` names a **middleware type**, such as `parseJson`; middleware
+types are not factory kinds. Unknown types, duplicate names, and missing
+pipeline entries are errors. The registry contains the implementations
+enabled in the build.
+
+The same normalization can run inside a query. With the `Query` builder,
+declare each middleware instance with `with_middleware` and name an input's
+pipeline with `with_input_pipeline_by_name(component, pipeline)`, or build the
+input yourself and pass it to `with_input`:
 
 <!-- illustration: source-pipeline -->
 ```rust
-drasi_lib::config::QueryInputConfig {
-    component: drasi_lib::config::ComponentReference::Name(ComponentName::try_new("inventory")?),
-    enable_bootstrap: None,
-    port: None,
-    nodes: vec!["Product".into()],
-    relations: vec![],
-    pipeline: vec!["read-payload".into(), "quantity-at-root".into()],
-}
+drasi_lib::config::QueryInputConfig::by_name(ComponentName::try_new("inventory")?)
+    .with_pipeline(vec!["read-payload".into(), "quantity-at-root".into()])
 ```
+
+In a graph definition, list the instances in the query's `middleware` setting
+and the pipeline in the input's `config: {pipeline: […]}`. The query plugin
+builds its registry from the same middleware implementations.
 
 Use a separate continuous model when several downstream subscribers need the same
 normalized stream. Use query-local middleware when normalization belongs to
 that query's processing state. In either case, data connections still
 determine which input reaches the query.
 
+In a graph definition, the
+[Continuous Middleware](../../../components/continuous-models/middleware/README.md)
+plugin runs the same declared pipeline as its own component:
+`drasi.continuous-model/middleware` transforms each change and keeps no state,
+and `drasi.continuous-model/stateful-middleware` also keeps the transformed
+current state. Both accept the stateless middleware types `decoder`, `map`,
+`parseJson`, `promote` and `relabel`.
+
 The input selector names the **immediate connected producer**, not the namespace
 inside its records. The example above applies when `inventory/out` connects
 directly to the query. After `inventory -> audit -> query`, select `audit` (and
 its output port when needed), even though the records still name `inventory`.
 The graph takes the producer from the connection, never from the records.
-The `nodes` and `relations` lists describe input subscription interests; they are
-not a general-purpose filter installed on every pipe. Apply the query's
-`MATCH`/`WHERE` predicates or a deliberately chosen continuous model for data selection,
-and do not confuse declaration metadata with maintained filtering semantics.
+An input's `nodes` and `relations` name the labels the query reads from that
+input; they don't filter the connection. To select data, use the query's
+`MATCH` and `WHERE`, or a continuous model placed before the query.
 
 #### Choose transformations by their data contract
 
@@ -2235,24 +2338,27 @@ and do not confuse declaration metadata with maintained filtering semantics.
 | `jq` | Express more elaborate selection and reshaping | A stateless event mapper; jq expressions have their own quoting and error behavior |
 | `unwind` | Expand warehouse bins into maintained child nodes and relationships | Stable child keys and previous-element state are essential |
 
-Each kind has a corresponding `drasi-middleware` Cargo feature (`parseJson`
-is `parse_json`).
+Each middleware type has a corresponding `drasi-middleware` Cargo feature
+(`parseJson` is `parse_json`).
 `jq` uses system libjq; `bundled-jq` builds it.
 Enable just the transformations the application uses.
 
 `map` and `jq` are **event mappers**. Each rule looks only at the data in the
 incoming event, keeps no memory of earlier input or output, and ignores an event
 that makes no sense for it. A `Replace` maps to a `Replace` by default, and
-`"op": "Replace"` can be configured. An update that carries property removals
-cannot in general be mapped without knowing what came before, so that `update`
-rule is skipped (a debug diagnostic is logged) rather than failing; explicit
-rules that produce `Insert`, `Replace` or `Delete` can still run. A missing
-selection or unmatched rule produces no mapped event, while a malformed change or
-a failing configured expression is still an error. Scheduling controls, such
-as a query's `Future` notification, pass through unmapped. Use an event mapper for
-reshaping each event. If you need a *maintained* derived dataset (retracting
-outputs that stop matching a filter, or re-keying outputs), that is a different,
-stateful component: the
+`"op": "Replace"` can be configured.
+
+An update that carries property removals can't in general be mapped without
+knowing what came before, so an `update` rule skips it (and logs a debug
+message) rather than failing; explicit rules that produce `Insert`, `Replace`
+or `Delete` can still run. A missing selection or unmatched rule produces no
+mapped event, while a malformed change or a failing configured expression is
+still an error. A query's scheduled-work notices, such as `Future`, pass
+through unmapped.
+
+Use an event mapper for reshaping each event. If you need a *maintained*
+derived dataset (retracting outputs that stop matching a filter, or re-keying
+outputs), that is a different, stateful component: the
 [Continuous View](../../../components/continuous-models/view/README.md).
 Its `drasi.continuous-model/view` factory reconstructs complete images, applies a
 pipeline of declared stateless middleware (decoder, map, parseJson, promote,
@@ -2265,9 +2371,11 @@ state store, keeps its view across restarts.
 Unwind illustrates why apparently simple transformation can be stateful.
 When a bin disappears from a warehouse's array, the old child must be deleted.
 The continuous model needs the previous parent and children to compute that change.
-An omitted selected array is an empty selection, not "leave old children
-unchanged." Later steps must preserve the identities and fields needed for the
-next update.
+An update that leaves the selected array out keeps the old children: Unwind
+merges the update into the previous parent before it selects. An update that
+removes the array property, or a replacement without it, selects no children
+and deletes the old ones. Later steps must preserve the identities and fields
+needed for the next update.
 
 `MiddlewareModel::new` keeps its state in memory. Its `new_durable`
 constructor uses `DurableMiddlewareOptions` and an atomic persistent state store
@@ -2279,22 +2387,23 @@ The [middleware guide](../../../docs/reference/middleware-model.md) and
 [middleware configurations](../../../middleware/README.md) provide larger
 mapping examples and exact options.
 
+In a factory's kind, `<publisher>.<role>/<name>`, the role is the job the
+component performs in the graph and the kind selects its implementation:
+`drasi.continuous-model/arithmetic`, for example, names Drasi's Continuous
+Arithmetic.
+Stockroom's own plugins use `stockroom` as their publisher in Part V.
+
 Some calculations are packaged as continuous model plugins instead. Each
 reads and writes standard graph changes, so any source or query can feed it,
 and each is configured like the HTTP and SSE plugins earlier in this chapter:
 
-A factory's **kind** is written `<publisher>.<role>/<name>`. For example,
-`drasi.continuous-model/arithmetic` names Drasi's arithmetic continuous model.
-The role is the job it performs in the graph; the kind selects its implementation.
-Stockroom's own plugins use `stockroom` as their publisher in Part V.
-
-| Continuous model | Factory | Maintains |
+| Continuous model | Kind | Maintains |
 |---|---|---|
-| [Arithmetic](../../../components/continuous-models/arithmetic/README.md) | `drasi.continuous-model/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
-| [Policy](../../../components/continuous-models/policy/README.md) | `drasi.continuous-model/policy` | One decision record per input element, evaluated by your Rego policy |
-| [Optimization](../../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
-| [Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
-| [View](../../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | A retractable projection of its input, described above |
+| [Continuous Arithmetic](../../../components/continuous-models/arithmetic/README.md) | `drasi.continuous-model/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
+| [Continuous Policy](../../../components/continuous-models/policy/README.md) | `drasi.continuous-model/policy` | One decision record per input element, evaluated by your Rego policy |
+| [Continuous Optimizer](../../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
+| [Continuous Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
+| [Continuous View](../../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | A retractable projection of its input, described above |
 
 Use a query when the calculation is a pattern over graph data, and one of
 these when it is a decision, a model or a geometric relation over the current
@@ -2322,9 +2431,11 @@ The graph completes the continuations before accepting another input or
 acknowledging the original. Bound total retained expansion as well as the size
 of each chunk.
 
-For time-driven work, expose a `WakeupSource` and implement `on_wakeup`.
-`wait` must suspend, not spin, until work may be ready; `has_pending` lets a
-finite graph account for outstanding scheduled work. Persist both schedules
+For time-driven work, return a `WakeupSource` from `wakeup_source()` and
+implement `on_wakeup`. The source's `wait` completes, without spinning, when
+scheduled work may be due, and `has_pending` reports whether any is
+scheduled; the graph then calls `on_wakeup`. (A graph whose sources end uses
+`has_pending` to know it is finished.) Persist both schedules
 and their completion when timers must recover. A wall-clock alarm held only in
 a Rust field is volatile.
 
@@ -2338,8 +2449,8 @@ workers it owns. Use a data source when the activity produces records that
 belong in the pipeline instead.
 
 **Summary.** Composition separates ingestion, normalization, calculation, and
-consumption without adding another execution engine. Schemas and descriptions
-keep boundaries explicit, and the graph checks every connection against them
+delivery without adding another execution engine. Schemas, claims and
+descriptions keep boundaries explicit, and the graph checks every connection against them
 before data flows. Reactions classify delivery failures, so an outage is retried
 and a rejected change stops the pipeline deliberately. Continuations and
 wakeups let components do bounded work. Next, choose how connected components
@@ -2351,7 +2462,8 @@ Stockroom works while every component is fast. Now consider a burst of
 inventory updates, a quiet catalog, or an alert reaction that slows down.
 Queue and ordering choices determine what the application does under those
 conditions. At the end of this chapter you will be able to size Stockroom's
-pipes, choose a transport and ordering policy, and merge two sources by time.
+pipes and choose a transport and ordering policy, and you will have run a
+merge that orders two sources by time.
 
 #### Size one concrete path
 
@@ -2370,9 +2482,9 @@ buffer fits. A sustained producer rate above subscriber capacity needs more
 processing capacity or a different policy, not an ever-growing queue.
 
 **Try it.** Run `totals` with pipe capacity 1 and then 8. Save the same group of
-product edits in each run. Verify that the final answer agrees, and identify
-which buffers absorb the burst rather than treating larger capacity as faster
-query evaluation.
+product edits in each run, and check that the final answer is the same: a
+larger capacity absorbs a burst, it doesn't make the query evaluate faster.
+Chapter 8's queue metrics (`drasi.queue.depth`) show which buffers fill.
 
 #### Follow backpressure upstream
 
@@ -2390,29 +2502,38 @@ Keep three different purposes separate:
 
 | Buffer | Holds | Freed by |
 |---|---|---|
-| Volatile input/dispatch queue | Work waiting to be received | The receiver taking work |
-| Query outbox | Retained logical query emissions | Its retention and output-confirmation rules |
-| Acknowledged journal | Work owed to required subscribers | The required progress/retirement rules |
+| Pipe queue | Envelopes the next component hasn't received | The next component receiving them |
+| Query outbox (`outboxCapacity`, Chapter 1) | The query's recent outputs | The query, once every subscriber has them |
+| Journal (Chapter 12) | Output its subscribers haven't handled | Each subscriber handling it |
 
 A queue slot becoming available is not evidence that business work completed.
 
 #### Select a transport policy
 
-Use `BoundedPipeConfig` for ordinary lossless-in-memory FIFO and backpressure.
-Use `BroadcastPipeConfig` only when its lag policy fits the subscriber:
-Report fails visibly on lag; SkipWithNotification explicitly reports skipped
-data and continues. A disposable dashboard can accept a rebuild after lag;
+Use `BoundedPipeConfig` for lossless in-memory FIFO and backpressure.
+Use `BroadcastPipeConfig` only when its lag policy fits the subscriber. Despite
+its name, a broadcast pipe feeds one subscriber, and when it is full it drops
+the oldest envelope: `Report` then fails visibly, and `SkipWithNotification`
+reports the skipped data and continues. A disposable dashboard can accept a rebuild after lag;
 a replenishment order processor usually cannot.
 
 `RetainedPipe` retains unacknowledged work through a supplied store.
 `QosChannel` shares one journal among named subscribers with separate cursors.
 Their persistence and recovery choices are developed in Chapter 12.
-Retention under Backpressure preserves outstanding obligations; PruneOldest
+Retention under `Backpressure` preserves outstanding obligations; `PruneOldest`
 deliberately trades them away.
 
-Port `PipeRequirements` and graph-level `requirements` assert required
-capabilities. Supply services that implement them: a memory pipe
-rejects a durable-acceptance requirement.
+A port can state the pipe capabilities it needs, as the `PipeRequirements`
+in the fourth argument of `PortDescriptor::new`, and a batch can state them
+for the whole graph with `ComponentBatchBuilder::requirements`. A pipe that
+lacks one is refused: an in-memory pipe, for example, refuses
+`PipeCapability::DurableAcceptance`, which means that an envelope the pipe
+has accepted survives a crash.
+
+Components linked into your program (not plugins) can bring their own
+transport by implementing `drasi_lib::graph::PipeProvider`, which returns a
+sender, a receiver and a `PipeControl` (`close`, `cancel`, `is_idle`). Its
+rustdoc lists the rules an implementation must follow.
 
 Fan-out shares immutable payloads but forwards in edge declaration order.
 A slow required branch can backpressure its siblings through the producer.
@@ -2441,9 +2562,10 @@ Use bounded codecs and input validation for a hard message-size limit.
 The budget excludes component state, work already received, serialization
 scratch space, and backend caches.
 
-Ranked and broadcast pipes remain count-bounded. The
-[persistent journal limits](#bound-retained-history-and-caches) in Chapter 12 add
-storage admission and decoded-cache limits once the retained owner is introduced.
+Ranked and broadcast pipes remain count-bounded. A persistent journal can also
+bound its stored bytes and its cache
+([journal limits](../../../docs/reference/pipe-qos.md#optional-journal-resource-limits);
+Chapter 12 introduces the journal).
 
 #### Decide what "ordered" means
 
@@ -2453,22 +2575,23 @@ a global source-time order.
 
 `InputMergePolicy::EventTimeAcrossStreams` compares available stream heads.
 It preserves each stream's order and does not wait for unseen input from a
-quiet producer. `RankedInputPipeConfig` additionally uses a shared
-ranked queue and declared source ranks; it is not a switch that makes unrelated
-queues one globally ordered stream.
+quiet producer. Set it per component with
+`.input_merge(query_id, InputMergePolicy::EventTimeAcrossStreams)` on the
+batch. `RankedInputPipeConfig` additionally uses a shared ranked queue and
+declared source ranks; it is not a switch that makes unrelated queues one
+globally ordered stream.
 
 Each event also states how a receiving query treats stale changes
 (`SystemMetadata::ordering`). Source data uses `ChangeOrdering::EventTime`: a
 change older than the element's accepted time is skipped. A query's own output is
 published with `ChangeOrdering::ProducerSequence`, so a downstream query follows
 the producing query's validated output order and still applies a correction that
-carries an older business time. Scheduled work is carried by a separate
-event-local control, not by the data records. These are set by the producing
-component; an application normally only chooses to connect or not.
+carries an older business time. A query's scheduled-work notices travel as a
+control in the envelope, not as records. The producing component sets the
+ordering; you choose only what to connect.
 
-Neither policy can move a late event before work already evaluated. If a
-warehouse total must use a bounded source-time reorder window, make that
-processing stage explicit.
+Neither merge policy can move a late event ahead of work already evaluated.
+For a bounded reorder window by source time, add the source-time merge below.
 
 #### Merge by source-change time
 
@@ -2484,38 +2607,56 @@ flowchart LR
 
 For example:
 
-<!-- illustration: time-merge -->
+<!-- excerpt: stockroom/src/main.rs#time-merge -->
 ```rust
-let merger = SourceTimeMergeModel::new(
-    SourceTimeMergeDefinition {
-        graph_id: GRAPH.into(),
-        id: component_id(771),
-        sources: vec![
-            StreamId::try_new("inventory/out")?,
-            StreamId::try_new("catalog/out")?,
-        ],
-        output_stream: StreamId::try_new("merge/out")?,
-        late_output_stream: None,
-        reorder_window_ms: 2_000,
-        max_wait_ms: 5_000,
-        idle_timeout_ms: Some(10_000),
-        max_buffered_events: NonZeroUsize::new(256).expect("positive capacity"),
-        max_buffered_bytes: NonZeroUsize::new(1024 * 1024).expect("positive capacity"),
-        late_policy: LateEventPolicy::FailAndRetain,
-    },
-    GraphChangeCodec::schema(),
-)?;
-let observations = merger.subscribe();
+/// Releases inventory and catalog changes in source-change time order: it
+/// holds each change until both sources have moved two seconds past it, or
+/// for at most five seconds.
+fn source_time_merge() -> anyhow::Result<SourceTimeMergeModel> {
+    SourceTimeMergeModel::new(
+        SourceTimeMergeDefinition {
+            graph_id: ComponentBatch::GRAPH_ID.into(),
+            id: component_id(771),
+            sources: vec![StreamId::try_new("inventory/out")?, StreamId::try_new("catalog/out")?],
+            output_stream: StreamId::try_new("merge/out")?,
+            late_output_stream: None,
+            reorder_window_ms: 2_000,
+            max_wait_ms: 5_000,
+            idle_timeout_ms: Some(10_000),
+            max_buffered_events: std::num::NonZeroUsize::new(256).expect("positive capacity"),
+            max_buffered_bytes: std::num::NonZeroUsize::new(1024 * 1024)
+                .expect("positive capacity"),
+            late_policy: LateEventPolicy::FailAndRetain,
+        },
+        GraphChangeCodec::schema(),
+    )
+}
 ```
 
-`GRAPH` is `ComponentBatch::GRAPH_ID`, the identity of the graph inside
-`DrasiLib`; the companion defines it at the top of `main.rs` for the
-persistent lessons.
-Connect both sources to `merge/in`, bind `merge/out`, and connect it to the
-query. Every input needs `SystemMetadata::timestamp()` containing its
-source-change time. In the first source, that means replacing the codec's
-`None` timestamp argument with the source-supplied value. Element
-`effective_from` is not an automatic substitute.
+Stockroom's `merge` lesson connects both sources to the merger's `in` port,
+binds `merge/out`, and connects it to the join query of Chapter 3. Every input
+needs `SystemMetadata::timestamp()` containing its source-change time; the
+element's `effective_from` is not a substitute. Stockroom's `FileSource`
+passes the time it read the file to `GraphChangeCodec::encode_change`
+(Chapter 2).
+
+**Try it.** Run the lesson with the original files:
+
+```sh
+cargo run --locked -- merge
+```
+
+Lower bolts to 3 and save. The joined row appears about five seconds later,
+not at once:
+
+```text
+warehouse-alerts: [{"quantity":3,"sku":"bolts","warehouse":"West warehouse"}]
+```
+
+The merger held the change. Catalog has sent nothing newer, so the merger
+can't know that no earlier catalog change is still coming until the change's
+`max_wait_ms` of five seconds has passed. A merge buys order across sources
+with latency; restore the file when you finish.
 
 The merger can reorder timestamps within a source while requiring that
 source's logical input sequences arrive in order. Ties use declared source
@@ -2541,7 +2682,7 @@ order even where its timestamps do not:
 
 | Residence clock | Arrival or timer | Decision |
 |---|---|---|
-| 0 | inventory time 10,000 | Hold: catalog has not yet been observed |
+| 0 | inventory time 10,000 | Hold: inventory's cutoff is 8,000, and catalog has not been observed |
 | 100 | inventory time 14,000 | Inventory cutoff is 12,000; catalog still blocks |
 | 200 | catalog time 12,000 | Cutoffs are 12,000 and 10,000; emit inventory 10,000 |
 | 300 | inventory time 13,000 | Its maximum remains 14,000; catalog cutoff still holds the remaining events |
@@ -2557,9 +2698,9 @@ time is not late. If all sources become idle, only residence expiry can release
 otherwise held work. Backpressure can delay every delivery in this trace:
 `max_wait_ms` bounds eligibility, not completion at the subscriber.
 
-An input older than the emitted time frontier is late. FailAndRetain holds it
-and reports a typed error; Route sends it to an explicitly connected `late`
-output; Discard explicitly drops it and reports that choice. Routing late data
+An input older than the emitted time frontier is late. `FailAndRetain` holds it
+and reports a typed error; `Route` sends it to an explicitly connected `late`
+output; `Discard` explicitly drops it and reports that choice. Routing late data
 does not automatically correct answers already published by the query.
 
 The count and byte limits include held and unconfirmed work. Unlike the
@@ -2576,12 +2717,13 @@ details release rules and recovery.
 
 #### Understand concurrency
 
-Top-level nodes run in independently scheduled, graph-owned Tokio tasks.
-Mutable work on one component remains serialized. On a multi-threaded executor,
-independent nodes can use different workers; on a current-thread executor,
-they interleave but cannot perform CPU work on several cores at once.
+Each component runs in its own graph-owned Tokio task, and the work of one
+component is serialized. On a multi-threaded executor, components can use
+different workers; on a current-thread executor, they interleave but can't
+use several cores at once.
 
-Shared storage gates, graph shape, and slow subscribers still constrain parallelism.
+Components that share a state store wait for each other's commits, and graph
+shape and slow subscribers also limit parallelism.
 The runtime bounds continuously ready work per node, but it cannot preempt
 an infinite synchronous loop inside custom code. Use asynchronous I/O and
 bounded computation; merely placing a blocking call inside `async fn` does
@@ -2595,18 +2737,21 @@ Stockroom understandable when input or subscribers stop behaving ideally.
 ### 7. Own the runtime lifecycle
 
 An embedded runtime is part of the application's lifetime. Stockroom needs to
-know when it is usable, stop without abandoning ownership, and distinguish an
-idle source from a damaged component. At the end of this chapter you will know
-what each lifecycle call does to Stockroom's components and how to start and
-stop them without losing ownership.
+know when it is usable, stop without abandoning work it still owns, and
+distinguish an idle source from a damaged component. In this chapter an
+**owner** is the object that must finish a resource's cleanup: the instance
+for its graph, and the graph for its components and the resources it owns.
+Keep the owner until that cleanup is confirmed. At the end of this chapter you
+will know what each lifecycle call does to Stockroom's components and how to
+start and stop them cleanly.
 
 #### Follow an object from creation to disposal
 
 A component definition is a recipe; a constructed Rust object is one instance
 of that recipe. Drasi accepts the definition and assigns its ID before any
-factory runs. It then constructs the object, reads its description, binds the
-resources the object declared, checks each connected edge against the
-descriptions at both ends ([Chapter 5](#declare-what-a-component-guarantees)),
+factory runs. It then constructs the object, reads its claims and
+description, binds the resources declared for it, checks each connected edge
+against the claims at both ends ([Chapter 5](#declare-what-a-component-guarantees)),
 and drives it through six **lifecycle hooks**: async methods of
 `Component` that the graph awaits. Rust's `Drop` cannot await, so
 cleanup that performs I/O belongs in these hooks.
@@ -2650,9 +2795,10 @@ Failures follow the same shape:
 
 - If `initialize` fails, the object never starts. The graph disposes it with
   `DisposeReason::InitializationFailure`, records the failure, and never
-  initializes that object again. Trying again needs a new object: reconcile a
-  factory-created component after fixing the cause, and correct its definition
-  first if the failure was terminal. An object you supplied directly stays
+  initializes that object again. Trying again needs a new object: after fixing
+  the cause, `reconcile_desired_state` builds a factory-created component again
+  ([Chapter 17](#accept-a-revision-then-reconcile-it)), and a terminal failure
+  needs a corrected definition first. An object you supplied directly stays
   failed.
 - If `start` fails or is cancelled, the object is left partly started, and the
   component cannot start again until it has been stopped. The graph runs `stop`
@@ -2687,7 +2833,7 @@ Each hook receives a context describing the call:
 |---|---|
 | `cancellation()` | A `CancellationToken` that the graph cancels when it stops waiting for the current operation |
 | `deadline()` | When the graph stops waiting; reaching it does not undo work already done |
-| `StopContext::mode()` | `StopMode::Drain` for ordinary stops, shutdown and updates: finish in-flight work, then join workers. `StopMode::Abort` when the object has been quarantined, for example after it panicked: cancel promptly, then join |
+| `StopContext::mode()` | `StopMode::Drain` for a requested stop, a shutdown or an update: finish in-flight work, then join workers. `StopMode::Abort` when the object has been quarantined, for example after it panicked: cancel promptly, then join |
 | `DisposeContext::reason()` | `Shutdown`, `Removal`, `Replacement` or `InitializationFailure` |
 | `DisposeContext::intent()` | `StateIntent::Erase` when the component is removed or an update resets its state, otherwise `StateIntent::Preserve` |
 
@@ -2712,9 +2858,10 @@ as a no-op. An update that resets a component's state erases it too
 | Any other `Recreate` update replaces the object | `Replacement` with `Preserve` |
 | `DrasiLib::shutdown` or a failed `initialize` | `Shutdown` or `InitializationFailure`, always with `Preserve` |
 
-`DrasiLib::remove_component` removes a source, query or reaction by ID and
-waits until it has stopped and everything it holds is erased. It refuses
-to remove a component that other components depend on. Set
+`DrasiLib::remove_component` removes any source, continuous model (queries
+included) or reaction by ID and waits until it has stopped and everything it
+holds is erased. Bootstrap providers and services are removed only through a
+definition. It refuses to remove a component that other components depend on. Set
 `expected_revision` to reject the removal if the configuration has changed, and
 reuse the same `request_id` to retry safely: a repeated request returns the
 original receipt.
@@ -2722,16 +2869,25 @@ original receipt.
 An erasing `dispose` deletes only state that this component saved itself, and
 must be safe to repeat because a failed attempt is retried.
 
-Hooks return `anyhow::Result<()>`. A plain error is reported as a terminal
-failure of that operation; common transient I/O errors, such as a refused
-connection, are reported as retryable. Return
+Hooks return `anyhow::Result<()>`, and drasi-lib classifies an error by its own
+rules. A panic or an interruption anywhere in the error's chain is terminal.
+Otherwise the outermost cause it recognizes decides: an explicit kind, from a
+`LifecycleError` or a `drasi_contracts::ClassifiedError`, or one of its rules for
+graph, pipe, index, query and I/O errors. An I/O error a retry can outlast
+(`std::io::ErrorKind` `Interrupted`, `WouldBlock`, `TimedOut`,
+`ConnectionRefused`, `ConnectionReset`, `ConnectionAborted`, `NotConnected`,
+`BrokenPipe` or `AddrInUse`) is retryable, and any other error, a plain message
+included, is a terminal failure of that operation. Return
 `Err(LifecycleError::retryable(error).into())` when you know that retrying
-could succeed.
+could succeed. The [failure kinds](../../../docs/reference/errors.md#failure-kinds) reference lists every
+rule.
 
 Errors from processing methods follow the same classification, with one
 exception. An error from a source's `next` or a continuous model's `transform` fails
 the component. An error from a reaction's `handle` is a delivery failure instead:
-the graph retries the input or applies the reaction's permanent-failure policy
+by its `DeliveryFailure` class the graph retries the input or applies the
+reaction's permanent-failure policy, and only a panic, an interruption or a
+`LifecycleError` of a kind that is not retried fails the reaction
 ([Chapter 5](#handle-delivery-failures)).
 
 Stockroom's file source shows the common case. Its work happens in
@@ -2776,7 +2932,10 @@ continuous model, can write all six hooks with `passive_component_lifecycle!()`.
 The macro's hooks all succeed, its `dispose` with either intent: such a
 component saved nothing, so erasing it is a no-op. Its `pause`
 also succeeds immediately, so use it only for a component that runs no work of
-its own. Chapter 13 shows the hooks of a component with saved state.
+its own. A component with only some lifecycle work lists the hooks that have
+none, as in `passive_component_lifecycle!(start, pause, resume, stop, dispose)`,
+and writes the others. Chapter 13 shows the hooks of a component with saved
+state.
 
 **Try it.** Run
 `cargo test --locked component_identity_and_lifecycle -- --nocapture`.
@@ -2795,15 +2954,18 @@ generation; renaming and a normal stop and start do not.
 
 #### Exercise startup and shutdown
 
-Run the file lesson, save an invalid JSON fragment, and observe the warning.
-Restore valid JSON and observe recovery without restarting. Then use Ctrl-C
-and restart Stockroom. The file provides a new initial snapshot; the in-memory
-query is rebuilt.
+Chapter 8's Try it saves invalid JSON while Stockroom runs and shows the
+warning. Here, give two products the same SKU while Stockroom is stopped, and
+start it. Initialization fails, and Stockroom stops instead of reporting
+readiness:
 
-Now temporarily give two products the same SKU and start the application.
-Initialization fails with `duplicate record key` instead of reporting readiness.
-This distinguishes an invalid initial definition/data set from a recoverable
-bad save while a previously valid source is running.
+```text
+Starting Stockroom for low-stock. Press Ctrl-C to stop.
+Stockroom: start Stockroom: components: 00000000-0000-0000-0000-0000000002f6: duplicate record key: bolts
+```
+
+An invalid file at startup stops Stockroom, while a bad save during a run is
+only a warning. Remove the duplicate before you go on.
 
 The graph's **revision** identifies an accepted topology version. A separate
 configuration revision identifies the saved definition. Neither is a query
@@ -2822,18 +2984,24 @@ A valid declaration can be accepted before all of its dependencies are usable.
 Inspect the component's observed state and the running topology when readiness
 does not arrive: check source and resource availability as well as port
 connections. Then supply what is missing, such as the `low-stock` query a
-reaction waits for, and leave the rest alone: a waiting component starts by
-itself once its dependency is usable, unless you set it not to start
-automatically or stopped it explicitly, and supplying the dependency does not
-change either choice. Retry only failures classified as retryable, rather
-than treating every unready component as a failed constructor.
+reaction waits for. A waiting component starts by itself once its dependency
+is usable. It stays stopped only if you turned off its automatic start or
+stopped it yourself; supplying the dependency changes neither.
+
+The graph retries by itself only a reaction's failed deliveries (Chapter 5).
+A component that failed stays failed until you retry it: start it again with
+`ComponentHandle::start`, or by name with calls such as
+`start_source_by_name`, or call `reconcile_desired_state`, which retries every
+component whose recorded failure is retryable
+([Chapter 17](#accept-a-revision-then-reconcile-it)). Don't treat every unready
+component as a failed one.
 
 An empty graph and an unconnected declaration are valid starting points.
 A connected output without its required stream binding is not: that connection
 is rejected before processing starts. A successful `DrasiLib::start()` does not
 mean every declared component is running; wait on the particular component you
-need. The instance host remains available for management while dependencies are
-missing after library startup returns.
+need. The instance remains available for management while dependencies are
+missing after `start()` returns.
 
 **Try it.** In your copied `main.rs`, find the default edge list in
 `build_application` and temporarily remove `(inventory_id, query_component_id.clone())`,
@@ -2841,14 +3009,14 @@ leaving `(query_component_id.clone(), alerts_component_id)`. Run `cargo run --lo
 instance start are accepted, and every component starts: an unconnected output
 is a valid declaration, not a wait. Stockroom reports `Ready. Watching inventory.json`,
 but saving a low quantity prints no alert, because no query reads inventory.
-Readiness did not prove that data flows. Restore the edge (or add the
-relationship later with `apply_desired_state`), rerun, and confirm that the
-alert returns. A relationship whose peer component is not declared yet is a
+Readiness did not prove that data flows. Restore the edge (or add it to the
+saved configuration later with `apply_desired_state`, Chapter 17), rerun, and
+confirm that the alert returns. A relationship whose peer component is not declared yet is a
 named wait: its endpoint waits for `connection for '<component>:<port>'`.
 
-A failed definition remains inspectable. Retryable acquisition failures can be
-retried after their cause is repaired; unchanged terminal validation failures
-need a corrected definition. An instance can contain a running query, a failed
+A failed definition remains inspectable. A retryable failure, such as an
+unavailable resource, can be retried as above once its cause is repaired; a
+terminal validation failure needs a corrected definition. An instance can contain a running query, a failed
 reaction, and an unbound edge at the same time. Inspect per-component outcomes,
 not just whether a graph handle exists.
 
@@ -2862,9 +3030,9 @@ Follow the missing-edge exercise through its distinct boundaries:
 
 | Observation / wait | What is established | What is not established |
 |---|---|---|
-| `wait_created` | The requested generation is present as Created in a coherent registry publication | A connection, running worker or loaded query |
+| `wait_created` | The graph has built this generation's object | A connection, running worker or loaded query |
 | `wait_started` | That generation completed activation | Continuing health, queue drain, or business completion |
-| `QueryReader::wait_ready` (Stockroom's helper over the query's `wait_started`) | The query completed recovery or bootstrap and started | All pending input, output handoffs or subscriber work completed |
+| `QueryReadiness::wait_ready` (Stockroom's helper over the query's `wait_started`) | The query completed recovery or bootstrap and started | All pending input, output handoffs or subscriber work completed |
 | Business-state predicate with a deadline | The particular answer/state the application awaited | Completion of unrelated inputs, other branches or timers |
 
 In the exercise, the inventory object is realized and started while its output
@@ -2872,28 +3040,48 @@ has no connection. Inspect the running topology and each component's **binding**
 instead of diagnosing an unhealthy file parser. After repair it may be started
 and available but idle because there is no edit to emit. During startup, inspect:
 
-| Dimension | Question to ask in the observed component snapshot |
-|---|---|
-| Realization | Was this definition constructed, or is construction deferred/failed? |
-| Lifecycle | Is this constructed object stopped, activating, running or stopping? |
-| Health | Is it healthy, degraded or unavailable, and what failure is recorded? |
-| Binding | Are required resources, streams and connections present, and did each edge pass its description check? |
-| Availability | Can this component currently offer its service? |
+| Dimension | Question to ask | Where it is observed |
+|---|---|---|
+| Realization | Was this definition constructed, or is construction deferred/failed? | `ObservedComponent::realization` |
+| Lifecycle | Is this constructed object stopped, activating, running or stopping? | `ObservedComponent::lifecycle` |
+| Health | Is it healthy, degraded or unavailable, and what failure is recorded? | `ObservedComponent::health` and `failure` |
+| Binding | Are required resources, streams and connections present, and did each edge pass its compatibility check? | `ObservedComponent::waiting_for`, and each edge's `ObservedRelationship::binding` |
+| Availability | Can data flow on each connection now? | Each edge's `ObservedRelationship::availability` |
 
 Two cases show why these are separate. A reaction retrying a delivery is Running
 with Degraded health and a retryable failure; it has not failed. An edge that
-fails its description check has binding state Failed, and its subscriber fails
+fails its compatibility check has binding state `Failed`, and its subscriber fails
 with a terminal error that names the guarantee its input needs.
 
 Use `inspect_inventory` / `inspect_graph` and the named
 component's dependency waits to answer those questions; Chapter 8 covers retained
-observation history. Query readiness can coexist with pending input, so continue
+observation history. This function prints the answers for every component and
+connection of the graph's latest publication:
+
+<!-- illustration: print-graph -->
+```rust
+fn print_graph(core: &DrasiLib) -> anyhow::Result<()> {
+    let inspection = core.inspect_graph()?.snapshot();
+    for (id, component) in &inspection.observed.components {
+        println!(
+            "{id}: {:?}, {:?}, waiting for {:?}",
+            component.lifecycle,
+            component.health,
+            component.waiting_reason(),
+        );
+    }
+    for (edge, connection) in &inspection.observed.relationships {
+        println!("{edge:?}: {:?}, {:?}", connection.binding, connection.availability);
+    }
+    Ok(())
+}
+``` Query readiness can coexist with pending input, so continue
 using the result predicate rather than assuming the ready flag means “caught up.”
 
 #### Use readiness and control relationships
 
 A component needing explicit readiness opts into
-`requires_readiness_confirmation`. Its `bind_control` hook receives a
+`requires_readiness_confirmation`. Its `bind_control` method receives a
 generation-bound `ComponentControl`; it calls `ready` only after the required
 initialization is complete.
 
@@ -2904,10 +3092,11 @@ until every component it connects to is ready. Await that explicit boundary
 before sending input.
 
 Control notifications communicate with authorized immediate neighbors through
-`notify_downstream`, `notify_upstream`, or `notify_neighbor`. Ready/NotReady
-describe readiness; Available/Unavailable describe availability.
-A `ControlHandler` receives peer notifications independently of ordinary
-mutable data operations.
+`notify_downstream`, `notify_upstream`, or `notify_neighbor`. `Ready` and
+`NotReady` describe readiness; `Available` and `Unavailable` describe
+availability.
+A `ControlHandler` receives peer notifications independently of the
+component's data operations.
 
 Custom notifications can carry small configuration-independent signals, such
 as "catalog refreshed." They are bounded control messages, not a bulk-data
@@ -2919,34 +3108,25 @@ that cannot undo an external action already performed.
 
 | Operation | Purpose |
 |---|---|
-| Quiesce selected components | Park processing at supported safe boundaries while retaining ownership |
+| `GraphControl::quiesce_components(revision, selection)` | Park processing at safe boundaries while keeping the objects; a paused component is observed as `Quiesced` |
 | `ComponentHandle::stop` or `DrasiLib::stop` | Stop processing and keep the initialized objects for a later start |
 | `DrasiLib::shutdown` | Stop and dispose every object with `DisposeReason::Shutdown`, preserving saved state; this instance cannot restart |
-| Standalone graph `dispose` | Release graph-owned resources after its run/cleanup boundary |
 | Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_continuous_model_by_name(name)`, `remove_reaction_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
 
-An explicit stop is respected rather than waited out. A component whose
-producer was explicitly stopped waits for it: its start reports it as blocked,
-and it starts when the producer starts. Bound those starts with a readiness
-deadline.
+The graph never restarts a component you stopped. A component whose producer
+you stopped waits: its start reports `Blocked`, and it starts when you start
+the producer. Bound those starts with a readiness deadline.
 
-Quiescence is not a universal drain. Work from selected producers drains to
-the supported boundary, while other queued input can remain owned.
-It does not prove every retained message or external effect completed.
+Quiescing drains the selected components' work to a safe boundary; input still
+queued for other components stays where it is, and it doesn't prove that every
+message or external effect completed.
 
-Graceful stop accounts for admitted operations, continuations, and required
-forwarding before stop hooks. A timeout reports unfinished work. It does not
-mean that a write rolled back or that the application may open another owner
-of the same resource.
-
-A producer may still need its progress owner while draining.
-The runtime keeps that owner and its read capabilities alive until producer cleanup
-finishes. For example, stopping a source with its own HTTP endpoint, such as the
-SQLite source of Chapter 10, closes new requests but drains the ones it already
-accepted through its existing worker. Cancelling a stop waiter
-does not abandon the accepted stop operation or authorize a replacement owner.
-Unrelated cleanup remains independent; a failed producer is not permission to
-retire the owners it still needs.
+A graceful stop first finishes the work the graph has already accepted. If it
+times out, it reports unfinished work. That doesn't mean a write rolled back,
+and it doesn't make it safe to open the same storage from another instance.
+Cancelling the call that waits for a stop doesn't cancel the stop itself.
+A source that serves its own endpoint, such as the SQLite source of Chapter 10,
+closes new requests when it stops and finishes the ones it already accepted.
 
 Saved state is deleted only by the explicit removal calls above and by an
 update that resets the component; stopping, pausing, replacing an object to
@@ -2957,7 +3137,9 @@ separate consideration in Chapter 18.
 #### Name resource owners before sharing them
 
 A **resource** is a service a component uses, such as a state store, a
-bootstrap provider or a retained journal. A `ResourceSpecification` declares its
+query-scoped bootstrap provider
+([Chapter 11](#choose-where-a-querys-initial-data-comes-from)) or a retained
+journal. A `ResourceSpecification` declares its
 ID, purpose and ownership. A `ResourceHandle` is the typed service itself.
 Declaring `ResourcePurpose::StateStore` does not open a database.
 
@@ -2967,37 +3149,23 @@ resource's role: `ResourceRole` identifies a state store, secret store or
 identity provider declared in a definition. Stockroom's query uses a state
 store resource and the graph builds processing-state services over it.
 
-| Assembly step | Responsibility |
-|---|---|
-| Declare | Name the service and its purpose, lifetime and dependencies |
-| Provide or construct | Supply the handle, or acquire it through a declared constructor |
-| Resolve | Pass only declared handles of the required type/cardinality to the component that uses them |
-| Clean up | Stop users before releasing their prerequisites; retain ownership after incomplete cleanup |
+| Assembly step | Who | Responsibility |
+|---|---|---|
+| Declare | Application | Name the service and its purpose, lifetime and dependencies |
+| Provide or construct | Application, or the graph through a declared constructor | Supply the handle |
+| Resolve | Graph | Pass only declared handles of the required type and number to the component that uses them |
+| Clean up | Graph, for graph-owned resources | Stop users before releasing their prerequisites; keep ownership after incomplete cleanup |
 
 `ResourceOwnership::Graph` makes the resource's cleanup part of graph lifecycle.
 Borrowed ownership leaves that lifetime with the outer application. A borrowed
 user cannot keep a graph-owned prerequisite alive after its graph is disposed.
 
-The persistent Stockroom will use these different relationships:
-
-```text
-data:       SQLite source -> query -> output journal -> alert reaction
-progress:   SQLite source reads the QuerySourceProgress published by query
-storage:    query uses query indexes; journal uses journal indexes;
-            alert reaction uses its completion/business-state transaction owner
-```
-
-The data arrows are not resource-dependency declarations. Two index sets opened
-from the same store/path are not automatically one transaction. Pass the same
-progress owner to the source and query, rather than constructing two
-same-named owners. A cloned handle to that owner is appropriate; matching names
-alone are not evidence.
-
-Dependent resources declare prerequisite edges separately. For example, a
-shared-storage journal depends on its storage group: construct the group
-first and release it only after all journals/users finish cleanup. Replacement
-can therefore reconstruct transitive users. Chapter 16 adds factory requirements
-and saved recipes to this ownership model.
+Data connections are not resource dependencies. A resource that needs
+another declares it with `ComponentBatchBuilder::resource_dependency`: a
+shared-storage journal (Chapter 14), for example, depends on its storage
+group, so the graph constructs the group first and releases it only after
+every journal using it has finished its cleanup. Chapter 16 adds factory
+requirements and saved recipes to this ownership model.
 
 #### Preserve errors across cleanup
 
@@ -3037,7 +3205,7 @@ last delivery error, because the held input was never delivered. Use
 
 A protected component panic quarantines that generation. Successful cleanup
 does not repair it; reconstruct a fresh instance. A task boundary does not
-contain a process abort, unsafe native memory fault, or synchronous code that
+contain a process abort, a memory fault in unsafe code, or synchronous code that
 never yields. Chapter 19 provides a process boundary for those concerns.
 
 #### Own a standalone graph when appropriate
@@ -3068,9 +3236,10 @@ both recovery and live replacement possible.
 When Stockroom stops producing the alerts you expect, first find where
 processing stopped. Drasi reports the state of the running graph directly, so
 start with its inspection APIs instead of keeping your own copy of that state.
-This chapter then sets up logging, traces and metrics, and shows how to
-measure progress. At the end of this chapter you will be able to find where
-Stockroom stopped, read its logs, and export its traces and metrics.
+This chapter then sets up logging, explains how a host exports traces and
+metrics, and shows how to measure progress. At the end of this chapter you
+will be able to find where Stockroom stopped and read its logs, and you will
+know how a host exports its traces and metrics.
 
 #### Diagnose a real failure
 
@@ -3087,10 +3256,10 @@ it:
 | `component 'webhook' is retrying: ...` | Outgoing delivery, transient failure | The component has not failed: the graph keeps the change and retries it. Restore the receiver; Stockroom prints `component 'webhook' recovered` after the next successful delivery |
 | `component 'webhook' failed: ... permanent delivery failure ...` | Outgoing delivery, permanent failure | The destination rejected the change. Under its Stall policy the reaction stops at that change, and Stockroom exits; correct the destination or the data, then restart |
 | `shutting down computation graph: ... failed during handle: transient delivery failure ...` | Stopped while a reaction was retrying | That change was never delivered. Restore the receiver before you stop Stockroom; Part III shows how to retain output until it is delivered |
-| `create new key file ...: File exists` | Key generation | Keep the existing key or choose another output path |
-| `query configuration changed; explicit reset/rebootstrap is required` | Persistent query identity | Keep the saved state and choose an explicit reset or rebuild |
-| `live result stream closed or lagged; rebuild the view` | Volatile live stream | Rebuild the view from a fresh snapshot instead of continuing after the gap |
-| `Saved reorders unavailable: enumeration index missing or stale` | Saved business-state format | Keep the per-record state; listing every saved reorder requires a matching view index |
+| `create new key file ...: File exists` (Chapter 25) | Key generation | Keep the existing key or choose another output path |
+| `query configuration changed; explicit reset/rebootstrap is required` (Chapter 10) | Persistent query identity | Keep the saved state and choose an explicit reset |
+| `live result stream closed or lagged; rebuild the view` (Chapter 4) | Volatile live stream | Rebuild the view from a fresh snapshot instead of continuing after the gap |
+| `Saved reorders unavailable: enumeration index missing or stale` (Chapter 13) | Saved reorder format | Keep the per-record state; listing every saved reorder needs a matching enumeration entry |
 
 [Handle delivery failures](#handle-delivery-failures) explains which delivery
 failures the graph retries and which stop a reaction.
@@ -3197,7 +3366,7 @@ retryable `Processing` failure until a delivery succeeds
 when the failure has cleared and the component is `Healthy` again;
 `delivery_cause` keeps the reaction's own error and drops the graph's wrappers. Any
 other failure is returned as `component '<name>' failed: <cause>`, and Stockroom
-shuts down and exits. Dependency waits, and alerts that the persistence lesson
+shuts down and exits. Dependency waits, and alerts that the persistence lesson (Chapter 12)
 holds on purpose, are not failures.
 
 A watch channel keeps only the latest publication, so a failure followed
@@ -3222,7 +3391,7 @@ transitions such as a component starting or stopping. If your receiver misses
 events, read the current snapshot instead of reconstructing state from the
 events you have.
 
-Distinguish three kinds of snapshot:
+Distinguish three snapshots:
 
 | Snapshot | Answers |
 |---|---|
@@ -3236,8 +3405,8 @@ continuous model's settings and status. A configuration export is not a backup
 of processing state.
 
 `TopologySource` publishes the inspector's state as graph data, so a
-continuous query can watch the application's own structure. Create it from a
-`GraphInspector`, or declare it with its standard factory,
+query can watch the application's own structure. Create it from a
+`GraphInspector`, or declare it with its standard kind,
 `drasi.source/topology`, whose `inspection` dependency DrasiLib supplies from the
 graph's own inspector. It follows the latest state; use `history` when
 you need every transition. It reads the same publications as the inspector,
@@ -3462,6 +3631,12 @@ other than recording every trace (`TelemetrySettings::with_sampling`) needs
 span and metric, and [shared telemetry](../../../docs/reference/telemetry.md#plugin-metrics)
 covers the plugin requirements.
 
+Drasi Server, which hosts DrasiLib instances from a configuration file, sets
+up telemetry for every instance it runs from one startup-only `telemetry`
+section; the Server
+[telemetry reference](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/docs/telemetry-configuration.md)
+covers its settings, metric names and exporters.
+
 #### Follow pressure and progress
 
 Pressure shows first in queues. With metrics enabled, each queue that supports
@@ -3496,7 +3671,7 @@ progress. Queries that are not ready, are stopped, or do not support progress
 are left out, never reported as zero. A terminal graph or a failed read returns
 an error; report that error rather than a zero or an earlier sample. Drasi
 Server can export these values for you; see its
-[telemetry reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md).
+[telemetry reference](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/docs/telemetry-configuration.md).
 
 Progress alone does not show that a workload has finished. To show that a
 finite workload is complete:
@@ -3535,11 +3710,12 @@ description does not check incoming bytes, so keep validating records in code
 ([Validate custom records](#validate-custom-records)).
 
 Two descriptor settings make inspection precise.
-`ComponentDescriptor::with_plugin_identity` records which plugin provided a
-component, including its kind, and `with_continuous_query` marks a continuous
+`ComponentDescriptor::with_plugin_identity` records which plugin package (its
+ID and version) provided a component supplied already built, and
+`with_continuous_query` marks a continuous
 model as a Continuous Query. A plugin that implements a query sets
 `Capabilities::continuous_query` to `true`; Stockroom's reorder-priority model
-leaves it false because it computes without a query language.
+(Chapter 22) leaves it false because it computes without a query language.
 Use `is_continuous_query()` when selecting queries
 in inspection, as Stockroom does in Chapter 17. Events, logs and graph nodes
 report the component's role and kind; the query flag does not change its role. A host
@@ -3553,13 +3729,14 @@ To discover data, await `DrasiLib::get_source_schema_by_name` (or
 `get_source_schema_by_id`) or `graph_schema`. Database sources that
 support schema discovery report the tables, fields, and types they have
 captured, not their factory's configuration schema, and you can read the schema
-while the source waits for data. A source without schema support reports none.
+while the source waits for data. A source without schema support reports none;
+[Chapter 20](#publish-the-feeds-data-schema) publishes one from a source plugin.
 A failed read, or a read of a removed source, returns an error, and a schema
 read from one generation never describes its replacement.
 
 Configuration snapshots can contain secret values even when topology
 inspection is safe to expose. Protect administrative endpoints, configuration
-exports, logs, and key material according to what they contain. A credential
+exports, logs, and key material according to what they contain. An identity
 provider supplies your application's credentials for external systems; it does
 not authenticate callers of your application's own control API.
 
@@ -3581,7 +3758,7 @@ database, with a database-free test of the same definition.
 #### Describe Stockroom as a graph definition
 
 A graph definition is one YAML document that names each component, the
-**kind** (the registered factory) that builds it, its settings and what it
+**kind** that selects the registered factory that builds it, its settings and what it
 reads. Stockroom's is [connect.yaml](stockroom/connect.yaml):
 
 ```yaml
@@ -3682,16 +3859,15 @@ these three integrations and Stockroom's own plugin, which Part V writes.
 Linking a plugin needs only its crate in `Cargo.toml`; the starter's `plugins`
 feature selects them.
 
-The builder takes the factories and the definition. `stockroom` is Stockroom's
-own plugin, which Part V writes; until then, read it as one more linked
-plugin:
+`builder` configures the builder with the factories, and `build` adds the
+definition and builds the instance; `with_views` supplies the application
+reactions of [Chapter 12](#recover-a-keyed-view-at-every-start), for a
+definition that declares them. `stockroom` is Stockroom's own plugin, which
+Part V writes; until then, read it as one more linked plugin:
 
 <!-- excerpt: stockroom/src/connect.rs#connect-builder -->
 ```rust
-async fn build(
-    definition: GraphDefinition,
-    stockroom: Arc<PluginLibrary>,
-) -> anyhow::Result<DrasiLib> {
+fn builder(stockroom: Arc<PluginLibrary>) -> anyhow::Result<drasi_lib::DrasiLibBuilder> {
     let factories = factories(&stockroom)?;
     let plugins = provider_plugins(stockroom)?;
     Ok(DrasiLib::builder()
@@ -3702,17 +3878,23 @@ async fn build(
         .with_management_resources(resources(&plugins)?)
         // The same name and settings give a component the same ID in
         // every run, so the source finds its replication slot again.
-        .with_predictable_component_ids(true)
-        .with_definition(definition)
-        .build()
-        .await?)
+        .with_predictable_component_ids(true))
+}
+
+async fn build(
+    definition: GraphDefinition,
+    stockroom: Arc<PluginLibrary>,
+) -> anyhow::Result<DrasiLib> {
+    let builder = with_views(builder(stockroom)?, &definition);
+    Ok(builder.with_definition(definition).build().await?)
 }
 ```
 
 `provider_plugins` collects the plugins that supply resources rather than
-components: index stores, secret stores and identity providers. A provider
+components: state stores, secret stores and identity providers. A provider
 registry, passed with `with_provider_registry`, lets a definition name those
-resources by kind; [Chapter 24](#24-write-services-and-providers) writes one.
+resources by kind; [Chapter 24](#24-write-services-and-providers) writes a
+plugin of each role.
 `with_management_resources` supplies the standard resources a definition can
 use, such as the in-memory store that holds the query's state. The Host SDK's
 `HostManagementResources` provides them, built by `resources(&plugins)` from
@@ -3722,10 +3904,38 @@ the same plugins.
 source keeps a replication slot in the database, named from its component ID,
 so its ID must be the same in every run, and DrasiLib refuses the definition
 when it cannot be. A predictable ID is derived from the instance ID, the
-component's name, its kind and the settings its state depends on, so the
-source finds its slot again after a restart.
+component's name, its kind, the settings its state depends on, its producers'
+IDs and the stores it is bound to, so the source finds its slot again after a
+restart.
 [Let the library assign component identities](#let-the-library-assign-component-identities)
 covers the choice in full.
+
+**Alternative: write the components in code.** The builder accepts the same
+entries in Rust. `with_source`, `with_continuous_model` and `with_reaction` each
+add one entry to the definition the instance is seeded from, and the builder's
+`build` checks these entries with the rest of the definition and refuses any that is invalid. `Entry::kind`
+writes an entry for any kind:
+
+<!-- illustration: builder-entries -->
+```rust
+use drasi_lib::Entry;
+
+let builder = DrasiLib::builder().with_reaction(
+    "webhook",
+    Entry::kind("drasi.reaction/http")
+        .input("low-stock")
+        .config(serde_json::json!({"url": "http://127.0.0.1:9082/reorders"})),
+);
+```
+
+A plugin can also publish a settings struct for each of its kinds, generated
+from the kind's configuration schema, so that the compiler checks the setting
+names and types; [Chapter 20](#generate-settings-structs-for-the-plugins-kinds)
+generates them for Stockroom's plugin. `with_plugins(&registry)` takes any
+`PluginSet`, such as the Host SDK's `PluginRegistry`, by reference, and
+supplies its component factories, provider registry, management resources and
+query factory in one call, wherever the matching `with_*` method is not
+called.
 
 #### Try it: follow a PostgreSQL table
 
@@ -3806,9 +4016,11 @@ receiver, and remove the container with `podman stop stockroom-postgres`.
 The source's slot is **managed**: the source creates it on its first start and
 keeps it across restarts. While Stockroom is stopped, the slot retains the
 database's write-ahead log, so when you no longer need a source on a database
-you keep, remove the source: every removal erases what a component owns, so
-the source drops its slot
-([Follow an object from creation to disposal](#follow-an-object-from-creation-to-disposal)). The
+you keep, remove the source while Stockroom runs (`remove_source_by_name`, or
+remove it from the definition with `apply_definition`, Chapter 17): every
+removal erases what a component owns, so the source drops its slot
+([Follow an object from creation to disposal](#follow-an-object-from-creation-to-disposal)).
+Deleting the entry and running again doesn't drop it. The
 [source's configuration](../../../components/sources/postgres/CONFIGURATION.md#slots)
 explains slot ownership and the
 [server prerequisites](../../../components/sources/postgres/CONFIGURATION.md#server-prerequisites)
@@ -3847,7 +4059,7 @@ source replaced by an application source and the webhook pointed at a local
 receiver:
 
 ```sh
-cargo test --locked --features plugins connect
+cargo test --locked --features plugins connect::tests::http_reaction_delivers_to_a_local_receiver
 ```
 
 The test changes the definition in Rust before building the instance: it
@@ -3866,24 +4078,31 @@ while writers are quiet. The next part makes processing survive a restart.
 
 ## Part III - Make processing recoverable
 
-This part develops one complete restartable Stockroom. Run the full path first,
-then follow its storage, bootstrap, replay, and completion boundaries through
-the next chapters. The same `inventory.json` remains your input; the application
-adds SQLite capture, persistent query storage, and retained alert output.
+This part makes Stockroom survive a restart without losing or repeating a
+reorder. Chapter 10 runs the persistent Stockroom: it keeps inventory in
+SQLite, its query state in RocksDB and its reorders in its own store, and it
+checks at every start that its path keeps the guarantee it states. Each of the
+next four chapters takes one part of that program and gives you an exercise
+that shows it working: the snapshot a new query starts from (Chapter 11), the
+journal that keeps alerts until they are handled (Chapter 12), the reaction's
+own record of finished work (Chapter 13) and SQLite transactions (Chapter 14).
+Chapter 15 crashes the whole path and checks that nothing is lost. The same
+`inventory.json` remains your input. An application that can rebuild
+everything it needs from its inputs at every start doesn't need this part.
 
 ### 10. Make query state durable
 
 Stockroom can rebuild its current inventory from the file, but that does not
-restore query history, scheduled work, or unfinished alerts. This chapter adds
-persistent query state; the following chapters protect input and output across
-recovery. At the end of this chapter Stockroom will keep its query state in
-RocksDB and reopen it after a restart.
+restore query history, scheduled work, or unfinished alerts. At the end of
+this chapter Stockroom will keep its query state in RocksDB, reopen it after a
+restart, and check at every start that its path meets the recovery
+requirement it states.
 
-All bindings in this part use `INSTANCE`, defined in `persistence.rs` as
-`"stockroom-persistent"`, and `GRAPH`, `ComponentBatch::GRAPH_ID`, the identity
-of the graph inside `DrasiLib`. The instance builder, query recovery scope, delivery
-scope, and alternative admission/progress examples use that same identifier.
-The memory and managed lessons have their own instance namespaces.
+The persistent lesson calls its instance `INSTANCE` (`"stockroom-persistent"`,
+in `persistence.rs`) and its graph `GRAPH` (`ComponentBatch::GRAPH_ID`, in
+`main.rs`). Saved state is keyed by these two names and by component IDs, so
+keep all of them unchanged whenever you reopen a state directory. The memory
+and managed lessons use instance IDs of their own.
 
 #### Run the complete restartable path
 
@@ -3893,47 +4112,55 @@ Restore the original product at quantity 8. From your copied project, run:
 cargo run --locked --features persistence -- --state ./state/stockroom
 ```
 
-This feature builds SQLite and RocksDB and needs the native-build tools listed
+This feature builds SQLite and RocksDB and needs the C/C++ build tools listed
 in Chapter 1. The first build is longer; later runs reuse it.
 Stockroom reports what it restored and then waits:
 
 ```text
 Starting persistent Stockroom in ./state/stockroom.
+Recovery requirement for alerts: met across 3 components.
 Saved reorders: []
 No pending alerts in the output journal at open.
 Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
 ```
 
-Change quantity to 3 and save. The query's low-stock row reaches the alert
-reaction, which saves it as a reorder:
+The second line is the check of
+[State a failure boundary](#state-a-failure-boundary). Change quantity to 3
+and save. The query's low-stock row reaches the alert reaction, which saves it
+as a reorder:
 
 ```text
 Saved reorder changes through query sequence 1.
 Saved reorders: [{"sku":"bolts","quantity":3}]
 ```
 
-Use Ctrl-C, then run the **same command with the same directory** again.
-The query reopens its saved state, and the reaction reports the reorder it
-saved: `Saved reorders: [{"sku":"bolts","quantity":3}]`. The outgoing journal
-has no outstanding deliveries, so Stockroom reports
-`No pending alerts in the output journal at open.` and waits for edits rather
-than for an event that may never arrive.
-
-Use Ctrl-C, restock the product to 8 while the application is stopped, then
-restart it. The file synchronization step compares the file with the saved
-database rows and submits the changed quantity. The query still holds the
-low-stock row from before the restart, so it retracts it, and the reaction
-removes the reorder:
+Use Ctrl-C. While Stockroom is stopped, restock the product to 8 and save.
+Then run the **same command with the same directory** again:
 
 ```text
+Starting persistent Stockroom in ./state/stockroom.
+Recovery requirement for alerts: met across 3 components.
+Saved reorders: [{"sku":"bolts","quantity":3}]
+No pending alerts in the output journal at open.
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
 Saved reorder changes through query sequence 2.
 Saved reorders: []
 ```
 
-**Lifecycle check.** While this persistent lesson is applying an edit, press
-Ctrl-C. Its signal receiver remains owned while admitted work completes, and
-healthy processing is quiesced before terminal cleanup. A failed or timed-out
-cleanup is reported; it does not authorize another owner of the state directory.
+Stockroom reopened its saved state. The reaction reports the reorder it saved
+before the restart, and the outgoing journal has no alerts waiting, so
+Stockroom waits for edits. The file synchronization step then compares the
+file with the saved database rows and submits the changed quantity. The query
+still holds the low-stock row from before the restart, so it retracts it, and
+the reaction removes the reorder. Chapter 1's in-memory query starts empty at
+every start, so the same restock would print nothing at all.
+
+**Stopping.** If you press Ctrl-C while Stockroom is applying an edit,
+Stockroom lets the write it already sent finish, stops the source and the query
+at a safe point, and then shuts down; a clean stop prints nothing more. If the
+cleanup fails or takes longer than 10 seconds, Stockroom prints the error.
+Don't start another Stockroom on the same directory until the first has
+exited.
 
 The implementation is [persistence.rs](stockroom/src/persistence.rs):
 
@@ -3945,6 +4172,24 @@ flowchart LR
     Query --> Journal["Persistent QoS output"]
     Journal --> Reorder["Transactional reorder state and completion"]
 ```
+
+- **Apply changed products**: Stockroom reads `inventory.json` and writes the
+  products that changed to SQLite through the source's SQL endpoint (this
+  chapter).
+- **SQLite source plugin and transaction journal**: the source captures each
+  committed SQLite transaction and keeps it in its own database until the
+  query has committed it, so it can send it again after a restart (this
+  chapter and Chapter 14).
+- **Query, checkpoints and outbox**: the query keeps its indexes, the input
+  position it has committed (its checkpoint) and the output it has not yet
+  handed over (its outbox) in RocksDB, and commits them together (this
+  chapter).
+- **Persistent QoS output**: a persistent quality-of-service (QoS) channel, a
+  journal that keeps each alert until the reaction has handled it
+  (Chapter 12).
+- **Transactional reorder state and completion**: the reaction saves each
+  reorder and its record of the finished alert in one transaction
+  (Chapter 13).
 
 This is the whole pipeline, not a query backend substituted into an otherwise
 volatile source. The SQLite source is the standard
@@ -3978,12 +4223,20 @@ let bootstrap_factory = factories
     .clone();
 ```
 
-The source uses the journal factory, `drasi.source/sqlite-replay-transactions`, with
-`coordinatedSnapshot: true`. `initSql` creates the `Product` table on every
-connection the source opens, including the snapshot connection. The REST token
-is a secret: the configuration refers to it, and a secret-store resource in the
-same batch resolves it. This lesson generates a new token and a free loopback
-port on every start; a real application keeps both in its own configuration.
+The SQLite plugin has three source kinds. `drasi.source/sqlite-changes` sends
+each change and `drasi.source/sqlite-transactions` each committed transaction;
+neither keeps what it sent. `drasi.source/sqlite-replay-transactions` also
+keeps each committed transaction in a journal in its database until the query
+has committed it, so it can send it again after a restart. A persistent query
+requires that of its producer (`restartableOutput`,
+[Chapter 5](#declare-what-a-component-guarantees)), so the lesson uses the
+journal kind, with `coordinatedSnapshot: true` for the snapshot of
+[Chapter 11](#follow-stockrooms-sqlite-source). `initSql` creates the
+`Product` table on every connection the source opens, including the snapshot
+connection. The REST token is a secret: the configuration refers to it, and a
+secret store resource in the same batch resolves it. This lesson generates a
+new token and a free loopback port on every start; a real application keeps
+both in its own configuration.
 
 <!-- excerpt: stockroom/src/persistence.rs#sqlite-source -->
 ```rust
@@ -4049,10 +4302,17 @@ let inventory = InventoryClient {
 };
 ```
 
-The source's `source_progress` dependency names its **port view**: the
-graph's record of the positions the source's subscribers have saved. The
-source resumes from it after a restart, and
+The source's `source_progress` dependency names the state store that keeps
+its **port view**: the graph's record of the positions the source's
+subscribers have saved, together with the incarnation of the source's durable
+output. The source resumes from it after a restart, and
 [Chapter 11](#subscribe-restart-and-catch-up) shows how subscribers share it.
+
+The batch declares the two resources this specification names, in
+`persistence.rs`. `inventory-secrets` is a secret store, a
+`ConfigurationResolverResource` over a `HostConfigurationResolver` that holds
+the token (`with_secret`). `inventory-view` is the RocksDB store itself, as
+`QueryStateStoreResource::handle(ResourcePurpose::StateStore, …)` gives it.
 
 The application talks to the source through a small client for the SQL
 endpoint:
@@ -4144,21 +4404,21 @@ for sku in current.keys().filter(|sku| !desired.contains_key(*sku)) {
 self.inventory.execute(statements).await?;
 ```
 
-The file remains a sampled current-state input. Saves missed between reads
-are not retained history. Once its changes commit in SQLite, the source journal
-retains them until the query's committed progress covers them.
-The downstream state and handling survive process restart; disk loss and
-remote supplier effects require separate designs.
+Stockroom reads the file four times a second, so several saves between two
+reads reach SQLite as one change; the file is not a history. Once a change
+commits in SQLite, the source's journal keeps it until the query has committed
+it, and from there on it survives a process restart. Losing the disk, and
+effects on a remote supplier, need designs of their own.
 
-Startup reports the output journal's pending count **before enabling delivery
-to the alert reaction**. `Saved reorders` is read from the reaction's own
-transaction owner, independently of the query's results. A query can already contain
-a low-stock row while its reorder is still awaiting handling.
+Stockroom reports the journal's pending count **before it lets the alert
+reaction handle anything**. `Saved reorders` comes from the reaction's own
+store, not from the query's results, so the query can hold a low-stock row
+whose reorder is still waiting to be handled; Chapter 12 shows one.
 
-The `--state` lesson accepts the original product fields. Keep optional
-normalization payloads in `encoded-inventory.json`; this path deliberately
-stores plain product rows. Invalid input stops this transactional path with
-an explicit error; correct the file and reopen the same state directory.
+The `--state` lesson takes the products' plain fields and refuses the
+normalization payloads of Chapter 5 (keep those in `encoded-inventory.json`).
+Invalid input stops this lesson with an error; correct the file and reopen the
+same state directory.
 
 #### Name the state that must survive
 
@@ -4168,27 +4428,35 @@ flowchart LR
     Query --> Output["Live results and query outbox"]
     Output --> Journal["Outgoing journal"]
     Journal --> Reaction["Reaction state and completion"]
-    Config["Saved application definition"] -. reconstructs owners .-> Query
+    Config["Saved application definition"] -. rebuilds components .-> Query
 ```
 
-These stores answer different questions. Query indexes describe the graph and
-evaluation state. A checkpoint says which input an owner committed. Live
-results give a reaction's snapshot input its starting contents; an outbox
-retains output. A reaction's completion record says what that reaction
-finished. Saved configuration describes which
-owners to reconstruct.
+These stores answer different questions. The query's indexes hold the graph
+elements and partial results it needs to keep its answer up to date. A
+checkpoint says which input the query has committed. Live results give a
+reaction's snapshot input its starting contents (Chapter 12); an outbox keeps
+output the query has not yet handed over. A reaction's completion record says
+what that reaction finished. Saved configuration (Part IV) says which
+components to build again.
 
-Saving one does not save the others. In particular, a persistent checkpoint
-beside a volatile result view is not a recoverable reaction: after restart it
-can skip work whose materialized state disappeared.
+Each piece of saved state has one **owner**: the object that writes it and
+decides when its writes commit. The query's index bundle owns its indexes,
+checkpoint, live results and outbox, and commits them in one transaction. A
+`QuerySourceProgress` is the progress owner where the query publishes the
+input it has committed (Chapter 11). A `DeliveryRunner` owns a reaction's
+completion records (Chapter 13). Saving one owner's state doesn't save
+another's: a persistent checkpoint beside a volatile result view, for example,
+is not a recoverable reaction, because after a restart it can skip work whose
+result it lost.
 
 #### Select a state store
 
-The first example uses `InMemoryStateStore`. The starter's optional
-`persistence` feature already selects this backend:
+The first example uses `InMemoryStateStore`. The starter's `persistence`
+feature selects the RocksDB state store, an optional dependency in its
+`Cargo.toml`:
 
 ```toml
-drasi-state-store-rocksdb = { path = "../drasi-core/components/state-stores/rocksdb" }
+drasi-state-store-rocksdb = { path = "../drasi-core/components/state-stores/rocksdb", optional = true }
 ```
 
 For a separate illustration, construct a state store with an application-owned
@@ -4203,7 +4471,7 @@ use drasi_state_store_rocksdb::{
 };
 
 let budget = RocksDbMemoryBudget::from_total_budget_bytes(128 * 1024 * 1024)?;
-let provider: Arc<dyn StateStore> = Arc::new(
+let state_store: Arc<dyn StateStore> = Arc::new(
     RocksDbGraphStateStore::new(
         "./stockroom-state",
         RocksIndexOptions::new(false, false, budget),
@@ -4213,18 +4481,25 @@ let provider: Arc<dyn StateStore> = Arc::new(
 
 The options select archive support, direct I/O, and the shared memory
 budget. Set archive support to `true` when the historical version functions
-from Chapter 3 require it. Cloning a budget shares its underlying cache and
-write-buffer resources; constructing independent budgets does not.
+from Chapter 3 require it. `with_sync_writes(true)`, like the factory's
+`syncWrites` setting, syncs the write-ahead log before each commit returns, so
+a commit also survives an operating-system crash or power loss, not only a
+process restart. It changes no declared capability: `persistence` means
+surviving a process restart. Stockroom leaves sync writes off, so its
+guarantee covers a process restart. Cloning a budget shares its underlying
+cache and write-buffer resources; constructing independent budgets does not.
 
-The running lesson uses the store together with SQLite's coordinated
-bootstrap and retained source transactions. Keep those owners together when
-adapting it. Replacing only the file lesson's query state store would leave its
-volatile source sequence and comparison state unrecoverable.
+If you swap only the file lesson's store for RocksDB, the graph refuses the
+edge from `inventory`: a persistent query needs a producer it can read again
+after a restart (`restartableOutput`, Chapter 5), and the file source isn't
+one. That is why this lesson uses the SQLite source.
 
-Stockroom constructs its persistent query directly. The running query
-combines scope, transaction mode and the bound progress owner. `limits` is the same `SourceTransactionLimits` used
-by SQLite; the source's paired bootstrap and progress bindings are explained in
-[Chapter 11](#follow-stockrooms-sqlite-source).
+Stockroom constructs its persistent query directly. It differs from
+Chapter 1's query in two places. `source_transactions` makes it apply each
+SQLite transaction whole ([Chapter 14](#14-preserve-transactions)); `limits` is
+the same `SourceTransactionLimits` the source uses. Its `source_progress`
+dependency names the progress owner where it publishes the input it has
+committed ([Chapter 11](#follow-stockrooms-sqlite-source)).
 
 <!-- excerpt: stockroom/src/persistence.rs#persistent-query -->
 ```rust
@@ -4236,17 +4511,17 @@ let query = PluginQuery::new(
         source_transactions: Some(limits),
         ..Default::default()
     },
-    provider.clone(),
+    state_store.clone(),
 )?
 // The query commits its source positions in its own progress; the
 // source's port view reads them from there.
 .with_dependency("source_progress", progress_id.clone());
 ```
 
-Keep the instance scope, graph ID, query ID, output stream, and storage directory
-stable across reconstruction. A different instance should use its own storage
-namespace. `with_id` alone does not partition every externally supplied
-store's filesystem path.
+Keep the instance ID, graph ID, query ID, output stream, and storage directory
+the same each time you reopen the state. A different instance should use its
+own storage directory: `with_id` doesn't separate the paths of stores the
+application opens itself.
 
 Because its state survives a restart, a RocksDB query also describes its output
 as durable: the output keeps its producer identity and can replay from a
@@ -4254,10 +4529,10 @@ committed position. That is what lets an exactly-once subscriber connect to it
 ([Chapter 5](#declare-what-a-component-guarantees)); an in-memory query's
 output is volatile.
 
-A state store supplies `IndexBundle`: the index set, transaction
-owner, supported checkpoint/live-result/outbox writers, durability evidence,
-and asynchronous cleanup. Two writers using the same filename or a matching
-transaction label are not necessarily participants in one transaction.
+For each component, a state store creates an `IndexBundle`: the component's
+indexes, and the one transaction that commits them together with its
+checkpoint, live results and outbox. Only writes in one bundle commit
+together; two stores opened on the same file do not.
 
 Component identity and storage location are separate. A `StorageScope` chooses
 an application's storage namespace; a component's immutable ID selects its
@@ -4280,130 +4555,234 @@ keys; application code should preserve the typed value and chosen scope.
 
 #### Know what an atomic query commit includes
 
-With a complete atomic state store, query state, the input checkpoint, result
-sequence, live rows, and retained output commit together. A failed processing
-transaction does not leave a committed input position that skips uncommitted
-state.
+With a complete atomic state store, the query's state, its input checkpoint,
+its result sequence, its live rows and its retained output commit together. A
+failed transaction never leaves a committed input position that skips state
+it didn't commit.
 
-`QueryOptions` defaults to Strict recovery and Atomic publication. Atomic
-publication needs writers that participate in the transaction. The weaker NonAtomic mode
-can commit core state before publishing output; incomplete publication then
-requires recovery. It is not a way to obtain atomic behavior from an
-incomplete state store.
+A query publishes atomically by default: its output commits in the same
+transaction as its state. In a graph definition, an entry's
+`publication: nonAtomic` selects the weaker mode, which can commit the state
+before it publishes the output; an interrupted publication then needs
+recovery. Non-atomic publication doesn't make an incomplete state store
+atomic.
 
-A restarted query restores its maintained results, but **saved results are not
-delivery confirmation**. The query plugin tracks its own pending outgoing
-handoffs and publishes them again after a restart. That requires the retained
-connections and reaction contracts described in the next chapters; it does not
-make an arbitrary external action atomic.
+A restarted query restores its results, but **saved results are not delivery
+confirmation**. The query keeps the output it has not yet handed over in its
+outbox and publishes it again after a restart. Chapter 12 shows the connection
+that keeps that output until the reaction has it, and Chapter 13 the
+reaction's side; neither makes an external action atomic.
 
 #### Choose recovery policy instead of hiding corruption
 
-Strict recovery rejects incompatible configuration, incomplete bootstrap,
-missing required history, or inconsistent saved state. That is useful
-information: the process cannot truthfully continue from the requested
-boundary.
+A persistent query's saved state is valid only for the settings that produced
+it and for the input positions it saved. Under the default **Strict** recovery
+policy, a query refuses to start when that no longer holds: its configuration
+changed, its first load was interrupted, its source no longer has the history
+it needs, or its saved state is inconsistent. The error tells you the query
+can't truthfully continue from where it stopped.
 
-AutoReset permits rebuilding when the applicable contract allows it.
-Choose it only when the source can reconstruct the required state and a
-rebuild is an acceptable application action. It requires a bootstrap
-state store and refuses reset when persistent output has bound durable destinations.
-Resolve the destinations and their pending obligations through an explicit
-recovery plan; enabling AutoReset is not permission to discard them. It resets
-the receiving query for supported reset conditions, not upstream source state.
+To recover, you **reset** the query: discard its saved state so that it starts
+again as a new query would, rebuilding its state from its bootstrap
+(Chapter 11). Stockroom's persistent lesson resets by starting from an empty
+state directory. Removing a component (`DrasiLib::remove_component`,
+Chapter 7) also erases everything it holds, so adding it again resets it;
+DrasiLib refuses to remove a component that others depend on. Saved
+configuration plans resets for you:
+[Chapter 18](#change-a-components-configuration) shows when a configuration
+change resets a component. An update plan's `Reset` is the only reset that
+needs no bootstrap: it discards the state without a snapshot.
 
-Query text, language, source/pipeline configuration, joins, mutation semantics,
-and output identity can affect recovery identity. A directly constructed
-persistent query that reopens with changed settings fails Strict recovery
-rather than reading state that no longer matches. Change a query's settings
-through its saved configuration instead: the configuration owner plans the
-change from the query's fingerprints and rebuilds its state
+The **AutoReset** policy lets the query reset itself when it meets one of
+those conditions. Choose it only when the source can rebuild the state and a
+rebuild is acceptable to the application. Select it with
+`drasi_lib::Query::with_recovery_policy(RecoveryPolicy::AutoReset)`
+(`recoveryPolicy` in a serialized `QueryConfig`), or with the query plugin's
+`recovery` setting, `strict` by default or `autoReset`; Stockroom's
+`PluginQuery` would write `"recovery": "autoReset"` into its settings. This
+`recovery` setting is the query's own; a graph definition entry's `recovery`
+key states a failure boundary instead
+([State a failure boundary](#state-a-failure-boundary)).
+
+AutoReset, like every reset outside an update plan, requires a configured
+bootstrap to rebuild from: a provider, or an input that gives its starting
+state. Without one, the configuration is refused
+with `recovery: autoReset requires a configured bootstrap to rebuild state
+from`. It also refuses a reset while the query's persistent output still has
+durable destinations bound to it (`complete pending output and unbind its
+durable destinations before resetting query state`): finish or remove those
+destinations first, because AutoReset is not permission to discard what they
+are owed. A reset rebuilds the query's state, not the state of its sources.
+
+The settings that produce the state are its text, its language, its inputs
+and their pipelines, its joins and its output stream. Reopen a directly
+constructed persistent query with any of these changed, and Strict recovery
+refuses to start it. To change them safely, save the application's
+configuration ([Chapter 17](#17-save-and-restore-an-application)): a
+configuration change then plans what happens to the query's state
 ([Chapter 18](#change-a-components-configuration)). Renaming the query's
-storage to get past the failure starts it from nothing and leaves its old state
-behind.
+storage to get past the refusal starts it from nothing and leaves its old
+state behind.
 
 #### State a failure boundary
 
-`StorageDurability` reports whether committed data survives a process
-restart: Guaranteed, NotGuaranteed, or Unknown. Persistence is that one
-capability, with no grades. The RocksDB state store declares process-restart
-survival; `syncWrites: true` syncs every commit but declares nothing more.
+Stockroom states the guarantee it promises as a **recovery requirement**, and
+the graph checks it. A requirement names a subscriber, a failure scope and the
+guarantees that every input reaching the subscriber must have:
 
-`RecoveryScope::MemoryLifetime` asks about the current lifetime.
-`RecoveryScope::Failure(FailureMode::ProcessRestart)` asks about reconstruction
-after process failure. A class name containing "persistent" is not
-evidence.
-
-After assembling the relevant owners, add an explicit requirement:
-
-<!-- illustration: recovery-requirement -->
+<!-- excerpt: stockroom/src/persistence.rs#recovery-requirement -->
 ```rust
-let requirement = RecoveryRequirement {
-    subscriber: component_id(757),
-    scope: RecoveryScope::Failure(
-        drasi_core::interface::FailureMode::ProcessRestart,
-    ),
-    guarantees: [
-        RecoveryGuarantee::Acceptance,
-        RecoveryGuarantee::Replay,
-        RecoveryGuarantee::CommittedProcessing,
-        RecoveryGuarantee::Publication,
-    ]
-    .into(),
-};
+/// What the persistent lesson promises the alert reaction: every input on its
+/// path survives a process restart, from SQLite's commit to the saved reorder.
+fn recovery_requirement() -> RecoveryRequirement {
+    RecoveryRequirement {
+        subscriber: component_id(759),
+        scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
+        guarantees: [
+            RecoveryGuarantee::Acceptance,
+            RecoveryGuarantee::Replay,
+            RecoveryGuarantee::CommittedProcessing,
+        ]
+        .into(),
+    }
+}
 ```
 
-Pass it to the batch's `require_recovery`. Its `subscriber` field names one
-boundary component and all inputs contributing to it; it does not enroll
-unrelated branches as required subscribers.
+`subscriber` names the component whose inputs must meet the guarantees, here
+the alert reaction. The graph checks every path of data edges that reaches it,
+and no other branch. `RecoveryScope::Failure(FailureMode::ProcessRestart)` asks
+that the guarantees survive a process restart; `RecoveryScope::MemoryLifetime`
+asks only about the life of the current process.
 
-| Guarantee | Required evidence at that boundary |
+| Guarantee | What it asks of the path |
 |---|---|
-| Acceptance | Success returned upstream protects the input for the selected scope |
-| Replay | Accepted input can reach this boundary again after interruption |
-| CommittedProcessing | Participating state, input progress and output commit together |
-| Publication | Committed output reaches recoverable storage before its owner releases it |
+| Acceptance | Success returned to a producer protects the input it handed over |
+| Replay | Accepted input can reach the subscriber again after an interruption |
+| CommittedProcessing | Each component's state, input progress and output commit together |
+| Publication | The subscriber's own committed output reaches recoverable storage before it is released |
 
-For example, a persistent query followed by a volatile outgoing pipe cannot
-satisfy process-restart Publication. A memory-only input path cannot establish
-process-restart acceptance merely because the query's own indexes are durable.
-These are assertions over the constructed contracts, not switches that install
-the missing services.
+Publication is about what the subscriber itself publishes, so it fits a query
+and not the alert reaction, which publishes nothing; Stockroom leaves it out.
+`RecoveryGuarantee::ExternalEffects` also exists, but no component can prove
+it: protection against duplicate effects belongs to the destination's own
+protocol ([Alternative: complete an external action](#alternative-complete-an-external-action)).
 
-The first in-memory Stockroom does not satisfy this requirement. The runtime checks the constructed contracts
-and storage along the selected path. Supply the journals, checkpoint writers,
-and retry logic before asserting their guarantees; unknown evidence fails the
-stronger requirement.
+Stockroom passes the requirement to its batch with
+`.require_recovery(recovery_requirement())`. The graph checks it when the
+batch is built, for the components already constructed, and again when each
+component on the path starts. After startup Stockroom asks for the same check
+as a report, which never fails:
+
+<!-- excerpt: stockroom/src/persistence.rs#recovery-report -->
+```rust
+let report = core
+    .graph_control()?
+    .recovery_report(recovery_requirement())
+    .await?;
+println!(
+    "Recovery requirement for alerts: {} across {} components.",
+    if report.satisfied() { "met" } else { "not met" },
+    report.participants.len()
+);
+```
+
+`GraphControl::recovery_report` returns a `RecoveryPathReport`: the components
+on the path (`participants`) and the `issues` found, and `satisfied()` is true
+when there are none. That is the line at every start, `Recovery requirement for
+alerts: met across 3 components.`: the source, the query and the reaction.
+
+The check reads `StorageDurability`, which each store reports: whether
+committed data survives a process restart, as a `FailureSurvival` in its
+`process_restart` field (`Guaranteed`, `NotGuaranteed` or `Unknown`). Only
+`Guaranteed` provides the `persistence` capability, which has no grades. The
+RocksDB store declares it; a store's name containing "persistent" proves
+nothing. Chapter 1's in-memory Stockroom couldn't meet this requirement: its
+query keeps nothing across a restart.
+
+**What the persistent Stockroom guarantees.** Every product change that SQLite
+commits reaches the saved reorders exactly once, even if Stockroom stops
+between any two steps. Edits that Stockroom never read from the file are not
+covered, because it samples the file, and neither is losing the disk or, with
+sync writes off, an operating-system crash or power loss. Keep the same
+directory, instance ID and component IDs when you reopen it. An effect outside
+Stockroom, such as a message to a supplier, needs the destination's own
+protocol (Chapter 13).
+
+**Requirements and claims.** Chapter 5's claims and a recovery requirement
+check different things. Claims are what a component says about itself and its
+ports; the graph matches them on every edge as it binds, whether or not you
+state a requirement. A requirement is checked only when you declare one, and
+it reads each component's **recovery contract** (`ComponentRecovery`) instead:
+what the component actually built, such as the transaction its state commits
+in, the progress owner it publishes to and the journal it reads. The Host SDK
+builds a plugin component's contract from the services it binds; a component
+linked into the application builds its own
+([Expose an honest component contract](#expose-an-honest-component-contract)).
+In a graph definition, a component's `recovery` entry states a requirement for
+it: `recovery: {failureScope: processRestart, guarantees: [acceptance, replay,
+committedProcessing]}`
+([reference](../../../docs/reference/graph-definition.md#delivery-snapshots-and-recovery)).
+
+**Try it.** Ask for a guarantee the path can't give. Add
+`RecoveryGuarantee::ExternalEffects` to the list in `recovery_requirement`,
+then run with a new directory:
+
+```sh
+cargo run --locked --features persistence -- --state ./state/effects
+```
+
+The graph refuses to bind the path and logs why, the source waits for its
+connections, and after 10 seconds Stockroom gives up. With the long lines
+shortened (`…`), the terminal shows:
+
+```text
+Starting persistent Stockroom in ./state/effects.
+… ERROR drasi_lib::graph::engine::controller::dependencies: Deferred connection failed: recovery requirement for 00000000-0000-0000-0000-0000000002f7 is not satisfied: [RecoveryIssue { participant: Component(…), guarantee: ExternalEffects, reason: MissingExternalEffectContract }]
+Stockroom: wait for component 'inventory' readiness (Waiting for connection for '…:out', connection for '…:bootstrap'; a connection failed: recovery requirement for 00000000-0000-0000-0000-0000000002f7 is not satisfied: […]): deadline has elapsed
+```
+
+`…02f7` is the alert reaction, `component_id(759)`. Remove the line again
+before you go on.
 
 #### Use other storage services for their intended purpose
 
-A component's own durable key/value state uses the component state service
-([`ComponentState`](../../src/graph/component/state.rs); plugins reach
-it as `HostServices.component_state`). It is scoped to one component, stored in
-a state store, and [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits). Each commit is atomic, and a source's state
-can commit together with the input it admits. Erasing disposal deletes it. Use
-it for small private state such as projection or cursor data, not as a general
-multi-component store.
+A source's or reaction's own durable key/value state uses the component state
+service ([`ComponentState`](../../src/graph/component/state.rs)). A plugin
+declares `HostServices.component_state` and receives the service as
+`ServiceBindings::state`; only sources and reactions can declare it. It is
+scoped to one component, stored in a state store, and
+[bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits).
+Each commit is atomic, and a source's state can commit together with the input
+it admits (`SourceAdmission::admit_with_state`). Erasing disposal deletes it.
+Use it for small private state such as projection or cursor data, not as a
+general multi-component store.
 
-Durable input history belongs to source admission: a persistent `QosChannel`
-with admission recovery, bound to the source's `admission` dependency (see
-[Alternative: durable source admission](#alternative-durable-source-admission) below, and a `qos`
-resource entry with `admission` recovery for managed definitions). Its positions are journal
-positions, not element namespaces. The journal never drops an accepted write:
-while it is full, a submission is refused (the network sources' session
-protocols answer HTTP 429 or gRPC `RESOURCE_EXHAUSTED`) and the caller retries
-it.
+A source that accepts writes from outside the graph keeps their history with
+**source admission**: a journal the graph owns, which commits each change the
+source submits before the source answers the client. It is a persistent
+`QosChannel` with admission recovery, bound to the source's `admission`
+dependency ([Alternative: durable source admission](#alternative-durable-source-admission)
+shows it, and a managed definition declares it as a `qos` resource entry with
+`admission` recovery). Its positions are journal positions, not element
+namespaces. The journal never drops an accepted write: while it is full, a
+submission is refused (the network sources answer HTTP 429 or gRPC
+`RESOURCE_EXHAUSTED`) and the caller retries it.
 
-A reaction that keeps a view does not store a handled position for DrasiLib:
-at every start its snapshot input gives it its inputs' current contents.
+A reaction that keeps a view doesn't save which input it handled: at every
+start its snapshot input gives it its inputs' current contents
+([Chapter 12](#recover-a-keyed-view-at-every-start)).
 
-An admission journal, query outbox, and configuration store are not
-interchangeable. Each proves completion only at its own boundary.
+An admission journal, a query outbox and a configuration store are not
+interchangeable: each proves only that work reached its own boundary.
 
-**Summary.** Persistence starts with a complete transaction owner and stable
-identity. Strict recovery makes missing or incompatible state visible.
-Query durability is necessary but not sufficient: the next step is a correct
-initial snapshot and live-input handover.
+**Summary.** Stockroom keeps its query state in RocksDB and reopens it after a
+restart, because its index bundle commits the query's state, checkpoint and
+output together. Strict recovery refuses state that no longer matches its
+settings or its source, and a reset rebuilds it from its bootstrap. Stockroom
+states what it promises as a recovery requirement, which the graph checks
+against each component's recovery contract at every start, and
+`recovery_report` shows the result. The next chapter shows where a new query's
+starting state comes from.
 
 ### 11. Join snapshots to live input
 
@@ -4411,8 +4790,9 @@ Stockroom's file source begins with the current file. A source with separate
 snapshot and live-change interfaces needs a coordinated boundary when loading
 initial inventory: a database dump followed by a subscription can miss changes
 made between the two, and applying both the dump and those changes can apply a
-change twice. At the end of this chapter you will know how a query takes its
-initial data from a snapshot and hands over to live changes without a gap or a
+change twice. At the end of this chapter you will have watched Stockroom's
+persistent query start from a snapshot of the SQLite table, and you will know
+how a query hands over from a snapshot to live changes without a gap or a
 duplicate.
 
 **Bootstrap** is that initial load together with its **handover** to live or
@@ -4420,24 +4800,27 @@ replayed input. The component serving the snapshot also reports its **handover
 boundary**: the source positions the snapshot covers. The subscriber commits the
 snapshot together with that boundary, then processes only input after it.
 
-A query receives its initial data in one of two ways: over bootstrap edges from
-other components in the graph, or from a provider object attached to the query
-itself. Loaded sources, including database sources, and query
-chains use bootstrap edges, so this chapter explains them first. Stockroom's
+A query receives its initial data in one of three ways: from the producers it
+subscribes to, over its data edges; from a provider node connected to its own
+`bootstrap` input; or from a provider object attached to the query itself.
+Loaded sources, including database sources, and query chains use the first
+way, so this chapter explains it first. Stockroom's
 persistent SQLite lesson pairs a provider node with its source, described in
 [Follow Stockroom's SQLite source](#follow-stockrooms-sqlite-source).
 
 #### Connect a bootstrap provider
 
 A **bootstrap provider** is a component that serves snapshots and nothing else.
-It has its own execution role, `BootstrapProvider`, the fifth beside Source,
-ContinuousModel, Reaction and Service; see
+It has its own role, `ComponentRole::BootstrapProvider`, the fifth
+graph-component role beside source, continuous model, reaction and service; see
 [Use component roles deliberately](#use-component-roles-deliberately). A
 provider has no data ports, so it never emits live changes.
 
-Bootstrap data has its own kind of port. **Data ports** carry live envelopes,
-and every declared data port must be connected. **Bootstrap ports**
-(`PortKind::Bootstrap`) carry only snapshot sessions and may stay unconnected.
+Bootstrap data has its own kind of port. **Data ports** (`PortKind::Data`)
+carry live envelopes; **bootstrap ports** (`PortKind::Bootstrap`) carry only
+snapshot sessions. Either kind may stay unconnected: an unused port is a valid
+declaration, not a wait
+([Chapter 7](#separate-acceptance-construction-and-readiness)).
 A bootstrap input is conventionally named `bootstrap` and a bootstrap output
 `snapshot`:
 
@@ -4446,47 +4829,64 @@ A bootstrap input is conventionally named `bootstrap` and a bootstrap output
 | Bootstrap provider | None | `snapshot` output |
 | Source that relays snapshots | `out` | `bootstrap` input and `snapshot` output |
 | Query (query plugin) | `in` and `out` | `bootstrap` input and `snapshot` output |
+| Reaction with snapshot inputs | `in` | `bootstrap` input (`bootstrap.<port>` for each of several) |
 
 Every source loaded through the Host SDK has both bootstrap ports. A source
 written in Rust declares them only when it relays snapshots, as described in
 the next section. Reactions serve no snapshots.
 
-A **bootstrap edge** connects a bootstrap output to a bootstrap input. For
-`low-stock` to start from existing inventory, two bootstrap edges sit beside the
-ordinary data edge:
+A **bootstrap edge** connects a provider node's `snapshot` output to a
+component's `bootstrap` input. It is the only bootstrap connection you make
+yourself: a data edge carries its producer's starting state as well. When
+`inventory.out -> low-stock.in` binds, the graph pairs `inventory`'s
+`snapshot` output with `low-stock`'s `bootstrap` input for that edge, so
+`low-stock` asks `inventory` for its initial data. For `low-stock` to start
+from the existing inventory, connect a provider to `inventory`'s `bootstrap`
+input; `inventory` passes the provider's snapshot on to `low-stock` over the
+data edge:
 
 ```text
 inventory-bootstrap.snapshot -> inventory.bootstrap    bootstrap edge
-inventory.out                -> low-stock.in           data edge
-inventory.snapshot           -> low-stock.bootstrap    bootstrap edge
+inventory.out                -> low-stock.in           data edge, with inventory's starting state
 ```
+
+An edge that should follow changes only declines the starting state with
+`.relationship_policy(edge, RelationshipPolicy { initial_state: Some(false), ..Default::default() })`
+on the batch.
 
 Connect a bootstrap edge with the same `connect` call and the same kind of
 bounded pipe as a data edge. The graph routes no live envelopes over it.
-Instead, it hands each component the pipe ends of its bootstrap edges through
-`Component::bind_bootstrap`. Bootstrap edges take part in dependency
+Instead, it hands each component the pipe ends of its bootstrap connections
+through `Component::bind_bootstrap`. Bootstrap edges take part in dependency
 ordering and cycle checks, and inspection shows them like data edges.
 
 The graph rejects bootstrap wiring that breaks these rules:
 
-- A component reads bootstrap data on at most one bootstrap input.
-- A source's `bootstrap` input accepts at most one provider and nothing else.
-- A query bootstraps either from the `snapshot` outputs of producers whose data
-  it also consumes, or from one provider connected directly to it, never from
-  both.
+- A bootstrap edge starts at a bootstrap provider. An edge from any other
+  component's `snapshot` output is refused with `an explicit bootstrap edge
+  must be a provider attachment; connect the data ports to initialize from
+  upstream`.
+- A component accepts at most one provider edge (`can have only one startup
+  provider`), however many bootstrap inputs it has.
+- A component has one bootstrap input, or one for each data input whose
+  starting state it reads.
+- A query bootstraps either from the producers it subscribes to or from one
+  provider connected to its `bootstrap` input, never from both.
 
 When a bootstrap edge binds, the graph also compares facts both components
 declare: the pairing protocol a provider requires, the source namespace and
 element identities it serves, and the kinds of completion the subscriber accepts.
 A mismatch leaves that edge unbound and the subscriber reporting a binding failure
 until either side changes or the edge is removed; the graph change itself is
-accepted and the rest of the graph keeps running. The
-[bootstrap provider standard](../../../components/bootstrap-providers/STANDARD.md#binding-checks)
+accepted and the rest of the graph keeps running. A graph definition is checked
+before it is committed: there a mismatch refuses the definition at the
+subscriber's `bootstrap.provider`. The
+[bootstrap provider standard](../../../components/bootstrap-providers/STANDARD.md#what-the-graph-checks)
 lists the checks.
 
 `BootstrapProviderComponent` turns a `SubscriberBootstrapProvider`, the
-interface described in
-[Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows),
+interface of
+[Alternative: write an in-process bootstrap provider](#alternative-write-an-in-process-bootstrap-provider),
 into a provider node. Its `new(id, factory)` constructor creates a provider for
 each session from the session's `BootstrapRequest` and stops it when the session
 ends; `shared(id, provider)` serves every session from one provider. The node
@@ -4499,10 +4899,10 @@ loaded bootstrap library, that factory is the Host SDK's
 
 #### Follow one bootstrap session
 
-The subscriber drives each **bootstrap session**. When a query with bound
-bootstrap inputs starts, it sends a `BootstrapRequest` upstream as a
-[control notification](#use-readiness-and-control-relationships), one bootstrap
-edge at a time. The request identifies the session and the query, says whether
+The subscriber drives each **bootstrap session**. When a query that takes a
+starting state starts, it sends a `BootstrapRequest` upstream as a
+[control notification](#use-readiness-and-control-relationships), to one
+producer at a time. The request identifies the session and the query, says whether
 the query stores its bootstrap state durably, carries any state this producer
 returned to the query in an earlier session, and lists the node and relation
 labels the query reads. The labels come from the query text and its input
@@ -4511,7 +4911,7 @@ that matches an unlabeled node or relation, sends no labels, which means
 unrestricted. Providers select only the tables, endpoints or collections that
 can produce a requested label.
 
-The producer answers on the bootstrap edge to that one query: a begin marker,
+The producer answers on the bootstrap pipe to that one query: a begin marker,
 the snapshot records, then a completion or a failure with its reason. A
 completion carries the handover boundary as `BootstrapWatermark` values and can
 carry state for the query to keep. Every message names its session, so the
@@ -4522,7 +4922,7 @@ own session with the provider on its `bootstrap` input, passing on the query's
 identity and labels, forwards the records and any failure, and then completes
 with its handover boundary: the positions in its own live output that the
 snapshot covers. The query commits the snapshot with that boundary and skips the
-live changes it covers; later changes are ordinary input.
+live changes it covers; later changes are live input.
 
 ```mermaid
 sequenceDiagram
@@ -4538,23 +4938,28 @@ sequenceDiagram
     S-->>Q: Live changes after the boundary
 ```
 
-A session does not pause live output, with one exception. A relaying source
+A session does not pause live output, with two exceptions. A relaying source
 that keeps a port view of its subscribers' progress holds its live output on
 its very first start, when no subscriber has saved progress for it or
-completed a bootstrap, until the first relayed session completes. A source
-without a port view, such as the HTTP source, holds nothing.
+completed a bootstrap, until the first relayed session completes; a source
+without a port view, such as the HTTP source, holds nothing. And a paired
+SQLite source pauses its live stream while it reads a late subscriber's
+snapshot (see [Subscribe late](#subscribe-restart-and-catch-up) below).
 
 A source loaded through the Host SDK hands over exactly the watermarks its
 provider reports, and a paired provider reports positions in its source's own
 output. A snapshot without watermarks, such as an HTTP or SQLite file snapshot,
-establishes no cut: a change made while it is read can arrive both in the
-snapshot and as live input. Keep writers quiet until such a load finishes, or
+gives no handover boundary: a change made while it is read can arrive both in
+the snapshot and as live input. Keep writers quiet until such a load finishes, or
 order initialization in the application.
 
-A source written in Rust relays with `BootstrapRelay`. Create it with a handover
-function that maps the provider's watermarks to the source's output positions.
-Bind it in `bind_bootstrap`, return it from `control_handler`, call `hold_live`
-on a first start, and await `live_released` before emitting live output.
+A source written in Rust relays with `BootstrapRelay`. Create it with
+`BootstrapRelay::new` and a handover function that returns the source's live
+boundary for a request. The relay calls the function before the provider reads,
+and uses that boundary only when the provider completes without watermarks; a
+provider's own watermarks pass through unchanged. Bind the relay in
+`bind_bootstrap`, return it from `control_handler`, call `hold_live` on a first
+start, and await `live_released` before emitting live output.
 
 #### Subscribe, restart and catch up
 
@@ -4562,9 +4967,8 @@ A producer serves any number of **subscribers**: the queries, continuous models 
 reactions connected to its outputs. A component **subscribes** when its edge is
 added and **unsubscribes** when the edge is removed. Each subscriber has its own
 pipe and its own saved position, so subscribing, stopping, restarting or
-unsubscribing one subscriber never restarts, delays or renumbers the producer
-for the others. Every source kind works this way; there is no separate shared
-mode to configure.
+unsubscribing one subscriber never restarts or renumbers the producer for the
+others.
 
 **Subscribe late.** A query added while its source is running is a **late
 subscriber**. It gets its own session and its own handover boundary. The other
@@ -4573,20 +4977,12 @@ changes its snapshot covers. A paired SQLite source pauses its live stream while
 it reads a late subscriber's snapshot, because the snapshot and the live writes
 share one exclusive lock; the snapshot's transaction deadline bounds the pause.
 
-**Try it.** Run `cargo run --locked -- chain` and lower the quantity to 3, as in
-[Chain maintained outputs](#chain-maintained-outputs). When Stockroom prints
-`Added low-stock-count while low-stock had 1 row.`, change the quantity from 3
-to 2 and save:
-
-```text
-low-stock: [{"quantity":2,"sku":"bolts"}]
-```
-
-`low-stock` answers as before. The new subscriber on its output took its own
-snapshot, and `low-stock` was neither restarted nor asked to send its earlier
-output again. Chapter 18's
-[live webhook](#add-a-new-alert-destination-while-running) also subscribes to
-a running query without restarting it; it receives changes only.
+A late subscriber never restarts its producer or asks it to send its earlier
+output again: the `chain` lesson of
+[Chain maintained outputs](#chain-maintained-outputs) adds one to a running
+query, and Chapter 18's
+[live webhook](#add-a-new-alert-destination-while-running) subscribes to a
+running query and receives changes only.
 
 **Restart.** A persistent query that completed its bootstrap takes no fresh
 snapshot when it restarts. It sends a *resume* request, with the state it saved,
@@ -4595,20 +4991,25 @@ as a paired source's live boundary, and completes without records; replay then
 continues after the saved checkpoints. A volatile query instead rebuilds its
 view from a fresh snapshot, including removals made while it was stopped.
 If its pipes skipped nothing while it was stopped, it keeps its view and
-resumes from them instead; that happens when a configuration change restarts
-it, because such a restart keeps its pipes on. The table in
-[Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows)
+resumes from them instead. That happens when a configuration change restarts
+it: while a configuration change restarts a subscriber, the graph keeps
+filling its pipes instead of discarding what arrives
+([Chapter 18](#change-a-components-configuration)). The table in
+[Know what a query does at each start](#know-what-a-query-does-at-each-start)
 lists every starting state.
 
-**Catch up.** A stopped or failed subscriber's pipe is switched off at once, so
-it never holds back its producer or the other subscribers, and the producer does
-not keep history for it while other subscribers run. A subscriber that a
-configuration change restarts or replaces keeps its volatile pipes on while it
+**Catch up.** The bounded pipe of a stopped or failed subscriber is switched
+off at once, so it never holds back its producer or the other subscribers, and
+the producer keeps no history for it while other subscribers run. A subscriber
+behind a QoS journal is different: the journal keeps what it hasn't processed,
+and that subscriber holds the journal's capacity until it catches up
+([Chapter 12](#protect-query-output-handoff)). A subscriber that a
+configuration change restarts or replaces keeps its bounded pipes on while it
 is stopped, so what its producers send meanwhile waits for it; the pipes go off
 if it does not start again. When a persistent query
 returns behind its source, its bootstrap request carries a **catch-up** request:
 the position it saved. A database source with a paired provider answers from
-its own history, on the returning query's bootstrap edge, while the other
+its own history, on the returning query's bootstrap pipe, while the other
 subscribers carry on; the plugin catalogue lists
 [how each database source does it](../../../docs/reference/plugins.md#catch-up-and-stopped-history).
 
@@ -4622,11 +5023,14 @@ must never miss changes while it is stopped can read through a durable
 keeps the changes for it instead of the database.
 
 While every subscriber of a source is stopped, nothing confirms the source's
-history. The source then keeps its history only up to its configured limit and
-releases the oldest beyond it, so a stopped application cannot fill the
-database's disk; a query that returns behind the released history takes a new
-snapshot or fails, as above. The limit is each source's own setting, listed
-in the [plugin catalogue](../../../docs/reference/plugins.md#catch-up-and-stopped-history).
+history. The PostgreSQL and SQLite sources then keep history only up to their
+`stoppedHistoryLimitBytes` and release the oldest beyond it, so a stopped
+application cannot fill the database's disk. The MySQL and SQL Server sources
+keep no history of their own: the server's binlog expiry or CDC cleanup
+retention decides how long a query can stay away. A query that returns behind
+the released history takes a new snapshot or fails, as above. The
+[plugin catalogue](../../../docs/reference/plugins.md#catch-up-and-stopped-history)
+lists each source's limit.
 
 **Check catch-up at binding.** A query that saves its progress must be able to
 catch up. When its source can neither replay its history to that query nor
@@ -4634,7 +5038,7 @@ re-read its live stream, the graph refuses the query's edge with
 `CatchUpUnavailable` when it binds, instead of failing later. A memory query
 takes a new snapshot when it returns, so it is never refused. For a database
 source, connect the paired provider to the source's `bootstrap` input and the
-source's `snapshot` output to the query, as in
+source's output to the query, as in
 [Pair separately loaded SQLite components](#pair-separately-loaded-sqlite-components),
 rather than attaching the paired provider to the query itself.
 
@@ -4647,53 +5051,58 @@ advances at its own rate.
 
 | Initial data from | Wiring | Use it for |
 |---|---|---|
-| Each input's `snapshot` output | `source.snapshot -> query.bootstrap` or `upstream.snapshot -> query.bootstrap` | Sources with providers, and query chains |
+| Each input's starting state | The data edge `source.out -> query.in` or `upstream.out -> query.in`; the graph pairs the producer's `snapshot` output with the query's `bootstrap` input | Sources with providers, and query chains |
 | One local provider | `provider.snapshot -> query.bootstrap` as the query's only bootstrap edge | A snapshot for an input that cannot relay one |
-| An attached provider object | `QueryBootstrapResource` under the query's `bootstrap` dependency | Inputs without bootstrap edges |
+| An attached provider object | `QueryBootstrapResource` under the query's `bootstrap` dependency | Inputs that give no starting state |
 
 **Bootstrap from an upstream query.** Every query serves its committed results on
-its `snapshot` output. Connect `upstream.snapshot -> downstream.bootstrap` beside
-`upstream.out -> downstream.in`, and the downstream query starts from the
-upstream's current answer. The completion carries the upstream's output cursor
+its `snapshot` output. Connect `upstream.out -> downstream.in`, and the
+downstream query starts from the upstream's current answer. The completion
+carries the upstream's output cursor
 as the boundary, so output covered by the snapshot is skipped. If the upstream's
-results do not become ready in time, the session fails. A persistent query
-cannot bootstrap from a volatile upstream query. One query can bootstrap from a
-relaying source and an upstream query together; it reads their sessions in
-turn.
+results do not become ready in time, the session fails. One query can
+bootstrap from a relaying source and an upstream query together; it reads
+their sessions in turn.
 
 After a restart, a volatile downstream query loads a fresh snapshot of the
 upstream's answer. If its pipe skipped nothing while it was stopped, it keeps
-its view and resumes from the pipe instead; that happens when a configuration
-change restarts it, because such a restart keeps its pipes on. A persistent
-downstream query takes no fresh snapshot, and nothing replays the upstream
-output it had received but not yet committed, so an abrupt stop can lose that
-output. The downstream query detects the loss when the next upstream output
-arrives, fails with `graph input logical progress has a gap`, and fails the
-same way after every restart. AutoReset does not repair it, because the gap is
-found while processing rather than at startup. Keep a chained query volatile
-when it must survive an abrupt stop.
+its view and resumes from the pipe instead, as above.
 
-The query builder connects these edges itself when bootstrap is enabled,
-the query has no local provider, and an input component has a bootstrap output,
-as in [Chain maintained outputs](#chain-maintained-outputs), where Stockroom's
-`chain` lesson shows a query subscribing late with and without its bootstrap edge.
+A persistent downstream query needs a connection that provides `persistence`,
+such as a persistent QoS channel: it requires `restartableOutput` of its
+inputs, and no query's output provides that, persistent or not. Such a chain
+has a limit after an abrupt stop. The downstream query takes no fresh
+snapshot, and nothing replays the upstream output it had received but not yet
+committed, so that output can be lost. The downstream query detects the loss
+when the next upstream output arrives, fails with `graph input logical
+progress has a gap`, and fails the same way after every restart; AutoReset
+doesn't repair it, because the gap is found while processing rather than at
+startup. Keep a chained query volatile when it must survive an abrupt stop.
+
+The query builder asks each input for its starting state when bootstrap is
+enabled and the query has no local provider; an input whose `enable_bootstrap`
+is `Some(false)` follows changes only. In
+[Chain maintained outputs](#chain-maintained-outputs), Stockroom's `chain`
+lesson shows a query subscribing late with and without a starting state
+(`chain --no-bootstrap`).
 
 **Use one local provider.** A provider node connected directly to a query's
 `bootstrap` input is that query's **local provider**. It must be the query's
 only bootstrap edge, and the query never asks its inputs for snapshots. With the
 query builder, name it with `Query::with_bootstrap_provider`
-(`bootstrapProvider` in YAML or JSON). Bootstrap must be enabled, the provider
+(`bootstrapProvider` in a serialized `QueryConfig`; a graph definition writes
+`bootstrap: {provider: <name>}`). Bootstrap must be enabled, the provider
 cannot also be a data input, and the builder connects the edge. One provider
 node can serve several queries, each over its own edge and session. A local
 provider has limits that a relaying source does not:
 
-- A provider that serves a source's element namespace, such as an HTTP or
-  SQLite file snapshot, takes that source from the graph: the single source the
-  query reads. If the query reads several sources, or none, the edge fails to
+- A provider that serves a source's records, such as the HTTP or SQLite file
+  snapshot, learns which source it serves from the graph: the one source the
+  query reads. If the query reads several sources, or none, the edge doesn't
   bind.
 - A paired provider needs its source's relay, so it cannot be local.
 - The query receives only the provider's own watermarks, so a snapshot without
-  them gives no cut.
+  them gives no handover boundary.
 
 **Attach a provider object.** A query from the query plugin also accepts a
 provider without any graph edge, as a `QueryBootstrapResource` bound to its
@@ -4729,17 +5138,25 @@ inputs for snapshots. To combine several provider objects, attach one
 #### Follow Stockroom's SQLite source
 
 Stockroom's persistent lesson does not attach a provider to its query. Its
-source, the SQLite plugin's `drasi.source/sqlite-replay-transactions` factory with
-`coordinatedSnapshot: true`, coordinates its own initialization: one
-`drasi.bootstrap-provider/sqlite-coordinated` provider node is connected to the source's
-`bootstrap` input, and `low-stock` has only its ordinary data edge from the
-source, which it asks for its initial state. The query saves its progress in
-its own `QuerySourceProgress` owner, its `source_progress` dependency. The
-source reads its own port view, which the graph keeps from the progress its
-subscribers save, so it names no query; its `source_progress` binding names
-the index storage that keeps that view across a crash, and with it the
-incarnation the graph assigns the source's durable output. A durable source
-without that binding fails to start:
+source, the SQLite plugin's `drasi.source/sqlite-replay-transactions` factory
+with `coordinatedSnapshot: true`, coordinates its own initialization: one
+`drasi.bootstrap-provider/sqlite-coordinated` provider node is connected to the
+source's `bootstrap` input, and `low-stock` has only its data edge from the
+source, which it asks for its initial state. Two `source_progress`
+dependencies, one on each side, keep the positions:
+
+- The query's `source_progress` is its progress owner, `inventory-progress`, a
+  `QuerySourceProgress`. The query publishes there the source positions it has
+  committed.
+- The source's `source_progress` is a state store, `inventory-view`. The graph
+  keeps the source's port view there: the positions its subscribers saved, and
+  the incarnation of its durable output. A durable source without it fails to
+  start, because the graph has nowhere to keep that incarnation; the source
+  specification in
+  [Run the complete restartable path](#run-the-complete-restartable-path)
+  binds it.
+
+The query's progress owner and the provider node are declared like this:
 
 <!-- illustration: sqlite-bootstrap -->
 ```rust
@@ -4781,7 +5198,9 @@ factories in the companion: the source's file path, the Product table, source
 journal limits and operation/cleanup bounds, and an empty configuration for the
 paired provider, which uses everything from its source. `query` was constructed
 with `QueryExecutionSettings.source_transactions` using the same transaction
-limits.
+limits. `.with_persistence(true)` declares that the progress resource provides
+`persistence`. That is true here only because the query keeps this progress in
+its RocksDB indexes; don't declare it beside an in-memory query.
 
 On first use, the query records the initialization identity in its own storage
 before the provider touches the database. The provider then creates or binds the
@@ -4794,154 +5213,114 @@ first write. The application then applies file changes through the source's SQL
 endpoint. This is source-specific bootstrap code supplied by the SQLite
 plugins, not an application-owned snapshot race.
 
-**Try it.** Run `cargo test --locked --features persistence held_alert_recovers`.
-It closes and reconstructs the same SQLite source, query, journal, and alert reaction,
-including a reopen that submits no new input.
+**Try it.** Watch a new query start from the snapshot. Run the persistent
+lesson on `./state/stockroom` again, lower bolts to 3, wait for
+`Saved reorders: [{"sku":"bolts","quantity":3}]`, and use Ctrl-C. Then copy
+only the SQLite database into a new directory and start Stockroom there:
 
-#### Establish the handover before consuming rows
-
-Every provider implements `SubscriberBootstrapProvider`, however it is
-connected. A provider node calls it for each session; a query calls an attached
-provider directly. The provider and the subscribing query cooperate in this order:
-
-1. Prepare the source subscription and determine whether saved query state is
-   reusable, needs a volatile refresh, or requires an explicit reset.
-2. Establish whether this start has a real snapshot or only checkpoint-based
-   replay.
-3. Stream the snapshot while preserving the live-input boundary.
-4. Complete any boundaries known only after the snapshot closes.
-5. Commit the source watermarks, completed-bootstrap marker, and final
-   initialization state together.
-
-```mermaid
-sequenceDiagram
-    participant P as Bootstrap provider
-    participant S as Source system
-    participant Q as Query owner
-    Q->>P: prepare / prepare_with_state
-    P->>S: Establish subscription and snapshot boundary
-    Q->>P: snapshot / snapshot_with_state
-    P-->>Q: Snapshot changes and source watermarks
-    Q->>P: complete_snapshot
-    P-->>Q: Final watermarks and completion state
-    Q->>Q: Commit completed handover
-    S-->>Q: Live changes after covered progress
+```sh
+mkdir -p state/copy
+cp state/stockroom/inventory.sqlite state/copy/
+cargo run --locked --features persistence -- --state ./state/copy
 ```
 
-Ready, RefreshVolatile, and ResetRequired are different outcomes. Report a
-database failure as a failure; an empty snapshot means the source was empty at
-its boundary. `has_pending_snapshot` distinguishes a fresh initial load from a
-replay-only start, which preserves completed initialization. Behind a provider
-node, a session proceeds only from `Ready`: for a volatile query the node
-retries a `RefreshVolatile` preparation once with empty state, and any other
-outcome fails the session.
+The new directory has no query state, so the query takes its starting state
+from the provider's snapshot of the `Product` table. The file and the
+database agree, so Stockroom writes nothing, and the reaction saves no reorder:
 
-| Saved state at start | Initialization decision |
+```text
+Starting persistent Stockroom in ./state/copy.
+Recovery requirement for alerts: met across 3 components.
+Saved reorders: []
+No pending alerts in the output journal at open.
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
+```
+
+A query publishes changes to its answer, not the answer it starts with, so
+nothing told the reaction that bolts is low. Now restock bolts to 8:
+
+```text
+Saved reorder changes through query sequence 1.
+Saved reorders: []
+```
+
+The query publishes a change, the removal of bolts's row, so the snapshot gave
+it the low-stock row. A reaction that must know the current answer when it
+starts declares a snapshot input
+([Chapter 12](#recover-a-keyed-view-at-every-start)).
+
+#### Know what a query does at each start
+
+What a query does when it starts depends on the state it saved:
+
+| Saved state at start | What the query does |
 |---|---|
-| No prior initialization | Establish a real snapshot/live cut and commit its covered watermarks |
-| Completed reusable persistent state | Replay after the saved cursor; do not reload a fresh snapshot as though it were history |
-| Completed volatile input view | Refresh current input, including deletions while stopped; the volatile refresh policy can apply under Strict |
-| Interrupted persistent initialization | Remains incomplete; Strict does not declare it complete or silently erase it |
-| Typed replay gap | Strict fails; AutoReset needs permission and a bootstrap provider, attached or over edges, and refuses a persistent reset with bound durable destinations |
+| None: its first start | Takes a snapshot with a handover boundary, and commits the snapshot with the positions the boundary covers |
+| A completed persistent bootstrap | Takes no snapshot; replays its inputs after the positions it saved |
+| A completed volatile view | Reloads its inputs, including what was removed while it was stopped; it does this under Strict too |
+| An interrupted first load of a persistent query | Stays incomplete: Strict refuses to start it, and only a reset rebuilds it |
+| The source's history no longer reaches the saved position | Strict fails; AutoReset resets the query if it has a bootstrap to rebuild from, and refuses while durable destinations are bound to its output |
 | A durable producer's output began another incarnation | The subscriber fails: a durable output begins another incarnation only when it is recreated or reset, and that change plans its subscribers' rebuild too ([Chapter 18](#change-a-components-configuration)) |
 | A volatile producer's output began a higher incarnation | A new numbering: the subscriber follows it from its first change |
 
-Live pipes are already bound while the snapshot is captured. Buffered changes
-covered by the boundary are skipped; later changes remain input work.
-Completing bootstrap makes the query readable/ready but can leave replay to
-process, as the [readiness table](#read-a-readiness-observation) explains.
+Live pipes are already bound while the snapshot is read. Buffered changes that
+the boundary covers are skipped; later changes are input work. Completing a
+bootstrap makes the query ready but can leave replay to process, as the
+[readiness table](#read-a-readiness-observation) explains.
 
-#### Make watermarks describe real coverage
+#### Alternative: write an in-process bootstrap provider
 
-`BootstrapSnapshot` carries a stream of changes and
-`BootstrapWatermark` values. Each watermark names the stream, optional source ID,
-framework sequence, and optional opaque source position covered by the snapshot.
-A watermark from a query's output snapshot names the upstream output's producer
-identity instead of a source ID and position.
+A provider linked into the application implements drasi-lib's
+`drasi_lib::graph::SubscriberBootstrapProvider`; a provider node calls it for
+each session, and a query calls an attached provider directly. A provider
+plugin implements the plugin SDK's `DurableBootstrapProvider` instead
+([Chapter 23](#23-write-a-bootstrap-provider-plugin)). Both work with the
+subscribing query in the same order:
 
-Those values must describe the same source boundary. A sequence number invented
-from the number of rows in a dump is not necessarily a valid change-stream
-position. Sequence zero is valid only when it is the true boundary, not a
-default for "position unavailable." A relaying source's handover function
-follows the same rule: the boundary it reports must be positions that the
-provider's snapshot includes.
+1. `prepare` (or `prepare_with_state`) opens the source subscription and
+   answers `Ready`, `RefreshVolatile` or `ResetRequired`: whether the query's
+   saved state can be reused, must be reloaded, or needs a reset. Report a
+   database failure as a failure; an empty snapshot means the source was
+   empty at its boundary. Behind a provider node a session goes on only from
+   `Ready`; for a volatile query the node retries a `RefreshVolatile` answer
+   once with empty state.
+2. `has_pending_snapshot` tells a first load from a start that only replays.
+3. `snapshot` (or `snapshot_with_state`) returns a `BootstrapSnapshot`: the
+   changes, and `BootstrapWatermark` values that name the stream, the source,
+   the logical sequence and the source position the snapshot covers. A
+   watermark must be the true boundary: a sequence counted from the rows of a
+   dump is not a change-stream position, and zero is not a default for an
+   unknown position.
+4. `complete_snapshot` reports the boundaries known only after the snapshot
+   closes, and `completion_state` the state for the query to keep.
+5. The query commits the watermarks, its completed marker and that state
+   together.
 
-A completed query-wide bootstrap marker is not a checkpoint for every source.
-One source can still need initialization when another already has valid saved
-progress. Replay through intermediate components needs the progress of the
-component that processes the input, not a match inferred from component names.
+<a id="persist-external-initialization-intent"></a>
 
-Connect live input through bounded paths during initialization. A provider
-that buffers changes outside the graph must bound and own that buffer too.
-Timeouts and capacity pressure are errors or explicit backpressure decisions,
-not reasons to drop the oldest unseen changes.
+A provider that creates external state, such as a replication subscription,
+writes its intent to the `BootstrapState` service it receives **before** the
+external action, so that after a restart it finds and verifies the same
+subscription instead of creating another. The state is kept in the query's
+storage and is
+[bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits);
+a reset discards a completed handover but keeps an unfinished one's intent, so
+the provider can clean up what it started. State that outlives a session, such
+as a replication slot, belongs to the paired source, which removes it when the
+source is erased.
 
-#### Persist external initialization intent
+A provider that reads the query's committed progress returns the query's own
+`SourceProgressReader` from `recovery_reader`; the query refuses a provider
+whose reader belongs to another progress owner. Dropping the snapshot stream
+must cancel its work, and a provider with workers of its own awaits them in
+`stop`. A successful `stop` doesn't prove that a provider can't be used
+again: for a provider bound to a query as a resource, `freeze_for_retirement`
+keeps anything from reusing it while a configuration change removes it
+([Chapter 18](#retire-a-managed-durable-path-without-discarding-work)). The
+trait's rustdoc lists the rules each method must follow.
 
-Some sources must create external state, such as a replication subscription.
-`prepare_with_state` and `snapshot_with_state` receive a borrowed
-`BootstrapState` service in the query's own storage domain.
-
-Write initialization intent **before** the external action. On restart, read
-it to identify and verify the same subscription rather than creating another.
-Return final handover bytes from `completion_state`; the query commits them
-with the watermarks and completed marker.
-
-For Stockroom, the bytes might identify a database subscription and its
-snapshot boundary. Validate the recovered identity against the configured
-database before reusing it. The state is small, [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits)
-initialization metadata, not an unrestricted application store.
-
-Initialization metadata survives an explicit query reset so the provider can
-reuse or release external state coherently. Deprovision removes it.
-The borrowed service cannot escape its callback or become an independent writer.
-
-Behind a provider node, these calls receive a session state holding what the
-query saved for that producer. Each write returns to a persistent query as a
-state marker. The query stores markers that arrive before its first snapshot
-record at once, and each provider's final state when the bootstrap completes.
-State that outlives a session, such as a replication slot, belongs to the
-paired source, which removes it when the source is erased; name it from the
-source's identity, never from provider configuration.
-
-#### Bind replay to the query's progress owner
-
-`QuerySourceProgress` publishes committed input progress. A source or bootstrap
-provider using `SourceProgressReader` must return the supplied reader from
-its recovery hook. Bind the query's own `QuerySourceProgressResource`, not
-another owner with matching names, so both participants observe the same
-transaction owner. At start, the query rejects a provider whose recovery reader
-belongs to a different owner.
-
-A read-only progress capability does not itself retain source history.
-The source must separately guarantee that input after that progress remains
-available for replay. State the retained-until-subscriber boundary explicitly.
-
-#### Finish snapshot cleanup
-
-Dropping the snapshot stream must cancel its work. A provider with auxiliary
-workers must implement `stop` and await them before query storage is released.
-Retain incomplete cleanup after timeout or cancellation, and reject a second
-snapshot owner until cleanup succeeds.
-
-A provider node stops each session's provider when the session ends. Requests
-that arrive before the node starts wait for it; stopping the node fails the
-sessions in progress, and a disposed node rejects requests.
-
-A successfully stopped paired provider can be replaced even if its old handle
-is retained. That handle must not resume or cancel the replacement. Conversely,
-dropping an active or failed-cleanup handle is not evidence that its workers
-finished. A rejected replacement must leave a valid stopped original usable.
-
-Verified retirement needs a stronger held lifecycle than a sampled successful
-stop. For a provider bound to a query as a resource, `freeze_for_retirement`
-prevents reuse while a configuration removal is being resolved;
-[Chapter 18](#retire-a-managed-durable-path-without-discarding-work)
-shows how management holds that exclusion.
-
-This completes the single-owner Stockroom bootstrap path. Snapshot rows are not
-automatically one upstream database transaction; preserve that distinction from
-the complete source groups in [Chapter 14](#14-preserve-transactions).
+Snapshot rows are not one database transaction. [Chapter 14](#14-preserve-transactions)
+shows how a source sends each committed transaction to the query whole.
 
 #### Subscribe several queries to one source
 
@@ -4957,9 +5336,8 @@ Independent snapshots can cover different source positions. A source-defined
 `InputPositionPolicy` compares those physical positions. The graph gives the
 policy to each query when its edge binds, and each query filters replayed input
 against its own checkpoint, so a re-read or catch-up never delivers a change to
-it twice. Do not take the minimum of unrelated query counters or fabricate a
-combined checkpoint. Logical output positions and original/immediate transport
-counters remain separate from that comparison.
+it twice. Each query compares replayed positions only with its own
+checkpoint; never combine the counters of different queries.
 
 Each query subscribes, restarts and catches up on its own, as
 [Subscribe, restart and catch up](#subscribe-restart-and-catch-up) describes.
@@ -4993,18 +5371,19 @@ interface.
 
 **Alternative: multiple initial datasets.** A query joining database inventory
 with an HTTP catalog needs both initial datasets. Give each source its own
-provider node and connect each source's `snapshot` output to the query's
-`bootstrap` input, beside the data edges. The query reads the sessions in turn
+provider node on its `bootstrap` input and connect each source's output to the
+query: each data edge brings that source's starting state. The query reads the
+sessions in turn
 and commits all of their boundaries and completion states with its
 completed-bootstrap marker; a partial load remains incomplete.
 
 This combines initialization protocols, not their guarantees. The HTTP snapshot
-has no cut, so the application must keep catalog changes quiet until the query
+gives no handover boundary, so the application must keep catalog changes quiet until the query
 has loaded, and the sources share no single snapshot instant. The
-[PostgreSQL/HTTP example](https://github.com/drasi-project/drasi-server/tree/29ff787a28717bc760df9840d1f2264026a75263/examples/postgres)
-wires one provider node per source with bootstrap edges from every input
-source; the [Host profile](#declare-shared-progress-and-composed-bootstrap-resources)
-in Chapter 17 shows the same edges.
+[PostgreSQL and HTTP Trading example](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/examples/trading/server/trading-sources-only.yaml)
+gives each source its own provider; the
+[Host profile](#declare-shared-progress-and-composed-bootstrap-resources)
+in Chapter 17 shows the same wiring.
 
 A query can combine provider objects instead: build a
 `CompositeBootstrapProvider::new(instance, graph, query, providers)` and attach
@@ -5024,28 +5403,31 @@ it as the query's `bootstrap` resource. The composite:
   preparation retries;
 - awaits cleanup of every child after cancellation or failure.
 
-Strict incomplete persistent initialization still requires an explicit recovery
-policy; composition does not authorize erasing it.
+If a persistent query's first load was interrupted, it stays incomplete under
+Strict, however many providers feed it; only a reset, explicit or by
+AutoReset, rebuilds it.
 
-**Summary.** Bootstrap is a handover protocol, not just an initial load.
-Providers are components connected by bootstrap edges or objects attached to
-one query; either way, each subscriber drives its own session and commits the
-boundary its snapshot covers. Prepare subscriptions before consuming rows,
-report truthful watermarks, retain external initialization identity, and await
-cleanup. The query then starts from a recoverable boundary.
+**Summary.** Bootstrap is a handover protocol, not just an initial load: a
+snapshot together with the boundary it covers, after which the query takes
+only live changes. Stockroom's persistent query starts from the paired SQLite
+provider's snapshot and, once it has committed it, resumes from its saved
+positions at every start without another snapshot. Providers are components
+connected by bootstrap edges or objects attached to one query; either way, each
+subscriber drives its own session. A query publishes changes to its answer,
+not the answer it starts with, so a reaction that needs the current answer
+declares a snapshot input, which the next chapter shows.
 
 ### 12. Retain input and replay output
 
-Protect the intervals before a query accepts inventory and after it commits an
-alert. The goal is not merely to have data somewhere on disk, but to know
-which owner remains responsible for each unfinished handoff. At the end of
-this chapter you will know how Stockroom retains its input and replays its
-query's output after a restart.
-
-Stockroom's running persistent path retains input in the SQLite source
-and output in a QoS journal. This chapter explains its outgoing connection,
-then shows two alternatives: admission for externally submitted input and a
-snapshot input for a materialized view.
+An alert can be lost in two places: before the query has committed an
+inventory change, and after the query has committed an alert but before the
+reaction has handled it. The SQLite source's journal covers the first
+(Chapter 10); this chapter covers the second, with the persistent journal
+between the query and the reaction. At the end of this chapter you will have
+watched that journal keep an alert across a restart, and you will have run a
+view that is restored from the query's current rows at every start. Two
+alternatives follow: source admission, for input that clients submit, and
+views that rebuild from their inputs.
 
 #### Distinguish input, output, and replay positions
 
@@ -5089,15 +5471,13 @@ recovers its checkpoints, outbox and live results from storage, under the
 incarnation stored with them. A reset of its state begins a new numbering at a
 new incarnation. Equal projected values do not promise equal row IDs across
 every reset.
-These query examples use the query plugin's indexed implementation. A plugin
-profile that explicitly discards its evaluator on stop has a different restart
-contract; consult that profile before reusing a cursor.
 
 #### Register a bounded codec
 
-Persistent transport needs executable validators, not only schema names.
-`EnvelopeCodec` is the bounded JSON envelope codec; `BinaryEnvelopeCodec` is the
-binary alternative. Record payload encoding remains schema-specific.
+A persistent journal stores envelopes, so it needs a codec that can decode and
+check them again after a restart. `EnvelopeCodec` is the bounded JSON envelope
+codec; `BinaryEnvelopeCodec` is the binary alternative. How the records inside
+are encoded depends on their schema.
 
 <!-- illustration: envelope-codec -->
 ```rust
@@ -5110,13 +5490,16 @@ fn codec() -> anyhow::Result<EnvelopeCodec> {
 }
 ```
 
-Register every schema the path carries with a trusted executable
-validator. Decoding validates both that schema and the outer encoding.
+Register the schema of every record type the path carries. Decoding then
+checks each record against its schema as well as the envelope's format.
 
 #### Protect query output handoff
 
 This is the path the SQLite-backed Stockroom uses. Open its output journal with
-replay receipts:
+**replay receipts**: the journal's record of which outputs of its producer,
+by identity and logical sequence, it has already accepted. When the query
+publishes the same output again after a restart, the journal recognizes it
+instead of storing it twice.
 
 <!-- excerpt: stockroom/src/persistence.rs#output-journal -->
 ```rust
@@ -5127,7 +5510,9 @@ let journal = QosChannel::persistent_with_recovery(
         durable: true,
         retention: RetentionPolicy::Backpressure,
     },
-    provider.create_indexes(GRAPH, &component_id(767)).await?,
+    state_store
+        .create_indexes(GRAPH, &component_id(767))
+        .await?,
     codec()?,
     "low-stock",
     QosRecoveryOptions::Replay(ReplayOptions {
@@ -5163,14 +5548,15 @@ batch = batch
 ```
 
 This **replaces** the bounded edge from the first application. Opening a
-persistent channel does not make some other edge durable. The tracked query
-retains committed output until every required destination accepts it. If the
-process stops after journal acceptance but before confirmation, replay receipts
-recognize the same logical output despite a new transport sequence.
+persistent channel does not make some other edge durable. The query keeps its
+committed output in its outbox until the journal has accepted it. If the
+process stops after the journal accepted an output but before the query
+recorded that, the query publishes it again after the restart, and the replay
+receipts recognize it despite its new transport sequence.
 
-Tracked destination membership includes component, port, subscriber and journal
-identity. Keep those identities and delivery tracking enabled while output is
-pending. An allowed replacement under the same destination identity inherits its
+The query recognizes the journal as the same destination by its component,
+port, subscriber name and journal; keep those the same while output is
+pending. A replacement with the same destination identity inherits the
 unfinished work.
 
 Earliest, Latest and After select a **new** subscriber's starting position;
@@ -5180,37 +5566,60 @@ unsubscribes it and retires the cursor; subscribing the same name again starts
 afresh from the new edge's start. Only unsubscribing or
 explicit retirement releases its obligation.
 
-#### Acknowledge only the promised boundary
+#### Keep an alert across a restart
 
-`EnqueueReceipt` proves acceptance, not handling. On failure, distinguish
-NotAccepted from Unknown; cancellation can leave acceptance unknown too.
-`send_batch` is not atomic: a failure can retain receipts for an accepted prefix
-and envelopes that were never attempted.
+`EnqueueReceipt` proves that the journal accepted an envelope, not that the
+reaction handled it; the reaction in Chapter 13 commits its work before it
+completes each delivery. To bound a journal's bytes and its cache, open it
+with `QosChannel::persistent_with_options`; the reference lists
+[the journal's limits](../../../docs/reference/pipe-qos.md#optional-journal-resource-limits)
+and the lower-level sending and acknowledgement APIs.
 
-A received `Delivery` may carry an `Acknowledgement`. Complete it with the
-real handling outcome; dropping it does not acknowledge work. Acknowledged
-subscribers have one outstanding delivery each, regardless of journal capacity.
-The reaction in Chapter 13 commits its promised work before completing the batch.
+**Try it.** Hold an alert in the journal. Start the persistent lesson on a new
+directory with `--hold-alerts`, which makes the alert reaction take each alert
+and then wait instead of handling it:
 
-#### Bound retained history and caches
+```sh
+cargo run --locked --features persistence -- --state ./state/held --hold-alerts
+```
 
-Retained stores and non-shared QoS journals also support byte quotas. A journal
-charges an envelope once, not per subscriber; lossless retention reclaims only
-safely handled history. A smaller quota on reopen preserves existing obligations
-and blocks new admission until safe pruning is possible.
+Lower bolts to 3 and save. The query commits its alert and the journal keeps
+it, but the reaction doesn't save a reorder:
 
-`OutboxPageLimits` through `IndexedJournalOptions` or `QosJournalOptions` bounds
-the decoded payload cache. Page bytes measure stored records; admission quotas
-measure binary envelopes. Startup still validates complete history. The
-shared-storage alternative in Chapter 14 has bounded history pages but
-count-based admission reservations. Set limits on the resource owner
-and preserve them in its reconstruction recipe; see
-[journal resource limits](../../../docs/reference/pipe-qos.md#optional-journal-resource-limits).
+```text
+Starting persistent Stockroom in ./state/held.
+Recovery requirement for alerts: met across 3 components.
+Saved reorders: []
+No pending alerts in the output journal at open.
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
+Alert retained but not handled. Restart without --hold-alerts to complete it.
+```
 
-**Try it.** Run with `--hold-alerts`, lower a quantity, and wait for the retained
-alert message. Stop and reopen without that option. Compare the pending count
-at open with the count on one more idle reopen. This separates stored output
-from completed handling without relying on a timeout.
+Use Ctrl-C. Stockroom stops the source and the query, then interrupts the
+waiting reaction:
+
+```text
+Held alert handling interrupted; pending output remains saved for restart.
+```
+
+Run it again without `--hold-alerts`. The journal still has the alert, and
+the reaction handles it once the instance has started:
+
+```text
+Starting persistent Stockroom in ./state/held.
+Recovery requirement for alerts: met across 3 components.
+Saved reorders: []
+Pending alerts in the output journal at open: 1.
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
+Saved reorder changes through query sequence 1.
+Saved reorders: [{"sku":"bolts","quantity":3}]
+```
+
+Stop and run it once more: the journal reports
+`No pending alerts in the output journal at open.`, because the reaction
+completed the alert. Stockroom computes the pending count as the journal's
+`QosChannel::progress()`: the entries it has `accepted`, less those the
+`alerts` subscriber has `processed`.
 
 <a id="assemble-a-retained-path"></a>
 
@@ -5258,7 +5667,7 @@ Open the input channel with producer admission:
 ```rust
 let incoming = QosChannel::persistent_with_recovery(
     channel_definition("inventory/out")?,
-    provider.create_indexes(GRAPH, &component_id(768)).await?,
+    state_store.create_indexes(GRAPH, &component_id(768)).await?,
     codec()?,
     "inventory",
     QosRecoveryOptions::Admission(AdmissionOptions {
@@ -5277,8 +5686,8 @@ let admission = SourceAdmission::new(
 .await?;
 ```
 
-The instance scope must match the application's stable identity.
-The persistent companion uses its own constant for that scope.
+`construction_scope` must be the application's instance ID; the persistent
+companion passes `INSTANCE`.
 Declare/provide this input resource and select its subscriber pipe exactly as for
 the output journal above. Admission receipts identify client submissions;
 replay receipts identify the immediate persistent producer's output. A channel
@@ -5324,10 +5733,11 @@ Here `input` is the same encoded inventory envelope in both calls. The receipt
 proves storage-backed acceptance that survives a process restart, not query
 completion or a business effect.
 
-`admit` never waits. When the admission mailbox is full, or a subscriber is
-committing its progress, it returns `Busy`; retry with the same session,
-sequence and unchanged input. To wait for capacity instead, call `admit_wait`
-and bound it with your own deadline:
+`admit` never waits. When the admission mailbox is full, or the journal is busy
+with another commit, it returns `Busy`; when the journal itself is full, it
+returns `CapacityExhausted`. `register_producer` returned a `ProducerSession`;
+retry either result with the same session, sequence and unchanged input. To wait for mailbox space and journal capacity instead, call
+`admit_wait` and bound it with your own deadline:
 
 <!-- illustration: admission-wait -->
 ```rust
@@ -5359,7 +5769,7 @@ A graph can feed its own results back into a source, for example when a reaction
 through `SourceAdmission::feedback`. Shutdown then closes external admission
 first and drains the finite feedback before it stops the graph; feedback that
 never ends fails within the cleanup budget instead of being acknowledged.
-Spawned workers and external callers keep using ordinary admission.
+Spawned workers and external callers keep using `admit` and `admit_wait`.
 
 Retain the producer session, client sequence, and original content when a
 response is lost. Resolve uncertainty with `producer_status`,
@@ -5369,88 +5779,179 @@ duplicate business work.
 
 Receipt history and producer counts are bounded. Plan capacity for the retry
 window the client needs. State that finite retry window in the client contract
-and retire producers explicitly when their obligations permit it.
-
-#### Alternative: bring a durable view up to date
-
-Reading a snapshot and then subscribing leaves a gap in which changes can
-be missed. Applying both a snapshot and overlapping output can apply the same
-change twice. A correct handover must coordinate the live connection, snapshot
-boundary, retained history, and subscriber progress.
-
-```mermaid
-sequenceDiagram
-    participant C as Reaction
-    participant Q as Query output owner
-    C->>Q: Establish live input before fetching recovery state
-    Q-->>C: Keyed snapshot through S and retained output
-    C->>C: Replace the view and complete its recovery boundary
-    Q-->>C: Buffered and live output
-    C->>C: Discard covered output; handle later sequences in order
-```
-
-For an application reaction, DrasiLib supplies this machinery through a
-snapshot input: at every start the reaction receives each input's current
-contents, then only the changes that content does not already cover. Query
-results reach an application only through its reactions.
-
-A snapshot envelope means **replace the view**. A progress-only envelope
-means a recovery decision without business rows; it is not permission to
-silently skip work. Stockroom's simple live-only view cannot apply either:
-`apply` fails, and the `Alerts` reaction reports a permanent delivery failure that
-stops it rather than pretending to implement recovery. Add a recovery-aware
-owner before accepting them.
+and retire producers explicitly with `SourceAdmission::retire_producer` when
+their obligations permit it.
 
 #### Recover a keyed view at every start
 
-An application reaction that keeps a view of a query declares a **snapshot
-input**: wrap its constructor in `drasi_lib::application::snapshot_input` and
-declare the reaction (`kind: drasi.reaction/application`) with the query as its input. At
-every start DrasiLib reads the query's current contents, as it does for a
-plugin reaction that declares snapshot inputs
-([Chapter 21](#keep-current-results-from-a-starting-state)), and delivers them first: one envelope per input stream, on
-the reaction's `bootstrap` port, holding the input's whole contents. The
-reaction replaces what it holds for that input with it. It then receives only
-the changes that content does not already cover.
+Reading a snapshot and then subscribing leaves a gap in which changes can be
+missed, and applying both a snapshot and output that overlaps it can apply a
+change twice. A reaction that keeps a view of a query avoids both by declaring
+a **snapshot input**: at every start DrasiLib gives it its input's current
+contents, then only the changes after them, with no gap and no duplicate.
+
+An application reaction declares one when its constructor is wrapped in
+`drasi_lib::application::snapshot_input`, and the definition declares the
+reaction with `kind: drasi.reaction/application` and the query as its input.
+DrasiLib then delivers the query's current contents first: one envelope per
+input stream, on the reaction's `bootstrap` port, holding the input's whole
+contents, which replaces what the reaction held for it. A plugin reaction
+declares snapshot inputs too, and receives each input's starting state in one
+or more envelopes
+([Chapter 21](#keep-current-results-from-a-starting-state)).
+
+Stockroom's definition mode builds each application reaction a definition
+declares as such a view. DrasiLib calls the constructor for the component
+`name` that `with_application_component` supplies, and `callback_for` builds
+the reaction for the context DrasiLib gives it, so its descriptor has the
+bootstrap port:
+
+<!-- excerpt: stockroom/src/connect.rs#application-views -->
+```rust
+/// Builds each application reaction `definition` declares as a view. Its
+/// input is a snapshot input, so at every start the view receives the
+/// current rows of what it reads, then the changes after them.
+fn with_views(
+    mut builder: drasi_lib::DrasiLibBuilder,
+    definition: &GraphDefinition,
+) -> drasi_lib::DrasiLibBuilder {
+    for (name, entry) in &definition.reactions {
+        if entry.kind == "drasi.reaction/application" {
+            let label = name.clone();
+            builder = builder.with_application_component(
+                name,
+                snapshot_input(move |context: ApplicationContext| view(&label, &context)),
+            );
+        }
+    }
+    builder
+}
+
+/// A callback reaction that prints the rows it holds after each envelope.
+fn view(label: &str, context: &ApplicationContext) -> anyhow::Result<ConstructedComponent> {
+    let label = label.to_owned();
+    let mut rows = ResultView::default();
+    let reaction = ApplicationReaction::callback_for(context, move |input: InputEnvelope| {
+        // The starting state arrives on the bootstrap port and replaces the
+        // view; every later envelope is a change on `in`.
+        let restored = input.port.as_str() == "bootstrap";
+        let applied = if restored {
+            rows.replace(&input.envelope)
+        } else {
+            rows.apply(&input.envelope)
+        };
+        let printed = applied.and_then(|()| {
+            let current = serde_json::to_string(&rows.rows())?;
+            if restored {
+                println!("{label} restored: {current}");
+            } else {
+                println!("{label}: {current}");
+            }
+            Ok(())
+        });
+        std::future::ready(printed)
+    })?;
+    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+}
+```
+
+`replace` clears the view and loads the rows of the starting state; `apply` is
+Chapter 4's method for changes:
+
+<!-- excerpt: stockroom/src/main.rs#view-replace -->
+```rust
+#[cfg(feature = "plugins")]
+impl ResultView {
+    /// Replaces the whole view with `envelope`, an input's current rows, as
+    /// a reaction with a snapshot input receives them at every start.
+    fn replace(&mut self, envelope: &ChangeEnvelope) -> anyhow::Result<()> {
+        let mut rows = HashMap::new();
+        for operation in envelope.changes().operations() {
+            if let ChangeOperation::Added { after, .. } | ChangeOperation::Updated { after, .. } =
+                operation
+            {
+                let row = QueryChangeCodec::decode_row(after)?;
+                rows.insert(
+                    after.identity().clone(),
+                    QueryChangeCodec::row_values_to_json(&row.values),
+                );
+            }
+        }
+        self.0 = rows;
+        Ok(())
+    }
+}
+```
+
+[view.yaml](stockroom/view.yaml) declares the view, `low-stock-view`, after
+the persistent query of [current.yaml](stockroom/current.yaml): Stockroom's own
+file source plugin, `stockroom.source/warehouse-feed`, reads `inventory.json`
+(you write it in Chapter 20), and a persistent QoS pipe keeps its output for a
+query on RocksDB. An application reaction says when it completes an input,
+here `completion: handled`.
+
+**Try it.** Restore bolts to 8 and run the definition:
+
+```sh
+cargo run --locked --features plugins,persistence -- definition view.yaml
+```
+
+The view starts from the query's current contents, which are empty. Lower
+bolts to 3 and save:
 
 ```text
-query -> application reaction (snapshot input) -> view
+low-stock-view restored: []
+Ready: running view.yaml. Ctrl-C stops.
+low-stock-view: [{"quantity":3,"sku":"bolts"}]
+```
+
+Use Ctrl-C and run the same command again. The view keeps nothing of its own,
+yet it prints the low-stock row before any change, because its snapshot input
+gave it the query's saved rows:
+
+```text
+low-stock-view restored: [{"quantity":3,"sku":"bolts"}]
+Ready: running view.yaml. Ctrl-C stops.
 ```
 
 The view needs no checkpoint of its own: after a restart, the starting state
-replaces it. Persist the view only when it must survive without its inputs;
-replacement then clears and rewrites its partition, and an interruption retries
-the replacement. A view that cannot take a replacement does not declare a
-snapshot input, and receives only changes.
+replaces it. Persist a view only when it must survive without its inputs;
+replacement then clears and rewrites it, and an interruption retries the
+replacement. A view that can't take a replacement declares no snapshot input
+and receives only changes, as Chapter 4's `ResultView::apply` does: it refuses
+a snapshot or a progress-only envelope, which says that a recovery decision
+was made without business rows. Delete `state/view` to start the lesson
+afresh. A snapshot input restores a view; an irreversible action still needs
+its destination's own protocol (Chapter 13).
 
-This restores materialized views; irreversible actions still need their
-destination-specific protocol.
-
-**Summary.** Durable handoff requires retained responsibility, stable identity,
-and truthful receipts at every boundary. Input admission, query output replay,
-and reaction recovery solve different failure windows. Stockroom can now retain
-an alert; the next chapter makes "handled" mean something durable.
+**Summary.** The persistent journal between the query and the reaction keeps
+each committed alert until the reaction has handled it, and its replay
+receipts recognize an alert the query publishes again after a restart, so a
+held alert survives Ctrl-C and is handled once. Source admission keeps the
+input that clients submit, with receipts they can retry against. A reaction
+that keeps a view declares a snapshot input and starts from its input's
+current contents at every start. The next chapter makes "handled" mean
+something durable.
 
 ### 13. Complete business work
 
 An alert is not finished merely because it left a queue. Stockroom may update
 application state or request replenishment from another system. Those two
 destinations need different completion contracts. At the end of this chapter
-Stockroom will save each reorder and its completion in one transaction, and
-you will know what a remote effect needs as well.
+you will have run a test that stops and starts Stockroom's alert reaction on
+its own and finds its saved reorders intact, because the reaction saves each
+reorder and its completion in one transaction. You will also know what a
+remote effect needs.
 
 #### Resume at the first unfinished operation
 
-`DeliveryRunner` records the exact input identity/content before destination work
-and advances only the completed operation prefix. If operation two fails, it
-does not acknowledge past that failure. Keep the upstream envelope until the
-whole batch finishes.
-
-Operation keys combine stable delivery scope and logical producer identity, not
-retry transport sequence or replacement configuration. A last-seen message
-number written before handling is not equivalent. After interrupted handling,
-stop and clean up the runner before reuse; await `shutdown` before releasing its
-storage.
+A `DeliveryRunner` is the drasi-lib object a reaction uses to record, in a
+state store, which operations of each input it has completed. After a restart
+it resumes at the first operation it had not completed. It records the input's
+identity and content before any destination work, and moves past an operation
+only once it has completed: if operation two fails, it doesn't acknowledge
+anything after it, so keep the upstream envelope until the whole batch
+finishes.
 
 #### Construct the running reaction
 
@@ -5459,7 +5960,9 @@ runner construction is:
 
 <!-- excerpt: stockroom/src/persistence.rs#delivery-runner -->
 ```rust
-let indexes = provider.create_indexes(GRAPH, &component_id(759)).await?;
+let indexes = state_store
+    .create_indexes(GRAPH, &component_id(759))
+    .await?;
 let contract = ComponentRecovery::transactional_delivery_reaction(&indexes)?;
 let runner = Arc::new(Mutex::new(DeliveryRunner::new_transactional(
     DeliveryScope::new(INSTANCE.into(), GRAPH.into(), component_id(759))?,
@@ -5479,6 +5982,13 @@ the stable instance, graph, and reaction. The module's `size` helper constructs
 positive `NonZeroUsize` bounds. The runner makes one attempt per delivery; when
 a delivery fails transiently, the graph retries the same input in place
 ([Handle delivery failures](#handle-delivery-failures)).
+
+The runner keys each operation on the delivery scope and the producer's
+logical identity, never on a transport sequence that changes when the input is
+sent again, or on the reaction's settings. A last-seen message number written
+before handling is not the same thing. After interrupted handling, stop and
+clean up the runner before you use it again, and await `shutdown` before you
+release its storage.
 
 The reaction owns this runner, returns `contract` from `recovery_contract`, and
 awaits `deliver_transactional` in `handle`. Its claims provide `persistence`
@@ -5539,30 +6049,30 @@ would leave the same initialized reaction unusable after a restart. Removing
 the reaction erases its saved reorders: `dispose` then receives
 `StateIntent::Erase`, and `erases_owned_state` makes it erase the runner's store
 before closing it. A failed erase is retried, so the erase must be safe to
-repeat. Run
-`cargo test --locked --features persistence durable_reaction_stop_start`
-to exercise this distinction.
+repeat.
 
-`SaveReorder` updates a versioned, keyed reorder view and advances a handled
-counter through the borrowed `TransactionContext`. The view and the operation's
-completion share one storage transaction.
+**Try it.** Stop and start the alert reaction alone:
 
-`DeliveryRunner::read_state` reads a named committed value through that same
-owner and transaction gate. Stockroom uses it to print `Saved reorders` at
-startup and after every completed batch. This is a read of business state,
-not a projection of whichever rows the query currently matches.
+```sh
+cargo test --locked --features persistence durable_reaction_stop_start
+```
 
-**Try it.** Create a low-stock product, verify it appears in `Saved reorders`,
-then restart without editing the file. Restock it and verify that the saved
-view becomes `[]`. Repeat with `--hold-alerts`: the saved view stays empty until
-the retained alert is handled.
+The test lowers bolts to 3, waits for the reorder, stops the `alerts`
+component and starts it again, checks that it is the same object (the same
+generation) and still reads its saved reorders, then restocks bolts and checks
+that the saved reorders become empty:
 
-Stored view versions and handled positions are validated. Per-record state
-without a matching enumeration index continues to process and recover, while
-the display reports that the full view is unavailable. It is never presented
-as an empty saved view. Listing every reorder in such a store needs a matching
-enumeration index; use fresh directories for these exercises and preserve
-existing data.
+```text
+test persistence::tests::durable_reaction_stop_start_keeps_its_state_owner ... ok
+```
+
+If `stop` closed the runner, the restarted reaction would fail at the restock,
+because its runner could no longer open its store.
+
+`DeliveryRunner::read_state` reads a named committed value through the same
+runner. Stockroom uses it to print `Saved reorders` at startup and after every
+completed batch: this is the reaction's own business state, not the rows the
+query currently matches.
 
 #### Commit local business state with completion
 
@@ -5591,10 +6101,15 @@ entry enumerates the view as `SavedReorders { version, handled, rows }`, whose r
 contain `SavedReorder { sku, quantity }`. `decode_reorders` validates version 1
 and checks that its handled count agrees with the separately stored counter.
 Only a new, zero-handled store is interpreted as an empty view; an older store
-without a matching enumeration entry returns unavailable, not empty.
+without a matching enumeration entry returns unavailable, not empty. Records
+without a matching enumeration entry still process and recover, but Stockroom
+then prints `Saved reorders unavailable: …` instead of the list, never an
+empty list.
 
-Here is the complete operation handler. Every read and write uses the runner's
-borrowed transaction, including the enumeration index:
+`SaveReorder` is the complete operation handler. It updates the record entry
+and the enumeration entry and advances the handled counter, all through the
+runner's borrowed `TransactionContext`, so they commit with the operation's
+completion in one storage transaction:
 
 <!-- excerpt: stockroom/src/persistence.rs#save-reorder -->
 ```rust
@@ -5705,10 +6220,11 @@ quantity and sends an email still needs a separate external-effect protocol.
 Similarly, per-operation atomicity does not mean that every observer sees a
 whole source transaction's effects simultaneously.
 
-The runner persists its handling mode. Reopening external completion state as
-transactional state, or the reverse, is not a supported reinterpretation.
-Retry after confirmed rollback is different from retry after an uncertain
-commit; uncertainty fences the owner until cleanup and recovery resolve it.
+The runner records whether it was opened for local transactions or for
+external effects, and refuses to reopen its storage the other way. A retry
+after a confirmed rollback is safe. After a commit with an unknown outcome,
+the runner refuses more work (`recovery_required`) until you reopen it from
+storage.
 
 <a id="complete-an-external-action"></a>
 
@@ -5757,34 +6273,46 @@ fix in `DeliveryFailure::permanent`
 ([Handle delivery failures](#handle-delivery-failures)). Repetition does not
 repair invalid data or an unknown commit outcome.
 
-For whole-envelope transport, `DeliveryBatch` and `DeliveryBatchIdentity` avoid
-serializing the full envelope per operation. Before effects, the receiver derives
-identity from decoded content and its configured delivery scope and compares
-it with the request. A supplied digest is not proof. Network admission and
-shutdown still need bounded ownership.
+To send a whole input batch to a remote receiver, use `DeliveryBatch`. The
+receiver computes the batch's `DeliveryBatchIdentity` itself, from the content
+it decoded and its configured delivery scope, and compares it with the
+request; it must not trust a digest the sender supplies.
 
 #### Expose an honest component contract
 
+A component linked into the application declares the recovery contract that a
+recovery requirement reads
+([State a failure boundary](#state-a-failure-boundary)) as a
+`ComponentRecovery`, a `drasi_lib::graph` API. A plugin has none: the Host SDK
+builds a plugin component's recovery contract from the services it binds. The
+contract defaults to unknown. `stateless()` is valid only for a deterministic
+component that preserves replay identity without hidden state, workers, timers
+or external effects. Stateful processing must identify the transaction and
+progress owner it relies on.
+
 The reaction reports Handled only after its runner completes the batch.
 `ComponentRecovery::transactional_delivery_reaction(&indexes)` describes the
-transactional state and completion that this runner provides. A reaction using an
-unrelated state store cannot acquire that guarantee by returning the same enum
-value.
+transactional state and completion that this runner provides, and it is built
+from the runner's own atomic index bundle. Returning
+`ReactionCompletion::Handled` does not give a reaction that keeps its state in
+an unrelated state store the same guarantee.
 
-For external work, retain destination-specific confirmation evidence rather
-than advertising a stronger recovery contract than the destination provides.
-Recovery assertions verify declared and bound capabilities; they cannot prove
-an opaque external system's behavior.
+For external work, keep the destination's own confirmation rather than
+advertising a stronger recovery contract than the destination provides: a
+recovery requirement checks what the graph's components built, and it can't
+prove what an external system does.
 
 <a id="track-handled-input-without-claiming-persistence"></a>
 
 #### Alternative: track handled input without persistence
 
-A standalone continuous model or `Handled` reaction can record the input it has
-handled without becoming a query. Bind
-its own `QuerySourceProgress` using
-`ComponentRecovery::with_volatile_input_progress`; Host factories expose
-the equivalent optional `input_progress` Checkpoint dependency.
+A continuous model or `Handled` reaction that keeps its work in memory can
+still avoid repeating input when it is stopped and started again in the same
+process, for example a reaction that counts alerts and must not count an input
+twice after a `stop` and `start`. It records the input it has handled without
+becoming a query: bind its own `QuerySourceProgress` using
+`ComponentRecovery::with_volatile_input_progress`; Host factories expose the
+equivalent optional `input_progress` Checkpoint dependency.
 
 The graph publishes that owner's progress only after successful handling,
 all output acceptances, continuations and completion callbacks. It also handles
@@ -5796,41 +6324,64 @@ the interface.
 This is **volatile** progress. A clean stop/start of the same instance retains
 its handled prefix, but replacement or process failure is not persistent
 recovery. It cannot satisfy a source that requires persistent subscribers, and
-it does not make external effects atomic. Accepted-only reactions, sources,
-services, transaction participants and delivery-reaction factories
-cannot use this tracker. A continuous model factory may support transactions while
-also constructing a separate eligible standalone instance.
+it does not make external effects atomic. Only continuous models and `Handled`
+reactions can use this tracker: not sources, services, reactions that complete
+on acceptance, steps of a transaction model (Chapter 14) or delivery reactions
+(Chapter 21).
 
-**Summary.** In the durable path, completion records business progress at the
-selected failure boundary, not just receipt into a queue. Handled in general
-means the reaction finished its declared work, which can be volatile.
-Transactional handlers can commit local state with operation completion;
-external handlers require destination confirmation and idempotency. Both retain
-unfinished work rather than acknowledging past it.
+**Summary.** Stockroom's alert reaction uses a `DeliveryRunner` that saves each
+reorder and the operation's completion in one transaction, so a stop and start
+of the reaction, or a restart of Stockroom, resumes at the first unfinished
+operation and never saves a reorder twice. "Handled" in general means the
+reaction finished its declared work, which can be volatile. A handler for an
+external destination needs the destination's confirmation and idempotency,
+keyed on the runner's stable operation ID. The next chapter keeps a whole
+SQLite transaction together through the query.
 
 ### 14. Preserve transactions
 
 Suppose a warehouse transfer decrements one bin and increments another in one
-database commit. Stockroom should not publish a misleading intermediate total.
-This chapter distinguishes a source transaction, a processing transaction, and
-a shared producer/journal commit. At the end of this chapter you will know how
-a source transaction reaches the query whole, and how several steps commit
-together.
+database commit. A query that sums the bins should never publish the total in
+between, with one change applied and the other not. This chapter distinguishes
+a source transaction, a processing transaction, and a shared producer and
+journal commit. At the end of this chapter you will have saved two low-stock
+products in one edit and watched them reach the reaction as one query output,
+and you will know how several processing steps commit together.
 
 #### Observe the source transaction in Stockroom
 
-Run the persistent lesson and put two different products into one saved
-`inventory.json`. The file synchronization step sends that snapshot's changes as one `/api/sql`
-request, which the source runs as one SQL transaction. Its capture emits
-one complete source transaction, and the query publishes the resulting batch
-after applying both product mutations.
+Start the persistent lesson on a new directory:
 
-The `Saved reorder changes through query sequence ...` line identifies one
-query emission, even when its batch contains two reorder operations.
-`DeliveryRunner` completes those operations individually. A whole source
-transaction and a whole reaction batch therefore remain distinct boundaries.
-Use the transaction limits in `persistence.rs` when adapting the file to a
-larger inventory.
+```sh
+cargo run --locked --features persistence -- --state ./state/batch
+```
+
+Then save, in one edit, an `inventory.json` in which two products are below
+their minimum:
+
+```json
+[
+  {"sku": "bolts", "quantity": 3, "minimum": 5, "warehouse": "west"},
+  {"sku": "nuts", "quantity": 1, "minimum": 4, "warehouse": "west"}
+]
+```
+
+The file synchronization step sends both changes as one `/api/sql` request,
+which the source runs as one SQL transaction. The source captures it as one
+complete source transaction, and the query applies both products and publishes
+one output with both rows:
+
+```text
+Saved reorder changes through query sequence 1.
+Saved reorders: [{"sku":"bolts","quantity":3},{"sku":"nuts","quantity":1}]
+```
+
+One `Saved reorder changes through query sequence …` line means one query
+output, although its batch holds two reorder operations, which the
+`DeliveryRunner` completes one at a time: a whole source transaction and a
+whole reaction batch are different boundaries. Use the transaction limits in
+`persistence.rs` when you adapt the file to a larger inventory. Restore
+`inventory.json` to the single product at quantity 8 when you are done.
 
 #### Keep a source commit together
 
@@ -5858,10 +6409,11 @@ fn committed_group(
 }
 ```
 
-Add `bytes = "1"` for this example. Call `commit` only when the source commit
-is already known. `into_envelope` publishes the resulting group; replay uses
+To use this code in your application, add `bytes = "1"` to your
+`[dependencies]`. Call `commit` only when the source commit is already known.
+`into_envelope` publishes the resulting group; replay uses
 `into_replay_envelope`. The complete transaction is one graph-change envelope:
-ordinary operations plus the current transaction-completeness metadata, not one
+graph-change operations plus the transaction-completeness metadata, not one
 special payload record or independently acknowledged row envelopes.
 
 If the source owns the database transaction, use `prepare` instead. The
@@ -5872,9 +6424,10 @@ publication API. On recovery, `SourceTransactionCodec::decode_committed`
 validates a stored committed frame.
 
 Bound count, complete encoded size, and assembly duration. Enforce the deadline
-while waiting for source rows; a check on the next `push` cannot notice a
-source that stalls forever. A rejected change poisons the entire assembly,
-including its previously accepted prefix.
+while waiting for source rows, for example by awaiting each row with
+`tokio::time::timeout_at(group.deadline(), …)`; a check on the next `push`
+cannot notice a source that stalls forever. A rejected change poisons the
+entire assembly, including its previously accepted prefix.
 
 Transaction IDs and opaque source positions have
 [size limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits) that include framing and identity, not just row
@@ -5883,18 +6436,20 @@ payloads.
 #### Configure the receiving query
 
 Set `QueryExecutionSettings.source_transactions` to the accepted limits.
-The input still uses the ordinary graph-change schema. Transaction mode requires
-the current `drasi.source-transaction.v1` completeness metadata as well as
+The input still uses the standard graph-change schema. Transaction mode requires
+the `drasi.source-transaction.v1` completeness metadata as well as
 validating the operations and limits; matching data schemas alone do not prove
 that a database transaction is complete. The receiving query requires atomic
-publication.
+publication on a persistent state store: on the in-memory store the query
+plugin refuses the setting with `complete source transactions require atomic
+publication on a persistent store`.
 
 All changes in a source group update query state and results in one processing
 transaction. Input progress cannot advance through half of the group.
 Changing admission limits to accommodate a larger group is different from
 changing the grouped processing semantics.
 
-A plain envelope batch, ordinary middleware expansion, or row-wise bootstrap
+A plain envelope batch, middleware expansion, or row-wise bootstrap
 does not acquire this contract automatically.
 
 #### Run several processing steps in one transaction
@@ -5908,7 +6463,8 @@ input -> [ decode -> normalize -> update application state ] -> output
 
 A `TransactionModelDefinition` gives the graph/component/output identity,
 outbox capacity, and ordered `TransactionStepDefinition` values. Each step has
-a stable ID, implementation identity, configuration version, and configuration.
+a name unique among the steps, a stable ID that selects its stored data, an
+implementation identity, a configuration version and a configuration.
 
 For example, the decoder and parser from Chapter 5 can be registered through
 `TransactionalContinuousModelRegistry::standard` and configured as two
@@ -5919,14 +6475,14 @@ For example, the decoder and parser from Chapter 5 can be registered through
 let model = TransactionModel::new(
     definition,
     registry,
-    provider,
+    state_store,
 )
 .await?;
 ```
 
 Here `definition` is the linear-step definition, `registry` is an
-`Arc<TransactionalContinuousModelRegistry>`, and `provider` is a complete persistent
-state store. The
+`Arc<TransactionalContinuousModelRegistry>`, and `state_store` is a complete
+persistent state store. The
 [transaction configuration example](../../../docs/reference/transaction-model.md#configure-a-sequence)
 contains the full two-step definition.
 
@@ -5942,12 +6498,12 @@ have separate counters and communicate through emitted records.
 The context exposes no independent begin/commit/rollback authority.
 
 The container invokes the transaction-participant interface, rather than
-ordinary lifecycle, timer, or worker hooks. Use configuration-only participants
+lifecycle, timer, or worker hooks. Use configuration-only participants
 whose mutable state is entirely in the supplied context. External effects and
 background work belong outside this transaction.
 
 The linear container requires persistent atomic storage and durable acknowledged
-outputs. It is not an in-memory replacement for ordinary graph composition.
+outputs. It is not an in-memory replacement for graph composition.
 Query processing uses a complete query body with its full index bundle, not
 a query squeezed into the restricted step-state interface. Containers cannot
 be nested, and branches are not a linear transaction.
@@ -5956,7 +6512,8 @@ be nested, and branches are not a linear transaction.
 
 Separate-store output journals use the handoff and replay receipts from
 Chapter 12. `SharedStorageGroup` is an opt-in alternative for one built-in
-producer and its outgoing QoS journals sharing a proven Core transaction:
+producer and its outgoing QoS journals that share one transaction of the
+producer's state store:
 
 ```mermaid
 flowchart LR
@@ -5970,8 +6527,9 @@ flowchart LR
 ```
 
 Create the group from a dedicated `IndexBundle` owner. Its resource
-is the producer's `StateStore` dependency. Create channels through the group
-and declare them as resources with a dependency on that same group.
+is the producer's state store resource (`ResourcePurpose::StateStore`).
+Create channels through the group and declare them as resources with a
+dependency on that same group.
 Use `SharedStorageGroup::resource()` for the group's handle; it carries the
 `indexedState` claim that both the producer and a shared QoS pipe require.
 Each participating edge names both the channel and shared owner:
@@ -5992,86 +6550,84 @@ A group has one processor and a [bounded](../../../docs/reference/plugin-interfa
 Only the participating journals join its commit; separate-store branches keep their
 own handoff protocols.
 
-Quiescing a healthy producer allows its journals to keep draining. Interrupting
-active storage or losing a commit result can fence the whole group until cleanup
-and reconstruction. Subscriber acknowledgement and retirement leases prevent
-rebind from exposing half-finished progress changes.
+Quiescing a healthy producer lets its journals keep draining. If processing is
+interrupted in the middle of a commit, or a commit's result is lost, the whole
+group is **fenced**: it refuses all further work until it has been cleaned up
+and rebuilt from storage. A subscriber that reconnects never sees a
+half-finished progress change, because each journal subscriber acknowledges
+what it has processed.
 
 **Boundary:** a shared commit covers the local producer and participating
 journals. Cross-instance delivery, external effects and subscriber visibility
 remain separate responsibilities.
 
-**Summary.** Preserve the boundary that matters: one known source commit, one
-linear processing transaction, or one producer/journal transaction. None implies
-a graph-wide transaction. Stockroom now has the contracts needed to preserve
-both input consistency and unfinished output.
+**Summary.** Stockroom's file edits reach SQLite as one transaction each, the
+source captures each as one complete source transaction, and the query applies
+it whole and publishes one output, so two products saved together arrive as
+one batch. Preserve the boundary that matters: one known source commit, one
+linear processing transaction, or one producer and journal transaction. None
+of them is a graph-wide transaction. The capstone puts every boundary of this
+part under a crash.
 
 ### 15. Capstone: a recoverable Stockroom
 
-Complete the application by recovering an alert that was committed and
-delivered to retained storage but never handled. This is the critical interval
-a simple "save query rows and restart" design misses. At the end of this
-chapter you will have restarted Stockroom with an alert pending and seen it
-handled exactly once.
+Complete the application by crashing it at the worst moment: after the query
+committed an alert and the journal kept it, but before the reaction handled
+it. This is the interval a simple "save query rows and restart" design misses.
+At the end of this chapter you will have killed Stockroom with an alert
+pending, restarted it, and seen the alert handled exactly once.
 
 #### Run the complete retained application
 
-Use the same Stockroom project, `inventory.json`, and persistent implementation
-you ran in Chapter 10. Start with the product at quantity 8 and a fresh directory:
+Start with the product at quantity 8 and a new directory, holding alerts as
+in [Chapter 12](#keep-an-alert-across-a-restart):
 
 ```sh
-cargo run --locked --features persistence -- --state ./state/held --hold-alerts
+cargo run --locked --features persistence -- --state ./state/crash --hold-alerts
 ```
 
-Lower quantity to 3 and save. The query processes your change, but the alert
-reaction deliberately stops before handling the retained output:
-
-```text
-Alert retained but not handled. Restart without --hold-alerts to complete it.
-```
-
-Use Ctrl-C. In this deliberately held mode, Stockroom drains and stops its
-source and query first, explicitly interrupts the held reaction, then awaits
-terminal cleanup. It reports the interruption rather than calling it successful
-delivery; the journal remains pending. Normal runs use graceful shutdown.
-
-Restart without the hold option:
+Lower bolts to 3, save, and wait for
+`Alert retained but not handled. Restart without --hold-alerts to complete it.`
+This time don't use Ctrl-C. From a second terminal, kill the process, so that
+nothing gets the chance to clean up:
 
 ```sh
-cargo run --locked --features persistence -- --state ./state/held
+kill -9 $(pgrep -f 'state/crash')
 ```
 
-Keep the same directory and leave the file unchanged. Before delivery resumes,
-the application reports:
+Then restart without the hold option, with the same directory and the file
+unchanged:
+
+```sh
+cargo run --locked --features persistence -- --state ./state/crash
+```
 
 ```text
+Starting persistent Stockroom in ./state/crash.
+Recovery requirement for alerts: met across 3 components.
 Saved reorders: []
 Pending alerts in the output journal at open: 1.
-```
-
-No reorder is saved yet, but the journal holds one alert. The query committed
-its low-stock row before the interruption, and the journal kept the output the
-reaction had not handled. The retained output then reaches `DeliveryRunner`.
-`SaveReorder` commits its state and completion:
-
-```text
+Ready. Watching inventory.json; save changes and press Ctrl-C to stop.
 Saved reorder changes through query sequence 1.
 Saved reorders: [{"sku":"bolts","quantity":3}]
 ```
 
-The file synchronization step finds no new product changes to submit: the
-alert came from the journal, not from a second run of the query.
+The killed process ran no cleanup, yet nothing was lost. The query had
+committed its low-stock row, the journal kept the alert the reaction had not
+handled, and the reaction's `DeliveryRunner` saves it once. The file
+synchronization step submits nothing: the alert came from the journal, not
+from a second run of the query.
 
-Stop and reopen once more. With the journal already handled, the application
-prints `No pending alerts in the output journal at open.` and waits for new
-edits. Now restock the product and confirm `Saved reorders: []` after completion.
-Its stored state is observable; an empty query result alone would not
-prove that the reorder was removed.
+Stop and reopen once more. With the alert handled, Stockroom prints
+`No pending alerts in the output journal at open.` and waits for new edits.
+Restock the product and confirm `Saved reorders: []` after completion: the
+reaction's saved state shows the reorder removed, which an empty query result
+alone would not prove.
 
-This is a controlled interrupted-handling and reconstruction exercise, not
-a simulation of disk loss, every crash instruction, or every network failure.
-It performs no remote replenishment request. An external destination still
-needs the confirmation protocol from Chapter 13.
+This is a crash of the process, not of the operating system or the disk: with
+sync writes off (Chapter 10), an operating-system crash or a power loss can
+lose the last commits. Stockroom makes no remote replenishment request; an
+external destination still needs the confirmation protocol of Chapter 13.
 
 #### Follow one accepted input to completed work
 
@@ -6087,7 +6643,7 @@ The persistent path has several commits, not one transaction across the graph:
 
 SQLite's file synchronization groups one saved snapshot's mutations in a known
 database commit. The source emits **one complete transaction envelope** containing
-ordinary graph operations plus completeness metadata. The receiving query is
+graph-change operations plus completeness metadata. The receiving query is
 explicitly transaction-enabled with matching limits, so it does not publish a
 half-applied source group. A snapshot load or arbitrary envelope batch does not
 acquire that guarantee simply by containing several rows.
@@ -6113,12 +6669,10 @@ Downstream subscribers have their own concurrent handling/acknowledgement path.
 Their work may finish before or after the producer receives an acceptance; that
 acceptance does not itself prove their business completion.
 
-These are owner-specific boundaries. They do not provide a universal mapping
-from arbitrary source counters to every output. To reason about final completion,
-first establish a finite accepted-input cut, stop new producers, account for
-scheduled work, and use the actual owners' progress/completion evidence. The
-held alert in this chapter supplies a concrete controlled boundary; quiet
-output alone does not.
+Each of these boundaries belongs to one owner, and none maps every source
+counter to every output. To decide that all work is finished, stop new input,
+account for scheduled work, and read each owner's own progress, as the next
+section's APIs give it; quiet output alone proves nothing.
 
 #### Explain every successful return
 
@@ -6131,7 +6685,7 @@ The application has several independently meaningful successes:
 | Outgoing journal acceptance | Query output is retained for its required subscriber |
 | Transactional handler completion | Business state and that operation's completion committed together |
 | Reaction batch completion | Every operation in that delivered batch completed |
-| Configuration receipt | A definition and its identities were accepted, not necessarily constructed or started; durability depends on the store |
+| Configuration receipt (Part IV) | A definition and its identities were accepted, not necessarily constructed or started; durability depends on the store |
 | Awaited shutdown | The reported owners completed cleanup; it is not retroactive proof of every business effect |
 
 This table is also the basis of the application's external API. An endpoint
@@ -6140,11 +6694,14 @@ replenishment, it must wait for or expose a way to establish that later boundary
 
 #### Test the failure windows that matter
 
-Run the capstone's tests in your copied project:
+Run the capstone's tests in your copied project. The first closes and
+reconstructs the same SQLite source, query, journal and alert reaction around
+a held alert, including a reopen that submits no new input; the second runs
+every test of the persistent lesson:
 
 ```sh
 cargo test --locked --features persistence held_alert_recovers
-cargo test --locked
+cargo test --locked --features persistence persistence::
 ```
 
 Application qualification goes beyond those examples. Exercise each boundary
@@ -6163,7 +6720,7 @@ with the state store and destination you deploy:
 | Snapshot loading is interrupted | Incomplete initialization is not declared complete |
 | A required subscriber stalls | Lossless capacity backpressures instead of discarding its work |
 | Shutdown or replacement times out | Old ownership remains tracked; a competing owner is not opened |
-| Configuration acceptance is uncertain | The same request identity resolves the accepted revision |
+| Configuration acceptance is uncertain (Part IV) | The same request identity resolves the accepted revision |
 | Recovery sees incompatible or damaged state | Startup fails explicitly rather than resetting silently |
 
 Test meaningful input semantics too: duplicate full upserts, patch updates,
@@ -6179,9 +6736,16 @@ is not a production throughput or availability guarantee.
 
 #### Operate a failed deployment without destroying evidence
 
-When Stockroom cannot resume, first capture the desired revision, observed
-component generations, retained error causes, and the relevant source, query
-and reaction progress. Determine which owner still owes work.
+When Stockroom cannot resume, first capture what it has before you change
+anything, and work out which owner still owes work:
+
+- the desired revision, each component's generation and lifecycle, and the
+  retained error causes: `graph_info` and `inspect_graph`
+  ([Chapter 8](#8-observe-and-diagnose-the-application));
+- the query's progress: `continuous_model_progress_metrics` (Chapter 8);
+- the journal's pending alerts: `QosChannel::progress()`, whose `accepted`
+  less the subscriber's `processed` is the count Stockroom prints at open;
+- the reaction's completed deliveries: `DeliveryRunner::progress()`.
 
 Repair missing factories, credentials, or unavailable resources before changing
 the saved definition. Resolve uncertain admissions and effects using their
@@ -6213,13 +6777,26 @@ substitute for those contracts. There is no general graph-wide transaction,
 automatic exactly-once external effect, unlimited replay window, or
 distributed active-active runtime.
 
-**Summary.** Stockroom is recoverable when every accepted input and committed
-output remains owned until its promised boundary completes. That principle
-connects the first source, the query, the journals, the alert reaction, and the
-host.
-It is the basis for extending the application without weakening its guarantees.
+**Summary.** The persistent Stockroom survives a crash between any two steps:
+every product change that SQLite commits reaches the saved reorders exactly
+once, as its recovery requirement states and the graph checks at every start.
+Each owner keeps its own state until the next one has committed: the source's
+journal until the query commits, the query's outbox until the journal accepts,
+and the journal until the reaction's runner completes. Keep the state
+directory, instance ID and component IDs, and give external effects their own
+protocol; that is the basis for extending the application without weakening
+its guarantees.
 
 ## Part IV - Build a deployable application
+
+This part makes Stockroom deployable. It builds Stockroom's components from
+factories, saves its configuration in an encrypted store and reopens it,
+changes the configuration while Stockroom runs, and loads plugins from
+libraries or runs them in a separate process. The managed lesson,
+`--features management -- managed ...`, keeps its configuration across
+restarts and rebuilds its in-memory query from the file. An application whose
+components are fixed in code doesn't need saved configuration and can go on
+to Part V.
 
 ### 16. Turn components into reusable factories
 
@@ -6235,7 +6812,8 @@ the library assigns.
 The [managed lesson](stockroom/src/managed.rs) builds the same file source,
 query, and alert reaction from factories. It adds two small factories:
 `FileFactory` builds the source from its path setting, and `AlertFactory`
-builds the handled in-memory result view. The query uses the query plugin's
+builds the alert reaction, which keeps the in-memory result view and reports
+`Handled`. The query uses the query plugin's
 factory: the lesson registers the plugin's factories with
 `plugin.register_factories`, so the query's kind, `drasi.continuous-model/query`, is
 available by name.
@@ -6245,21 +6823,28 @@ and exercise this path before changing it. The test seeds the instance from a
 graph definition, closes it, opens it again without seeding, and verifies that
 the query plugin accepts a changed query text as a planned update. It also
 renames a source and verifies that the name and its assigned UUID survive
-reopening. Construction support alone does not authorize updates. Chapter 17
-runs the saved-configuration path interactively.
+reopening. A factory that can build a component can't necessarily change a
+running one; Chapter 18 shows how a change is planned. Chapter 17 runs the
+saved-configuration path interactively.
 
 #### Let the library assign component identities
 
-An application should normally supply names and let Drasi allocate UUIDs.
+An application should normally supply names and let DrasiLib allocate UUIDs.
 The instance's `allow_external_component_ids` option is false by default and
 cannot be changed by a component or a creation request. The direct-object
 lessons opted in only because those objects already had IDs.
 
 A graph definition names each component and usually leaves its ID out:
 DrasiLib allocates the IDs when it compiles the definition (Chapter 17). An
-entry may also give its own `id`. Renaming such a component in a definition
-keeps its identity and data; renaming one without an `id` removes it and adds a
-new component. For a batch built in
+entry may also give its own `id`; for a component the instance does not have
+yet, that needs the instance to accept chosen IDs
+(`instance.allowExternalComponentIds` in the definition, or the builder's
+`with_allow_external_component_ids(true)`), which cannot change once the
+instance is seeded. DrasiLib matches the entries of a definition you apply to
+the current components by `id`, then by name. So, in a definition, renaming
+an entry that has an `id` keeps the component; renaming an entry without one
+removes the old component, with its data, and adds a new one.
+`rename_component_by_id` always keeps the component. For a batch built in
 code, `with_component_batch_factory` accepts a metadata-building closure on the
 memory-backed builder, and `create_components` accepts one on an existing
 instance. The closure receives a `ComponentIds` allocator. Allocate each new ID
@@ -6273,11 +6858,17 @@ allocated, so an instance that reopens it finds its components' data again.
 The memory configuration store keeps nothing, so each start seeds the instance
 from its definition again and, by default, allocates new random IDs. For that
 case, turn on **predictable component IDs**: a new component without an `id`
-then gets an ID derived from what makes it the same component, a hash of the
-instance ID, its name, its kind, the state fingerprint its factory declares
-(the settings its stored data depends on; see
-[Implement an application factory](#implement-an-application-factory) below),
-the IDs of its producers and the name and kind of each store it is bound to:
+then gets an ID derived from what makes it the same component, a hash of:
+
+- the instance ID;
+- its name and its kind;
+- the state fingerprint its factory declares, with its version: the settings
+  its stored data depends on (see
+  [Implement a component factory](#implement-a-component-factory) below);
+- the IDs of its producers; connections that carry a component's output back
+  upstream, and control relationships (Chapter 7), are left out, so the
+  derivation never loops;
+- the name and kind of each store it is bound to.
 
 <!-- excerpt: stockroom/src/managed.rs#predictable-ids -->
 ```rust
@@ -6292,21 +6883,28 @@ let core = DrasiLib::builder()
     .await?;
 ```
 
-The option only chooses how a new component's ID is allocated: a persistent
-store's components keep their stored IDs, and an export never writes a
-predictable ID. With it, a component whose state fingerprint has not changed
-gets its ID back on every start and finds its data again. One whose state
-fingerprint changed is a new component with a new ID, and so is every component
-that reads it, because a producer's ID is part of its subscribers' IDs. The
-data the old IDs held in a persistent store is pruned at the next start
-([Chapter 17](#prune-data-no-component-owns)).
+The option only chooses how a new component's ID is allocated: the components
+of a persistent configuration store keep their stored IDs, and an export
+(Chapter 17) writes a predictable ID only when you ask it for every ID
+(`ExportOptions::exact()`). With it, a component whose state fingerprint has
+not changed gets its ID back on every start and finds its data again. One
+whose state fingerprint changed is a new component with a new ID, and so is
+every component that reads it, because a producer's ID is part of its
+subscribers' IDs. The data the old IDs held in a persistent state store is
+pruned at the next start ([Chapter 17](#prune-data-no-component-owns)).
 
 A component that keeps data in a persistent store requires
-`stableComponentIds` of its scope. A persistent configuration store provides it,
-predictable component IDs provide it, and an authored `id` provides it for one
-component. Without any of them, the definition is refused at the setting that
-places the component's data in that store, usually its `stateStore`, and the
-refusal names these three ways out.
+`stableComponentIds`: its ID must stay the same across restarts. That is
+asked of the component's **scope**, the configuration store and host it runs
+under ([Scope requirements](../../../docs/reference/capabilities.md#scope-requirements)).
+A component that keeps external state keyed by its ID, such as a PostgreSQL
+source that manages its replication slot, requires it too. A persistent
+configuration store provides it, predictable component IDs provide it, and an
+authored `id` provides it for one component. Without any of them, the
+definition is refused at the setting that places the component's data,
+usually its `stateStore` (Chapter 17), and the refusal names those three ways
+out and, for data in a persistent store, a fourth: keeping the component on a
+store without persistence.
 
 **Try it.** Run
 `cargo test --locked --features management predictable_ids -- --nocapture`.
@@ -6324,12 +6922,14 @@ The query text is part of the query's state, so `low-stock` is a new component,
 and `alerts` reads it, so it is new too. The file source reads nothing that
 changed.
 
-The configuration owner accepts those assignments, names, references and a
-receipt before invoking component constructors. A matching request retry returns
-the original assignments, even if a component has since been deleted; it does
-not create the component again. A new component using an old name receives a
-new identity. Factory code uses `ConstructionContext.component_id` rather than
-deriving an ID from a name or hard-coding the first lesson's example UUID.
+Before any constructor runs, the configuration owner (Chapter 17) stores the
+assigned IDs, names and references, with a receipt for the request. A retry
+of the same request (Chapter 17) returns the original assignments, even if a
+component has since been deleted; it doesn't create the component again. A
+new component using an old name receives a new identity, unless predictable
+component IDs derive the same one from the same facts. Factory code uses
+`ConstructionContext.component_id` (below) rather than deriving an ID from a
+name or hard-coding the first lesson's example UUID.
 
 Names, IDs, stream names and data namespaces remain separate. The managed file
 factory accepts the assigned ID and the stream DrasiLib names for its `out` port,
@@ -6342,7 +6942,9 @@ teach separate ownership choices; enabling one does not silently enable the othe
 
 #### Replace a constructor with a specification
 
-Use the query plugin's factory for `low-stock`:
+Since Chapter 1, Stockroom's query has come from the query plugin's factory
+and a specification; the new step is to look the factory up by its kind in a
+`FactoryRegistry`, as a definition does, for `low-stock`:
 
 <!-- illustration: query-factory -->
 ```rust
@@ -6370,11 +6972,11 @@ specification
 
 The factory produces the query's exact descriptor and configuration schema.
 The application supplies the state store from Chapter 10. Its handle carries
-the store's capabilities, so binding can check the query's requirements:
+the store's claims, so binding can check the query's requirements:
 
 <!-- illustration: provider-resource -->
 ```rust
-let handle = QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone());
+let handle = QueryStateStoreResource::handle(ResourcePurpose::StateStore, state_store.clone());
 batch = batch
     .declare_resource(ResourceSpecification {
         id: indexes.clone(),
@@ -6390,39 +6992,36 @@ batch = batch
     );
 ```
 
-`QueryStateStoreResource::handle` carries the store's claims.
-When building a handle for a service over the store yourself, attach
-`.with_claims(state_store_claims(provider.as_ref()))`. For example, a
-processing-state handle needs the store's `indexedState` claim; the graph
-refuses a required service that the handle does not claim.
-The declared query's `indexes` binding also requires `indexedState`. An
-application-wide `storage` binding alone requires neither storage service;
-each component states which service its dependencies use.
+Every state store provides two **storage services**: `indexedState`, the
+indexed structures a query keeps, and `keyValueState`, keyed values such as a
+source's own state (Chapter 24 writes a store). `QueryStateStoreResource::handle`
+carries the store's claims. When building a handle for a service over the
+store yourself, attach `.with_claims(state_store_claims(state_store.as_ref()))`:
+a handle over the store's indexed state needs its `indexedState` claim, and
+the graph refuses a required service that the handle doesn't claim. The
+query's `indexes` binding requires `indexedState`.
 
-The factory path replaces the directly constructed query, rather than adding another
-`low-stock` component. Retain its existing stream and connections.
-The factory creates the graph-owned query with delivery tracking and the
-enclosing instance scope. Its results reach the application only through the
-reactions connected to it.
+The factory path replaces the query a batch declares, rather than adding
+another `low-stock` component; keep its stream and connections. Its results
+reach the application only through the reactions connected to it.
 
-Register factories with `with_component_factories` on the builder when preparing
-a managed host. Reuse the same registered factory `Arc` for bindings in a live
-graph; another object with an identical implementation name is not automatically
-the same factory owner.
+Register each factory once, with `with_component_factories`, and reuse that
+`Arc` when you add components later: another object for the same kind is not
+the registered factory.
 
 The implementation version identifies code. The configuration version identifies
 the recipe shape. Neither is a record-schema version, component generation,
 or logical output sequence.
 
-#### Implement an application factory
+#### Implement a component factory
 
 A custom `ComponentFactory` follows the same separation:
 
 | Stage | Responsibility |
 |---|---|
 | Descriptor and schema discovery | Describe role, ports, implementation, configuration fields, and dependencies without I/O |
-| Validation | Reject invalid configuration, scope, resource roles/types, and cardinality before acquisition |
-| Description | Declare, without I/O, the guarantees the component will have, from its configuration and bound resources |
+| Validation | Reject invalid configuration, scope, resource purposes and types, and cardinality before acquisition |
+| Declaration | Declare, without I/O, the claims and relational facts the component will have, from its configuration and bound resources |
 | Construction | Use the assigned UUID, supplied configuration and bound resources to create a component, without starting processing |
 | Initialization | Prepare the object's lifetime resources once, after required binding |
 | Activation | Perform repeatable start/readiness work under graph lifecycle ownership |
@@ -6489,18 +7088,21 @@ specification, but a definition that names its kind is refused.
 
 Implement `configuration()` on components that can describe their settings.
 The graph captures it at construction and reconfiguration boundaries.
-Keep configuration stable during processing. Report a missing getter as
-unavailable so the host retains the external binding.
+Keep configuration stable during processing. A component that can't describe
+its settings keeps the default `configuration()`, which reports them as
+unavailable; don't return an empty object, which would look like a complete
+configuration.
 
 A factory's `declare` also returns the configuration's **fingerprints**
 (`Fingerprints`): a state fingerprint of the settings the component's stored
 state depends on, and a runtime fingerprint of the settings its object is built
-from. DrasiLib plans every change of a component from them; a setting in
-neither is one a running object may take. A factory that returns none gets
-DrasiLib's fallback, by which every change rebuilds the component and resets
-its state: being able to construct a component does not mean that a running
-one can be changed. Chapter 18 plans and applies a change to Stockroom's alert
-reaction.
+from. DrasiLib plans every change of a component from them; a setting in neither
+is one a running object may take. A factory that returns none gets DrasiLib's
+fallback, by which every change is a state change: the component is recreated.
+Its state is rebuilt from a starting state (a rebootstrap) when its factory
+can do that and the component takes one; otherwise it is erased (a reset). Being able to construct a component
+does not mean that a running one can be changed. Chapter 18 plans and applies a
+change to Stockroom's alert reaction.
 
 The managed lesson's `FileFactory` reads its saved path and stream settings
 and constructs the file source; `AlertFactory` constructs the in-memory view reaction with an
@@ -6511,37 +7113,24 @@ configuration and save the recipes that reconstruct them.
 
 #### Declare resource ownership and dependencies
 
-Use the declaration/handle and lifetime model from
-[Name resource owners before sharing them](#name-resource-owners-before-sharing-them).
-Here factories make those requirements discoverable and reconstructible.
-
-Use `ResourceRequirement::exactly_one::<T>` when a factory needs one typed
-resource. Other cardinalities must be explicit. Dependencies can represent
-storage, middleware, bootstrap, secrets, source progress,
-retained pipes, or application-defined services.
-
-For dependent resources, declare `resource_dependency` with the required role.
-A journal depending on `SharedStorageGroup` is one example. Constructors receive
-only the declared prerequisite handles; construction follows dependency
-order, and cleanup runs in reverse.
-
-Replacing a prerequisite reconstructs its transitive users when required.
-Failed dependent cleanup retains the prerequisite owner. Preserve that dependency
-lifecycle and identify shared ownership through the handles themselves.
-`with_shared_identity` is for wrappers around the same underlying service, not a
-way to claim that independent services share a transaction.
-
-`ResourceConstructor::construct_with_dependencies` serves direct graph
-construction. `ManagementResourceResolver::resolve_with_dependencies` serves
-saved recipes. Acquisition has a bounded deadline, so partially acquired
-sockets, files, and workers must remain cancellation-safe. A timeout does not
-authorize leaking the partial owner and constructing a second one.
+A factory makes the resource model of
+[Name resource owners before sharing them](#name-resource-owners-before-sharing-them)
+discoverable and reconstructible. It states the resources it needs, such as
+`ResourceRequirement::exactly_one::<T>` for one typed resource, and a resource
+that depends on another declares it with `resource_dependency`. The graph
+constructs prerequisites first and cleans up in reverse; a constructor
+receives only the handles it declared. The persistent lesson's resources in
+`persistence.rs` show the declarations in a batch: the progress resource, the
+state store, the secret store and the output journal. Appendix B lists the
+resource APIs, such as `ResourceConstructor::construct_with_dependencies` and
+`ManagementResourceResolver::resolve_with_dependencies`.
 
 #### Resolve credentials and secrets explicitly
 
-Credentials are contextual authentication material; secrets are named values.
-Both come from resource plugins, which the host constructs and binds to the
-graph as resources:
+A secret is a named value, such as a database password. Credentials are what
+a component presents to an external system, issued for one request, such as
+a token for a host name and scope. Both come from resource plugins, which the
+host constructs and binds to the graph as resources:
 
 | Resource role | Resource trait | Graph resource purpose |
 |---|---|---|
@@ -6555,8 +7144,8 @@ Use a published resource plugin, such as the file secret store
 file secret store and `stockroom.identity-provider/warehouse-identity`, an identity provider
 from Stockroom's own plugin; read it as any published identity provider until
 [Write an identity provider](#write-an-identity-provider) writes it. It
-requires `drasi-host-sdk` and `drasi-secret-store-file`, and the starter's
-development dependencies compile-check it.
+requires `drasi-host-sdk` and `drasi-secret-store-file`; to use it in your
+application, add `drasi-secret-store-file` to `[dependencies]`.
 
 Register the plugins statically, construct named resource instances, and give
 the resulting resolver to the managed host:
@@ -6651,8 +7240,9 @@ Define reconnect or refresh behavior in the component's lifecycle.
 construction-time secret references above; it is not required by the managed
 file lesson.
 
-A component receives credentials through an optional `identity` dependency of
-concrete type `drasi_host_sdk::plugins::IdentityResource`; another Identity
+A plugin component (Part V) receives credentials through an optional
+`identity` dependency of concrete type
+`drasi_host_sdk::plugins::IdentityResource`; another `Identity`
 resource is not interchangeable. Declare it with an `identity` entry that names
 the provider and an optional fixed context:
 
@@ -6665,11 +7255,14 @@ The factory declares how the component receives credentials:
 
 | Factory declares | The component receives |
 |---|---|
-| `HostServices::activation_credentials` | Credentials for its configured hostname and port on every start and on an erasing dispose, through `StartContext::credentials()` |
-| `HostServices::credentials` | A `CredentialService` in `ServiceBindings::credentials`, for requests with its own bounded context from start until stop completes |
+| `HostServices::activation_credentials` | Credentials for its configured hostname and port on every start and on an erasing dispose, through `drasi_plugin_sdk::StartContext::credentials()` |
+| `HostServices::credentials` | A `CredentialService` in `ServiceBindings::credentials`, for requests with its own bounded context from start until stop completes, and during an erasing dispose |
 
-The MySQL and SQL Server stored-procedure reactions, for example, declare
-start-time credentials for their configured endpoint. A long-running component
+`HostServices` and `ServiceBindings` are the plugin SDK's
+([Declare host services](#declare-host-services) in Chapter 20, and
+[Write an identity provider](#write-an-identity-provider) in Chapter 24). The
+stored-procedure reactions and the PostgreSQL, MySQL and SQL Server sources,
+for example, declare start-time credentials for their configured endpoint. A long-running component
 refreshes an expiring token through the service instead:
 
 <!-- illustration: credential-request -->
@@ -6711,32 +7304,29 @@ definitions that were accepted but failed to start. At the end of this chapter
 Stockroom will save its configuration in an encrypted store and restore it at
 the next start.
 
-Every initialized `DrasiLib` owns its accepted configuration, including the first
-in-memory Stockroom. The default private memory store forgets that configuration
-when the instance is destroyed. Supplying a durable store makes the accepted
-definitions and UUID assignments survive reopening; it does not change who
-owns configuration.
+Each `DrasiLib` has one **configuration owner**: the part of the instance that
+accepts every configuration change, stores it, and makes the running graph
+match it. That is true of the first in-memory Stockroom too. The default
+private memory store forgets the configuration when the instance is
+destroyed. Supplying a durable store makes the accepted definitions and UUID
+assignments survive reopening; it doesn't change who owns configuration.
 
-Describe a saved application with a graph definition
-([Chapter 9](#9-connect-external-systems)): one YAML document that names each
-component, the kind that builds it, its settings and what it reads. DrasiLib compiles it with the registered factories and allocates the IDs,
-ports, streams and connections itself. A new instance is seeded from a
-definition; an existing instance applies one as its new desired state
-(Chapter 18). Code that builds specifications itself uses the lower-level
-calls: `create_component` for one factory declaration, `create_components` for
-a process-local batch, and `create_managed_component` or
+Describe a saved application with a graph definition ([Chapter
+9](#9-connect-external-systems)): one YAML document that names each component,
+the kind that builds it, its settings and what it reads. DrasiLib compiles it
+with the registered factories and allocates the IDs, ports, streams and
+connections itself. A new instance is seeded from a definition; an existing
+instance applies one as its new desired state (Chapter 18). Code can also add
+components without a whole definition: `create_component` takes one definition
+entry (`ComponentDefinition { section, name, entry }`), and
+`create_managed_component` does the same with an explicit revision and request
+ID. The entry's name must be new, but its inputs and stores may name
+components the instance already has. Code that builds specifications itself
+uses `create_components` for a process-local batch and
 `create_managed_components` for reconstructible recipes with an explicit
 revision and request ID. A missing factory can leave an accepted declaration
 waiting, and a constructor can fail after acceptance. Acceptance is not
 readiness.
-
-`GraphConfigurationSnapshot::reconstructible_topology()` exports explicit
-component, resource and pipe recipes with their original secret references.
-It rejects opaque external bindings instead of inventing settings. Restore on
-a clean instance with the same factory registry and resource resolver.
-The [source-time merger](../../../docs/reference/time-merge.md) supplies a standard
-versioned factory and Host/Server storage recipe. Pinned provider versions must
-match, and its durable mode needs independent persistent atomic storage.
 
 #### Run a saved configuration
 
@@ -6749,7 +7339,7 @@ cargo run --locked -- keygen stockroom.key
 `keygen` uses the operating system's cryptographic random generator, creates
 the file exclusively, and refuses to overwrite an existing key. Unix files
 are created with owner-only permissions. On Windows, use a directory restricted
-to your account; that platform remains unqualified by these walkthroughs.
+to your account; these steps are untested on Windows.
 The key file is ignored by the starter's Git rules. Preserve it outside version
 control and with your backups.
 
@@ -6762,18 +7352,33 @@ cargo run --locked --features management -- managed ./state/managed stockroom.ke
 The optional argument is named `threshold`. It sets one **global query threshold**
 of 10 in place of each product's `minimum` for this managed query; it leaves
 the input file's minimum fields unchanged. Quantity 8 now appears in the
-low-stock view. Stop with Ctrl-C, then omit the threshold:
+low-stock view:
+
+```text
+Starting managed Stockroom.
+low-stock: [{"quantity":8,"sku":"bolts"}]
+Ready at saved configuration revision 1. Edit inventory.json; Ctrl-C stops.
+```
+
+Stop with Ctrl-C, then omit the threshold:
 
 ```sh
 cargo run --locked --features management -- managed ./state/managed stockroom.key
 ```
 
-The threshold is still 10: the accepted definition, not a newly generated
-startup default, was restored. The printed configuration revision is unchanged.
-This lesson preserves its saved query. Supplying the accepted threshold again
-is harmless; a different threshold is rejected with an explanation instead of
-being mistaken for a new component.
-Do not use a different threshold to update an existing deployment.
+Stockroom prints the same three lines. The threshold is still 10, and the
+configuration revision is still 1: the accepted definition was restored, not
+a newly generated startup default. Supplying the accepted threshold again is
+harmless. A different threshold stops the lesson with an explanation, because
+the stored configuration wins, and the builder would otherwise ignore the new
+threshold without telling you:
+
+```text
+Starting managed Stockroom.
+Stockroom: this lesson preserves the saved query; use its accepted threshold or a new configuration directory
+```
+
+Don't use a different threshold to update an existing deployment.
 To try a different initial threshold, stop and use a separate configuration
 directory, such as `./state/managed-five`, with threshold 5. Keep the original
 directory to reopen its accepted threshold 10 definition.
@@ -6855,25 +7460,41 @@ the settings a factory marks as derived, such as the file source's `stream`.
 A query is a continuous model like any other: its kind is `drasi.continuous-model/query` and
 its settings are the query plugin's.
 
-A value can also be a reference that DrasiLib resolves at every start:
-`${env:NAME}` reads an environment variable, `${param:NAME}` a parameter this
-run supplies with `DrasiLibBuilder::with_parameters`, and `${secret:NAME}` a
-secret store's value. A component the program builds itself is declared with
-`kind: drasi.<role>/application`, its inputs and graph settings, and the program
-supplies its constructor by name with `with_application_component`; DrasiLib
-calls the constructor with the ID, streams and resources it assigned. Read a
-document with `GraphDefinition::from_yaml` or `from_path` (the
+A value can also be a reference that DrasiLib resolves at every start.
+`${env:NAME}` reads an environment variable. `${param:NAME}` reads a parameter
+the definition declares under `parameters`: its value comes from
+`DrasiLibBuilder::with_parameters` for this run, otherwise from the
+environment variable the declaration names, otherwise from its default; an
+undeclared reference, and a value given for an undeclared parameter, are
+refused. `${secret:NAME}` reads a value from the secret store the definition
+declares under `secretStores` (`${secret:<store>/NAME}` when it declares
+several). `make_values_permanent` stores the values of the parameter and
+environment references you select as literals, in one recorded configuration
+change ([Accept a revision, then reconcile it](#accept-a-revision-then-reconcile-it));
+it never selects a secret.
+
+A component the program builds itself is declared with
+`kind: drasi.<role>/application`, its inputs and graph settings, and the
+program supplies its constructor by name with `with_application_component`;
+DrasiLib calls the constructor with the ID, streams and resources it assigned
+(Chapter 12's views are built this way).
+
+Read a document with `GraphDefinition::from_yaml` or `from_path` (the
 `GraphDefinitionExt` trait), write one with `to_yaml`, and get the JSON Schema
 of every kind registered with an instance from `definition_schema`.
+
 `export_definition` writes the instance's current configuration back as a
-definition. It keeps every structural field the author wrote, even one equal to
-its default, such as an input's `initialState: true`, so a definition you
+definition. It keeps every structural field the author wrote, even one equal
+to its default, such as an input's `initialState: true`, so a definition you
 export, edit and apply again changes only what you edited. It writes no
-generated component, port, stream or secret value, and leaves out the
-components a host owns: a host program declared with
-`DrasiLibBuilder::with_host_owner` adds and removes its own components and
-stores with `DrasiLib::apply_host_change`, and an author's definition never
-names or removes them.
+generated component, derived setting, port or stream that is the default, or
+secret value. It refuses, listing every item, a configuration that holds
+something a definition can't say: a component supplied as a built object, a
+custom resource entry or an external pipe; so Chapter 1's Stockroom, built
+from objects, can't be exported. A program that runs other people's
+definitions, such as Drasi Server, can add components of its own: it declares
+itself with `DrasiLibBuilder::with_host_owner`, changes its components with
+`DrasiLib::apply_host_change`, and an export leaves them out.
 
 [Seeding from a definition](../../../docs/reference/managed-configuration.md#seeding-from-a-definition)
 and [exporting a definition](../../../docs/reference/managed-configuration.md#exporting-a-definition)
@@ -6888,8 +7509,9 @@ transaction. Keep actual bindings outside the persisted document.
 
 `ManagementResourceResolver` translates saved resource configurations into
 actual handles. It owns application-specific policy such as allowed paths,
-resource selection, credentials, and recovery-domain validation. Wrapping
-another resolver must preserve those checks.
+resource selection, credentials, and the checks on recovery domains
+([Chapter 18](#preserve-recovery-domains)). Wrapping another resolver must
+preserve those checks.
 
 #### Choose memory or durable configuration
 
@@ -6963,14 +7585,16 @@ if let SeedOutcome::Stored { .. } = core.seed_outcome() {
 ```
 
 The separate `drasi-config-store-redb` crate provides encrypted configuration
-persistence. Add:
+persistence. The starter's `management` feature selects it, an optional
+dependency in its `Cargo.toml`:
 
 ```toml
-drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb" }
+drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb", optional = true }
 ```
 
 Open `RedbConfigurationStore::new(path, key)` with an externally supplied
-32-byte key and pass it to the builder. Retain the key outside the database and
+32-byte key and pass it to the builder; `new_with_options(path, key, options)`
+also takes `ConfigurationStoreOptions` (below). Retain the key outside the database and
 preserve it across restart. Configuration encryption does not encrypt query
 indexes, journals, backups, or every other file in the state directory.
 
@@ -6993,18 +7617,19 @@ On the first managed startup the store is empty, so the builder seeds it: it
 compiles the definition, allocates every component ID, and commits the desired
 state in one request before any component is constructed. The lower-level
 creation calls record the IDs they assigned in `receipt.creation`, with the
-creation-time names.
-For a single JSON-friendly declaration, `ComponentDefinition.id = None`
-requests assignment. An explicit ID is allowed only if the instance creator
-enabled external IDs. For mixed changes, `apply_configuration` accepts a
+creation-time names. For a single entry, a
+`ComponentDefinition { section, name, entry }` whose `entry.id` is `None`
+requests assignment. An explicit `id` for a new component is allowed only if the
+instance accepts chosen IDs. For mixed changes, `apply_configuration` accepts a
 `ConfigurationRequest` containing new additions and optionally a replacement
 definition for existing members.
 
 Use `apply_definition` to move an existing instance to a changed definition.
-DrasiLib matches the definition's components with the current ones by name,
-diffs the two and records one configuration change: a component the definition
-omits is removed, with everything it holds; a new one is created; and a changed
-component is updated by the plan its factory gives, as Chapter 18 shows.
+DrasiLib matches the definition's components with the current ones by `id`,
+then by name, diffs the two and records one configuration change: a component
+the definition omits is removed, with everything it holds; a new one is
+created; and a changed component is updated by the plan its fingerprints give,
+as Chapter 18 shows.
 `ApplyMode::Merge` adds and updates without removing anything, and
 `preview_definition` computes the change without committing it. An apply,
 merge or preview can carry one-time directives (`ApplyOptions::directives`):
@@ -7029,12 +7654,11 @@ one edge. A refusal names the place in the definition, such as
 same matching runs again at each start, when each component is built, and
 when each connection binds.
 
-`apply_desired_state` is the lower-level equivalent for a whole
-`DesiredInstance`. This helper waits for a reconciliation pass:
+This helper applies a definition and waits for a reconciliation pass:
 
 <!-- illustration: apply-configuration -->
 ```rust
-async fn apply_configuration(
+async fn apply_and_reconcile(
     core: &DrasiLib,
     expected_revision: u64,
     request_id: &str,
@@ -7058,7 +7682,8 @@ async fn apply_configuration(
 }
 ```
 
-The caller should obtain a new request ID with
+`apply_desired_state` is the lower-level equivalent of `apply_definition` for
+a whole `DesiredInstance`. The caller should obtain a new request ID with
 `new_configuration_request_id`, persist that ID with the intended request,
 and use the current `desired_configuration().revision` as the expected
 revision. Retry an uncertain submission with the same ID and identical content.
@@ -7069,14 +7694,15 @@ Every accepted request, through whichever call it arrives, is recorded as one
 updated and removed, the plan of each update, and its directives. The store
 writes it to its journal in the same commit as the new revision, so each
 revision has exactly one entry, and `configuration_changes(after_revision)`
-returns the entries after a revision. A request that changes nothing keeps
-its revision. The memory store keeps only the latest entries
-([how many](../../../docs/reference/managed-configuration.md#the-configuration-change-journal)); the redb store
-keeps all of them. To act on configuration changes inside the graph, add the
-`drasi.source/configuration-changes` source. It reads the journal, keeps no copy
-of the configuration, and publishes each change as one change set numbered
-by its revision. A subscriber that takes a starting state begins with the
-committed configuration, then follows each change after it:
+returns the entries after a revision. A request that changes nothing and carries
+no directive keeps its revision. The memory store keeps only the latest entries
+([how
+many](../../../docs/reference/managed-configuration.md#the-configuration-change-journal));
+the redb store keeps all of them. To act on configuration changes inside the
+graph, add the `drasi.source/configuration-changes` source. It reads the
+journal, keeps no copy of the configuration, and publishes each change as one
+change set numbered by its revision. A subscriber that takes a starting state
+begins with the committed configuration, then follows each change after it:
 
 ```yaml
 version: 1
@@ -7089,18 +7715,19 @@ reactions:
     inputs: [configuration]
 ```
 
-The interactive managed CLI simplifies the client side: it generates request
-IDs but does not save them before submission. After an uncertain result, reopen
-without a threshold override and inspect the accepted definition before issuing
-another change. A service that must retry unattended should persist each request
-ID and payload before submitting it, as this API-level example assumes.
+The interactive managed CLI submits nothing itself: the builder seeds the store
+in one request of its own, and only while the store holds no configuration.
+After an uncertain start, reopen without a threshold and inspect the accepted
+definition before you change anything. A service that must retry unattended
+should persist each request ID and payload before submitting it, as this
+API-level example assumes.
 
 A missing factory, busy socket, or unavailable database can leave a durable
 accepted definition that has not converged. Preserve it while repairing the
-dependency and reconciling. Register a new factory to satisfy a previously
-unavailable implementation.
+dependency and reconciling. Register the missing factory with
+`register_component_factory`; the declarations waiting for its kind resume.
 
-Reusing an ID with different content is an error. A revision mismatch protects
+Reusing a request ID with different content is an error. A revision mismatch protects
 against overwriting a concurrent change. Generating a new request ID after a
 lost response is not a substitute for resolving the first operation.
 
@@ -7120,11 +7747,13 @@ Failed definitions remain available for inspection and repair. Unsupported
 configuration versions, unavailable secrets, and damaged encrypted records
 fail explicitly; none should be interpreted as "no saved application."
 
-All `DrasiLib` members use the configuration owner. Create definitions through
-the creation APIs, rename through `rename_component_by_id` or `_by_name`,
-and update assigned definitions through the configuration APIs.
-The exposed graph control handle supports inspection and authorized lifecycle
-operations, not bypassing configuration ownership with raw topology mutation.
+Every `DrasiLib` method that changes components goes through the
+configuration owner: create components through the creation APIs, rename
+through `rename_component_by_id` (or a definition whose entry keeps its `id`),
+and update them through the configuration APIs. `graph_control()` lets you
+inspect the graph and start or stop components, but it refuses topology
+changes (`managed configuration must be changed …`); make those through the
+configuration APIs.
 Externally supplied resources remain under their declared lifetime; sharing
 an `Arc` does not make it serializable.
 
@@ -7140,7 +7769,12 @@ component IDs on the memory store (Chapter 16) a changed component simply gets
 a new ID. So at every start, once reconciliation has run, DrasiLib starts a
 background task that lists the owners of the data in each persistent store the
 configuration declares and erases the data of every owner the configuration no
-longer has. Startup never waits for it.
+longer has. It also lists the external state each kind keeps outside the
+graph, such as a PostgreSQL source's replication slot, by asking a live
+component of the same kind, and erases an orphan's external state the way deleting its component
+would; an orphan whose kind no live component can list is reported as
+unreachable ([Chapter 20](#implement-the-lifecycle-and-erasure) shows the
+plugin side). Startup never waits for it.
 
 Each persistent store keeps this instance's owner record: every component and
 generated resource the instance has had there. Only an owner that the record
@@ -7148,9 +7782,12 @@ names and the configuration no longer has is an orphan, so another instance's
 data in a shared store is never touched. Data that still owes work is kept and
 reported at every start rather than erased: an admission journal with writes
 its subscriber has not completed, and delivery progress with a delivery not
-yet confirmed. Remove those deliberately with the `retire` directive
-(Chapter 18). A store that cannot list what it holds is reported, and nothing
-in it is pruned.
+yet confirmed. To give up such work deliberately, remove the component with a
+request that carries the `retire` directive
+([Authorize intentional abandonment separately](#authorize-intentional-abandonment-separately)
+in Chapter 18); data already kept this way stays, reported at every start. A
+store that cannot list what it holds is reported, and nothing in it is
+pruned.
 
 `DrasiLib::pruning_status` reports what the latest run found and did: what each
 store could list, and each orphan with what happened to it.
@@ -7158,67 +7795,112 @@ store could list, and each orphan with what happened to it.
 only when nothing of it is left, so a run interrupted by a crash resumes at the
 next start.
 
+#### Keep configuration history intentional
+
+Named snapshots save, load and restore desired configurations:
+`snapshot_desired_configuration(name)` stores the committed configuration as an
+immutable snapshot, `load_configuration_snapshot(name)` reads one, and
+`restore_configuration_snapshot(name, expected_revision, request_id)` accepts
+it as the whole desired configuration, as `apply_desired_state` does.
+Restoration submits a new configuration revision; it does **not** roll query
+state or external effects back to the snapshot's date.
+
+`list_configuration_snapshots(after, limit)` returns bounded pages.
+`delete_configuration_snapshot(name, expected_revision)` protects against
+deleting a different saved revision. Deleting a snapshot changes neither the
+current application nor its processing state. There is no automatic age policy.
+
+The redb store's default retains request receipts indefinitely. For bounded
+history, open it with `RedbConfigurationStore::new_with_options(path, key,
+options)`, where `ConfigurationStoreOptions::receipt_batch_capacity` enables
+receipt expiry by batch. Use store-generated request IDs, retain each one for retries,
+and understand the boundary: generating an ID for a new batch can expire the
+entire previous full batch, including unused IDs from it.
+
+An expired receipt means the outcome is no longer retained, not that the
+operation failed. Once a batch has accepted as many requests as it holds, any
+further request with an ID from that batch is refused; ask for a new request
+ID, which starts the next batch and expires the full one. A request with an
+expired ID, or one the store didn't generate, is refused rather than treated
+as new. Enabling this policy on an
+existing store expires its older receipts and changes reopen requirements.
+Choose it deliberately rather than treating it as harmless garbage collection.
+
+#### Rotate configuration keys safely
+
+`RedbConfigurationStore::rotate_key` re-encrypts live definitions, the change
+journal, snapshots, receipts and policy metadata atomically. Provision and retain the replacement
+key externally before starting. Close every configuration session first,
+normally by awaiting all owning instances' shutdown.
+
+If a commit is uncertain, the store fences writes. Keep both keys and reopen
+to determine which one is active before proceeding. Cancelling the caller
+does not detach the underlying storage operation.
+
+Rotation can require substantial temporary disk space. It does not erase old
+free pages, backups, or filesystem snapshots. Protect those copies separately;
+key rotation is not secure erasure.
+
 <a id="declare-shared-progress-and-composed-bootstrap-resources"></a>
 
 #### Host profile: progress resources and graph bootstrap
 
-This completes the basic managed Stockroom. The following **Host SDK/Server**
-configuration extends it to the multi-input protocols of
-[Chapter 11](#11-join-snapshots-to-live-input); the file-backed managed lesson
-does not need it.
+The following Host SDK and Server configuration extends the managed lesson to
+the multi-input protocols of [Chapter 11](#11-join-snapshots-to-live-input);
+the file-backed lesson doesn't need it.
 
-Each query's progress owner is a Checkpoint resource with a `sourceProgress`
+Each query's progress owner is a `Checkpoint` resource with a `sourceProgress`
 entry for its query component,
 `{"kind":"sourceProgress","component":<query>,"stateStore":<that query's state store resource>}`,
-with that index resource as its only dependency. It contains an already
+with that state store resource as its only dependency. It contains an already
 assigned component UUID, not a name selector, and declares the durability its
-query's index resource declares. Bind it to the query's `source_progress`. A
+query's state store resource declares. Bind it to the query's `source_progress`. A
 source that keeps progress reads its own port view instead: the graph keeps it
-from the progress of every query it serves, and the source's optional
-`source_progress` binding names a `StateStore` resource that keeps the view
-across a crash.
-Eligible standalone continuous models and Handled reactions instead use their own
+from the progress of every query it serves, and the source's `source_progress`
+binding names the state store resource that keeps the view across a crash. The
+binding is optional unless the source requires it: the SQLite journal source
+requires it and its `persistence`, and a definition without it is refused.
+Eligible standalone continuous models and `Handled` reactions instead use their own
 `input_progress` slot.
 
 In Host SDK and Server definitions, bootstrap data travels over graph edges;
-there is no bootstrap resource recipe. A provider is a node with the
+a definition has no bootstrap resource recipe (code can attach a
+`QueryBootstrapResource`, Chapter 11). A provider is a node with the
 `BootstrapProvider` role and one `snapshot` output. Every loaded source has a
 `bootstrap` input and a `snapshot` output. A query has a `bootstrap` input and
 a `snapshot` output, which serves its committed results to downstream queries.
 For one query to initialize from inventory and an HTTP catalog, connect each
-provider to its source's `bootstrap` input and each source's `snapshot` output
-to the query's `bootstrap` input, beside the two data edges:
+provider to its source's `bootstrap` input and each source's output to the
+query; each data edge also carries that source's starting state:
 
 ```text
 inventory-bootstrap.snapshot -> inventory.bootstrap
 catalog-bootstrap.snapshot   -> catalog.bootstrap
-inventory.snapshot           -> low-stock.bootstrap
-catalog.snapshot             -> low-stock.bootstrap
 inventory.out                -> low-stock.in
 catalog.out                  -> low-stock.in
 ```
 
-The query sends one bootstrap request per edge, reading the edges in turn. Each
+The query sends one bootstrap request to each source it reads. Each
 source relays the request to its provider and returns the records only to the
 requesting query. A loaded source hands over exactly the watermarks its provider
 reports. A paired database provider reports positions in its source's output,
-so the query skips live changes its snapshot covers. A quiescent provider, such
-as `drasi.bootstrap-provider/http`, reports none, so the catalog snapshot has no
-cut; keep catalog changes quiet until the query has loaded. A durable provider
-that is not paired with its source, one that reports watermarks or completion
-state, lists the progress resource of every query it serves under its
-`source_progress` dependency. A paired provider has no such dependency; it uses
-the requesting query's owner from its source.
+so the query skips live changes its snapshot covers. An unpaired provider such
+as `drasi.bootstrap-provider/http` reports none, so the catalog snapshot gives
+no handover boundary; keep catalog changes quiet until the query has loaded.
+An unpaired provider that reports watermarks or completion state must list,
+under its `source_progress` dependency, the progress resource of every query
+it serves. A paired provider has no such dependency; it uses the requesting
+query's owner from its source.
 
 A query can instead use one local provider. Connect it directly to the query's
-`bootstrap` input, or name it in a configured query's `bootstrapProvider` field;
-that field references a provider component and is unrelated to an ordinary
-source's own bootstrap provider setting. The query then never asks its inputs
-for bootstrap data, and the inputs still need their data connections. A local
-provider must be unpaired. A provider that serves a source's element namespace,
-such as the HTTP snapshot, serves the single source its query reads, so for the
-two-source query above its edge fails to bind; use one provider per source
-instead.
+`bootstrap` input, or name it in a declared query's `bootstrapProvider` field
+(`QueryConfig`); that field references a provider component and is unrelated to
+the `bootstrap` field a source's entry uses for its own provider. The query then
+never asks its inputs for bootstrap data, and the inputs still need their data
+connections. A local provider must be unpaired. A provider that serves a
+source's element namespace, such as the HTTP snapshot, serves the single source
+its query reads, so for the two-source query above its edge fails to bind; use
+one provider per source instead.
 
 In a graph definition, a component's `bootstrap` field names its provider and
 its inputs' `initialState` chooses whether each input supplies starting state;
@@ -7242,10 +7924,10 @@ progress owner. There is no coordinator resource or recipe to declare.
 
 | Binding | Required relationship |
 |---|---|
-| Source `source_progress` | Optional: the `StateStore` resource that keeps the source's port view |
+| Source `source_progress` | Required: the state store resource, providing `persistence`, that keeps the source's port view |
 | Paired provider node | No progress dependency of its own; it serves each session with the requesting query's owner from its source |
 | Provider `snapshot` -> source `bootstrap` | The one paired provider for this source |
-| Source `snapshot` -> query `bootstrap` | One bootstrap edge per consuming query |
+| Source `out` -> query `in` | The data edge of each subscribing query, which also carries its starting state |
 
 The provider node finds the coordinator of the source it is connected to and
 serves each session with the requesting query's progress owner. The Host
@@ -7262,45 +7944,7 @@ snapshot completes.
 See the [Host coordination contract](../../../components/host-sdk/README.md#source-bootstrap-coordination),
 the [paired SQLite factories](../../../components/bootstrap-providers/sqlite/README.md#source-paired-snapshots)
 and the loaded factory metadata. These bindings serve Host SDK and Server
-deployments; they are not Stockroom lessons or a general database-access API.
-
-#### Keep configuration history intentional
-
-Named snapshots support saving, loading, and restoring desired definitions.
-Restoration submits a new configuration revision; it does **not** roll query
-state or external effects back to the snapshot's date.
-
-`list_configuration_snapshots(after, limit)` returns bounded pages.
-`delete_configuration_snapshot(name, expected_revision)` protects against
-deleting a different saved revision. Deleting a snapshot changes neither the
-current application nor its processing state. There is no automatic age policy.
-
-The redb store's default retains request receipts indefinitely. For bounded
-history, `ConfigurationStoreOptions::receipt_batch_capacity` enables receipt
-expiry by batch. Use store-generated request IDs, retain each one for retries,
-and understand the boundary: generating an ID for a new batch can expire the
-entire previous full batch, including unused IDs from it.
-
-An expired receipt means the outcome is no longer retained, not that the
-operation failed. A full batch rejects additional unused requests; an expired
-or foreign ID cannot be reinterpreted as new work. Enabling this policy on an
-existing store expires its older receipts and changes reopen requirements.
-Choose it deliberately rather than treating it as harmless garbage collection.
-
-#### Rotate configuration keys safely
-
-`RedbConfigurationStore::rotate_key` rewrites live definitions, snapshots,
-receipts, and policy metadata atomically. Provision and retain the replacement
-key externally before starting. Close every configuration session first,
-normally by awaiting all owning instances' shutdown.
-
-If a commit is uncertain, the store fences writes. Keep both keys and reopen
-to determine which one is active before proceeding. Cancelling the caller
-does not detach the underlying storage operation.
-
-Rotation can require substantial temporary disk space. It does not erase old
-free pages, backups, or filesystem snapshots. Protect those copies separately;
-key rotation is not secure erasure.
+deployments; they are not a general database-access API.
 
 **Summary.** Saved configuration is accepted intent, not a claim that the runtime
 is ready. DrasiLib checks a proposed configuration before it commits it, records
@@ -7414,16 +8058,33 @@ to announce the new webhook as ready.
 
 #### Exercise revisioned changes
 
-Run `cargo test --locked --features management configuration_reopens`.
-The test renames the source, closes and reopens the configuration store, and
-verifies that both the new name and original UUID are restored. It then verifies
-that a raw graph mutation is rejected and that a query-text update, applied
-as a changed definition, is accepted at the next revision. Read this test in [managed.rs](stockroom/src/managed.rs).
+Run the test that saves, reopens and changes the managed configuration:
 
-Renaming is a metadata change: it neither reconstructs the component nor
-touches its configuration. The query-text change is accepted and planned from
-the query factory's fingerprints: the text is part of the query's state, so the
-query is rebuilt from its sources.
+```sh
+cargo test --locked --features management configuration_reopens -- --nocapture
+```
+
+The test renames the source, closes and reopens the configuration store, and
+checks that both the new name and the original UUID are restored. It then
+checks that a raw graph mutation is refused, applies a changed query text as
+a changed definition, and prints the plan DrasiLib accepted for it:
+
+```text
+Query text change: low-stock gets a Recreate update with Reset data.
+```
+
+Renaming changes only the saved name. It makes a new configuration revision,
+but the component keeps its object, ID, settings and data. The query-text
+change is planned from the query factory's fingerprints: the text is part of
+the query's state, so the query is recreated. The query plugin's factory can
+rebuild state, but the file source gives no starting state to rebuild it
+from, so the query is **reset**: its state is discarded without a snapshot,
+and its input journals are re-read from their retained start. Its input is a
+`bounded` pipe, which keeps no journal, so the query starts empty and follows
+only later changes: a product that doesn't change again stays out of its
+answer. The `alerts` view, which takes changes only, keeps the rows it
+already had. A query whose inputs give a starting state is rebootstrapped
+instead. Read this test in [managed.rs](stockroom/src/managed.rs).
 
 #### Change a component's configuration
 
@@ -7459,17 +8120,22 @@ fn live_update_modes(
 }
 ```
 
-`declare` only computes values; it must not perform I/O. Every other setting is
-in the runtime fingerprint, so changing it rebuilds the reaction, keeping its
-data. `live_update_modes` names the boundary a running reaction takes changes
-at; the graph uses it when the object is running and cannot be asked.
+`declare` only computes values; it must not perform I/O. The reaction has no
+other setting. If it had one, that setting would be in the runtime
+fingerprint, so changing it would keep the reaction's data: the graph would
+replace the object, or, while the reaction runs, make the change across a
+stop, the cheapest boundary a runtime change allows. `live_update_modes` names
+the boundary a running reaction takes changes at; the graph uses it when the
+object is running and cannot be asked.
 
 The reaction assesses and applies a change through `ComponentManagement`,
 which it returns from its `management()` and `management_mut()` methods. Its
 `assess` answers when the graph can ask the object, while it is not running: it
 takes a label change at a pause and refuses any other. The answer may only lower the boundary within the class the
 fingerprints give; it never changes what happens to the data. The
-`alert_plan_takes_only_label_changes_in_place` test checks both outcomes.
+`alert_plan_takes_only_label_changes_in_place` test checks both outcomes. A
+plugin does the same with `PluginManagement`
+([Chapter 20](#take-a-change-while-the-component-runs)).
 
 <!-- excerpt: stockroom/src/main.rs#apply-alert-update -->
 ```rust
@@ -7537,6 +8203,32 @@ definition
     .config
     .get_or_insert_default()
     .insert("label".into(), serde_json::json!("reorder"));
+```
+
+Before it applies the change, the test previews it. `preview_definition`
+computes the change as `apply_definition` would, without committing it, and
+returns the `ConfigurationChange`; each component update in its `operations`
+carries its plan:
+
+<!-- excerpt: stockroom/src/managed.rs#preview-relabel -->
+```rust
+let preview = core
+    .preview_definition(&definition, &ApplyOptions::default())
+    .await?;
+for operation in &preview.operations {
+    if let ConfigurationOperation::Updated {
+        plan: Some(plan), ..
+    } = operation
+    {
+        println!("Preview: {:?} update with {:?} data.", plan.mode, plan.data);
+    }
+}
+```
+
+Then it applies the definition:
+
+<!-- excerpt: stockroom/src/managed.rs#apply-relabel -->
+```rust
 let receipt = core
     .apply_definition(
         &definition,
@@ -7562,9 +8254,14 @@ lookup shows whether the object was replaced.
 `cargo test --locked --features management alert_label_updates_in_place -- --nocapture`:
 
 ```text
+low-stock: [{"quantity":3,"sku":"bolts"}]
+Preview: InPlace update with Preserve data.
 Accepted revision 2: InPlace update with Preserve data.
 The running reaction now reports label "reorder"; its generation is unchanged.
 ```
+
+The first line is the reaction's view of the test's inventory, printed before
+the change.
 
 Then return `Vec::new()` from `live_update_modes` and run the test again.
 Predict which check fails before you look. The update is still accepted, as
@@ -7578,9 +8275,9 @@ An update moves through three steps:
 1. **Assess.** When `apply_definition` (or `apply_desired_state`) receives a
    changed specification, the configuration owner checks it with the factory's
    `validate` and compares the fingerprints `declare` returns for it with the
-   component's current ones. A state change recreates the component and
-   rebuilds its state: it is rebootstrapped when the factory rebuilds state from
-   a starting state the component takes, else reset. A runtime change recreates
+   component's current ones. A state change recreates the component: it is
+   rebootstrapped when the factory rebuilds state and the component takes a
+   starting state, else reset. A runtime change recreates
    it keeping its data, unless the live object supports a restart; a change of
    neither may be taken at any boundary the live object supports. The live
    object answers through `ComponentManagement::assess`, or, while it runs,
@@ -7615,33 +8312,55 @@ When it applies an `InPlace` or `Restart` update, the graph asks the factory to
 declare the new configuration and checks that the updated object reports the
 same claims and description; a mismatch fails the update. The update keeps the component's
 connections, so their edge checks are not repeated. Plan a change that alters
-what the component guarantees as `Recreate`: the new object is described and
-its edges are checked again. The HTTP reaction, for example, changes
+what the component guarantees as `Recreate`: the new object is declared again
+and its edges are checked again. The HTTP reaction, for example, changes
 `onPermanentFailure` only by replacement.
 
-The plan's `data` field says what happens to the component's processing state,
-and the fingerprints alone decide it; the live object never changes it:
+The plan's `data` field says what happens to the component's processing state.
+The fingerprints decide it, and the live object never changes it:
 
 | `data` | Planned for | What happens |
 |---|---|---|
 | `Preserve` | A runtime change, or a change of neither fingerprint | The component keeps its state |
-| `Rebootstrap` | A state change, when the factory rebuilds state (`supports_state_reconstruction`) and the component takes a starting state, from a bootstrap provider or an input that gives one | The new object rebuilds its state from a consistent snapshot of its inputs, then follows their changes |
-| `Reset` | Any other state change | The new object starts as a new component does |
+| `Rebootstrap` | A state change, when the factory rebuilds state (`supports_state_reconstruction`) and the component takes a starting state, from a bootstrap provider or an input that gives one. Of plugin kinds, only a continuous model on the plugin SDK's stateful runtime and a query of the query plugin rebuild state | The new object rebuilds its state from a consistent snapshot of its inputs, then follows their changes |
+| `Reset` | Any other state change, including one of a component with a bootstrap whose factory cannot rebuild state | The component is **reset**: its state is discarded without a snapshot. A factory that rebuilds state re-reads its input journals from their retained start; any other component starts empty and reads on from where it stopped, at the input positions the graph kept |
+
+One more rule overrides a `Preserve` plan. A component that rebuilds its
+state and keeps it on a memory store, such as the managed lesson's query on
+`drasi.state-store/memory`, loses that state with its object, so any
+recreation of it, including a `replace` directive, is planned as a
+`Rebootstrap`, or a `Reset` when it takes no starting state, and cascades as
+below.
 
 A Reset of a factory that does not rebuild state itself disposes the old
-object with `StateIntent::Erase`: it erases the component's own state, its
-state store and any external state its plugin keeps. It keeps what the graph
-holds for the component: its input positions, its output sequence and
+object with `StateIntent::Erase`: it erases the component's own state (its
+processing state in its store, a delivery reaction's business state, and any
+external state its plugin keeps). It keeps what the graph holds for the
+component: its input positions and delivery progress, its output sequence and
 incarnation, its source progress, and its admission journal with the state
-committed with it. A Rebootstrap or Reset always uses `Recreate`. A change of
-the stores a component is bound to is a state change, and so is a change of
-the inputs of a component that rebuilds state from them.
+committed with it, so the new object reads on from where the old one stopped.
+A factory that rebuilds state carries out the reset itself, and its input
+journals are rewound to their retained start, as for a new subscriber; a
+`bounded` pipe keeps no journal, so through one it too follows only later
+changes. Only an update plan resets without a snapshot: a reset outside one,
+such as a query's AutoReset of
+[Chapter 10](#choose-recovery-policy-instead-of-hiding-corruption) or a
+continuous model's `resetConfiguration`, always rebuilds from a bootstrap and
+is refused without one. A Rebootstrap or Reset always uses `Recreate`. A change of
+the resources a component is bound to, such as its store, is a state change,
+and so is a change of the inputs of a component that rebuilds state from them.
 
 Rebuilds cascade. When a change rebuilds a component's data, the same change
-plans each subscriber that keeps state as `Recreate` with `Rebootstrap` (or
-`Reset` when it takes no starting state), and each stateless subscriber that
-takes a starting state as `Recreate` with `Preserve`, all the way downstream,
-across isolation boundaries too. A subscriber that takes changes only, such as
+plans each subscriber whose factory rebuilds state as `Recreate` with
+`Rebootstrap` (or `Reset` when it takes no starting state), and each other
+subscriber that takes a starting state as `Recreate` with `Preserve`, all the
+way downstream.
+The plan crosses isolation boundaries (Chapter 19), but recreating a component
+inside a running child instance stops its output: its first new output is
+refused (`output sequence must strictly increase`), so its subscribers in both
+instances receive nothing more. To change a component that runs in an
+isolation group, replace it with a new component, under a new name, and
+remove the old one in the same definition. A subscriber that takes changes only, such as
 a reaction writing to an external system, follows the rebuilt component from
 the rebuild and receives no deletions for what the rebuild dropped, and
 nothing resets such subscribers across the graph; give it a starting state when
@@ -7665,14 +8384,8 @@ If another operation replaces the component, an old handle reports that it is
 stale rather than controlling the replacement.
 
 For `DrasiLib` topology changes, submit definitions through Chapter 17's
-configuration APIs. `GraphControl::preview` / `reconcile` and
-`ComponentAddition` are lower-level tools for a separately owned
-`Graph`; they do not bypass the `DrasiLib` configuration owner.
-A standalone preview is revision-bound and can also become stale when
-observed lifecycle/resource state changes. Recompute it after `StalePreview`.
-Selections can include exact members, dependencies, dependents, or the whole
-graph. Keep new factories and resources as real `TopologyBindings`, not
-just names.
+configuration APIs. A standalone `Graph` changes its topology with
+`GraphControl::preview` and `reconcile` instead; see Appendix B.
 
 #### State dependency policy
 
@@ -7697,7 +8410,9 @@ batch = batch.relationship_policy(edge, policy);
 This sets lifecycle policy on that data relationship; it does not connect a new
 pipe. Keep the corresponding `.connect(...)` declaration. Defaults use independent
 activation and no failure propagation. Binding is required, but creation need
-not wait on the edge.
+not wait on the edge. In a graph definition, an input's `policy` sets the same
+choices, for example `inputs: [{from: inventory, policy: {propagateFailure: true}}]`
+([Connection policy](../../../docs/reference/graph-definition.md#connection-policy)).
 Subscriber replacement does not automatically opt into rebind, and survival
 without the relationship must be explicitly permitted.
 
@@ -7705,12 +8420,18 @@ without the relationship must be explicitly permitted.
 required subscriber fails would violate the application boundary. These policies
 affect lifecycle and ownership; they do not repair a failed business action.
 
-Disjoint lifecycle work can progress while another component waits for cleanup.
-Conflicting component/resource reservations still reject or wait according to
-the operation's contract. Independent tasks are not permission for concurrent
-mutable lifecycle calls on the same instance.
+Operations on unrelated components run in parallel. An operation on a
+component or resource that another operation is using waits for it or is
+refused; issuing calls from several tasks doesn't change that.
 
 #### Choose removal semantics
+
+DrasiLib always removes with Reject: `remove_component` refuses to remove a
+component that others depend on, a definition that omits a component removes
+it, and a managed instance refuses raw graph mutations. A standalone `Graph`
+chooses among four `RemovalPolicy` values, through
+`DesiredMutation::RemoveComponents { selection, policy }` and
+`Unbind { edge, policy }`:
 
 | Policy | Intended result |
 |---|---|
@@ -7720,21 +8441,28 @@ mutable lifecycle calls on the same instance.
 | Drain | Require the supported outstanding work to reach its handling boundary |
 
 No policy overrides unresolved persistent recovery obligations. A local empty
-queue is insufficient drain evidence when a provider still retains replayable
-or in-flight work.
+queue is insufficient drain evidence when a durable pipe or journal still
+retains replayable or in-flight work.
 
-To remove one source, query or reaction by ID, call
+To remove one source, continuous model or reaction by ID, call
 `DrasiLib::remove_component(id, ComponentRemoval { .. })`
-([Chapter 7](#7-own-the-runtime-lifecycle)). It always uses Reject: a
-component that others depend on stays until its dependents are removed. Give
+([Chapter 7](#7-own-the-runtime-lifecycle)): a component that others depend on
+stays until its dependents are removed. Give
 the request an `expected_revision` and a `request_id`: a request based on
 outdated configuration is rejected, and a retry returns the original receipt.
 
 Changing query text changes the query's state fingerprint, so the change
-rebuilds the query and, through the cascade, its stateful subscribers.
-Replacing a database resource can affect more than the component directly
-named in the request: every component bound to it gets a state change.
-Preview such a change first and read the plans it lists.
+recreates the query, which is rebootstrapped or, without a starting state,
+reset, and, through the cascade, its subscribers.
+Moving a component to another store is a state change of that component. A
+change of a shared resource's own settings can affect more than the component
+directly named in the request: the resource resolver plans it, every live
+component bound to the resource is recreated with its data kept, and a resolver
+that cannot plan it refuses the request. The Host SDK's resolver plans such
+changes for secret stores, identity providers and the readers of current
+outputs that a reaction or continuous model uses (Chapter 21). Preview such a
+change first with `preview_definition`, as the relabel test does, and read the
+plans it lists.
 
 #### Preserve recovery domains
 
@@ -7743,17 +8471,17 @@ and output must remain consistent. Source admission receipts, query outboxes,
 subscriber cursors, scheduled work, and reaction completion can all constrain
 retirement.
 
-Normal retirement needs completed cleanup, proof that obligations are resolved,
-and held exclusion against restarting or reusing the old owners while acceptance
-is decided. A missing live handle is not evidence that disk state is empty.
+Before old owners can be retired, their cleanup must finish, their pending work
+must be resolved, and nothing may restart or reuse them while the change is
+decided. A missing live handle is not evidence that disk state is empty.
 Equal store paths are not evidence that two handles represent the same
 domain.
 
 #### Retire a managed durable path without discarding work
 
-**Alternative managed durable deployment:** this procedure applies when the
-capstone's processing owners have been represented as managed factories/resources.
-The `--state` CLI itself does not expose a managed-retirement command.
+**Alternative.** This procedure applies when a deployment's durable processing,
+like the capstone's, is built from managed factories and resources; the
+`--state` lesson builds its components directly and has no retirement command.
 
 Suppose an accepted definition contains a query, its output journal and an
 alert reaction. The journal still owes output 7 to alerts. Removing the query's
@@ -7766,15 +8494,15 @@ domain from the real bindings; do not construct it by matching directory names.
 |---|---|---|
 | 1. Fix a finite boundary | Stop admitting new application input; account for scheduled work and all required source and reaction paths | “Final output 7” is meaningful only for this controlled workload |
 | 2. Complete the outstanding work | Let alerts handle output 7, using the journal and delivery evidence as in Chapter 15 | Saved reorders and the completion ledger advance; an empty local queue alone proves nothing |
-| 3. Stop the instance | Await `core.stop()` successfully; verify the applied topology agrees with the previously accepted definition | Protected transitions require stopped owners, not merely paused `next` calls |
-| 4. Prepare the request | Read the current desired revision; save a new configuration request ID with the complete desired definition removing the domain and all required users | Retry will identify this exact request, not a newly invented replacement |
-| 5. Submit | Call `apply_desired_state(expected_revision, request_id, desired)` | Management obtains graph freezes and storage, journal, delivery and bootstrap retirement guards internally and checks drained state |
+| 3. Stop the instance | Await `core.stop()` successfully; verify the applied topology agrees with the previously accepted definition | Retirement needs stopped owners, not merely paused `next` calls |
+| 4. Prepare the request | Read the current desired revision; save a new configuration request ID with the complete definition that removes the domain and all its users | Retry will identify this exact request, not a newly invented replacement |
+| 5. Submit | Call `apply_definition(&definition, ApplyOptions { expected_revision, request_id, .. })` | DrasiLib holds the graph and the old owners' storage, journals, delivery and bootstrap so nothing can use them, and checks that their work is drained |
 | 6. Resolve acceptance | Read the receipt/authoritative desired state, using the same request ID after uncertainty | A thrown error alone is not proof of rejection |
-| 7. Reconcile known acceptance | Reconcile the accepted definition and inspect outcomes before restarting any surviving application paths | Removed generations stay fenced; no hidden processing-data deletion occurs |
+| 7. Reconcile known acceptance | Reconcile the accepted definition and inspect outcomes before restarting any surviving application paths | The removed objects can't be used again; no processing data is deleted behind your back |
 
-The application does **not** build a public “proof object.” The management
-transition holds the real owners while it commits desired configuration and then
-reloads authoritative store state. If the store shows the new definition, the
+DrasiLib checks the reaction's own delivery ledger and its storage cleanup; you
+supply nothing. The management transition holds the real owners while it
+commits the desired configuration and then reloads the store's state. If the store shows the new definition, the
 old paths stay retired. If it shows the old definition, they resume. If the
 store cannot be read, or its state is uncertain, the transition stays held, and
 the old paths neither resume nor retire. Do not restart old owners on an error:
@@ -7792,13 +8520,12 @@ domains. It is not an in-place reset or a shortcut around failed cleanup.
 
 #### Authorize intentional abandonment separately
 
-Query, bootstrap and delivery owners expose their own retirement boundaries.
-A successfully stopped bootstrap provider must remain frozen; a reaction's
-retirement proof must come from its own delivery ledger and completed
-storage cleanup. Obtain replacement evidence from that existing owner.
+**Alternative.** Query, bootstrap and delivery owners each decide their own
+retirement: a stopped bootstrap provider stays frozen, and a reaction is
+retired only once its delivery ledger and storage cleanup say so.
 
-For intentional abandonment, give the request removing the domains the one-time
-`Directive::Retire` in its `ApplyOptions::directives`. It authorizes, at the
+For intentional abandonment, give the `apply_definition` request removing the
+domains the one-time `Directive::Retire` in its `ApplyOptions::directives`. It authorizes, at the
 request's expected revision, abandoning the obligations of exactly the members
 of every recovery domain the request changes; all of them must be absent from
 the new definition. It needs a durable configuration store, and it is recorded
@@ -7806,16 +8533,17 @@ in the request's journaled change and receipt, never in the desired state, so
 a retry of the same request carries it and a later request does not. It does
 not reset, acknowledge, or delete stored processing data.
 
-This authorization cannot excuse failed cleanup, missing owners, or
-unhealthy transaction gates. Grant it only as a deliberate data-loss decision,
+This authorization can't excuse failed cleanup, missing owners, or a
+transaction whose outcome is unknown. Grant it only as a deliberate data-loss decision,
 separate from startup error handling. Uncertain configuration acceptance retains retirement
 ownership; only confirmed rejection permits resuming the old owners.
 
 #### Escalate interruption without calling it recovery
 
-`GraphControl::force_cancel_components` is explicit escalation for selected
-components. It requires a complete registered resource domain and
-separates interruption from cleanup in its report.
+**Alternative.** `GraphControl::force_cancel_components` interrupts the
+selected components. The selection must include every component that uses the
+same resources, and the report lists interruption and cleanup separately;
+Stockroom's held mode uses it (Chapter 12).
 
 Successful cleanup does not prove rollback, delivery completion, or repair of
 the interrupted generation. Reconstruct a fresh owner and resolve its stored
@@ -7828,18 +8556,28 @@ not turn forced termination into successful drain.
 #### Export useful definitions
 
 `export_definition` writes the stored configuration as a graph definition in
-normal form, ready to seed another instance or to edit and apply again
-([Chapter 17](#describe-the-application-as-a-graph-definition)). It keeps
-every structural field the author wrote, an authored `initialState: true`
-included, and `ExportOptions::authored_ids()` also writes the `id`s the author
-gave. Seeding an instance from an export and exporting it again gives the same
-document.
-`snapshot_configuration` and `snapshot_graph_configuration` expose
-available configuration and reconstruction information. Use
-`GraphConfigurationSnapshot::reconstructible_topology()` when an export must be
-reconstructible, rather than merely descriptive. `GraphSnapshot::select` exports a
-whole graph or subset, retaining explicit boundary relationships and resource
-dependencies. Keep missing neighbors explicit at the subset boundary.
+normal form, ready to seed another instance or to edit and apply again ([Chapter
+17](#describe-the-application-as-a-graph-definition)). It keeps every structural
+field the author wrote, an authored `initialState: true` included.
+`ExportOptions::authored_ids()` also writes the `id`s the author gave, and
+`ExportOptions::exact()` writes every component's `id` and `instance.id`; an
+instance that reads such a document needs `instance.allowExternalComponentIds`
+for the IDs it does not already have. Seeding an instance from an export and
+exporting it again gives the same document. An export refuses, listing every
+item, a configuration that holds something a definition can't say, such as a
+component supplied as a built object.
+
+`snapshot_configuration` and `snapshot_graph_configuration` expose the
+available configuration and reconstruction information. For a reconstructible
+export at the level below definitions, take the graph's snapshot,
+`core.snapshot_graph_configuration().await?.graph_components`, and call its
+`GraphConfigurationSnapshot::reconstructible_topology()`: it exports explicit
+component, resource and pipe recipes with their original secret references,
+and refuses opaque external bindings instead of inventing settings. Restore it
+on a clean instance with the same factory registry and resource resolver.
+`GraphSnapshot::select` exports a whole graph or subset, retaining explicit
+boundary relationships and resource dependencies. Keep missing neighbors
+explicit at the subset boundary.
 
 Available component configuration and resource recipes should be preserved.
 Opaque external bindings remain explicitly unavailable. Preserve their
@@ -7907,34 +8645,37 @@ and the Host SDK's registry client can verify a cosign signature when it
 downloads a plugin
 ([Verify a plugin before the host loads it](#verify-a-plugin-before-the-host-loads-it)).
 
-Initialize the application's logging before loading any library. The host
-installs its logger in each library as the library loads, with the maximum
-log level in effect at that moment. Stockroom initializes logging before it
-builds the application.
+Initialize the application's logging before loading any library. The Host
+installs the application's logger in each library as the library loads, with the maximum log
+level in effect at that moment; `drasi_host_sdk::plugins::set_max_log_level`
+later changes the level of the process and of every loaded library. Stockroom
+initializes logging before it builds the application.
 
-The host polls asynchronous plugin operations and owns cancellation.
-Buffers and handles are released by their producing side; Rust futures,
-trait objects, `Arc` values, and runtime internals do not cross the C boundary.
-Use the SDK rather than designing ad hoc cross-library ownership.
+Plugins talk to the Host through a C interface that the SDKs implement for
+you; don't pass Rust objects between libraries yourself.
 
 An error that crosses the library boundary keeps its message behind an
-`error <code>:` prefix, where `<code>` is the ABI status (3 for an
-ordinary failure). The host restores a reaction's classification as a typed
-`DeliveryFailure`, so a reaction's failures are retried, stalled or skipped
-as described in [Handle delivery failures](#handle-delivery-failures).
+`error <code>:` prefix, where `<code>` is the ABI status (3, `FAILED`, for a
+failed operation). The plugin SDK classifies the error inside the plugin with
+`drasi_contracts::failure_kind`, and the Host restores the kind as a typed
+cause: a `LifecycleError` from a lifecycle hook, otherwise a `ClassifiedError`.
+It restores a reaction's delivery class as a typed `DeliveryFailure`, so a
+reaction's failures are retried, stalled or skipped as described in
+[Handle delivery failures](#handle-delivery-failures). Some errors are
+classified differently from the same error in an in-process component; the
+[failure kinds](../../../docs/reference/errors.md#failure-kinds) reference lists them.
 
-Libraries stay loaded for the life of the process. There is no hot-unload
-contract or general resource injection. A live update is planned from the
+A loaded library stays loaded until the process exits. A live update is planned from the
 fingerprints the factory's `declare` returns; at a pause or stop boundary it
 also needs the component's management, and a change the running object cannot
 take recreates it. A panic inside a component operation damages
 that object: stop and dispose still run, but only a replacement object
 processes again. A panic in a worker unwinds only that task and does not damage
 the object ([Keep background work owned](#keep-background-work-owned)). An
-abort or memory fault in native code can terminate the process.
+abort or memory fault in a library's code can terminate the process.
 
-To select the loaded query implementation for DrasiLib's `Query` builder,
-register its authoring factory explicitly:
+To use a loaded query plugin with DrasiLib's `Query` builder, pass its query
+factory to `with_query_factory`:
 
 <!-- illustration: query-plugin-host -->
 ```rust
@@ -7954,13 +8695,16 @@ Registration makes the implementation available for saved recipes; selection
 chooses the factory that builds `Query` declarations. Empty/source-only
 instances need neither. An omitted or ambiguous query implementation is an
 error, not a request to choose a hidden fallback.
+`DrasiLibBuilder::with_plugins` does both from a `PluginRegistry` in one call,
+together with its provider registry and management resources, wherever the
+matching `with_*` method is not called.
 
 #### Available integrations
 
 Each component family is its own crate and library; build and load only
 the libraries a graph uses. The
-[component catalogue](../../../components/PLUGINS.md) lists
-every crate and its build command. A crate's `plugin()` definition can also be
+[component catalogue](../../../components/PLUGINS.md) shows how to build one
+plugin's library and where to find it. A crate's `plugin()` definition can also be
 linked statically with `drasi_host_sdk::plugins::PluginLibrary::from_definition`,
 which validates it like a loaded library. Choose a factory by its identity and
 supported mode, not by package name alone.
@@ -7972,14 +8716,14 @@ and [the setup each database needs](../../../docs/reference/plugins.md#database-
 each kind's claims are in
 [Capabilities](../../../docs/reference/capabilities.md#standard-kinds).
 
-Every reaction accepts standard graph changes from any source, continuous model
-or query bound to it, without a query projection, and refuses scheduling
+Every reaction accepts standard graph changes from any source or continuous
+model bound to it, a query included, without a query projection, and refuses scheduling
 controls and recovery frames
 ([reaction input contract](../../../components/reactions/REACTION-INPUT.md)).
-Every reaction also
-accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
-`Handled` or `Accepted` as defined in
-[Chapter 4](#4-maintain-an-application-view).
+Every reaction plugin
+also accepts `onPermanentFailure` (`stall` or `skip`); an application reaction
+has no such setting and always stalls. A reaction's completion is `Handled` or
+`Accepted` as defined in [Chapter 4](#4-maintain-an-application-view).
 
 A standalone snapshot carries no handover position, so it is gap-free only while
 writers are quiet. Use a paired provider when initial data must hand over to
@@ -7992,17 +8736,8 @@ a paired one only to the source it pairs with
 Stockroom writes to the SQLite source through its REST API in Part III. A
 linked SQLite source also offers a Rust handle; a separately loaded one accepts
 writes only through its REST API. `DrasiLib` provides no general SQL API. A running source that publishes its
-data schema exposes it through `DrasiLib::get_source_schema_by_name` and
-`graph_schema`.
-
-#### Configure Drasi Server telemetry
-
-Drasi Server, which hosts DrasiLib instances from a configuration file, sets
-up telemetry for every instance it runs from one startup-only `telemetry`
-section; an embedding application installs its own recorder and exporters
-instead ([Chapter 8](#8-observe-and-diagnose-the-application)). The Server
-[telemetry reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md)
-covers its settings, metric names and exporters.
+data schema ([Chapter 20](#publish-the-feeds-data-schema)) exposes it through
+`DrasiLib::get_source_schema_by_name` and `graph_schema`.
 
 #### Run components in a separate process
 
@@ -8046,13 +8781,16 @@ The whole configuration stays in the one definition and the parent's store:
   follows its changes, as it would beside the producer.
 - Moving a component into, out of, or between groups deletes it, erasing what
   it holds, and creates a new component with a new ID in the other instance.
+  An entry that has an `id` can't move: remove its `id` to move it.
 - When a child process stops unexpectedly, its components are reported failed
   in the parent's status, and the parent starts the child again and sends its
   share.
 
 Only a host that can run child instances accepts `isolation`; elsewhere a
-definition that uses it is refused at that field. `drasi-instance-host` is that
-host: a hosting library and executable whose manifest names the instance, its
+definition that uses it is refused at that field. Such a host gives its
+builder an isolation host, `DrasiLibBuilder::with_isolation_host`, and a
+temporary directory for the bridge sockets, `with_temporary_directory`.
+`drasi-instance-host` supplies both: a hosting library and executable whose manifest names the instance, its
 private state directory, an explicit plugin allowlist, an optional
 configuration store, its resources, a temporary directory for the generated
 bridge sockets, and the instance's graph definition. Each allowlist entry is an
@@ -8091,12 +8829,12 @@ mapping and upstream obligation until that receipt is resolved and saved.
 Timeout, disconnect, and a lost response leave uncertainty rather than proving
 rejection.
 
-Both peers must agree on link/endpoint identities, streams, schemas, limits,
-and namespace policy. The link carries one graph-change format, used for source,
-continuous model and query data alike, plus complete source transactions. A query's
-result nodes cross as ordinary nodes. Arbitrary plugin schemas, scheduled
-signals (event-local controls), and query snapshot/progress recovery frames are
-not portable bridge input.
+Both peers must agree on link/endpoint identities, streams, schemas, limits, and
+namespace policy. The link carries one graph-change format, used for source and
+continuous model data alike, query results included, plus complete source
+transactions. A query's result rows cross as nodes like any other. Arbitrary
+plugin schemas, scheduled signals (event-local controls), and query
+snapshot/progress recovery frames are not portable bridge input.
 
 The namespace allowlist names the element namespaces permitted to cross. A query
 publishes in a derived dataset namespace (`drasi.output/<hash>`), not under its
@@ -8112,10 +8850,13 @@ Never open another process's RocksDB directory to imitate a shared transaction.
 
 #### Stop a composition at explicit cuts
 
-For bidirectional data, stop order matters. Quiesce the complete upstream path
-and outgoing bridge, seal its receiver admission boundary, stop the owned child,
-and keep return ingress alive until the child finishes returning data.
-Then drain the sealed receiving boundary and quiesce its subscribers.
+For data that flows to a child and back, stop order matters:
+
+1. Stop sending to the child: hold the producers that feed it and the bridge
+   to it.
+2. Stop the child, but keep accepting what it sends back until it has sent
+   everything.
+3. Let the parent's receiving side finish, then hold its subscribers.
 
 The instance host's `stopStages` expresses those cuts. It retains unresolved
 operations and child handles until exit/cleanup is established. A local
@@ -8138,25 +8879,32 @@ The instance host's process tests run the definition above. From the
 `drasi-core` root on Linux or macOS:
 
 ```sh
-cargo build --locked --lib -p drasi-source-counter -p drasi-continuous-arithmetic -p drasi-reaction-capture --features dynamic-plugin
+cargo build --locked --lib -p drasi-source-counter -p drasi-continuous-model-arithmetic -p drasi-reaction-capture --features dynamic-plugin
 DRASI_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes -- --exact --test-threads=1
 ```
 
 If you set `CARGO_TARGET_DIR`, point `DRASI_PLUGIN_DIR` at its `debug`
-directory instead. The tests create their state directories under the
-checkout; when its path is long, set `DRASI_INSTANCE_HOST_TEST_ROOT` to a
-short directory so that the control socket's path stays within 100 bytes.
+directory instead. The tests create private directories beneath `/tmp`, or
+beneath `DRASI_INSTANCE_HOST_TEST_ROOT` when you set it; choose a short one, so
+that the bridge socket paths beneath it stay within 100 bytes.
 The test starts the host with counter records in the parent, the arithmetic
 continuous model in the `gpu` group's child, and a capture reaction in the parent,
 and checks that every captured value is 10 more than its input. It then
-changes the continuous model inside the group, moves it out of the group and into
-another, and kills the child, checking after each step that the data keeps
-flowing.
+replaces the continuous model, inside the group, with a new one that adds 20
+while the child keeps running, moves that model out of the group and into
+another, kills the new child and stops the whole tree, checking after each
+step that the data keeps flowing. It changes the model by replacing it with a
+new component because changing the settings of a component in a running
+child recreates it and stops its output
+([Change a component's configuration](#change-a-components-configuration)).
 
 Read the definition and each step in
 [the process test](../../../components/instance-host/tests/processes.rs).
-This fixture is an executable isolation example; Stockroom's CLI does not have
-a hidden multi-process mode.
+The lesson uses this fixture rather than Stockroom because isolation needs a
+host program that launches and supervises child processes, which
+`drasi-instance-host` is and Stockroom's single-process lessons are not; the
+fixture's counter, arithmetic and capture plugins also let the test check
+every value that crosses the boundary.
 
 **Summary.** A host loads only libraries it trusts, verified independently of
 their path; the Host SDK checks each library's metadata and ABI version and
@@ -8168,17 +8916,19 @@ application must still identify who owns every unfinished action.
 
 ## Part V - Extend drasi-lib with plugins
 
-Every plugin Stockroom has used so far was written by someone else. In this
-part Stockroom writes its own: a source that reads a warehouse's stock file, a
-reaction that sends reorders to a supplier, a continuous model that ranks
-them, a bootstrap provider that serves the stock file's current products, a
-service that reports on the reorders, and a secret store that holds the
-database password. All of them live in the starter's
+Every plugin Stockroom has used so far was written by someone else. In this part
+Stockroom writes its own: a source that reads a warehouse's stock file, a
+reaction that sends reorders to a supplier, a continuous model that ranks them,
+a bootstrap provider that serves the stock file's current products, a service
+that reports on the reorders, a secret store that holds the database password,
+an identity provider that supplies credentials, and a state store that keeps
+component state. All but the state store live in the starter's
 [src/extensions](stockroom/src/extensions/mod.rs) module, built with the plugin
 SDK alone, and Stockroom loads them through the Host SDK exactly as it loads the
-PostgreSQL and HTTP plugins of Chapter 9. Each chapter ends with the standard
-that a production plugin of its type meets, and the last chapter tests,
-packages, signs and publishes a plugin.
+PostgreSQL and HTTP plugins of Chapter 9. The state store, like every state
+store, is linked into the host ([ledger.rs](stockroom/src/ledger.rs)). Each
+chapter ends with the standard that a production plugin of its type meets, and
+the last chapter tests, packages, signs and publishes a plugin.
 
 ### 20. Write a source plugin
 
@@ -8189,8 +8939,8 @@ a configuration schema, a declaration, a lifecycle) and what a source adds.
 
 #### Run the warehouse feed
 
-[feed.yaml](stockroom/feed.yaml) is Chapter 9's definition with a different
-source:
+[feed.yaml](stockroom/feed.yaml) is Chapter 9's definition with Stockroom's
+feed in place of the PostgreSQL source and its snapshot provider:
 
 ```yaml
 # Stockroom's own warehouse feed replaces the database source.
@@ -8232,9 +8982,12 @@ wrote its factory.
 
 #### Author dynamic plugin components
 
-A **plugin** is a library of components built with the plugin SDK. The
-**host** is the application that loads the library through the Host SDK and
-runs its components in a graph. Use these libraries for distinct purposes:
+A **plugin** is a library of factories built with the plugin SDK; each factory
+implements one kind and builds its components. The **host** is the application
+that loads the library through the Host SDK and runs its components in a graph.
+**The Host**, with a capital H, is the Host SDK code in that application: it
+loads plugins, binds their services and drives their components.
+Use these libraries for distinct purposes:
 
 | Library | Responsibility |
 |---|---|
@@ -8244,10 +8997,16 @@ runs its components in a graph. Use these libraries for distinct purposes:
 | `drasi-plugin-sdk` | Implement components and their factories, and export them |
 | `drasi-host-sdk` | Verify and load plugin libraries, and connect their operations to graph-owned interfaces |
 
-A plugin takes its data types from the contracts and core types rather than
-from `drasi-lib`. The host's graph schedules all of its processing; a plugin
-never runs a second executor. Each component implements `PluginComponent` and
-the trait for its role:
+Of the Drasi crates, a plugin depends on `drasi-plugin-sdk` only: it takes
+the contracts and core types through `drasi_plugin_sdk::contracts` and
+`drasi_plugin_sdk::types`, never from `drasi-lib`. It also uses ordinary
+crates such as async-trait, anyhow, serde and tokio. The host's graph schedules all of its processing: it
+calls each component's operations, and a plugin runs no processing loop of its
+own. The SDK runs the plugin's I/O (sockets, timers, `tokio::spawn`) on the
+plugin's own I/O runtime, so a plugin starts no runtime either; the
+[plugin interface reference](../../../docs/reference/plugin-interface.md#loading)
+gives the settings that size it. Each component implements `PluginComponent`
+and the trait for its role:
 
 | Role | Trait | Required processing methods |
 |---|---|---|
@@ -8256,10 +9015,10 @@ the trait for its role:
 | Reaction | `PluginReaction` | `completion`, which returns `Handled` or `Accepted` ([Chapter 4](#4-maintain-an-application-view)), and `handle` |
 | Service | `PluginService` | `run` |
 
-A reaction whose deliveries the host's `DeliveryRunner` records implements
-`PluginDeliveryReaction` in place of `PluginReaction`, or
-`PluginTransactionalDeliveryReaction` to complete each operation in the host's
-transaction
+A reaction whose deliveries the Host tracks implements `DeliveryHandler` in
+place of `PluginReaction` (a `PluginComponent` that does is a
+`PluginDeliveryReaction`), or `PluginTransactionalDeliveryReaction` to complete
+each operation in the host's transaction
 ([Chapter 13](#13-complete-business-work)). A continuous model that joins the host's
 transaction implements `TransactionalComponent`
 ([Chapter 14](#14-preserve-transactions)). Bootstrap providers have their own
@@ -8273,14 +9032,17 @@ places:
 
 | In-process component (`drasi-lib`) | Plugin (`drasi-plugin-sdk`) |
 |---|---|
-| Hooks return `anyhow::Result<()>` | Hooks return `LifecycleResult`. Classify a failure with `LifecycleError::retryable`, `terminal`, `unsupported` or `cancelled`; a plain `anyhow::Error` is classified as in-process hooks classify it |
-| `start(&StartContext)` | `start(&mut StartContext)`. The context carries activation credentials when the factory declares them, and `activation_scope()` creates an owner for the activation's workers |
+| Hooks return `anyhow::Result<()>` | Hooks return `LifecycleResult`. Classify a failure with `LifecycleError::retryable`, `terminal`, `unsupported` or `cancelled`, or with `LifecycleError::new` and any `FailureKind`. The SDK classifies any other error inside the plugin with `drasi_contracts::failure_kind`, and a hook's error it cannot classify is `permanent`. Some errors are classified differently from the same error in an in-process hook ([failure kinds](../../../docs/reference/errors.md#failure-kinds)), so classify a failure yourself when you know what a retry can do |
+| `start(&StartContext)` | `start(&mut StartContext)`. The context carries activation credentials when the factory declares them, `activation_scope()` creates an owner for the activation's workers, and `output_sequence_floors()` and `output_incarnation()` say where each output's numbering continues |
+| A reaction's `handle` fails the reaction with a `LifecycleError` that is not retried | A plugin reaction's error is retried unless it carries a `DeliveryFailure` class; to stop at an input, return `DeliveryFailure::permanent` under the `stall` policy ([Handle each change and classify its failures](#handle-each-change-and-classify-its-failures)) |
+| `worker_failures` fails the component promptly when a worker returns an error | No equivalent: the owned-worker helpers report panics only, and `ActivationScope` reports a failed worker when `stop` joins it. Surface a worker's error from the next processing call, for example when `next` finds the worker's channel closed |
+| `stop` gets `StopMode::Abort` only for a quarantined object | The Host also stops a plugin with `StopMode::Abort` after a failed start, when the plugin has a bootstrap input or committed input progress, to clean up what the start owned |
 | `passive_component_lifecycle!()`, whose hooks all succeed | `passive_lifecycle!()`, whose hooks all succeed |
-| Deleting the component reaches `dispose` as `StateIntent::Erase`; a component that owns nothing completes it as a no-op | The host requests `StateIntent::Erase` on every deletion and erases what it keeps for the component; `Capabilities::erases_owned_state` declares that the plugin also owns external state it erases |
-| `configuration()` can report that the configuration is unavailable | `configuration()` is required; the host validates its result against the factory's schema |
-| `claims()` and `description()` declare the component's guarantees, and a factory's `declare` must declare the same | The factory's `declare` alone declares them; the host uses its answer as the component's claims and description |
-| `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |
-| Factory `declare` returns the `Fingerprints` updates are planned from | The SDK computes the fingerprints from the schema's `Field::change` marks; `PluginManagement::assess` may lower the boundary within the class |
+| Deleting the component reaches `dispose` as `StateIntent::Erase`; a component that owns nothing completes it as a no-op | The Host requests `StateIntent::Erase` on every deletion and erases what it keeps for the component; `Capabilities::erases_owned_state` declares that the plugin also owns external state it erases |
+| `configuration()` can report that the configuration is unavailable | `configuration()` is required; the Host validates its result against the factory's schema |
+| `claims()` and `description()` declare the component's guarantees, and a factory's `declare` must declare the same | The factory's `declare` declares them; the Host adds what it owns ([Implement the factory](#implement-the-factory)) and uses the result as the component's claims and description |
+| `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` ([Take a change while the component runs](#take-a-change-while-the-component-runs)) |
+| Factory `declare` returns the `Fingerprints` updates are planned from | `declare` may return fingerprints; without them the SDK computes them from the schema's `Field::change` marks. `PluginManagement::assess` may lower the boundary within the class |
 
 #### Implement the factory
 
@@ -8290,12 +9052,13 @@ object:
 
 | Method | Required | Returns |
 |---|---|---|
-| `metadata()` | Yes | `FactoryMetadata`: implementation name and version, role, configuration version and schema, ports and their schemas, a reaction's completion, `Capabilities`, and the kind's capability lists |
+| `metadata()` | Yes | `FactoryMetadata`: implementation name and version, role, configuration version and schema, ports and their schemas, a reaction's completion, `Capabilities`, the kind's capability lists and its fingerprint version |
 | `configuration()` | Yes | The configuration `Schema`: every field with its type, description, default and allowed values |
 | `declare(&DeclareRequest)` | Yes | The instance's `InstanceDeclaration` for one configuration and the claims of its bound resources |
-| `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The inactive component, as a `CreatedComponent` |
-| `activation_credentials()` | When the factory declares activation credentials | The endpoint the host acquires credentials for |
+| `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The inactive component, as a `CreatedComponent`. When an approved update rebuilds a component, the request's `update_directive` carries the plan's data policy; a component that keeps no state can ignore it, and one that keeps state must carry it out or refuse |
+| `activation_credentials()` | When the factory declares activation credentials | The endpoint the Host acquires credentials for |
 | `bootstrap_coordination()` | When the factory declares bootstrap coordination | The coordinator that opens the source's paired bootstrap providers |
+| `owned_state_inventory()` | When the factory declares `Capabilities::owned_state_inventory` | The inventory that lists and erases the external state of removed components, for orphan pruning ([Implement the lifecycle and erasure](#implement-the-lifecycle-and-erasure)) |
 
 `declare` returns the instance's **declaration**: the capabilities it provides
 and requires at its sites, including what it requires of its bound resources,
@@ -8304,9 +9067,14 @@ and its relational facts
 It must be pure: no construction, resources or I/O. Every claim must lie within
 the lists `FactoryMetadata::with_kind_capabilities` publishes for the kind; the
 SDK checks the lists when the library loads and each declaration when it is
-made. The SDK also computes the instance's configuration fingerprints from the
-schema's `Field::change` marks. The host passes the answer to the graph
-unchanged and never interprets the plugin's configuration. `DeclareRequest` has
+made. Unless `declare` returns fingerprints of its own, the SDK computes them
+from the schema's `Field::change` marks. The Host checks the answer and adds
+the claims of what it owns: the bootstrap ports it adds, and the storage it
+needs for each host service you declare
+([Declare host services](#declare-host-services)). A plugin never declares
+those itself, and the Host never interprets the plugin's configuration. `FactoryMetadata`'s fingerprint version says what the
+fingerprints mean: raise it when that changes, and every instance's state
+changes with it. `DeclareRequest` has
 helpers for common cases, such as `volatile_continuous_model()`,
 `unkeyed_reaction(policy)` and `delivery_reaction(guarantee, policy)`, and
 `wire::kind_lists` has the matching lists.
@@ -8320,16 +9088,19 @@ them. Plugins share one convention:
 - Keys are lowerCamelCase at every level, and every configuration type rejects
   unknown fields.
 - Each published default equals the parser's default.
-- Secrets are top-level fields marked with `Field::secret()`, because the
-  host resolves secret references only at the top level. Descriptions and
-  defaults never contain a secret value.
+- Mark each secret field with `Field::secret()`, at whatever depth it sits:
+  DrasiLib resolves references anywhere in a configuration, and a secret field
+  accepts only a secret reference. Mark the secret field itself, never a whole
+  nested object. Descriptions and defaults never contain a secret value.
 - A reaction publishes its permanent-failure policy with
   `Field::on_permanent_failure()`
   ([Handle delivery failures](#handle-delivery-failures)).
 
-The schema checks field types and published limits; the constructor still
-validates relationships between fields and resources. Each component returns
-the configuration it runs with from `PluginComponent::configuration()`. The host
+The schema checks field types and published limits. `declare` applies the
+rules it cannot express, such as one setting bounding another or a rule about
+the bound resources, with the same parsing `create` runs, so a bad value is
+refused before anything is stored or built. Each component returns
+the configuration it runs with from `PluginComponent::configuration()`. The Host
 validates it at construction and uses it to plan updates and to reconstruct the
 component, so it must not be a second copy that can drift.
 
@@ -8375,7 +9146,7 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
             false,
             "Publish only this warehouse's products.",
         )
-        .default_description("Every warehouse."),
+        .default_description("every warehouse"),
         Field::new(
             "pollIntervalMs",
             Integer,
@@ -8428,8 +9199,11 @@ of setting appear:
   supply it and refuse a definition that writes it. `feed.yaml` never names it.
 - `path` and `warehouse` are unmarked, so they are state settings: the changes
   the feed publishes depend on them. The SDK computes the component's
-  fingerprints from these marks, and a changed state setting makes the
-  component a new one.
+  fingerprints from these marks. A running application that changes a state
+  setting rebuilds the feed with its state reset
+  ([Change a component's configuration](#change-a-components-configuration)),
+  and because Stockroom gives components predictable IDs, a new run with a
+  changed state setting gives the feed a new ID.
 - `pollIntervalMs` is marked `runtime`: the feed must be built again to take a
   new value, but nothing it published becomes wrong.
 
@@ -8493,9 +9267,14 @@ anything is stored or started.
 
 **Try it.** Add `warehouse: ""` under the feed's `config` in `feed.yaml` and
 run the lesson again. Stockroom exits before it starts anything, with an error
-that names `sources.inventory.config.warehouse` and gives the feed's message,
-`warehouse must not be empty; leave it out for every warehouse`. Remove the line
-afterwards, or set it to `west`.
+that names the setting and gives the feed's message:
+
+```text
+Stockroom: invalid graph definition: sources.inventory.config.warehouse: warehouse must not be empty; leave it out for every warehouse [R7]
+```
+
+`[R7]` marks a refusal by the plugin's own rules, the ones its `declare`
+applies. Remove the line afterwards, or set it to `west`.
 
 #### Publish changes from `next`
 
@@ -8529,6 +9308,12 @@ impl PluginSource for WarehouseFeed {
             tokio::time::sleep(interval).await;
         }
     }
+
+    /// The feed's data schema; reading it does no I/O and never waits for
+    /// `next`.
+    fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
+        Some(Arc::new(ProductSchema))
+    }
 }
 ```
 
@@ -8537,22 +9322,90 @@ published: a new SKU becomes an `Insert`, a changed one a `Replace`, and a
 missing one a `Delete`. The file holds each product's full row, so a changed
 product replaces the old image, as in
 [Chapter 2](#distinguish-inserts-patches-and-deletions). Each element's
-reference is the feed's component ID and the SKU. The component ID is the
-feed's stable identity: renaming the feed does not change it, and a
-definition gives the same component the same ID in every run, so the same
-product always has the same identity. Each change's effective time is the
+reference is the feed's component ID and the SKU. Stockroom turns on
+predictable component IDs
+([Let the library assign component identities](#let-the-library-assign-component-identities)),
+so the same name, kind and state settings give the feed the same ID in every
+run, and the same product the same identity. Renaming the feed, or changing
+its `path` or `warehouse`, gives it a new ID unless its entry names its `id`.
+Each change's effective time is the
 Unix epoch milliseconds of the read that found it, as for the file source in
 [Chapter 2](#supply-meaningful-time). A feed that starts again therefore
 publishes changes newer than any a persistent query has saved, and the query
 applies them. A file that cannot be read or parsed publishes nothing and
 leaves the feed's products as they were. `GraphChangeCodec::encode_changes` encodes the batch with the feed's
 stream and a sequence number that grows by one with each envelope; the graph
-adds the output's incarnation, so a feed that starts again numbers above
-everything it sent before.
+adds the output's incarnation, so a feed that starts again in a new process
+numbers above everything it sent before. Inside a running host, an update can
+build the feed again (Chapter 18). The graph keeps each output port's last
+sequence across that rebuild and refuses an output at or below it (`output
+sequence must strictly increase`), so the feed's `start` raises its counter
+to the **sequence floor** that `StartContext::output_sequence_floors()`
+reports for its `out` port, and the rebuilt feed continues the numbering.
+
+The graph drops a pending `next` when it pauses or stops the source, so make
+`next` cancellation-safe: keep any change you have taken until you return it.
+The feed updates its products only after its last `.await`.
 
 **Try it.** While the lesson runs, save `inventory.json` with a syntax error,
 for example by deleting its last `]`. The receiver prints nothing. Restore the
 file with quantity 3 and save again: the receiver prints the `ADD`.
+
+#### Publish the feed's data schema
+
+A source can also describe the data it publishes, so that a program or a tool
+can see the graph's shape without reading the source's configuration. The
+feed's last method above, `PluginSource::source_schema_reader`, returns a
+`SourceSchemaReader`. The Host reads the schema independently of `next`, so
+`source_schema_reader` must do no I/O and must not wait for `next`, and
+`describe_schema` must finish in bounded time. The SDK serves the reads only
+while the source is running:
+
+<!-- excerpt: stockroom/src/extensions/feed.rs#feed-schema -->
+```rust
+/// The feed's data schema: the `Product` nodes it publishes, with a property
+/// for each field of a product in the stock file.
+struct ProductSchema;
+
+#[async_trait]
+impl SourceSchemaReader for ProductSchema {
+    async fn describe_schema(&self) -> anyhow::Result<Option<SourceSchema>> {
+        let property = |name: &str, data_type, description: &str| PropertySchema {
+            name: name.into(),
+            data_type: Some(data_type),
+            description: Some(description.into()),
+        };
+        Ok(Some(SourceSchema {
+            nodes: vec![NodeSchema {
+                label: "Product".into(),
+                properties: vec![
+                    property("sku", PropertyType::String, "The stock-keeping unit."),
+                    property("quantity", PropertyType::Integer, "Units on hand."),
+                    property("minimum", PropertyType::Integer, "Units to keep on hand."),
+                    property(
+                        "warehouse",
+                        PropertyType::String,
+                        "The warehouse that holds it.",
+                    ),
+                ],
+            }],
+            relations: Vec::new(),
+        }))
+    }
+}
+```
+
+`describe_schema` returns a `SourceSchema`: the node labels the source
+produces, here `Product`, and its relation labels, each with the properties
+it knows, their types and descriptions. It returns `None` when the source has
+no schema to give, and an error when a read fails. A database source reads the
+tables it captures; the feed's products always have the stock file's four
+fields. With the feed running, `DrasiLib::get_source_schema_by_name` returns
+this schema for `inventory`, and `graph_schema` lists `Product` with the feed
+among its sources and `low-stock` among the queries that read it; a source
+without a reader is listed in its `sources_without_schema`
+([Chapter 8](#expose-metadata-without-exposing-secrets) reads them). The
+`the_feed_publishes_its_data_schema` test checks both.
 
 #### Implement the lifecycle and erasure
 
@@ -8573,12 +9426,17 @@ impl PluginComponent for WarehouseFeed {
 
     drasi_plugin_sdk::passive_lifecycle!(initialize);
 
-    async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A feed built again in a running host continues the numbering its
+        // output carried: the graph refuses an output at or below the floor.
+        if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {
+            self.sequence = self.sequence.max(*floor);
+        }
         self.running = true;
         Ok(())
     }
 
-    // The host pulls `next`; the feed runs no work of its own to pause.
+    // The Host pulls `next`; the feed runs no work of its own to pause.
     drasi_plugin_sdk::passive_lifecycle!(pause, resume);
 
     async fn stop(&mut self, _context: &StopContext) -> LifecycleResult {
@@ -8607,6 +9465,188 @@ PostgreSQL source's replication slots, declares `Capabilities::erases_owned_stat
 and removes that state in `dispose`, idempotently, because a failed erase is
 retried. The feed owns nothing, so it declares nothing and its `dispose`
 succeeds at once.
+
+An erasing `dispose` runs only when a component is deleted or reset. State a
+component keeps outside the graph can still be left behind: a process can stop
+before the erasure finishes, and a predictable ID changes with the settings
+the component's state depends on. A kind whose components key such state by
+their component ID lets DrasiLib's orphan pruning
+([Prune data no component owns](#prune-data-no-component-owns)) remove it. Its
+factory declares `Capabilities::owned_state_inventory`, which requires
+`erases_owned_state`, and returns an `OwnedStateInventory` from
+`Factory::owned_state_inventory`. Here a kind's components each keep a spool
+file named by their ID:
+
+<!-- illustration: external-state-inventory -->
+```rust
+use drasi_plugin_sdk::contracts::{OwnedStateEntry, OwnedStateQuery};
+use drasi_plugin_sdk::{wire::CreateRequest, OwnedStateInventory};
+
+/// The spool files of a kind's components: one per component ID, in the
+/// directory their `spool` setting names.
+struct SpoolFiles;
+
+fn spool(component: &CreateRequest) -> anyhow::Result<std::path::PathBuf> {
+    let directory = component.configuration["spool"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("spool is required"))?;
+    Ok(directory.into())
+}
+
+#[async_trait::async_trait]
+impl OwnedStateInventory for SpoolFiles {
+    /// The files of removed components that `component`'s settings reach.
+    async fn list(
+        &self,
+        component: &CreateRequest,
+        query: &OwnedStateQuery,
+    ) -> anyhow::Result<Vec<OwnedStateEntry>> {
+        let mut orphans = Vec::new();
+        for owner in &query.candidates {
+            let file = spool(component)?.join(owner.to_string());
+            if tokio::fs::try_exists(&file).await? {
+                let key = file.display().to_string();
+                orphans.push(OwnedStateEntry::owned(key, owner.clone()));
+            }
+        }
+        Ok(orphans)
+    }
+
+    /// Removes one file as the erasing `dispose` does: a file already gone
+    /// is erased.
+    async fn erase(
+        &self,
+        _component: &CreateRequest,
+        entry: &OwnedStateEntry,
+    ) -> anyhow::Result<()> {
+        match tokio::fs::remove_file(&entry.key).await {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+}
+```
+
+DrasiLib calls both with the request of a live component of the kind, because
+only its settings reach the external system, and asks each kind about its own
+removed components, `query.candidates`: list their state. A kind that can tell
+its own graph's state from another graph's may also list state that no
+component in `query.live`, every component configured now, owns. Never list a
+live component's state. When no live component of a kind remains, its orphans are
+reported as unreachable rather than erased. The PostgreSQL source drops the
+replication slots of removed sources this way.
+
+#### Take a change while the component runs
+
+The feed's `pollIntervalMs` is marked `runtime`, so a new interval builds the
+feed again. A component that can take a change while it runs applies it
+itself, at a boundary the graph establishes: a completed pause (`InPlace`) or a
+stop (`Restart`). Three things go together:
+
+- the setting's change mark allows the boundary: a `live` setting can be taken
+  in place, a `runtime` one at a stop at most, and a state setting always
+  builds the component again;
+- the factory declares `Capabilities::management` and lists the boundaries in
+  `Capabilities::update_modes`;
+- the component returns its `PluginManagement` from
+  `PluginComponent::management()`.
+
+`PluginManagement::assess` answers whether, and at which boundary, the running
+object can take a proposed configuration; `apply` makes the change. The SDK's
+`update_planning::BoundaryPlanner` records the boundary each changed setting
+needs and returns the strongest. For a polling source whose `pollIntervalMs` is
+marked `live`:
+
+<!-- illustration: live-management -->
+```rust
+use drasi_plugin_sdk::lifecycle::{ApplyContext, ApplyError, Assessment, UpdateBoundary};
+use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner};
+use drasi_plugin_sdk::wire::{ApplyUpdateRequest, UpdateRequest};
+use drasi_plugin_sdk::PluginManagement;
+
+/// The settings of a polling source.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Polling {
+    path: String,
+    poll_interval_ms: u64,
+}
+
+fn polling(configuration: &serde_json::Value) -> anyhow::Result<Polling> {
+    Ok(serde_json::from_value(configuration.clone())?)
+}
+
+/// A new interval is taken at a pause; a new file needs a new object.
+fn plan(current: &Polling, proposed: &Polling) -> Assessment {
+    let mut planner = BoundaryPlanner::default();
+    planner.field("path", current.path != proposed.path, UpdateBoundary::Replace);
+    planner.field(
+        "pollIntervalMs",
+        current.poll_interval_ms != proposed.poll_interval_ms,
+        UpdateBoundary::Pause,
+    );
+    planner.assessment()
+}
+
+/// What the running source can change: its interval, and the configuration
+/// it reports.
+struct LivePolling {
+    interval_ms: u64,
+    configuration: serde_json::Value,
+}
+
+#[async_trait::async_trait]
+impl PluginManagement for LivePolling {
+    fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
+        let (current, proposed) = update_planning::configurations(request, polling)?;
+        Ok(plan(&current, &proposed))
+    }
+
+    async fn apply(
+        &mut self,
+        context: &ApplyContext,
+        update: &ApplyUpdateRequest,
+    ) -> std::result::Result<(), ApplyError> {
+        update_planning::ensure_plan_boundary(&update.plan, context.boundary())?;
+        let unchanged = update.request.current.configuration == self.configuration;
+        update_planning::confirm_update(update, "source", unchanged, || {
+            self.assess(&update.request).map_err(ApplyError::Failed)
+        })?;
+        let proposed = polling(&update.request.proposed.configuration)?;
+        self.interval_ms = proposed.poll_interval_ms;
+        self.configuration = update.request.proposed.configuration.clone();
+        Ok(())
+    }
+}
+```
+
+`update_planning::configurations` parses both sides after checking that the
+request updates the same component. `apply` first refuses a plan its boundary
+cannot carry (`ensure_plan_boundary`). `confirm_update` then refuses the change
+if the object's configuration has changed since it was assessed, and asks
+`assess` again, because the answer must still be the accepted plan. On success
+the object reports the new configuration from `configuration()`. `Refused` and
+`Failed` leave the object unchanged; `Damaged` retires it.
+
+The component exposes its management from `PluginComponent::management`. A
+component that implements `PluginManagement` itself, as the counter source
+does, returns `Some(self)` from
+`fn management(&mut self) -> Option<&mut dyn PluginManagement>`, and its
+processing reads the interval from the field `apply` sets. Its factory
+declares `Capabilities { management: true, update_modes:
+vec![ComponentUpdateMode::InPlace], .. }`; the SDK refuses a component whose
+management doesn't match that declaration. The warehouse feed takes no change
+while it runs: its `pollIntervalMs` is a runtime setting, so a new interval
+builds the feed again.
+
+This is the plugin side of the `ComponentManagement` of
+[Change a component's configuration](#change-a-components-configuration). The
+in-process `assess` takes the current and proposed specifications and returns
+`None` when it has no opinion, and its `apply` receives a
+`ComponentUpdateContext`; the plugin's `assess` receives the `UpdateRequest`,
+both creation requests, and always answers. On both sides the answer may only
+lower the boundary within the class the fingerprints give, and a change the
+object cannot take builds it again.
 
 #### Register and load the plugin
 
@@ -8651,10 +9691,17 @@ component factories, its bootstrap provider factories and the record schemas
 they use, and checks every factory's metadata against its schema and declared
 services; `with_providers` adds provider factories. A plugin with component
 factories only uses `PluginDefinition::new(id, version, factories, schemas)`.
-The bootstrap provider, the service and the secret store are the subjects of
-Chapters 23 and 24, and the tracked notifier, built with the `persistence`
-feature, of an Alternative in Chapter 21. Stockroom registers the plugin beside
-the integrations of Chapter 9:
+The plugin ID names the package. A package named `drasi-<role>-<name>` may
+publish kinds of that role only (Chapter 25); Stockroom's plugin publishes
+several roles, so its ID, `stockroom-plugins`, names no role. Each factory's
+implementation name is its kind, such as `WAREHOUSE_FEED`,
+`stockroom.source/warehouse-feed`, and the role in the kind must match the
+metadata constructor (`FactoryMetadata::source` for `.source/`); the SDK
+refuses a mismatch when the plugin is defined.
+The bootstrap provider, the service, the secret store and the identity provider
+are the subjects of Chapters 23 and 24, and the tracked notifier, built with the
+`persistence` feature, of an Alternative in Chapter 21. Stockroom registers the
+plugin beside the integrations of Chapter 9:
 
 <!-- excerpt: stockroom/src/connect.rs#register-stockroom-plugin -->
 ```rust
@@ -8676,12 +9723,92 @@ passes, without building a separate library.
 [Chapter 25](#export-and-version-the-library) packages the same plugin as a
 library and loads it instead.
 
+#### Generate settings structs for the plugin's kinds
+
+A program can add a component with the builder's `with_source`,
+`with_continuous_model` or `with_reaction` instead of writing it in a definition
+([Register the plugins the definition names](#register-the-plugins-the-definition-names)).
+`Entry::kind` accepts any settings and leaves them to be checked when DrasiLib
+builds. A plugin can give programs a struct for each of its source, continuous
+model and reaction kinds instead, generated from the configuration schema it
+already publishes, so that the compiler checks the setting names and types.
+Nothing is written by hand beyond the module: declare `pub mod settings;`
+with an empty `settings.rs`, and one test keeps it current. Stockroom's
+[settings.rs](stockroom/src/extensions/settings.rs) holds a struct for every
+kind its plugin has, those of Chapters 21 and 22 included; this chapter uses
+the feed's `WarehouseFeedSource`:
+
+<!-- excerpt: stockroom/src/connect.rs#settings-check -->
+```rust
+#[test]
+fn the_settings_structs_are_current() -> anyhow::Result<()> {
+    drasi_plugin_sdk::settings::check(
+        &crate::extensions::plugin()?,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/src/extensions/settings.rs"),
+    )
+}
+```
+
+`drasi_plugin_sdk::settings::check` leaves a current file alone. When a schema
+has changed, it rewrites the file, formatted as `cargo fmt` formats it, and
+fails once, so that you see the change and commit it. Stockroom runs the test
+with the `persistence` feature, with which its plugin registers every kind, and
+[plugin/src/lib.rs](stockroom/plugin/src/lib.rs) exports the module beside the
+plugin's definition.
+
+Each struct is named after its kind's name and role:
+`stockroom.source/warehouse-feed` is `WarehouseFeedSource`,
+`stockroom.reaction/reorder-notifier` is `ReorderNotifierReaction`, and a
+continuous model's struct starts with `Continuous`, as
+`ContinuousReorderPriority` does. It has a public field for each setting an
+author writes, so `WarehouseFeedSource` has `path`, `poll_interval_ms` and
+`warehouse` but nothing for the derived `stream`:
+
+- A setting with a default starts at it, and a field left at its default is
+  not written to the entry, so the plugin's own default applies.
+- A setting without a default, such as `warehouse`, is an `Option`.
+- A setting with allowed values is an enum, such as
+  `ReorderNotifierReactionOnPermanentFailure`; an object with declared members
+  is a struct, and a list or map a `Vec` or `BTreeMap`.
+- A struct with required settings has `new`, which takes them; one without
+  implements `Default`.
+
+A struct converts into the `Entry` the builder takes, with its kind and the
+kind's version, so with several versions of a kind registered each struct
+selects its own. A test writes `notify.yaml`'s graph with them:
+
+<!-- excerpt: stockroom/src/connect.rs#settings-builder -->
+```rust
+let core = builder(stockroom_plugin(None)?)?
+    .with_source("inventory", WarehouseFeedSource::new(stock_file))
+    .with_continuous_model(
+        "low-stock",
+        drasi_lib::Entry::kind("drasi.continuous-model/query")
+            .input("inventory")
+            .setting("query", LOW_STOCK),
+    )
+    .with_reaction(
+        "supplier",
+        ReorderNotifierReaction::new(order_file).input("low-stock"),
+    )
+    .build()
+    .await?;
+```
+
+`builder` is the builder of Chapter 9 without a definition. A reaction's or
+continuous model's struct has `input`, which returns its entry with that input.
+The query plugin publishes a struct of the same kind,
+`drasi_continuous_model_query::settings::ContinuousQuery`; here the query is
+written with `Entry::kind`, as any kind can be. `entry()` returns a struct's
+entry for what it has no field for: a reference such as `${param:port}` in a
+setting that is not text, the component's state store, or whether it starts.
+
 #### Declare host services
 
 A component never takes ownership of the graph's storage or progress;
-it receives capabilities from the host instead. Its factory declares the
+it receives capabilities from the Host instead. Its factory declares the
 **host services** its components are constructed with once, in
-`Capabilities::services` (a `HostServices` value). In a graph, the host binds
+`Capabilities::services` (a `HostServices` value). In a graph, the Host binds
 the declared services from the component's resource dependencies and passes
 them together to `create` in `ServiceBindings`:
 
@@ -8690,10 +9817,10 @@ them together to `create` in `ServiceBindings`:
 | `source_progress` | Source | `HostSourceProgress`, a read-only view of the source's port view: the oldest position its running subscribers saved, and its reserved change numbers. The optional binding names the `StateStore` resource that keeps it | Optional |
 | `source_admission` | Source with one output | `HostAdmission`, which admits input into the host's QoS channel | Optional |
 | `output_snapshot_reads` | Reaction or continuous model | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
-| `delivery_reaction` | `Handled` reaction | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
-| `reaction_batching` | Reaction | Batches of inputs that the host collects, through `PluginReaction::handle_batch` | — |
-| `component_state` | Source or reaction | Durable component-scoped key/value state, `ServiceBindings::state` | — |
-| `bootstrap_coordination` | Source | A coordinator for its paired bootstrap providers, from `Factory::bootstrap_coordination` | — |
+| `delivery_reaction` | `Handled` reaction without snapshot inputs | Delivery one operation at a time through the Host; for an exactly-once input its `DeliveryRunner` records each completed operation ([Track deliveries with the Host's delivery runner](#track-deliveries-with-the-hosts-delivery-runner)) | Required |
+| `reaction_batching` | Reaction | Batches of inputs that the Host collects, through `PluginReaction::handle_batch` | — |
+| `component_state` | Source or reaction | `ComponentStateService` in `ServiceBindings::state`: durable component-scoped key/value state, kept in the store bound to the component's `state` slot, or with its admission journal | Optional |
+| `bootstrap_coordination` | Source that also declares `source_progress` | A coordinator for its paired bootstrap providers, from `Factory::bootstrap_coordination`; it can't be combined with `component_state` or `credentials` | — |
 | `activation_credentials` | Any | Credentials from an identity resource on each start and on an erasing dispose ([Supply credentials to a component](#supply-credentials-to-a-component)) | Optional |
 | `credentials` | Any | `CredentialService`, which requests credentials from an identity resource with a bounded context during an activation | Optional |
 
@@ -8702,17 +9829,92 @@ A continuous model that uses the host's indexed processing declares
 `ServiceBindings::processing`. The SDK refuses a binding that the factory does
 not declare and a construction that lacks a required one.
 
-Each fact has one owner, so the host refuses to load a library whose services
-name two owners of the same fact, such as admission together with a progress
-service. A declared service never widens what the component guarantees:
+For each service it serves, the Host also claims the storage it needs on the
+component's behalf: `indexedState` of the `processing` slot, and
+`keyValueState`, a state store's keyed-value service (Chapter 24), of the
+`state`, `source_progress`, `input_progress` and `delivery` slots, with
+`persistence` of a delivery reaction's `delivery` slot. Two services have real
+plugins to read: the HTTP source admits pushed input through
+`source_admission`, and the SQLite source resumes from its port view through
+`source_progress`; the
+[plugin SDK guide](../../../components/plugin-sdk/README.md) covers both.
 
-- A source with a bound admission channel publishes only through it; the host
+Each fact has one owner, so the SDK refuses a definition whose services name
+two owners of the same fact, such as admission together with a progress
+service, or bootstrap coordination together with component state or
+on-demand credentials. A declared service never widens what the component
+guarantees:
+
+- A source with a bound admission channel publishes only through it; the Host
   does not call `next`.
-- A progress reader does not by itself mean that the source retains its input
-  for replay. A source declares its retention separately.
+- A bound `source_progress` service does not by itself mean that the source
+  retains its input for replay. A source declares its retention separately.
 - A transaction participant has no commit operation, workers or external
   effects.
 - A delivery reaction's local completion record cannot make a remote effect atomic.
+
+#### Let a returning subscriber re-read the source's history
+
+A source that keeps its own history can let a returning subscriber catch up by
+reading that history again. It declares `rereads` in its description
+(`ComponentDescription::with_rereads`): when the graph moves the source's port
+view back to a returning subscriber's saved position, the source reads its live
+stream again from there. The source learns of a re-read from its port view: it
+declares `source_progress`, reads the view through `HostSourceProgress`, and
+when the view's `reread_generation` increases, reads its live stream again
+from the view's checkpoints. Before the graph does, it asks the source whether the
+position is still in its history. A factory that declares
+`Capabilities::reread_check` returns that check, a `SourceRereadCheck`, from
+`PluginSource::reread_check`. A `false` answer fails only that subscriber's
+catch-up, with `CatchUpFailure::PositionUnavailable`, and the subscriber then
+resets or fails as its recovery policy says. Stockroom's SQLite source of Part
+III, `drasi.source/sqlite-replay-transactions`, declares both and answers from
+its journal. For a source that stamps each change with its offset in an
+append-only log:
+
+<!-- illustration: reread-check -->
+```rust
+use drasi_plugin_sdk::contracts::SourceCatchUp;
+use drasi_plugin_sdk::SourceRereadCheck;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+
+/// The oldest offset the source's log still holds, which its worker raises
+/// as it trims the log.
+struct RetainedLog {
+    oldest: Arc<AtomicU64>,
+}
+
+#[async_trait::async_trait]
+impl SourceRereadCheck for RetainedLog {
+    /// A position is the offset of the change, as eight big-endian bytes. The
+    /// changes after it can be read again while the log holds the next offset.
+    async fn can_reread(&self, after: &SourceCatchUp) -> anyhow::Result<bool> {
+        let Some(position) = &after.position else {
+            return Ok(false);
+        };
+        let offset = u64::from_be_bytes(<[u8; 8]>::try_from(&position[..])?);
+        Ok(self.oldest.load(Ordering::Acquire) <= offset.saturating_add(1))
+    }
+}
+```
+
+The Host calls the check while the source starts or runs, independently of
+`next` and of the lifecycle hooks, so it must not wait on the source's
+processing; while the source is still starting, it answers from what the
+source has stored.
+
+A source that declares `source_progress` has a port view, so the graph must be
+able to catch up each persistent subscriber that returns behind it. It accepts
+such a subscriber's data edge only when the source declares `rereads`, or
+offers catch-up through a paired provider
+([Catch up a returning subscriber](#catch-up-a-returning-subscriber)). A
+source with a port view that declares neither refuses every persistent
+subscriber with `CatchUpUnavailable` when the edge binds. The warehouse feed
+declares no `source_progress`, so it has no port view, and its persistent
+subscribers are accepted.
 
 Other optional behavior, such as transaction participation, retained output,
 output readers and instance management, is declared with `Capabilities` flags,
@@ -8776,19 +9978,26 @@ started by a plain `tokio::spawn` is seen only when the worker is joined.
 
 For workers that live exactly as long as one activation, the plugin SDK's
 `ActivationScope` (in `drasi_plugin_sdk::lifecycle`) does this
-bookkeeping. Create it in `start` with `context.activation_scope()`, keep it in
-the component, and spawn each worker through its `spawn` method:
+bookkeeping. It spawns its workers itself, not through the helpers above, so a
+worker that fails or panics is seen only when `stop` joins it. Create it in
+`start` with `context.activation_scope()`, keep it in the component, and spawn
+each worker through its `spawn` method:
 
 - Each worker that reads, admits or emits on its own takes a `PauseGate` from
   `gate()` and calls `wait_running().await` wherever it holds no open unit of
   work. The call returns `false` once the activation stops, and the worker then
-  exits. `PauseGate` is defined in `drasi_contracts::pause`; the
-  SDK's `lifecycle` module re-exports it.
-- A path that admits work without being a worker, such as a request handler,
-  watches `pause_requests()` and refuses new work while a pause is requested.
+  exits. Around a long wait, such as an accept, a read or a sleep, `select!` on
+  `gate.pause_requested()`, so that the worker returns to its boundary when a
+  pause is requested. `PauseGate` is defined in
+  `drasi_contracts::runtime::pause`; the SDK's `lifecycle` module re-exports
+  it.
+- A path that admits work, such as a listener that accepts requests, is a
+  worker too: it takes its own gate and awaits `pause_requested()` in a
+  `select!` beside its next request, so that a pause sends it back to
+  `wait_running()` before it admits more work.
 - The `pause` hook returns `scope.pause(context).await`, which completes once
   every gate has acknowledged the pause. If the hook's deadline passes (a
-  retryable error) or the host cancels it, the request is withdrawn and the
+  retryable error) or the Host cancels it, the request is withdrawn and the
   workers keep running. The `resume` hook calls `scope.resume()`.
 - The `stop` hook returns `scope.stop(context).await`. It cancels the scope's
   `token()`, closes the gates, aborts the workers for `StopMode::Abort`, and
@@ -8808,6 +10017,200 @@ independently owned workers in `pause` and resume them in `resume`. A listener
 cannot treat a dropped `run` future as proof that its connections stopped; it
 returns `unsupported` from `pause` if it cannot hold them.
 
+#### Report readiness through control messages
+
+Some work is not ready when `start` returns: a listener still binding, a
+connection still opening. A component that knows when it is ready reports it
+through **control messages**, low-volume notifications between connected
+components. Every `create` receives a `ControlSender`; the Host binds it only
+for a factory that declares `Capabilities::control`, and such a `create`
+returns the handler of the messages the component receives in
+`CreatedComponent::control_handler`. With `Capabilities::readiness` as well,
+the graph keeps the component starting after `start` returns until it sends
+`Ready`: `ControlSender::ready()` reports it to the component's producers, and
+`not_ready()` withdraws it while, for example, a connection is down. A task
+that follows a connection worker's state, and a handler that keeps which peers
+are ready:
+
+<!-- illustration: control-readiness -->
+```rust
+use drasi_plugin_sdk::contracts::ComponentId;
+use drasi_plugin_sdk::{ControlMessage, ControlNotification, ControlSender, PluginControlHandler};
+use std::{collections::BTreeSet, sync::Mutex};
+
+/// Reports the component ready while its connection is open; ends when the
+/// connection worker drops its sender.
+async fn report_readiness(
+    control: ControlSender,
+    mut connected: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    loop {
+        if *connected.borrow_and_update() {
+            control.ready()?;
+        } else {
+            control.not_ready()?;
+        }
+        if connected.changed().await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
+/// The peers that last reported themselves ready.
+#[derive(Default)]
+struct ReadyPeers(Mutex<BTreeSet<ComponentId>>);
+
+#[async_trait::async_trait]
+impl PluginControlHandler for ReadyPeers {
+    async fn on_message(
+        &self,
+        message: ControlMessage,
+        _control: ControlSender,
+    ) -> anyhow::Result<()> {
+        let mut ready = self
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("the peer set is poisoned"))?;
+        match message.notification {
+            ControlNotification::Ready => {
+                ready.insert(message.from);
+            }
+            ControlNotification::NotReady => {
+                ready.remove(&message.from);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+```
+
+`PluginControlHandler::on_message` receives what the component's neighbors
+send it, independently of its data operations: `Ready`, `NotReady`,
+`Available`, `Unavailable` or a plugin-defined `Custom` notification. A
+handler bounds its work and returns; success acknowledges nothing. Control
+messages are not data: `ControlSender::send` never waits, and fails rather than
+queue when the channel is full or closed, or when the factory declares no
+`control`.
+
+#### Test the feed with the conformance kit
+
+The plugin SDK's **conformance kit** checks a plugin against the rules every
+production plugin follows, without a running host. Enable the SDK's
+`test-support` feature in the plugin's development dependencies, as the
+starter's `Cargo.toml` does, and build a suite from `drasi_plugin_sdk::testing`.
+For a source, `SourceConformance::new(&factory, id)` takes the factory and a
+component UUID as a string. Stockroom's test of the feed
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#feed-conformance -->
+```rust
+/// The source scenarios that need no probe. The lifecycle scenarios offer an
+/// event from outside and expect a paused or stopped source to refuse it; the
+/// Host pulls the feed, which has no interface to refuse an event at.
+#[tokio::test(flavor = "current_thread")]
+async fn feed_disposes_round_trips_and_classifies_changes() -> anyhow::Result<()> {
+    let suite = SourceConformance::new(&WarehouseFeedFactory, FEED)?;
+    let feed = json!({"stream": "inventory", "path": "inventory.json"});
+    suite.dispose_matrix(feed.clone()).await?;
+    // The matrix leaves out the reset of a kind that cannot rebuild its state:
+    // a replacement that erases.
+    let mut source = create_source(&WarehouseFeedFactory, suite.id(), feed.clone())?;
+    source.initialize(&contexts::initialize()).await?;
+    let reset = contexts::dispose(DisposeReason::Replacement, StateIntent::Erase, 1)?;
+    source.dispose(&reset).await?;
+    suite.configuration_round_trip(&[
+        feed.clone(),
+        json!({"stream": "inventory", "path": "east.json", "warehouse": "east", "pollIntervalMs": 50}),
+    ])?;
+    let with = |setting: Value| {
+        let mut configuration = feed.clone();
+        if let (Some(target), Value::Object(setting)) = (configuration.as_object_mut(), setting) {
+            target.extend(setting);
+        }
+        configuration
+    };
+    suite.change_matrix(
+        &feed,
+        &[
+            // The file and the warehouse decide what the feed publishes.
+            (
+                with(json!({"path": "east.json"})),
+                Some(FingerprintChange::State),
+            ),
+            (
+                with(json!({"warehouse": "east"})),
+                Some(FingerprintChange::State),
+            ),
+            // The interval changes only how the feed runs.
+            (
+                with(json!({"pollIntervalMs": 50})),
+                Some(FingerprintChange::Runtime),
+            ),
+            // The graph fills `stream`, which enters neither fingerprint.
+            (
+                with(json!({"stream": "other"})),
+                Some(FingerprintChange::None),
+            ),
+            // An empty path is refused.
+            (with(json!({"path": ""})), None),
+        ],
+    )
+}
+```
+
+Each scenario is a method of the suite, and each returns an error that names
+what failed:
+
+- `dispose_matrix` builds the feed once for each of five disposals, and
+  checks that each ends a fresh, initialized object: a shutdown, a removal
+  that keeps state and one that erases it, a replacement that keeps state,
+  and the disposal after a failed initialization. A component that owns
+  nothing completes an erasing dispose as a no-op. The matrix leaves out a
+  replacement that erases state, the disposal a reset of a kind that cannot
+  rebuild its state uses
+  ([Change a component's configuration](#change-a-components-configuration)),
+  so the test runs that one itself with `create_source` and the kit's
+  `contexts`.
+- `configuration_round_trip` builds the feed from each configuration and
+  checks that `configuration()` returns it with the published defaults filled
+  in, that building from that answer returns the same again, and that every
+  key is lowerCamelCase.
+- `change_matrix` gives the class of each proposed change by the fingerprints
+  the factory declares, which is what the Host plans an update from
+  ([Change a component's configuration](#change-a-components-configuration)). A case
+  expects `Some(FingerprintChange::State)`, `Some(FingerprintChange::Runtime)`,
+  `Some(FingerprintChange::None)` when neither fingerprint moves, or `None`
+  when the factory must refuse the proposed configuration.
+
+The suite also has lifecycle scenarios, `lifecycle` and `cancelled_start`.
+They need a `SourceProbe` whose `offer` sends one event through the source's
+external interface, such as an HTTP request, and they expect a paused or
+stopped source to refuse it. The feed has no such interface: the graph pulls
+its changes, and a paused feed is not asked for more. A source that listens
+runs those scenarios too; the
+[source standard](../../../components/sources/STANDARD.md#tests) shows a
+complete suite. Run the feed's test:
+
+```sh
+cargo test --locked --features plugins feed_disposes
+```
+
+```text
+test extensions::conformance::feed_disposes_round_trips_and_classifies_changes ... ok
+```
+
+**Try it.** In [feed.rs](stockroom/src/extensions/feed.rs), delete
+`.change(Runtime)` from the `pollIntervalMs` field and run the test again. It
+fails:
+
+```text
+Error: the change to {"path":"inventory.json","pollIntervalMs":50,"stream":"inventory"} is Some(State), expected Some(Runtime)
+```
+
+An unmarked field is a state setting, so a running application would rebuild
+the feed with its state reset for a new interval. Restore the mark.
+
 #### Check the source against its standard
 
 The feed is a lesson; a production source does more. It reports a file it
@@ -8821,9 +10224,15 @@ fingerprints, management, configuration, errors and tests.
 source's factory publishes its configuration schema, declares the instance's
 claims purely from its configuration and builds the component without doing
 I/O; the graph fills in derived settings and plans updates from the schema's
-change marks. The source publishes through `next`, implements the lifecycle
-hooks and erases what it owns when it is removed or reset. Stockroom links
-its plugin and loads it through the Host SDK like any other.
+change marks, and a component with management takes a change at a pause or a
+stop. The source publishes through `next`, describes its data with a schema
+reader, implements the lifecycle hooks and erases what it owns when it is
+removed or reset. A source that re-reads its own history answers whether a
+returning subscriber's position is still in it, and a component reports its
+readiness through control messages. Stockroom links its plugin and loads it
+through the Host SDK like any other, generates settings structs for programs
+that write its components in Rust, and checks the feed with the plugin SDK's
+conformance kit.
 
 ### 21. Write a reaction plugin
 
@@ -8998,11 +10407,16 @@ with the rules of [Handle delivery failures](#handle-delivery-failures):
 - A file it cannot write is `DeliveryFailure::transient`: the graph keeps the
   input and calls `handle` again with it until the write succeeds.
 
+An error without a `DeliveryFailure` class is retried in place, forever, even
+if you gave it a permanent `FailureKind`. Only a panic, an interruption or a
+closed or broken plugin activation fails the reaction, so give a change that
+can never be delivered the permanent class.
+
 A retried input repeats the whole envelope: if a write fails partway, the lines
 already written are written again. A real supplier interface deduplicates by an
 identity it can trust, which the next section provides.
-[Chapter 25](#test-a-plugin-with-the-conformance-kit) tests the notifier with
-the SDK's conformance kit.
+[Test the notifier with the conformance kit](#test-the-notifier-with-the-conformance-kit)
+checks these classes with the SDK's conformance kit.
 
 **Try it.** With the lesson running and quantity 8:
 
@@ -9026,6 +10440,129 @@ the SDK's conformance kit.
 The `error 3:` prefix shows that the failure crossed the plugin boundary, even
 though the plugin is linked into the program
 ([Load trusted code at the host](#load-trusted-code-at-the-host)).
+
+#### Deliver inputs in batches
+
+The notifier writes each input as it arrives. A destination that takes many
+changes at once, such as a bulk endpoint or a database transaction, costs less
+when the reaction writes many inputs in one request. The factory declares
+`HostServices::reaction_batching`, the reaction returns its limits from
+`PluginReaction::batching`, and the Host collects inputs of one port into a
+batch and calls `handle_batch` with it. The reorder notifier with one append for
+each batch:
+
+<!-- illustration: batched-reaction -->
+```rust
+use drasi_plugin_sdk::contracts::{
+    ComponentDescriptor, DeliveryFailure, GraphChangeBatch, InputEnvelope, ReactionBatching,
+    ReactionCompletion,
+};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction};
+use tokio::io::AsyncWriteExt;
+
+struct BatchedNotifier {
+    descriptor: ComponentDescriptor,
+    path: std::path::PathBuf,
+}
+
+/// The factory's metadata declares the Host-collected batches.
+fn batched_metadata(schema: &drasi_plugin_sdk::config::Schema) -> drasi_plugin_sdk::FactoryMetadata {
+    drasi_plugin_sdk::FactoryMetadata::reaction(
+        "stockroom.reaction/batched-notifier",
+        schema,
+        ReactionCompletion::Handled,
+    )
+    .with_capabilities(drasi_plugin_sdk::Capabilities {
+        services: drasi_plugin_sdk::HostServices {
+            reaction_batching: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+impl BatchedNotifier {
+    /// Appends one line for each change of `inputs`, in one write. A change
+    /// it can't read never becomes readable, so that failure is permanent.
+    async fn append(&self, inputs: &[InputEnvelope]) -> anyhow::Result<()> {
+        let mut lines = String::new();
+        for input in inputs {
+            let batch =
+                GraphChangeBatch::from_envelope(&input.envelope).map_err(DeliveryFailure::permanent)?;
+            for change in batch.changes() {
+                let row = match change.operation() {
+                    "DELETE" => change.before_json(),
+                    _ => change.after_json(),
+                }
+                .map_err(DeliveryFailure::permanent)?;
+                lines += &format!("{} {}\n", change.operation(), row.unwrap_or_default());
+            }
+        }
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .await
+            .map_err(DeliveryFailure::transient)?;
+        file.write_all(lines.as_bytes())
+            .await
+            .map_err(DeliveryFailure::transient)?;
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl PluginComponent for BatchedNotifier {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+
+    fn configuration(&self) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::json!({ "path": self.path }))
+    }
+
+    drasi_plugin_sdk::passive_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl PluginReaction for BatchedNotifier {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
+    }
+
+    /// Up to 64 inputs, 4096 changes or 1 MiB, waiting at most 250 ms for more.
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+        Ok(Some(ReactionBatching {
+            max_inputs: 64,
+            max_operations: 4096,
+            max_bytes: 1 << 20,
+            max_delay_ms: 250,
+        }))
+    }
+
+    async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
+        self.append(&inputs).await
+    }
+
+    /// One input on its own: one the Host does not batch, or one input of a
+    /// batch that failed permanently.
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.append(std::slice::from_ref(&input)).await
+    }
+}
+```
+
+`ReactionBatching` bounds a batch: `max_inputs` is a hard limit,
+`max_operations` the number of changes at which the Host sends the batch,
+`max_bytes` its encoded size and `max_delay_ms` the longest it waits for more
+input. The Host never splits an envelope, and it still calls `handle` for an
+input that travels alone: an empty, snapshot or progress-only envelope, or one
+larger than `max_bytes`. A failed batch is classified as one input is. A
+transient failure retries the same batch. A permanent one makes the Host deliver
+the batch's inputs one at a time through `handle`, so that only the input that
+can never be delivered meets the reaction's permanent-failure policy. Return
+`None` from `batching` to receive every input on its own. A delivery reaction
+cannot declare batching: its deliveries are the Host's.
 
 #### Keep current results from a starting state
 
@@ -9081,7 +10618,7 @@ impl Factory for ReorderListFactory {
 }
 ```
 
-At every start the host hands the reaction its input's starting state: the
+At every start the Host hands the reaction its input's starting state: the
 query's current results, in one or more envelopes, through the
 `SnapshotReader` that `snapshot_reader` returns for the port. It then ends the
 starting state with `complete_starting_state`, also when the query gave none,
@@ -9199,21 +10736,24 @@ query reopened its results from `state/shelf`, and the reaction rebuilt the
 file from them. Restock to 8 and the list empties. Delete `state/shelf` to
 start afresh.
 
-#### Track deliveries with the host's delivery runner
+#### Track deliveries with the Host's delivery runner
 
-An ordinary reaction completes a whole input or none of it. A **delivery
-reaction** lets the host's `DeliveryRunner` record the completion of each
+A reaction without delivery tracking completes a whole input or none of it. A
+**delivery reaction** lets the Host's `DeliveryRunner` record the completion of each
 operation, so that after a failure or a restart delivery resumes at the first
 unfinished operation instead of repeating the input
 ([Chapter 13](#13-complete-business-work)). Its factory:
 
 - declares `HostServices::delivery_reaction` as `DeliveryReactionMode::External`
-  in its `Capabilities::services`, with `Handled` completion;
+  in its `Capabilities::services`, with `Handled` completion and no snapshot
+  inputs;
 - publishes `wire::kind_lists::delivery_reaction()` as its kind lists and
   returns `request.delivery_reaction(guarantee, policy)` from `declare`, where
   the guarantee is `ExactlyOnce` or `AtLeastOnce`;
 - returns `Component::DeliveryReaction` with a component that implements
-  `DeliveryHandler` instead of `PluginReaction`.
+  `DeliveryHandler` instead of `PluginReaction`. The handler returns the same
+  guarantee from `DeliveryHandler::delivery_guarantee`, whose default is
+  `ExactlyOnce`.
 
 `DeliveryHandler::handle` receives one `DeliveryItem` at a time: one operation
 of an input envelope. Return success only after the destination has completed
@@ -9222,20 +10762,58 @@ retries and restarts, so the destination can recognize a repeat. A recorded
 completion cannot make a remote effect atomic: an effect that succeeded just
 before a crash can repeat, which is why the destination deduplicates by the ID.
 
-The guarantee decides what the runner does. `ExactlyOnce` keeps the runner's
-record in the store bound to the reaction's `delivery` slot, which must
-provide `persistence`, and requires `exactlyOnceDelivery` of each input: a
-producer with a durable output identity that can replay its output. An
-`AtLeastOnce` reaction reads any producer with an output identity, including a
-volatile one. It keeps no record of its own: a retried input delivers its
+The guarantee decides how the Host delivers. Every delivery reaction's
+`delivery` slot is bound to a store that provides `persistence`: the Host
+requires it whatever the guarantee. `ExactlyOnce` keeps the runner's record in
+that store and requires `exactlyOnceDelivery` of each input: a producer with a
+durable output identity that can replay its output. An `AtLeastOnce` reaction
+bypasses the runner and reads any producer with an output identity, including
+a volatile one. It keeps no record of its own: a retried input delivers its
 operations again from the first, and the destination drops the repeats by
 their IDs.
+
+The SDK opens each batch with the handler's `delivery_guarantee`, and refuses
+a volatile producer's input unless it is `AtLeastOnce`. A reaction that
+declares `AtLeastOnce` but keeps the default therefore fails at its first
+volatile input. One that offers both guarantees takes the guarantee from its
+own `deliveryGuarantee` setting, as the stored-procedure reactions do, and
+returns it from both places:
+
+<!-- illustration: delivery-guarantee -->
+```rust
+use drasi_plugin_sdk::contracts::{
+    DeliveryFailure, DeliveryGuarantee, DeliveryHandler, DeliveryItem,
+};
+
+/// Forwards each operation's delivery ID to a destination task.
+struct Forwarder {
+    /// The guarantee `declare` returned for this configuration.
+    guarantee: DeliveryGuarantee,
+    destination: tokio::sync::mpsc::Sender<String>,
+}
+
+#[async_trait::async_trait]
+impl DeliveryHandler for Forwarder {
+    fn delivery_guarantee(&self) -> DeliveryGuarantee {
+        self.guarantee
+    }
+
+    async fn handle(&mut self, item: DeliveryItem<'_>) -> anyhow::Result<()> {
+        // The destination drops a repeat by its ID.
+        self.destination
+            .send(item.id.to_string())
+            .await
+            .map_err(DeliveryFailure::transient)?;
+        Ok(())
+    }
+}
+```
 
 The `drasi.reaction/http-delivery` and `drasi.reaction/grpc-delivery` kinds and
 the stored-procedure reactions in the
 [plugin catalogue](../../../docs/reference/plugins.md#reactions) are delivery
-reactions; the webhook of Chapters 5 and 9, `drasi.reaction/http`, is
-an ordinary reaction. Their IDs differ too: the webhook's
+reactions; the webhook of Chapters 5 and 9, `drasi.reaction/http`, is not:
+it completes each input as a whole. Their IDs differ too: the webhook's
 `x-drasi-delivery-id` names an output position
 (`{component}/{port}/{incarnation}/{sequence}.{ordinal}`), while a delivery
 runner's `drasi-delivery-v1-…` ID is a digest of the operation it tracks.
@@ -9255,7 +10833,7 @@ service:
 pub(crate) struct TrackedNotifierFactory;
 
 impl Factory for TrackedNotifierFactory {
-    /// The host's delivery runner tracks this reaction's operations.
+    /// The Host's delivery runner tracks this reaction's operations.
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(TRACKED_NOTIFIER, &schema(), ReactionCompletion::Handled)
             .with_capabilities(Capabilities {
@@ -9313,7 +10891,7 @@ impl DeliveryHandler for TrackedNotifier {
             .changes()
             .get(item.position.operation())
             .ok_or_else(|| anyhow::anyhow!("the operation is not in its envelope"))?;
-        let line = reorder_line(change).map_err(DeliveryFailure::permanent)?;
+        let line = reorder_line(change).map_err(|error| self.undeliverable(error))?;
         // The ID is the same on every attempt, so the supplier can skip a repeat.
         let line = format!("{} {line}", item.id);
         append(&self.configuration.path, &line)
@@ -9325,9 +10903,39 @@ impl DeliveryHandler for TrackedNotifier {
 }
 ```
 
-`item.position.operation()` is the operation's index in its envelope, so the
-handler decodes the envelope and takes that one change. The failures are
-classified as the notifier classifies them.
+`item.position` is the operation's **delivery position**: its delivery stream,
+its batch's sequence, the operation within the batch and the batch's size.
+For an at-least-once input over a volatile producer it also carries the
+producer's epoch, and for a durable query producer its output generation, so a
+destination that keeps positions to recognize operations it has already
+applied keeps the whole position, or deduplicates by `item.id`; the stream,
+sequence and operation alone repeat in a new epoch. `operation()` is the
+operation's index in its envelope, so the handler decodes the envelope and
+takes that one change. The failures are
+classified as the notifier classifies them, with one difference for
+`onPermanentFailure: skip`: a delivery reaction settles an operation it can
+never deliver itself, recording the skip with any progress its destination
+keeps, and returns `DeliveryFailure::skipped`. The runner then records the
+operation as completed, and the graph counts the skip. A plain
+`DeliveryFailure::permanent` under `skip` fails the reaction, and so does a
+skipped failure under `stall`. The supplier's file keeps no progress, so the
+tracked notifier only reports the skip, under `skip` alone:
+
+<!-- excerpt: stockroom/src/extensions/tracked.rs#tracked-skip -->
+```rust
+impl TrackedNotifier {
+    /// A change no retry can deliver. Under `skip` the notifier settles it
+    /// itself: the supplier's file keeps no progress to record the skip in,
+    /// so the failure reports the operation as skipped, and the runner
+    /// records it as completed.
+    fn undeliverable(&self, error: anyhow::Error) -> DeliveryFailure {
+        match self.configuration.on_permanent_failure {
+            PermanentFailurePolicy::Skip => DeliveryFailure::skipped(error),
+            PermanentFailurePolicy::Stall => DeliveryFailure::permanent(error),
+        }
+    }
+}
+```
 
 [tracked.yaml](stockroom/tracked.yaml) gives the reaction what exactly-once
 delivery requires:
@@ -9434,31 +11042,186 @@ When the reaction's effect is a write to the same store the host commits to, it
 can be exact: a **transactional delivery reaction** writes each operation's
 effect and its completion record in one host transaction. Declare
 `DeliveryReactionMode::Transactional`, return
-`Component::TransactionalDeliveryReaction`, and implement
-`PluginTransactionalDeliveryReaction::handle(item, context)`, writing only
-through the `HostTransactionContext` it receives. Such a reaction has no
-workers, no external effects and no commit of its own, and delivers exactly
-once.
+`Component::TransactionalDeliveryReaction`, return
+`request.delivery_reaction(DeliveryGuarantee::ExactlyOnce, policy)` from
+`declare`, and implement
+`PluginTransactionalDeliveryReaction::handle(&self, item, context)`, writing
+only through the `HostTransactionContext` it receives: its `get`, `put` and
+`remove` and its element operations, as Chapter 13's handler writes through
+its `TransactionContext`. Such a reaction has no
+workers, no external effects, no control or readiness and no commit of its
+own, supports only `onPermanentFailure: stall`, and delivers exactly once.
 Stockroom's saved reorders are this pattern, built in process
 ([Commit local business state with completion](#commit-local-business-state-with-completion)).
 
+#### Test the notifier with the conformance kit
+
+The conformance kit of
+[Test the feed with the conformance kit](#test-the-feed-with-the-conformance-kit)
+drives the factory of a plain reaction, one that is not a delivery reaction,
+through the scenarios every production reaction passes.
+`ReactionConformance::new(&factory, id, inputs)` builds a suite for it: `id` is the component UUID as a string, and `inputs` are the input
+bindings the reaction is constructed with. Its `ReactionProbe` builds inputs
+(`input`), waits for deliveries (`expect_delivered`) and, when it can, makes
+the destination fail (`set_available`). Stockroom's probe for the notifier
+builds a low-stock result row and watches the supplier's file
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#conformance-probe -->
+```rust
+/// Builds the notifier's input and watches, or breaks, its order file.
+struct SupplierFile {
+    path: PathBuf,
+}
+
+#[async_trait::async_trait]
+impl ReactionProbe for SupplierFile {
+    /// One low-stock result row, as the query publishes it.
+    fn input(&self, sequence: u64) -> anyhow::Result<InputEnvelope> {
+        let mut properties = ElementPropertyMap::new();
+        properties.insert("sku", ElementValue::String(Arc::from("bolts")));
+        properties.insert("quantity", ElementValue::Integer(3));
+        let element = Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new(QUERY, "bolts"),
+                labels: Arc::from([Arc::from("Result")]),
+                effective_from: sequence,
+            },
+            properties,
+        };
+        Ok(InputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::input(),
+            envelope: GraphChangeCodec::encode_changes(
+                &[SourceChange::Insert { element }],
+                stream()?,
+                sequence,
+                None,
+            )?,
+        })
+    }
+
+    async fn expect_delivered(&self, _configuration: &Value, count: usize) -> anyhow::Result<()> {
+        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        anyhow::ensure!(text.lines().count() >= count, "the file holds {text:?}");
+        Ok(())
+    }
+
+    /// A read-only file is the unavailable supplier of Chapter 21.
+    async fn set_available(&self, available: bool) -> anyhow::Result<bool> {
+        if !self.path.exists() {
+            std::fs::write(&self.path, "")?;
+        }
+        let mode = if available { 0o644 } else { 0o444 };
+        std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(mode))?;
+        Ok(true)
+    }
+}
+```
+
+A read-only file is the unavailable supplier of
+[Handle each change and classify its failures](#handle-each-change-and-classify-its-failures),
+so the kit can check that the notifier's failure is transient and that the
+same input succeeds once the file is writable. The suite runs on both Tokio
+runtime flavors:
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#conformance-suite -->
+```rust
+#[tokio::test(flavor = "current_thread")]
+async fn notifier_lifecycle_current_thread() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (probe, configuration) = supplier(&directory);
+    suite()?.lifecycle(configuration, &probe).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notifier_lifecycle_multi_thread() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (probe, configuration) = supplier(&directory);
+    suite()?.lifecycle(configuration, &probe).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn notifier_retries_and_disposes() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (probe, configuration) = supplier(&directory);
+    let suite = suite()?;
+    suite
+        .retry_after_failure(configuration.clone(), &probe)
+        .await?;
+    suite.dispose_matrix(configuration.clone()).await?;
+    suite.configuration_round_trip(&[
+        configuration.clone(),
+        json!({"path": "orders.txt", "onPermanentFailure": "skip"}),
+    ])?;
+    // Both settings only rebuild the notifier: it keeps no state.
+    suite.change_matrix(
+        &configuration,
+        &[
+            (
+                json!({"path": "other.txt"}),
+                Some(FingerprintChange::Runtime),
+            ),
+            (json!({"path": "", "x": 1}), None),
+        ],
+    )
+}
+```
+
+- `lifecycle` checks a stop before start, start, a refused second start,
+  delivery, a pause that succeeds or returns `unsupported` (the Host calls no
+  `handle` while a reaction without workers of its own is paused), Drain and
+  Abort stops, a refused input while stopped, restart and disposal.
+- `retry_after_failure` makes the destination unavailable, checks that the
+  failed input is a transient failure, and that a later attempt delivers it
+  without a restart.
+- `dispose_matrix`, `configuration_round_trip` and `change_matrix` check what
+  they check for the feed. Both of the notifier's settings are runtime
+  settings: it keeps no state.
+
+A reaction's `erase` scenario requires a factory that declares
+`Capabilities::erases_owned_state`; the notifier owns nothing outside the
+graph, so `dispose_matrix` covers its disposal. Run the suites:
+
+```sh
+cargo test --locked --features plugins notifier_
+```
+
+```text
+test extensions::conformance::notifier_lifecycle_current_thread ... ok
+test extensions::conformance::notifier_retries_and_disposes ... ok
+test extensions::conformance::notifier_lifecycle_multi_thread ... ok
+```
+
+The order of the lines varies.
+
+**Try it.** In [notifier.rs](stockroom/src/extensions/notifier.rs), delete the
+check at the top of `start` that refuses a second start, and run the suites
+again. Both lifecycle tests fail with
+`Error: a second start must be refused while running`: a linked component
+refuses a start it is already in. Restore the check.
+
 #### Check the reaction against its standard
 
-The [reaction standard](../../../components/reactions/STANDARD.md) is the
-checklist a production reaction meets: lifecycle hooks, declared services,
+The notifier and the reorder list print what they write so that you can watch
+them; a production reaction writes its operator output through the `log`
+facade instead. The [reaction standard](../../../components/reactions/STANDARD.md)
+is the checklist a production reaction meets: lifecycle hooks, declared services,
 starting state, its delivery profile, delivery failures, operator output,
 configuration, management and tests.
 
 **Summary.** A reaction declares its completion, and `handle` returns only when
 that completion is true. It classifies each failure: transient failures are
 retried with the same input, and permanent ones follow `onPermanentFailure`. A
-reaction that keeps current results declares a snapshot input and receives
-its input's starting state at every start. A
-delivery reaction lets the host record each operation's completion and gives
-the destination a stable delivery ID; a transactional one commits its effects
-and their completion together in the host's transaction.
+reaction whose destination takes many changes at once can receive batches the
+host collects. A reaction that keeps current results declares a snapshot input
+and receives its input's starting state at every start. A delivery reaction lets
+the Host record each operation's completion and gives the destination a stable
+delivery ID; a transactional one commits its effects and their completion
+together in the host's transaction. The conformance kit drives a plain
+reaction through its lifecycle, a retried failure and its configuration.
 
-### 22. Write a continuous model plugin
+### 22. Write a Continuous Model plugin
 
 At the end of this chapter Stockroom's own continuous model,
 `stockroom.continuous-model/reorder-priority`, replaces the query: it keeps one `Reorder` node
@@ -9469,7 +11232,8 @@ state, numbers its output and is updated.
 
 #### Prioritize reorders
 
-[priority.yaml](stockroom/priority.yaml) connects the three Stockroom plugins:
+[priority.yaml](stockroom/priority.yaml) connects three of Stockroom's kinds,
+the feed, the model and the notifier:
 
 ```yaml
 # Stockroom's reorder-priority model replaces the query.
@@ -9531,6 +11295,11 @@ struct ReorderPriority {
     /// The output's identity, with the incarnation of the first start.
     identity: Option<GraphProducerIdentity>,
     sequence: u64,
+    /// The input positions this activation's starting state already covers.
+    cuts: BoundedBootstrapCuts,
+    /// This activation's starting state has been loaded, or none is
+    /// configured.
+    initialized: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -9541,9 +11310,14 @@ struct Reorder {
 }
 ```
 
-The model keeps every product's stock, because an update can carry only some
-properties, and the reorders it has published, so that it can say what changed.
-This state is in memory: a new object starts empty.
+The model keeps every product's stock, keyed by the element's ID (the SKU),
+because an update can carry only some properties, and the reorders it has
+published, so that it can say what changed. Each output keeps the time of the
+input change it came from, its `effective_from`
+([Chapter 2](#supply-meaningful-time)), never a counter.
+This state is in memory: a new object starts empty, unless it first loads its
+input's current state; `cuts` and `initialized` serve that
+([Start from the input's current state](#start-from-the-inputs-current-state)).
 
 #### Transform input into output changes
 
@@ -9554,56 +11328,24 @@ it returns:
 ```rust
 #[async_trait]
 impl PluginContinuousModel for ReorderPriority {
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        Some(BootstrapInput::Bounded(self))
+    }
+
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             input.port == PortId::input(),
             "unknown input port {}",
             input.port
         );
-        let mut changes = Vec::new();
-        for change in GraphChangeCodec::decode_changes(&input.envelope)? {
-            let (sku, stock) = match &change {
-                SourceChange::Insert { element }
-                | SourceChange::Update { element, .. }
-                | SourceChange::Replace { element } => {
-                    let Some(sku) = string(element, "sku") else {
-                        continue;
-                    };
-                    let previous = self.products.get(&sku).copied().unwrap_or_default();
-                    let stock = Stock {
-                        quantity: integer(element, "quantity").unwrap_or(previous.quantity),
-                        minimum: integer(element, "minimum").unwrap_or(previous.minimum),
-                    };
-                    self.products.insert(sku.clone(), stock);
-                    (sku, Some(stock))
-                }
-                SourceChange::Delete { metadata } => {
-                    let sku = metadata.reference.element_id.to_string();
-                    self.products.remove(&sku);
-                    (sku, None)
-                }
-                SourceChange::Future { .. } => continue,
-            };
-            let reorder = stock
-                .filter(|stock| stock.quantity < stock.minimum)
-                .map(|stock| self.reorder(stock));
-            match (self.reorders.get(&sku), reorder) {
-                (None, Some(new)) => changes.push(SourceChange::Insert {
-                    element: self.element(&sku, &new),
-                }),
-                (Some(old), Some(new)) if old != &new => changes.push(SourceChange::Replace {
-                    element: self.element(&sku, &new),
-                }),
-                (Some(_), None) => changes.push(SourceChange::Delete {
-                    metadata: self.metadata(&sku),
-                }),
-                _ => continue,
-            }
-            match reorder {
-                Some(new) => self.reorders.insert(sku, new),
-                None => self.reorders.remove(&sku),
-            };
+        // The starting state already holds what this input carries.
+        if self.cuts.covers(&input.envelope)? {
+            return Ok(Vec::new());
         }
+        let changes: Vec<_> = GraphChangeCodec::decode_changes(&input.envelope)?
+            .iter()
+            .filter_map(|change| self.apply(change))
+            .collect();
         if changes.is_empty() {
             return Ok(Vec::new());
         }
@@ -9628,13 +11370,74 @@ impl PluginContinuousModel for ReorderPriority {
 }
 ```
 
-`transform` refuses an input port it does not have. For each product it works
-out whether a reorder is needed and compares the result with the published
-one, emitting an `Insert` for a new reorder, a `Replace` for a changed one and
-a `Delete` for one that is no longer needed. `derive_changes` encodes the
-output with the input's metadata, and `GraphProducerProgress::annotate` marks it
-with the model's position: its producer identity and sequence. A subscriber
-uses that position to order the model's output and to recognize a repeat.
+`transform` refuses an input port it does not have, skips an input its
+starting state already covers, and passes each change to `apply`:
+
+<!-- excerpt: stockroom/src/extensions/priority.rs#priority-apply -->
+```rust
+impl ReorderPriority {
+    /// Applies one input change to the products and reorders, and returns
+    /// the change to the model's output, if any.
+    fn apply(&mut self, change: &SourceChange) -> Option<SourceChange> {
+        // Products are keyed by the element's ID, the SKU, so an update that
+        // carries only some properties still finds its product. Each output
+        // keeps the input change's time.
+        let (sku, stock, time) = match change {
+            SourceChange::Insert { element }
+            | SourceChange::Update { element, .. }
+            | SourceChange::Replace { element } => {
+                let metadata = element.metadata();
+                let sku = metadata.reference.element_id.to_string();
+                let previous = self.products.get(&sku).copied().unwrap_or_default();
+                let stock = Stock {
+                    quantity: integer(element, "quantity").unwrap_or(previous.quantity),
+                    minimum: integer(element, "minimum").unwrap_or(previous.minimum),
+                };
+                self.products.insert(sku.clone(), stock);
+                (sku, Some(stock), metadata.effective_from)
+            }
+            SourceChange::Delete { metadata } => {
+                let sku = metadata.reference.element_id.to_string();
+                self.products.remove(&sku);
+                (sku, None, metadata.effective_from)
+            }
+            SourceChange::Future { .. } => return None,
+        };
+        let reorder = stock
+            .filter(|stock| stock.quantity < stock.minimum)
+            .map(|stock| self.reorder(stock));
+        let output = match (self.reorders.get(&sku), reorder) {
+            (None, Some(new)) => SourceChange::Insert {
+                element: self.element(&sku, &new, time),
+            },
+            (Some(old), Some(new)) if old != &new => SourceChange::Replace {
+                element: self.element(&sku, &new, time),
+            },
+            (Some(_), None) => SourceChange::Delete {
+                metadata: self.metadata(&sku, time),
+            },
+            _ => return None,
+        };
+        match reorder {
+            Some(new) => self.reorders.insert(sku, new),
+            None => self.reorders.remove(&sku),
+        };
+        Some(output)
+    }
+}
+```
+
+For each product `apply` works out whether a reorder is needed and compares the
+result with the published one, returning an `Insert` for a new reorder, a
+`Replace` for a changed one and a `Delete` for one that is no longer needed.
+Back in `transform`, `derive_changes` encodes the output with the input's
+metadata, and `GraphProducerProgress::annotate` marks it with the model's
+position: its producer identity and sequence. A subscriber uses that position
+to order the model's output and to recognize a repeat. The graph stamps an
+output that its producer leaves unmarked, as it does the feed's; a continuous
+model marks its own output so that its subscribers can rely on consecutive
+numbering, for example to skip input that a starting state already covers. `bootstrap_input`, the
+first method of the implementation, belongs to the starting state too.
 
 #### Declare the model and its identity
 
@@ -9648,6 +11451,13 @@ pub(crate) struct ReorderPriorityFactory;
 impl Factory for ReorderPriorityFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::continuous_model(REORDER_PRIORITY, &schema())
+            .with_capabilities(Capabilities {
+                // The input's current state arrives on `in` at every start,
+                // when the derived `bootstrap` setting asks for it.
+                bounded_bootstrap: Some(PortId::input()),
+                bootstrap_optional: true,
+                ..Capabilities::default()
+            })
             // Each Reorder node is keyed by this component's ID and the SKU.
             .with_record_namespace(RecordNamespace::ComponentId)
             .with_kind_capabilities(kind_lists::volatile_continuous_model())
@@ -9658,13 +11468,17 @@ impl Factory for ReorderPriorityFactory {
     }
 
     /// The model keeps its state in memory, so its output carries a new
-    /// volatile identity every time it is built.
+    /// volatile identity every time it is built. Its input initializes from
+    /// the producer's current state exactly when `bootstrap` is on.
     fn declare(
         &self,
         request: &DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        serde_json::from_value::<Configuration>(request.request.configuration.clone())?;
-        Ok(request.volatile_continuous_model())
+        let configuration: Configuration =
+            serde_json::from_value(request.request.configuration.clone())?;
+        Ok(request.volatile_continuous_model().with_relations(
+            ComponentDescription::undeclared().with_upstream_initial_state(configuration.bootstrap),
+        ))
     }
 
     fn create(
@@ -9684,23 +11498,33 @@ impl Factory for ReorderPriorityFactory {
             ),
             identity: None,
             sequence: 0,
+            cuts: BoundedBootstrapCuts::default(),
+            initialized: false,
         };
         Ok(Component::ContinuousModel(Box::new(model)).into())
     }
 }
 ```
 
-The model keeps its state in memory, so a rebuilt model starts empty and numbers
-its output again. `request.volatile_continuous_model()` declares exactly that: a
-**volatile** producer identity, new on every construction. The kind lists come
+The model keeps its state in memory, so a rebuilt model begins a new
+incarnation, and after a process restart it numbers its output from 1.
+Inside a running host it continues the output's numbering from the floor the
+host reports, as the feed does: its `start` raises its counter to
+`output_sequence_floors()`. `request.volatile_continuous_model()` declares a
+**volatile** producer identity, new on every construction. The capabilities and
+the description `declare` adds are for the starting state. The kind lists come
 from `kind_lists::volatile_continuous_model()`, and every claim a declaration
 makes must lie within them. `with_record_namespace(RecordNamespace::ComponentId)`
 states that the records on its output carry the model's component ID as their
-namespace, as the `Reorder` nodes do. A model's records are new elements
+namespace, as the `Reorder` nodes do. This model's records are new elements
 derived from its input, so they take a namespace of their own rather than the
-input's; the component ID is the model's stable identity, as it is for a
-source plugin ([Chapter 2](#describe-entities-not-query-results)). A query's
-output likewise has its own namespace (Chapter 4).
+input's: its component ID, as for a source plugin
+([Chapter 2](#describe-entities-not-query-results)). A model that passes its
+input's elements on, such as the view or the middleware, declares
+`RecordNamespace::FromInput` instead, and a query's records carry its output
+dataset (`RecordNamespace::OutputDataset`, Chapter 4). Call
+`with_record_namespace` after `with_ports` and `with_capabilities`: it applies
+to the ports declared so far, and `with_capabilities` replaces it.
 
 The identity is created at the first start:
 
@@ -9719,6 +11543,10 @@ impl PluginComponent for ReorderPriority {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A model rebuilt in a running host continues its output's numbering.
+        if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {
+            self.sequence = self.sequence.max(*floor);
+        }
         if self.identity.is_none() {
             self.identity = Some(GraphProducerIdentity::volatile(
                 self.scope.0.clone(),
@@ -9727,6 +11555,14 @@ impl PluginComponent for ReorderPriority {
                 self.configuration.stream.clone(),
                 context.output_incarnation(&PortId::output())?,
             )?);
+        }
+        // With a starting state, every activation rebuilds from it: the
+        // graph delivers the input's current state before any live input.
+        self.cuts = BoundedBootstrapCuts::default();
+        self.initialized = !self.configuration.bootstrap;
+        if self.configuration.bootstrap {
+            self.products.clear();
+            self.reorders.clear();
         }
         Ok(())
     }
@@ -9742,12 +11578,15 @@ belongs to, then the component, its output stream and the output's
 incarnation. The factory keeps the instance and graph IDs from the create
 request's `scope`; a request without one, such as a direct test, gets the
 placeholder `"volatile"`. `StartContext::output_incarnation` is the
-incarnation the graph assigned the output. A plugin never chooses one, and the same object gets the same value at
-every start, so the identity is kept across a stop and a start.
+incarnation the graph assigned the output. A plugin never chooses one, and
+the same object gets the same value at every start, so the identity is kept
+across a stop and a start. With a starting state, `start` also clears the
+products and reorders, so that each activation rebuilds them from the input.
 
 #### Plan updates from fingerprints
 
-`urgentPercent` is the model's only setting:
+`urgentPercent` is the only setting a definition writes; `stream` and
+`bootstrap` are derived:
 
 <!-- excerpt: stockroom/src/extensions/priority.rs#priority-configuration -->
 ```rust
@@ -9763,6 +11602,14 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
     Schema::new([
         Field::new("stream", String, true, "The stream of the `out` port.")
             .derived(DerivedSetting::Stream),
+        Field::new(
+            "bootstrap",
+            Boolean,
+            false,
+            "Load the input's current state at every start, before live input.",
+        )
+        .default(false)
+        .derived(DerivedSetting::Bootstrap),
         Field::new(
             "urgentPercent",
             Integer,
@@ -9780,16 +11627,155 @@ The field is unmarked, so it is a state setting: every reorder the model holds
 was prioritized with the old value. When a running application changes it
 ([Change a component's configuration](#change-a-components-configuration)), the
 SDK's fingerprints put the change in the state class, and the graph replaces the
-model with a new one. A `runtime` mark would rebuild the object but keep what
-it holds, and a `live` mark would let the running object take the value, which
-needs `Capabilities::management`, its `update_modes` and a `PluginManagement`
-that applies it. Mark a field only as weak as its effect on the output allows.
+model with a new one. The model is not built on the SDK's stateful runtime, so
+the Host cannot rebuild its state and the plan is a `Reset`: the old object is
+disposed with `DisposeReason::Replacement` and `StateIntent::Erase`, and the
+new one starts without its products and reorders and reads on from where the
+old one stopped. A `runtime` mark would say that the value changes how
+the object runs but not what it emits, like the feed's `pollIntervalMs`: the
+graph builds the object again and treats what was published as still valid. A
+`live` mark would let the running object take the value, which needs
+`Capabilities::management`, its `update_modes` and a `PluginManagement` that
+applies it ([Take a change while the component runs](#take-a-change-while-the-component-runs)).
+Mark a field only as weak as its effect on the output allows.
 
 **Try it.** Stop Stockroom, set `urgentPercent` to 20 in `priority.yaml`,
 restore quantity 8, delete `reorders.txt` and run the lesson again. Set the
 quantity to 2: the reorder is `normal`, because 2 is not below 20% of 5.
-Fingerprints are also why a predictable component ID changes with such a
-setting: the model is a different component.
+Set `urgentPercent` back to 50 when you finish; the starter's tests read
+`priority.yaml`. Fingerprints are also why a predictable component ID changes
+with such a setting: the model is a different component.
+
+#### Start from the input's current state
+
+The model keeps its products and reorders in fields, so an object built again
+starts with neither. It can rebuild them from its input instead. At every
+start, before any live input, the graph delivers the producer's current state
+on the edge, as a bootstrap session, and the model loads it as its starting
+state. A volatile continuous model that rebuilds from its producer's records
+at every start, and skips the live input those records already cover, is a
+**bounded** model. The factory above names its input (`in`) in
+`Capabilities::bounded_bootstrap` and adds `bootstrap_optional`, because a
+definition decides whether to ask for a starting state. The Host adds a
+`bootstrap` port for `in` (Chapter 11) and hands its session to the model's
+`PluginBootstrapInput`. DrasiLib turns the derived `bootstrap` setting on when
+the entry names a bootstrap provider. It also turns it on when the entry has
+inputs, unless the entry sets `bootstrap: none`. `declare` passes the setting
+on with `ComponentDescription::with_upstream_initial_state`.
+The model returns its handler from `PluginContinuousModel::bootstrap_input` and
+implements `PluginBootstrapInput`:
+
+<!-- excerpt: stockroom/src/extensions/priority.rs#priority-bootstrap -->
+```rust
+/// The input's current state, loaded at every start when the derived
+/// `bootstrap` setting is on.
+#[async_trait]
+impl PluginBootstrapInput<BoundedBootstrapCuts> for ReorderPriority {
+    fn bootstrap_status(&self) -> anyhow::Result<BootstrapStatus> {
+        Ok(BootstrapStatus {
+            configured: self.configuration.bootstrap,
+            complete: !self.configuration.bootstrap || self.initialized,
+            reset_allowed: false,
+        })
+    }
+
+    /// One batch of the starting state. The model learns the stock and its
+    /// reorders but publishes nothing: a starting state is not a change.
+    async fn bootstrap(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.initialized, "the starting state is already loaded");
+        for change in GraphChangeCodec::decode_changes(&input.envelope)? {
+            self.apply(&change);
+        }
+        Ok(())
+    }
+
+    /// The whole starting state has arrived; `cuts` say which live input it
+    /// already covers.
+    async fn bootstrap_completed(&mut self, cuts: BoundedBootstrapCuts) -> anyhow::Result<()> {
+        self.cuts = cuts;
+        self.initialized = true;
+        Ok(())
+    }
+}
+```
+
+`bootstrap_status` says whether the configuration asks for a starting state and
+whether this activation has loaded it. The graph calls `bootstrap` with each
+batch of the starting state, then `bootstrap_completed` once all of it has
+arrived. A starting state is not a change, so the model learns the stock and
+the reorders and publishes nothing. When the starting state is a producer's
+output, such as a query's results, the completion's `BoundedBootstrapCuts`
+hold the output position it reached, and `transform` skips the live input those
+cuts cover, which the starting state already holds. A start discards the cuts
+with the rest of the starting state.
+
+The bounded profile is one of three, and a model declares at most one. With
+`quiescent_bootstrap` the model takes its starting state while the graph is
+quiescent, from a provider that only streams records. `durable_bootstrap` is
+the stateful runtime's: the starting state completes in the same commit as the
+model's stored state and input progress, and an interrupted load can resume or
+be reset (`PluginDurableBootstrapInput`). The two volatile profiles require a
+model without indexed processing, and neither accepts a paired provider, one
+bound to source progress; use the stateful runtime's durable profile for that.
+A bounded completion carries output cursors, not a source's watermarks.
+
+The warehouse feed gives a starting state only when a bootstrap provider serves
+it. In `priority.yaml` it has none, so the starting state is empty and the model
+learns the products from the feed's first read; Chapter 23 writes a provider
+and [starts the model from it](#give-new-subscribers-the-current-stock).
+
+#### Know which producer each input reads
+
+A model that needs to know which producer each input reads, to name it in its
+output or to treat two producers' streams differently, receives the graph's
+incoming edges, its **input bindings**: for each, the input port, the
+producer's output and that output's stream. With
+`Capabilities::input_binding_updates`, the graph calls the model's
+`PluginInputBindings`, which `PluginComponent::input_bindings` returns, before
+every start and before processing, with the current bindings:
+
+<!-- illustration: input-bindings -->
+```rust
+use drasi_plugin_sdk::contracts::{InputBinding, OutputEndpoint, PortId, StreamId};
+use drasi_plugin_sdk::PluginInputBindings;
+use std::collections::BTreeMap;
+
+/// Which producers each input reads, kept current by the graph.
+#[derive(Default)]
+struct InputProducers(BTreeMap<PortId, Vec<InputBinding>>);
+
+#[async_trait::async_trait]
+impl PluginInputBindings for InputProducers {
+    /// The same bindings can arrive again, so each call replaces the last.
+    async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
+        self.0.clear();
+        for binding in bindings {
+            self.0
+                .entry(binding.input_port.clone())
+                .or_default()
+                .push(binding.clone());
+        }
+        Ok(())
+    }
+}
+
+impl InputProducers {
+    /// The producer whose output an envelope on `port` and `stream` came from.
+    fn producer(&self, port: &PortId, stream: &StreamId) -> Option<&OutputEndpoint> {
+        self.0
+            .get(port)?
+            .iter()
+            .find(|binding| &binding.stream == stream)
+            .map(|binding| &binding.output)
+    }
+}
+```
+
+A factory that needs the bindings to construct the component declares
+`binds_inputs` instead. They then arrive in `CreateRequest::inputs`, the graph
+holds the component's creation until every incoming output has a declared
+stream, and it builds the component again when the bindings change. The
+reorder-priority model reads one input and needs neither.
 
 #### Choose the stateful runtime and indexed processing
 
@@ -9810,9 +11796,11 @@ component receives `HostProcessing` in `ServiceBindings::processing`, bound to
 the store the definition names in the component's `stateStore`. A persistent
 store makes the model's state and retained output survive a restart, as the
 persistent query of [Chapter 10](#10-make-query-state-durable) does.
-`continuous_model::HostState` gives your logic the same element index and
-named tables the query uses, through the `continuous_model::ModelState` trait.
-The host requires `indexedState` from the resource bound to `processing`.
+`continuous_model::HostState` keeps your logic's durable state in the host
+element index, beside the runtime's own: the current image of each input and
+named private tables, through the `continuous_model::ModelState` trait. The
+view and geometry models keep their state this way.
+The Host requires `indexedState` from the resource bound to `processing`.
 The
 [stateful continuous model](../../../components/continuous-models/STANDARD.md#stateful-continuous-models)
 section of the standard lists the hooks, the shared settings and the update
@@ -9822,8 +11810,67 @@ Stockroom's `stockroom.continuous-model/stored-priority`
 ([stored_priority.rs](stockroom/src/extensions/stored_priority.rs)) is the
 reorder-priority model on the runtime. Its schema adds the runtime's shared
 settings (`bootstrap`, `volatile`, `recovery`, `outboxCapacity` and the
-others) to its own, and its factory publishes the runtime's capabilities and
-builds a `StatefulContinuousModel` around its logic:
+others), `continuous_model::configuration_fields()`, to its own:
+
+<!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-configuration -->
+```rust
+/// The model's own settings, then the runtime's shared ones: `bootstrap`,
+/// `volatile`, `recovery`, `outboxCapacity` and the rest.
+fn schema() -> Schema {
+    Schema::new(
+        [
+            Field::new(
+                "stream",
+                ValueType::String,
+                true,
+                "The stream of the `out` port.",
+            )
+            .derived(DerivedSetting::Stream),
+            Field::new(
+                "urgentPercent",
+                ValueType::Integer,
+                false,
+                "A reorder is urgent when the quantity is below this percentage of the minimum.",
+            )
+            .default(urgent_percent())
+            .minimum(1)
+            .maximum(100),
+        ]
+        .into_iter()
+        .chain(continuous_model::configuration_fields()),
+    )
+}
+```
+
+The runtime parses its shared settings itself, so the model parses only its
+own and removes the runtime's fields first; its `deny_unknown_fields` parser
+would otherwise refuse them (`unknown field `bootstrap``):
+
+<!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-parse -->
+```rust
+impl Configuration {
+    /// The model's own settings; the runtime parses its shared ones.
+    fn parse(configuration: &serde_json::Value) -> anyhow::Result<Self> {
+        let mut fields = configuration
+            .as_object()
+            .context("the configuration must be an object")?
+            .clone();
+        for field in continuous_model::configuration_fields() {
+            fields.remove(field.name());
+        }
+        let configuration: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
+        ConfigurationRefusal::ensure(
+            (1..=100).contains(&configuration.urgent_percent),
+            "urgentPercent",
+            "urgentPercent must be 1 to 100",
+        )?;
+        Ok(configuration)
+    }
+}
+```
+
+Its factory publishes the runtime's capabilities and builds a
+`StatefulContinuousModel` around its logic:
 
 <!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-factory -->
 ```rust
@@ -9887,9 +11934,18 @@ impl Factory for StoredPriorityFactory {
 
 `Settings::identity` is the configuration the saved state was built from: the
 runtime reuses saved state only while it is the same, so a changed
-`urgentPercent` rebuilds the reorders instead of mixing two thresholds. The
-logic keeps no fields of its own: each product's latest image is in the
-runtime's element index, and each reorder in a named table:
+`urgentPercent` rebuilds the reorders instead of mixing two thresholds.
+`continuous_model::validate_reconstruction` refuses an approved rebuild whose
+data policy does not match the configured `bootstrap`, as a stateful component's `create` must.
+The logic implements the four required hooks, `open`, `prepare`, `evaluate` and
+`project`, and `bind`, which binds its `HostState` to each operation; the
+others keep their defaults. Of the trait's associated types, `State` is the
+private state opened over the host's stores, `Prepared` a decoded batch and
+`Evaluation` what evaluating it produced; the `scope`, `source`, `phase` and
+`observations` parameters serve models that tell their inputs apart or report
+query telemetry, and this one ignores them. It keeps no state in its fields:
+each product's latest image is in its `HostState`, and each reorder in a named
+table:
 
 <!-- excerpt: stockroom/src/extensions/stored_priority.rs#stored-logic -->
 ```rust
@@ -9996,14 +12052,29 @@ model reopens its reorders from `state/stored`, and the reorder list gets
 them back as its starting state: `Reorder list restored: 1 reorder.`, and the
 file holds the same line. Lower the quantity to 2, below half the minimum,
 and the line becomes `bolts: 2 on hand (urgent)`. The volatile
-`reorder-priority` keeps its reorders in a field, so after a restart it starts
-empty and offers no starting state. Delete `state/stored` to start afresh.
+`reorder-priority` offers no starting state on its output: whatever it loads
+at a start, a subscriber that starts with it gets none of its reorders. Delete
+`state/stored` to start afresh.
+
+**Alternative: relay the input's starting state.** A stateless model, such as
+a mapper or a filter, can still let its subscribers start from current
+contents: it relays its input's starting state through itself. Its metadata declares
+each output that projects an input in `Capabilities::output_projections`
+(output to input), and its `declare` names the relay with
+`ComponentDescription::with_relayed_starting_state(output, input)`. The SDK
+refuses a relay that is not one of the declared projections
+(`kind … declares a relay it does not project`). The
+[Continuous Middleware](../../../components/continuous-models/middleware/README.md)
+plugin's stateless kinds do this.
 
 Time-driven work that must survive a restart negotiates `scheduled_processing`
 beside indexed processing. Use `HostProcessingContext` to request, replace or
-cancel work, then claim and explicitly complete due work;
-`processing.scheduling().wakeup_source()` connects it to the graph's wakeup
-hook. Requests, state and retained output commit together, so only committed
+cancel work, then claim and explicitly complete due work.
+`HostProcessing::scheduling()` returns the scheduling observer when the factory
+negotiated it, and the component returns that observer's `wakeup_source()` from
+`PluginContinuousModel::wakeup_source`, so the graph wakes it when work is due;
+the factory declares `Capabilities::wakeups` with `scheduled_processing`.
+Requests, state and retained output commit together, so only committed
 deadlines become visible, and a replaced or cancelled request cannot be
 completed by a stale claim. It needs an atomic persistent store, such as
 RocksDB, and persistent checkpoints; a memory or non-atomic store refuses it.
@@ -10016,10 +12087,10 @@ graph's committed wakeups and need none of this.
 
 #### Validate custom records
 
-Graph changes (including query results, which are ordinary nodes) use the standard codec. A custom binary
-continuous model can instead define a `SchemaDescriptor` and executable
-`RecordValidator`. Validate both identity and payload; image-less deletions
-still need identity validation.
+Graph changes, including a query's results, which are graph nodes too, use the
+standard graph-change codec. A custom binary continuous model can instead define
+a `SchemaDescriptor` and executable `RecordValidator`. Validate both identity
+and payload; image-less deletions still need identity validation.
 
 For a one-byte quantity record, the core checks can be expressed as:
 
@@ -10064,42 +12135,105 @@ validator is reused across descriptors, check the descriptor-specific contract
 too. A schema name alone does not establish compatibility.
 
 The [finite graph example](../../../examples/runtime/graph.rs) shows a
-complete custom-binary source, transformations, and collecting reaction.
+complete custom-binary source, continuous models and a collecting reaction,
+written as in-process components; a plugin registers the same schema in its
+`PluginDefinition` and declares it on its ports.
 Custom records connect directly to ports declaring the same schema. They do not
 become query graph elements without a codec or an intentional conversion step,
 because a query's input port declares graph-change.
 
-#### Implement honest recovery and transport extensions
-
-`ComponentRecovery` defaults to unknown. `stateless()` is valid only for
-a deterministic transformation preserving replay identity without hidden state,
-workers, timers, or external effects. Stateful processing must identify the
-transaction and progress owner it relies on.
+#### Retain output until it is delivered
 
 Durable producers bind their output destinations and confirm delivery.
 Confirmation follows acceptance by every outgoing branch, not downstream
 business handling. Retain unfinished output after failure or cancellation. A
-continuous model declares `Capabilities::durable_output` and returns a
-`PluginDurableOutput` handler: `delivery_completed` trims output that every
-destination has accepted, and `resume_delivery` marks retained output for
-replay once the host has bound the destinations again.
+continuous model declares `Capabilities::durable_output`, which needs
+`indexed_processing`, `committed_input_progress` and `startup_continuation`
+with `continuations`, and returns a `PluginDurableOutput` handler:
+`delivery_completed` trims output that every destination has accepted, and
+`resume_delivery` marks retained output for replay once the Host has bound the
+destinations again. The stateful runtime implements all of this for its logic.
 
-A custom `PipeProvider` supplies an owned sender, receiver, and lifecycle control,
-along with side-effect-free capability descriptions. Bind the provider's state
-through declared resource dependencies and validate it before creating the pipe.
-Multicast must identify its shared journal and independent subscribers rather
-than append once per edge.
+#### Check the models' declarations
 
-Wake blocked senders/receivers on closure. `close` ends new admission while
-permitting supported drain; `cancel` requests interruption.
-`is_idle` must account for buffered, replayable, and provider-in-flight work
-after the producer is parked. If the provider cannot prove that boundary,
-return an error rather than infer drain from an empty local queue.
+The kit has no lifecycle suite for a continuous model; it checks what the
+model's factory declares instead. `KindDeclarations::new(&factory)` checks the
+kind's lists as the plugin's load does, and then declares instances the way
+the SDK does when a definition is applied: `declare` returns the declaration
+of a configuration, `refusal` the refusal of one the factory must refuse, and
+`change` the class of a change, by the fingerprints. `claim_sets` gives a
+declaration's provided and required claims, each as a set. Stockroom checks
+both reorder-priority models
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
 
-For explicit query scheduling, `QuerySchedulingResource` and
-`QueryScheduledSource` connect a query's due-work view to typed
-notifications. They do not invent source changes or destructively remove
-scheduled work outside the query transaction.
+<!-- excerpt: stockroom/src/extensions/conformance.rs#model-declarations -->
+```rust
+/// The volatile model's claims, a refusal and the class of a change, checked
+/// as the SDK checks every declaration.
+#[test]
+fn reorder_priority_declares_a_volatile_output() {
+    let declarations = KindDeclarations::new(&ReorderPriorityFactory);
+    let model = json!({"stream": "reorders", "urgentPercent": 50});
+    let volatile = Claim::output(
+        Capability::OutputIdentity(IdentityGrade::Volatile),
+        PortId::output(),
+    );
+    assert_eq!(
+        claim_sets(&declarations.declare(model.clone(), &[])),
+        ([volatile].into(), Default::default())
+    );
+    // Every reorder the model holds was prioritized with the threshold.
+    let threshold = json!({"stream": "reorders", "urgentPercent": 20});
+    assert_eq!(
+        declarations.change(model, threshold, &[]),
+        FingerprintChange::State
+    );
+    let refusal = declarations.refusal(json!({"stream": "reorders", "urgent": 20}), &[]);
+    assert!(
+        refusal.message.contains("unknown field `urgent`"),
+        "{refusal}"
+    );
+}
+
+/// The stateful runtime's model declares the claims of the storage profile
+/// its configuration selects, and its shared settings carry the runtime's
+/// change marks.
+#[test]
+fn stored_priority_declares_its_storage_profile() {
+    let declarations = KindDeclarations::new(&StoredPriorityFactory);
+    let model = json!({"stream": "reorders", "urgentPercent": 50});
+    assert_stateful_continuous_model_claims(&declarations, &model);
+    assert_stateful_continuous_model_marks(&declarations, &model, false);
+    let refusal = declarations.refusal(json!({"stream": "reorders", "urgentPercent": 0}), &[]);
+    assert_eq!(refusal.field.as_deref(), Some("urgentPercent"));
+}
+```
+
+The volatile model provides only its volatile output identity and requires
+nothing, and its threshold is a state setting. The stored model is built on
+the stateful runtime, whose claims depend on the storage its definition
+binds, so the kit checks them for it:
+`assert_stateful_continuous_model_claims` declares the model with each storage
+profile (in memory, persistent with atomic or non-atomic publication) and
+checks the claims of each, and `assert_stateful_continuous_model_marks` checks
+the change classes of the runtime's shared settings. The `false` says that
+the model does not apply `outboxCapacity` in place. Run both tests:
+
+```sh
+cargo test --locked --features plugins _declares_
+```
+
+```text
+test extensions::conformance::reorder_priority_declares_a_volatile_output ... ok
+test extensions::conformance::stored_priority_declares_its_storage_profile ... ok
+```
+
+**Try it.** In [priority.rs](stockroom/src/extensions/priority.rs), mark
+`urgentPercent` with `.change(drasi_plugin_sdk::contracts::ChangeClass::Runtime)`
+and run the tests again. `reorder_priority_declares_a_volatile_output` fails
+with ``assertion `left == right` failed``, `left: Runtime` and
+`right: State`: a running application would keep reorders prioritized with
+the old threshold. Remove the mark.
 
 #### Check the model against its standard
 
@@ -10112,8 +12246,12 @@ output, bootstrap relay, transactions, management and tests.
 envelope into output changes, and marks its output with its producer identity
 and sequence. Its declaration states whether that identity is volatile or
 durable, and its schema's change marks decide whether a new setting replaces
-the model, rebuilds it or is taken in place. A model whose state must survive a
-restart is built on the stateful runtime over the host's indexed processing.
+the model, rebuilds it or is taken in place. A volatile model can rebuild its
+state at every start from its input's starting state through a bootstrap
+input, and a model that must know its producers receives its input bindings. A
+model whose state must survive a restart is built on the stateful runtime over
+the host's indexed processing. The conformance kit checks what each model's
+factory declares.
 
 ### 23. Write a bootstrap provider plugin
 
@@ -10171,9 +12309,13 @@ reactions:
 
 The source names the provider in `bootstrap`, as the PostgreSQL source of
 Chapter 9 names its snapshot. When the query subscribes, it asks the feed for
-a **bootstrap session**; the feed relays the session to the provider on its
-`bootstrap` input, and the provider answers it with the file's products. The
-query starts from those products and then follows the feed's changes.
+a **bootstrap session**, and the provider answers it with the file's products.
+The feed's code takes no part in this. The Host gives every source plugin a
+`bootstrap` input and a `snapshot` output, and relays each session from the
+provider on the first to the subscriber on the second
+([Connect a bootstrap provider](#connect-a-bootstrap-provider)),
+so a source plugin writes no code for them. The query starts from those
+products and then follows the feed's changes.
 
 With the original inventory at quantity 8, run:
 
@@ -10201,6 +12343,18 @@ A starting state is what a subscriber's own results are built from; a
 reaction plugin that must act on results that already exist declares snapshot
 inputs, as in
 [Keep current results from a starting state](#keep-current-results-from-a-starting-state).
+
+**Try it.** [snapshot-priority.yaml](stockroom/snapshot-priority.yaml) gives
+the reorder-priority model of Chapter 22, which loads a starting state through
+its bootstrap input, the same provider. Stop Stockroom, set the quantity to 3
+and delete `reorders.txt`.
+
+1. Run `priority.yaml`. Stockroom prints `reorder bolts: 3 on hand (normal)`
+   as soon as it starts: the feed has no provider, so the model starts empty
+   and the feed's first read is new to it. Stop it.
+2. Run `snapshot-priority.yaml`. Stockroom prints nothing: the model loaded
+   the low bolts as its starting state.
+3. Restock to 8. Stockroom prints `cancel reorder bolts`.
 
 The provider's value shows with a late subscriber. The starter's test adds a
 second query to a running Stockroom, as Chapter 18 adds components, once with
@@ -10242,7 +12396,7 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
             false,
             "Serve only this warehouse's products.",
         )
-        .default_description("Every warehouse."),
+        .default_description("every warehouse"),
     ])
 }
 
@@ -10323,28 +12477,44 @@ impl BootstrapFactory for WarehouseSnapshotFactory {
 ```
 
 `describe` is pure, like a component factory's `declare`: it parses the
-configuration and returns the provider's `BootstrapOutputDescription`, which
-the graph checks against the receiving input when the bootstrap edge binds:
+configuration and returns the provider's `BootstrapOutputDescription`. The
+graph checks it against the receiving input when a definition is applied,
+where a mismatch refuses the definition, and again when the bootstrap edge
+binds:
 
 | Field | Stockroom's answer | Meaning |
 |---|---|---|
 | `completion` | `Quiescent` | The provider streams records only; it reports no position at which the source's live changes take over |
-| `pairing` | `None` | Any source can relay it; a paired provider names the protocol of the one source family it serves |
-| `namespace` | `ServedSource` | Its records belong to the source it is connected to, with that source's element IDs and output stream |
-| `identity` | `None` | It makes no promise about how element IDs are formed |
+| `pairing` | `None` | Any source can relay it except one whose coordination offer is `required`; a paired provider names the protocol of the one source family it serves |
+| `namespace` | `ServedSource` | Its records belong to the source it serves, with that source's element IDs and output stream: the source whose `bootstrap` input it is connected to, or the one source its local subscriber reads |
+| `identity` | `None` | It declares no element identity, so the graph does not compare its element IDs with the served source's |
 
 `create` runs once for each session, with three arguments the graph fills:
 
-- the `CreateRequest`, whose scope names the subscriber the session is for.
-  `SubscriberScope::of_request` captures it, and the provider refuses any
-  other subscriber.
+- the `CreateRequest`, whose `id` is the subscriber the session is for and
+  whose `scope` names that subscriber's instance and graph.
+  `SubscriberScope::of_request` captures both, and the provider's
+  `validate_subscriber_scope` refuses any other subscriber.
 - the `BootstrapSession`: the **served source** (the source's component ID and
   stream, from the graph, never from configuration) and the labels the
   subscriber reads. `session.selects("Product")` is false when the query
   reads no `Product` nodes, and the provider then serves nothing.
-- the subscriber's source progress, only for a factory whose metadata
-  declares it needs one. The warehouse snapshot declares none, so it refuses
-  a progress binding.
+- the subscriber's source progress (`HostSourceProgress`), only for a factory
+  whose metadata sets `source_progress`. The warehouse snapshot leaves it
+  off, so it refuses a progress binding.
+
+`BootstrapFactoryMetadata::new(kind, &schema())` declares version 1 of the
+kind and of its configuration schema, with every other field off. Set a field
+only when the provider needs it. `PluginDefinition` refuses an invalid
+combination when it is built, and the SDK refuses a `describe` answer that
+contradicts the metadata:
+
+| Field | `new` gives | Set it when |
+|---|---|---|
+| `source_progress` | `false` | Each provider must read the subscriber's saved source positions (`HostSourceProgress`), as a durable provider does. A provider with source progress must declare a `Durable` completion |
+| `pairing` | `None` | The factory serves one source family, whose coordinator opens its providers ([Pair a provider with its source](#pair-a-provider-with-its-source)). A paired factory also sets `source_progress`, and its records use the served source's namespace |
+| `independent_state` | `false` | Opening a provider is a read-only, point-in-time read of current state that initializes nothing, so the graph may open a fresh one to read the served output's current state outside a subscriber's session. Only a quiescent factory without source progress or pairing may set it; the PostgreSQL and SQLite snapshot providers do |
+| `fingerprint_version` | `1` | The meaning of the fingerprints computed from the schema's change marks changes (`with_fingerprint_version`). A changed version is a state change of every provider |
 
 `create` does no I/O. The provider reads the file when the session asks for
 the snapshot:
@@ -10414,69 +12584,55 @@ milliseconds. `stop`
 finishes the provider's own cleanup; this one reads the file before it
 returns the stream, so nothing is left running.
 
+When `snapshot` returns an error, the session fails, and so does the
+subscriber's start, with `bootstrap from <producer> failed: <reason>`. Only
+the error's text crosses the session, not its failure kind, so the graph does
+not retry that start. The feed treats an unreadable file differently: it keeps
+its last products and reads again at the next poll, because a later read can
+succeed. A provider has no later read, so it returns an error only when it
+cannot serve the starting state at all.
+
+**Try it.** In `snapshot.yaml`, set the provider's `path` (under
+`bootstrapProviders`) to `missing.json` and run the lesson. Stockroom stops at
+startup with `start component '…': bootstrap from … failed: …`, which names
+the query, the feed and the provider by their component IDs and ends with the
+missing file's `No such file or directory`. Restore the path.
+
 #### Register the provider
 
-A plugin publishes bootstrap factories beside its component factories with
-`PluginDefinition::new_with_bootstrap`, as Stockroom's plugin does
-([mod.rs](stockroom/src/extensions/mod.rs)):
-
-<!-- excerpt: stockroom/src/extensions/mod.rs#plugin-definition -->
-```rust
-/// The plugin's definition: its identity, its factories, the record schemas
-/// they use, its bootstrap provider, its secret store and its identity
-/// provider.
-pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
-    use std::sync::Arc;
-    let factories: Vec<Arc<dyn drasi_plugin_sdk::Factory>> = vec![
-        Arc::new(WarehouseFeedFactory),
-        Arc::new(ReorderNotifierFactory),
-        Arc::new(ReorderPriorityFactory),
-        Arc::new(StoredPriorityFactory),
-        Arc::new(ReorderSummaryFactory),
-        Arc::new(ReorderListFactory),
-        #[cfg(feature = "persistence")]
-        Arc::new(tracked::TrackedNotifierFactory),
-    ];
-    drasi_plugin_sdk::PluginDefinition::new_with_bootstrap(
-        "stockroom-plugins",
-        env!("CARGO_PKG_VERSION"),
-        factories,
-        vec![Arc::new(WarehouseSnapshotFactory)],
-        vec![drasi_plugin_sdk::contracts::GraphChangeCodec::schema()],
-    )?
-    .with_providers(vec![
-        drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(SecretsFileFactory)),
-        drasi_plugin_sdk::ProviderFactory::IdentityProvider(Arc::new(
-            identity::WarehouseIdentityFactory,
-        )),
-    ])
-}
-```
-
-`with_providers` adds the secret store of
+A plugin publishes bootstrap factories beside its component factories:
+Stockroom's `plugin()`, shown in
+[Register and load the plugin](#register-and-load-the-plugin), passes
+`vec![Arc::new(WarehouseSnapshotFactory)]` as the fourth argument of
+`PluginDefinition::new_with_bootstrap`
+([mod.rs](stockroom/src/extensions/mod.rs)). Its `with_providers` adds the
+secret store and the identity provider of
 [Chapter 24](#24-write-services-and-providers). The Host SDK wraps each loaded
 bootstrap factory in a provider-node factory (`PluginBootstrapNodeFactory`),
 and `PluginLibrary::register_factories` registers those beside the library's
 component factories, so `stockroom.bootstrap-provider/warehouse-snapshot` is a kind a definition
 can name in `bootstrapProviders`. A provider node has one `snapshot` output.
 Connect it to a source's `bootstrap` input, as `snapshot.yaml` does, and the
-source relays each subscriber's session to it; or connect it directly to one
-query or continuous model as its local provider
-([Choose where a query's initial data comes from](#choose-where-a-querys-initial-data-comes-from)).
+source relays each subscriber's session to it. You can also connect it
+directly to one query or continuous model as its local provider
+([Choose where a query's initial data comes from](#choose-where-a-querys-initial-data-comes-from)),
+when that subscriber reads exactly one source: a `ServedSource` provider's
+records use that source's namespace, and the graph refuses the edge
+(`BootstrapNamespace`) when the subscriber reads none or several.
 
 #### Choose the provider's completion
 
 Each session gets its own provider, of one of two kinds, and every hook of each
-is required. The **subscriber** is the query or continuous model whose
-`bootstrap` input requested the session:
+is required. The **subscriber** is the query, continuous model or reaction
+whose `bootstrap` input requested the session:
 
 | Provider | Trait | Contract |
 |---|---|---|
 | Quiescent | `QuiescentBootstrapProvider` | Streams records only: always ready, with no watermarks or completion state. It establishes no handover boundary, so its result is consistent only while writers are quiet |
 | Durable | `DurableBootstrapProvider` | Prepares against the subscriber's saved bootstrap state, streams records, reports the handover boundary after which live changes resume, and returns state that the subscriber commits with that boundary |
 
-The warehouse snapshot is quiescent. Nothing lines the file it reads up with
-the changes the feed publishes: if the file changes while a subscriber starts,
+The warehouse snapshot is quiescent. Nothing aligns the file the provider
+reads with the changes the feed publishes: if the file changes while a subscriber starts,
 the subscriber can receive a change its snapshot already held, or miss one the
 feed published before the subscriber's live input began. The result is exact
 only while the file is not changing, which is the promise its `Quiescent`
@@ -10486,17 +12642,49 @@ A durable provider implements every hook of `DurableBootstrapProvider`:
 
 | Hook | What it does |
 |---|---|
+| `validate_subscriber_scope` | Refuses any subscriber but the one the provider was opened for, as the quiescent provider's scope check does |
 | `prepare(state)` | Checks the subscriber's saved progress and handover state and answers `Ready`, `RefreshVolatile` or `ResetRequired` |
 | `has_pending_snapshot` | Whether a prepared snapshot is needed even after a completed bootstrap |
 | `snapshot(state)` | Records its intent before it touches the external system, then returns the record stream and any watermarks known in advance |
 | `complete_snapshot` | The boundaries known only once the stream has closed: the source position live changes resume from |
 | `completion_state` | The final handover state, which the subscriber commits atomically with the watermarks |
-| `recovery_reader` | The subscriber's progress reader the provider was given, unchanged |
+| `recovery_reader` | The view of the subscriber's progress (`SourceProgressView`) the provider was given, unchanged |
 | `stop` | Finishes the provider's own cleanup |
 
 The **watermarks** are the handover boundary: the source positions the snapshot
 covers. The subscriber skips any live change within them, so a change is
 neither lost nor applied twice.
+
+The Host calls a plugin's durable provider in the order that
+[Alternative: write an in-process bootstrap provider](#alternative-write-an-in-process-bootstrap-provider)
+gives for an in-process one, and the same rules apply:
+
+- A provider that creates external state writes its intent to the
+  subscriber's `BootstrapState`, in `prepare` or `snapshot`, before it touches
+  the external system, so that a restarted session finds what an interrupted
+  one started
+  ([persist external initialization intent](#persist-external-initialization-intent)).
+  The state holds 1 to 65,536 bytes.
+- `completion_state` is returned to the subscriber, which commits it together
+  with the watermarks and its completed marker; nothing writes it earlier.
+- A completed bootstrap is reused when the subscriber restarts healthy, so
+  `has_pending_snapshot` returns `true` only when `prepare` found new work.
+- A watermark must name a true position in the source's own output. A
+  paired provider gets those positions from its source; the unpaired MySQL
+  snapshot below knows none, so it reports no watermarks.
+- `recovery_reader` returns exactly the progress view the provider was
+  created with, or `None` for a factory without `source_progress`.
+
+Two drasi-core providers are the reference implementations. The SQLite
+source's paired provider (`impl DurableBootstrapProvider for Provider` in
+[coordinator.rs](../../../components/sources/sqlite/src/coordinator.rs))
+prepares against the subscriber's state and progress, reads the snapshot or a
+catch-up, and returns the source's watermarks and completion state. The MySQL
+snapshot provider
+([snapshot.rs](../../../components/bootstrap-providers/mysql/src/snapshot.rs))
+is unpaired: it reports no watermarks or completion state, and declares a
+durable completion so that `prepare` can answer `RefreshVolatile`, asking a
+volatile subscriber that completed a snapshot before a restart for a fresh one.
 
 #### Pair a provider with its source
 
@@ -10504,20 +12692,33 @@ A durable handover needs a position both the snapshot and the source's live
 changes agree on, and only the source knows its own positions. A **paired**
 provider is therefore opened by its source, not configured on its own:
 
-- The source factory declares `HostServices::bootstrap_coordination` and
-  returns a `SourceBootstrapCoordination` from `Factory::bootstrap_coordination`.
-  Its `create_bootstrap_coordinator` builds one
-  `PluginSourceBootstrapCoordinator` for the source, without I/O.
-- The source's `declare` offers the coordination in its description, as a
-  `BootstrapCoordination { protocol, required, catch_up }`: the protocol its
-  coordinator implements, and whether only a paired provider may be connected
-  (`required`, when the source publishes no live data before its coordinated
-  snapshot). It offers it only for configurations that can coordinate, such
-  as the SQLite source's `coordinatedSnapshot: true`.
-- The bootstrap library's factory is usually
-  `PairedBootstrapFactory::new(implementation, protocol)`. It takes no
+- The source factory declares `HostServices::bootstrap_coordination`, which
+  also needs `HostServices::source_progress` and cannot be combined with
+  `component_state` or `credentials`: the coordinator builds the source from
+  the progress binding alone. The factory returns a
+  `SourceBootstrapCoordination` from `Factory::bootstrap_coordination`. Its
+  `create_bootstrap_coordinator` builds one `PluginSourceBootstrapCoordinator`
+  for the source, without I/O. The coordinator then constructs the source
+  itself (`create_source`, used in place of `Factory::create`), reports the
+  protocol it implements (`protocol`, which must equal the one the source
+  declares), opens the providers, and retires its own workers in `stop`.
+- The source's `declare` offers the coordination in its description, with
+  `ComponentDescription::with_coordination(BootstrapCoordination { protocol, required, catch_up })`:
+  the protocol its coordinator implements, and whether only a paired
+  provider may be connected (`required`, when the source publishes no live
+  data before its coordinated snapshot). It offers it only for configurations
+  that can coordinate, such as the SQLite source's
+  `coordinatedSnapshot: true`. It also declares how it identifies its
+  elements, with `with_element_identity`, which a provider's `identity`
+  declaration must match.
+- The paired provider's plugin usually publishes
+  `PairedBootstrapFactory::new(kind, protocol)` as its factory. It takes no
   configuration and declares a durable completion in the served source's
-  namespace; the graph refuses it on any source that offers another protocol.
+  namespace; the graph refuses it on any source that does not offer the same
+  protocol. A paired factory of your own sets `pairing: Some(protocol)` and
+  `source_progress: true` in its metadata, and implements
+  `BootstrapFactory::create_with_source_bootstrap`, which is asked in place
+  of `create`.
 
 For each subscriber, the coordinator's `open(query, progress, labels)`
 returns a `DurableBootstrapProvider` built from the source's own settings and
@@ -10537,9 +12738,9 @@ Chapter 11 uses them.
 
 #### Catch up a returning subscriber
 
-A persistent subscriber that stops and returns has a saved position. If its
-source keeps history it can read separately, the paired provider can send
-exactly the changes after that position instead of a new snapshot: this is
+A persistent subscriber that stops and returns has a saved position. When the
+source keeps a history it can read on the side, its paired provider can send
+only the changes after that position instead of a new snapshot. This is
 **catch-up**. The source declares `catch_up: true` in its offer, and its
 coordinator returns `true` from `catches_up()` and implements
 `open_catch_up(query, progress, labels, after)`, where `after` is the
@@ -10551,20 +12752,70 @@ subscriber's saved position:
 - Its `prepare` returns `ResetRequired` when the source has discarded those
   changes, so only that subscriber resets or fails, as its recovery policy
   says.
-- It reads on a session or reader of its own, so the source's live stream and
-  its other subscribers are not delayed. The database families read a
-  temporary copy of the PostgreSQL slot, a second MySQL binary-log reader,
-  the SQL Server change tables or the SQLite journal.
+- It reads on a session or connection of its own, so the source's live
+  stream and its other subscribers are not delayed. The database families
+  read a temporary copy of the PostgreSQL slot, a second MySQL binary-log
+  connection, the SQL Server change tables or the SQLite journal.
 
-Once a source offers catch-up, a persistent subscriber must reach the paired
-provider through the source's `bootstrap` input; a subscriber that takes it any
-other way cannot be caught up, and its data edge is refused when it binds.
+A source with a port view must be able to catch up every persistent subscriber
+that returns behind it. The graph accepts a persistent subscriber's data edge
+only when the source declares `rereads`
+([Let a returning subscriber re-read the source's history](#let-a-returning-subscriber-re-read-the-sources-history)),
+or offers catch-up and the subscriber reaches the paired provider through the
+source's `bootstrap` input. Otherwise it refuses the edge with
+`CatchUpUnavailable` when it binds: a subscriber that takes its starting state
+any other way cannot be caught up, and neither can one of a source that
+declares neither.
+
+#### Check the provider's change marks
+
+The kit checks a bootstrap provider's fingerprints, which the Host computes
+from the schema's change marks. `assert_bootstrap_changes(&factory, &base,
+cases)` sets the JSON pointer of each case to its value and checks the class
+of the change; it panics on the first mismatch. `bootstrap_fingerprints`
+returns the fingerprints themselves
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#snapshot-changes -->
+```rust
+/// Both settings decide the starting state a subscriber gets, and an empty
+/// path is refused when the provider is described.
+#[test]
+fn snapshot_provider_marks_its_settings() {
+    assert_bootstrap_changes(
+        &WarehouseSnapshotFactory,
+        &json!({"path": "inventory.json"}),
+        &[
+            ("/path", json!("east.json"), FingerprintChange::State),
+            ("/warehouse", json!("east"), FingerprintChange::State),
+        ],
+    );
+    let error = WarehouseSnapshotFactory
+        .describe(&json!({"path": ""}))
+        .expect_err("an empty path is refused");
+    let refusal = ConfigurationRefusal::of(&error).expect("a refusal");
+    assert_eq!(refusal.field.as_deref(), Some("path"));
+}
+```
+
+```sh
+cargo test --locked --features plugins snapshot_provider_marks
+```
+
+```text
+test extensions::conformance::snapshot_provider_marks_its_settings ... ok
+```
+
+A provider has no lifecycle suite. The starter's
+`warehouse_snapshot_serves_a_late_subscriber` test of
+[Give new subscribers the current stock](#give-new-subscribers-the-current-stock)
+runs it in a graph instead.
 
 #### Check the provider against its standard
 
 The warehouse snapshot is a lesson; a production provider states each
 setting's change class, refuses configuration keys the graph or its paired
-source own, selects by label at selection time, and has tests for each
+source own, selects by the requested labels before it reads, and has tests for each
 declaration. The
 [bootstrap provider standard](../../../components/bootstrap-providers/STANDARD.md) is the
 checklist a production provider meets: its declaration, the binding checks,
@@ -10572,13 +12823,19 @@ pairing, catch-up, watermarks and completion, labels, namespace,
 configuration, lifecycle and tests.
 
 **Summary.** A bootstrap provider gives each new subscriber the starting state
-it subscribes from, one session at a time. Its pure `describe` declares its
-completion, pairing and namespace, which the graph checks when the edge binds,
-and `create` builds one provider per session for the subscriber that asked. A
-quiescent provider streams records and is exact only while writers are quiet;
-a durable provider reports the handover boundary its source resumes from. A
-paired provider is opened by its source's coordinator from the source's own
-settings, and can catch a returning subscriber up from the source's history.
+it subscribes from, one session at a time. Its factory's metadata declares
+what it needs from the graph (source progress, a pairing, independent reads),
+its pure `describe` declares its completion, pairing and namespace, which the
+graph checks when a definition is applied and when the edge binds, and
+`create` builds one provider per session for the subscriber that asked. A
+failed snapshot fails the subscriber's start. A quiescent provider streams
+records and is exact only while writers are quiet; a durable provider records
+its intent before it acts and reports the handover boundary its source resumes
+from. A paired provider is opened by its source's coordinator from the
+source's own settings, and can catch a returning subscriber up from the
+source's history; a source with a port view must offer that catch-up or
+re-read its history, or it refuses persistent subscribers. The conformance
+kit checks the change class of each of the provider's settings.
 
 <a id="24-write-services-and-providers"></a>
 
@@ -10586,11 +12843,11 @@ settings, and can catch a returning subscriber up from the source's history.
 
 At the end of this chapter Stockroom runs a service of its own,
 `stockroom.service/reorder-summary`, which reports how many reorders it has sent, and
-reads the PostgreSQL password of Chapter 9 from its own secret store,
-`stockroom.secret-store/secrets-file`. It also publishes an identity provider, which
-supplies credentials, and links a state store, which keeps the data that
-queries and delivery tracking use; you will test the first and run a query on
-the second.
+reads a database password for Chapter 9's PostgreSQL source from its own
+secret store, `stockroom.secret-store/secrets-file`. It also publishes an
+identity provider, which supplies credentials, and links a state store, which
+keeps the data that queries and delivery tracking use. You will test the
+service, the secret store and the identity provider, and run all four.
 
 #### Run a service beside the graph
 
@@ -10766,6 +13023,58 @@ Stockroom: invalid graph definition: services.summary.config.intervalMs: configu
 The schema's `minimum(100)` is checked when the definition is compiled. Remove
 the line afterwards.
 
+The conformance kit has no suite for a service, so Stockroom's test drives the
+summary's hooks itself. `testing::create_request` builds the request a host
+sends, and `testing::contexts` gives each hook a context with a fresh
+operation scope and a ten-second deadline
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#summary-lifecycle -->
+```rust
+/// The kit has no suite for services, so this test drives the summary's
+/// hooks itself, with the kit's contexts.
+#[tokio::test(flavor = "current_thread")]
+async fn summary_runs_until_stopped_and_refuses_a_second_start() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("reorders.txt");
+    let id = ComponentId::try_new(SUMMARY)?;
+    let configuration = json!({"path": path, "intervalMs": 100});
+    let request = create_request(&ReorderSummaryFactory, &id, configuration);
+    let created = ReorderSummaryFactory.create(
+        &request,
+        ControlSender::default(),
+        ServiceBindings::none(),
+    )?;
+    let Component::Service(mut summary) = created.component else {
+        anyhow::bail!("the factory did not create a service");
+    };
+    summary.initialize(&contexts::initialize()).await?;
+    summary.start(&mut contexts::start()).await?;
+    anyhow::ensure!(
+        summary.start(&mut contexts::start()).await.is_err(),
+        "a second start must be refused"
+    );
+    // `run` returns only when it fails: the graph drops it at a pause or stop.
+    let run = tokio::time::timeout(Duration::from_millis(300), summary.run()).await;
+    anyhow::ensure!(run.is_err(), "run ended: {run:?}");
+    summary.stop(&contexts::stop(StopMode::Drain)).await?;
+    let erase = contexts::dispose(DisposeReason::Removal, StateIntent::Erase, 1)?;
+    summary.dispose(&erase).await?;
+    Ok(())
+}
+```
+
+The test checks what the graph relies on: a second start is refused, `run`
+keeps running until the graph drops it, and the service stops and erases.
+
+```sh
+cargo test --locked --features plugins summary_runs
+```
+
+```text
+test extensions::conformance::summary_runs_until_stopped_and_refuses_a_second_start ... ok
+```
+
 <a id="know-what-a-provider-is"></a>
 
 #### Know the resource roles
@@ -10777,7 +13086,7 @@ providers also have `open` and `close` hooks around requests.
 
 | Resource role | Factory trait | Resource trait | What components get from it |
 |---|---|---|---|
-| `secretStore` | `SecretStoreFactory` | `SecretStore::get_secret(name)` returns a `SecretValue` | The values of `${secret:…}` references in their configuration |
+| `secretStore` | `SecretStoreFactory` | `SecretStore::get_secret(name)` returns a `SecretValue` | The values of `${secret:…}` and `${secret-json:…}` references in their configuration |
 | `identityProvider` | `IdentityProviderFactory` | `IdentityProvider::get_credentials(&CredentialRequest)` returns `Credentials` | Credentials at start, or on request ([Supply credentials to a component](#supply-credentials-to-a-component)) |
 | `stateStore` | `StateStoreFactory` (the SDK's `state-stores` feature) | `drasi_core::graph::StateStore` | The stores that keep their indexes, results and delivery progress |
 
@@ -10787,9 +13096,10 @@ factory's `validate` is pure and its `create` builds the resource from its
 configuration alone; readiness I/O for a secret store or identity provider belongs in `open` and
 cleanup in its `close`. A failed request is a `ProviderError` with a reason,
 `notFound`, `denied`, `invalid` or `unavailable`; only `unavailable` is
-retried, and the message never contains secret material. The host runs
-requests concurrently up to the factory's `max_concurrency` and bounds each
-one by a deadline; the [provider limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits) give both.
+retried, and the message never contains secret material. The Host runs
+requests concurrently up to the factory's `max_concurrency` (a public field of
+`ProviderFactoryMetadata`: 16 unless you set it, at most 64), refuses more as
+busy, and bounds each one by a deadline; the [provider limits](../../../docs/reference/plugin-interface.md#service-and-provider-limits) give both.
 
 #### Write a secret store
 
@@ -10895,10 +13205,48 @@ There is no call that lists secrets. A secret store's own configuration may
 use only environment references (`${env:NAME}`), so a store never depends on
 another store.
 
+The conformance kit drives a secret store through the same interface a loaded
+library uses. `secret_store_conformance` takes the plugin's definition, the
+store's kind, its configuration and the secrets to ask for, each with its
+expected value or `None` for a missing one
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#secret-store-conformance -->
+```rust
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn secrets_file_passes_secret_store_conformance() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("secrets.env");
+    std::fs::write(&path, "inventory-password=stockroom-secret\n")?;
+    secret_store_conformance(
+        super::plugin()?,
+        super::secrets::SECRETS_FILE,
+        json!({"path": path}),
+        &[("inventory-password", Some("stockroom-secret")), ("absent", None)],
+    )
+    .await
+}
+```
+
+It checks that the configuration's keys are lowerCamelCase and that a second
+`open` is refused. Each listed secret must resolve to its value, never shown
+in `Debug`, or fail `notFound`, not retryable, and no failure may contain a
+secret's value. An oversized or invalid name must be refused, a request
+beyond the factory's declared concurrency must fail `BUSY`, and after `close`
+every request fails `CLOSED`:
+
+```sh
+cargo test --locked --features plugins secret_store_conformance
+```
+
+```text
+test extensions::conformance::secrets_file_passes_secret_store_conformance ... ok
+```
+
 The store is published with `with_providers` in the plugin definition of
-[Chapter 23](#register-the-provider). A definition names a provider kind only
-when the builder has a provider registry that holds it
-([connect.rs](stockroom/src/connect.rs)):
+[Register and load the plugin](#register-and-load-the-plugin). A definition names a secret store,
+identity provider or state store kind only when the builder has a provider
+registry that holds it ([connect.rs](stockroom/src/connect.rs)):
 
 <!-- excerpt: stockroom/src/connect.rs#provider-plugins -->
 ```rust
@@ -10919,8 +13267,8 @@ fn provider_plugins(stockroom: Arc<PluginLibrary>) -> anyhow::Result<PluginRegis
 }
 ```
 
-`PluginRegistry::register_plugin` registers a plugin's providers beside its
-factories. The builder of Chapter 9 passes
+`PluginRegistry::register_plugin` registers a plugin's secret store, identity
+provider and state store factories beside its component factories. The builder of Chapter 9 passes
 `plugins.provider_registry()?.definition_registry()?` to
 `with_provider_registry`, and `HostManagementResources::new(&plugins, …)`
 resolves the stores a definition declares from the same registry.
@@ -10940,7 +13288,9 @@ secretStores:
 
 and both the source and the snapshot provider take
 `password: ${secret:inventory-password}`. The definition has one secret
-store, so the reference needs no store name; the PostgreSQL plugins mark
+store, so the reference needs no store name. A definition with several stores
+names one, as in `${secret:stockroom-secrets/inventory-password}`, and refuses
+a reference without a store name as ambiguous. The PostgreSQL plugins mark
 `password` secret, so a literal there is refused.
 
 1. Start PostgreSQL as in Chapter 9, this time with a password instead of
@@ -10975,16 +13325,16 @@ store, so the reference needs no store name; the PostgreSQL plugins mark
    The receiver prints the query's `ADD`, as in Chapter 9.
 
 4. Stop Stockroom, rename the secret in `secrets.env` to `other`, and run it
-   again. It exits without starting anything, and the error names the store
-   and the secret but no value:
+   again. The snapshot provider cannot resolve its `password` reference, so it
+   fails and Stockroom stops. The error names the store and the secret but no
+   value:
 
    ```text
-   Stockroom: components: c1c82188-db9a-8778-9a0b-db378ca5e621: secret store secret-store/stockroom-secrets could not resolve inventory-password: notFound
+   Stockroom: component 'inventory-snapshot' failed: secret store secret-store/stockroom-secrets could not resolve inventory-password: notFound
    ```
 
-   The component ID is the source's predictable ID; the snapshot provider
-   reports the same error. With a wrong password instead, the database refuses
-   the login, and the error is PostgreSQL's
+   The source's `password` names the same secret. With a wrong password
+   instead, the database refuses the login, and the error is PostgreSQL's
    `password authentication failed for user "postgres"`.
 
 When you have finished, remove the container with
@@ -10994,10 +13344,15 @@ When you have finished, remove the container with
 #### Write an identity provider
 
 An identity provider answers credential requests. A request is a
-`CredentialRequest`, a [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits) set of properties. A component sends its destination's `hostname` and `port`, a
-`scope`, a `resource` or a `username`, and the identity entry's fixed context
-overrides what the component sends. Validate that destination before
-returning its credential. Stockroom's plugin publishes
+`CredentialRequest`, a [bounded](../../../docs/reference/plugin-interface.md#service-and-provider-limits)
+set of string properties. `drasi_plugin_sdk::credential_property` names the
+documented keys, `port`, `scope`, `resource` and `username`, and other keys
+pass through: the Host sends the destination's `hostname` and `port` when it
+resolves a component's activation credentials, and Stockroom's service sends
+`hostname`. The `context` map of the definition's `identityProviders` entry
+holds properties the operator fixes, which override what the component sends
+([graph definition](../../../docs/reference/graph-definition.md)). Validate
+the destination before returning its credential. Stockroom's plugin publishes
 `stockroom.identity-provider/warehouse-identity`
 ([identity.rs](stockroom/src/extensions/identity.rs)) beside its secret store:
 
@@ -11060,20 +13415,47 @@ secret store. [Resolve credentials and secrets explicitly](#resolve-credentials-
 constructs this provider as a host instance whose token comes from a secret
 store.
 
-**Try it.** The conformance kit drives an identity provider through the same
-interface a loaded library uses ([Chapter 25](#test-a-plugin-with-the-conformance-kit)).
-Run Stockroom's identity test:
+`identity_conformance` drives an identity provider through the same interface,
+for one request, and returns the credentials it got
+([conformance.rs](stockroom/src/extensions/conformance.rs)):
+
+<!-- excerpt: stockroom/src/extensions/conformance.rs#identity-conformance -->
+```rust
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warehouse_identity_passes_identity_conformance() -> anyhow::Result<()> {
+    let request = drasi_plugin_sdk::CredentialRequest::new().with("hostname", "warehouse.internal");
+    let credentials = identity_conformance(
+        super::plugin()?,
+        super::identity::WAREHOUSE_IDENTITY,
+        json!({"token": "stockroom-token"}),
+        request,
+    )
+    .await?;
+    let (username, _token) = credentials.try_into_auth_pair()?;
+    anyhow::ensure!(username == "stockroom", "unexpected user {username}");
+    Ok(())
+}
+```
+
+It checks that the configuration's keys are lowerCamelCase, that the
+credentials are valid and their secret parts never appear in their `Debug`
+output, that a request with too many properties is refused, and that after
+`close` every request fails `CLOSED`. Unlike the secret store suite, it asks
+for one request only, so test the destinations and names a provider must
+refuse with requests of your own:
 
 ```sh
 cargo test --locked --features plugins identity_conformance
 ```
 
-It asks for credentials for `warehouse.internal` and checks that the token
-never appears in their `Debug` output, that an oversized request is refused,
-and that a closed provider refuses further requests. Change the hostname in
-the request in [conformance.rs](stockroom/src/extensions/conformance.rs) to
-another host: the test fails with `unexpected credential destination`, the
-provider's refusal. Restore it.
+```text
+test extensions::conformance::warehouse_identity_passes_identity_conformance ... ok
+```
+
+**Try it.** Change the hostname in the test's request to another host and run
+it again: the test fails with
+`Error: error 3: unexpected credential destination`, the provider's refusal.
+Restore it.
 
 A component takes credentials from an identity provider through the
 `credentials` host service. The summary service's factory declares it in
@@ -11130,15 +13512,17 @@ identity, prints no `Reporting` line.
 
 #### Write a state store
 
-The stores a definition declares under `stateStores` keep the
-indexes and results of queries and stateful continuous models,
-and the delivery progress of delivery reactions. State stores are linked
+The stores a definition declares under `stateStores` keep the indexes,
+results and retained output of queries and stateful continuous models, the
+journals of `qos` and `retained` pipes, and values kept by key: a component's
+own state, source and input progress, and the delivery progress of delivery
+reactions. State stores are linked
 into the host, never loaded from a library: the factory trait needs the SDK's
 `state-stores` feature, which links `drasi-core`, and the library export refuses
 it. Because the host constructs the factory, it can hold host objects, such as
 a memory budget shared by every store it creates.
 
-A factory publishes the same metadata as other providers, and adds a pure
+A factory publishes the same metadata as the other resource plugins, and adds a pure
 `declare` that says what a store of a given configuration provides.
 Stockroom's `stockroom.state-store/ledger`
 ([ledger.rs](stockroom/src/ledger.rs)) keeps RocksDB stores:
@@ -11158,7 +13542,7 @@ impl StateStoreFactory for LedgerStateStoreFactory {
             "path",
             ValueType::String,
             true,
-            "The store's directory, relative to the host's storage directory.",
+            "The store's directory, relative to the host's storage directory; `..` is refused.",
         )
         // DrasiLib fills it for a `temporary` store.
         .location();
@@ -11174,28 +13558,53 @@ impl StateStoreFactory for LedgerStateStoreFactory {
         )
     }
 
+    /// Pure: the rules the schema cannot express.
+    fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
+        path(&request.request.configuration).map(|_| ())
+    }
+
     /// A store's committed data survives a process restart.
     fn declare(&self, configuration: &serde_json::Value) -> anyhow::Result<Vec<Claim>> {
-        ConfigurationRefusal::ensure(
-            configuration["path"]
-                .as_str()
-                .is_some_and(|path| !path.is_empty()),
-            "path",
-            "path must not be empty",
-        )?;
+        path(configuration)?;
         Ok(vec![Claim::component(Capability::Persistence)])
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
-        let path = request.request.configuration["path"]
-            .as_str()
-            .context("path")?;
-        let root = request.storage_root.clone().unwrap_or_default();
+        let path = path(&request.request.configuration)?;
+        // With a storage directory, every store stays inside it. A temporary
+        // store, whose directory DrasiLib fills, gets none.
+        let directory = match &request.storage_root {
+            Some(root) => {
+                ConfigurationRefusal::ensure(
+                    path.is_relative(),
+                    "path",
+                    "path must be relative to the host's storage directory",
+                )?;
+                root.join(path)
+            }
+            None => path.to_path_buf(),
+        };
         Ok(Arc::new(RocksDbGraphStateStore::new(
-            root.join(path),
+            directory,
             RocksIndexOptions::new(false, false, self.budget.clone()),
         )))
     }
+}
+
+/// The store's directory: not empty, and never outside its parent.
+fn path(configuration: &serde_json::Value) -> anyhow::Result<&Path> {
+    let path = Path::new(configuration["path"].as_str().unwrap_or_default());
+    ConfigurationRefusal::ensure(
+        !path.as_os_str().is_empty(),
+        "path",
+        "path must not be empty",
+    )?;
+    ConfigurationRefusal::ensure(
+        !path.components().any(|part| part == Component::ParentDir),
+        "path",
+        "path must not contain `..`",
+    )?;
+    Ok(path)
 }
 
 pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {
@@ -11208,24 +13617,32 @@ pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<Plugi
 ```
 
 `declare` is asked when a definition is checked, before the store exists, so
-it builds, opens and connects nothing. `KindCapabilities::state_store()` declares
-`indexedState` and `keyValueState`: the indexed and key-value services
-every state store provides. `persistence` is conditional: a store provides
-it exactly when its committed data survives a process restart. Components
-that keep state across a restart require it of their store. The claim must
-lie within the kind's lists, here `may_provide`.
+it builds, opens and connects nothing. `KindCapabilities::state_store()`
+declares `indexedState` and `keyValueState`, the indexed and key-value
+services every state store provides, and lists `persistence` in
+`may_provide`: a store provides it exactly when its committed data survives a
+process restart, and the claim `declare` returns must lie within the kind's
+lists. Components that keep state across a restart require it of their store. A
+component never names the storage services: the Host requires `indexedState`
+of a component's `processing` slot and `keyValueState` of its other slots on
+its behalf, as [Declare host services](#declare-host-services) explains.
 
-The Host requires `indexedState` from `processing`, and `keyValueState` from
-`state`, `source_progress`, `input_progress` and `delivery`. For example, the
-query uses indexed processing; delivery tracking uses a key-value ledger.
-Handled reactions and eligible stateless continuous models also get an
-optional `input_progress` slot: binding it selects their checkpoint store.
-Declare the SDK services rather than duplicating these requirements; the
-Host adds them. A temporary store keeps both
-storage services but not `persistence`. DrasiLib fills the setting the schema
-marks with `location()` with a new
-directory under the instance's temporary directory. `create` receives the
-host's storage directory for the store, when it has one, in `storage_root`.
+A definition can mark a store `temporary: true`. DrasiLib then gives it a new,
+empty subdirectory of the instance's temporary directory
+(`DrasiLibBuilder::with_temporary_directory`), fills the setting the schema
+marks with `location()` with it, and removes it at shutdown
+([graph definition](../../../docs/reference/graph-definition.md)). A
+temporary store keeps both storage services but never provides
+`persistence`. It needs the instance's temporary directory, so a kind whose
+schema marks a location adds `temporaryStorage` to `may_require`, as the
+ledger does.
+
+`validate` is pure, like `declare`, and refuses what the schema cannot
+express with a `ConfigurationRefusal` naming the setting. The ledger refuses
+an empty `path` and one with a `..` component. `create` receives the host's
+storage directory for the store, when it has one, in `storage_root`: the
+ledger resolves a relative `path` against it and refuses an absolute one, and
+uses the path as given when there is none, as for a temporary store.
 
 The [capability reference](../../../docs/reference/capabilities.md) explains
 the other storage slots and the refusals you see when a requirement is missing.
@@ -11234,12 +13651,31 @@ The store itself implements `drasi_core::graph::StateStore`:
 
 | Method | Contract |
 |---|---|
-| `create_indexes(graph_id, component_id)` | Builds one component's isolated `IndexBundle` in that graph's scope; the component owns it exclusively |
+| `create_indexes(graph_id, component_id)` | Builds one owner's isolated `IndexBundle` in that scope; the owner uses it exclusively |
 | `durability()` | Which failures committed data survives. It must agree with the factory's `declare`: a store that declares `persistence` survives a process restart |
 | `inventory()` | Lists the owners the store holds data for, as `StorageOwner`s (the graph scope and the component ID), plus any partition whose owner it cannot tell; `StoreInventory::Unlisted` when it cannot list them |
 | `erase_owner(owner)` | Erases everything one owner holds. Idempotent: an absent owner is already erased. Refuses an owner whose data is open in this process |
 
-DrasiLib uses the last two to prune data that no component owns
+An `IndexBundle` is everything one owner keeps in one transaction domain: an
+`IndexSet` of element, archive, result and future indexes with the session
+control that commits them, and optional checkpoint, outbox and live-results
+resources. Every use of a store goes through a bundle. A query's indexed
+processing opens one, a component's key-value state opens one in a scope of
+its own, and so do the journals of `qos` and `retained` pipes and DrasiLib's
+own records, so an owner is not always a component. A store that is not a
+wrapper around the RocksDB one therefore implements each part: the
+`drasi_core::interface` traits `ElementIndex`, `ElementArchiveIndex`,
+`ResultIndex`, `FutureQueue`, `SessionControl`, `CheckpointStore`,
+`OutboxWriter` and `LiveResultsWriter` state their contracts, and
+`InMemoryStateStore` and the RocksDB store implement them all.
+
+`create_indexes` and `durability` are required. `inventory` defaults to
+`StoreInventory::Unlisted` and `erase_owner` refuses with
+`IndexError::NotSupported`, so a store that keeps data across a restart
+implements both. `transaction_group` and `state_store_dependency` are only for
+a store that shares one session or wraps another store.
+
+DrasiLib uses `inventory` and `erase_owner` to prune data that no component owns
 ([Prune data no component owns](#prune-data-no-component-owns)): it lists
 each persistent store, and erases only owners its own records say this
 instance created and that are absent from its configuration, so another instance's
@@ -11353,9 +13789,10 @@ impl StateStore for OwnerDirectories {
 ```
 
 It delegates the indexes themselves to the RocksDB state store; a production
-provider also validates and hashes the scope and owner names it turns into
+state store also validates and hashes the scope and owner names it turns into
 paths, as `drasi.state-store/rocksdb` does
-([provider.rs](../../../components/state-stores/rocksdb/src/provider.rs)).
+([provider.rs](../../../components/state-stores/rocksdb/src/provider.rs),
+[owners.rs](../../../components/state-stores/rocksdb/src/owners.rs)).
 Stockroom links its state store's plugin beside the RocksDB one in
 `provider_plugins` ([Write a secret store](#write-a-secret-store) shows the
 function), and a definition then names its kind under `stateStores`.
@@ -11373,7 +13810,7 @@ The query now keeps its results in Stockroom's own store, and the reorder list
 is restored from it after a restart exactly as before. Restore the file
 afterwards.
 
-#### Check services and providers against their standards
+#### Check services and resource plugins against their standards
 
 Each kind has its checklist:
 
@@ -11386,217 +13823,93 @@ Each kind has its checklist:
 
 **Summary.** A service is a component with no data ports whose work is `run`;
 the graph drops `run` at a pause or stop and runs it again afterwards, so the
-service keeps what matters in its object. Resource plugins supply services,
+service keeps what matters in its object. Resource plugins supply resources,
 not components: a secret store resolves `${secret:…}` references, an identity
 provider answers credential requests, and a state store keeps the data
-components use. Each publishes its kind, role, schema and capability lists,
-builds from configuration alone and does its I/O in `open`. A state store
-also declares `persistence` exactly when its data survives a restart, and lists
-and erases the owners it holds data for, so DrasiLib can prune what no
-component owns.
+components use. Each publishes its kind, role, schema and capability lists and
+builds from configuration alone. A secret store or identity provider does its
+I/O in `open`, and the conformance kit drives it through the interface a
+loaded library uses; a service's test drives its hooks itself. A state store
+opens one owner's data when it creates that owner's index bundle, keeps every
+store inside the host's storage directory, declares `persistence` exactly when
+its data survives a restart, and lists and erases the owners it holds data
+for, so DrasiLib can prune what no component owns.
 
 ### 25. Test, package, sign and publish a plugin
 
-At the end of this chapter Stockroom's reorder notifier, secret store and
-identity provider pass the plugin SDK's conformance kit, and Stockroom loads
-its own plugin from a library built from the starter's `plugin/` crate. You will know how a plugin
-becomes a library that a host can trust: built as a release artefact,
-published to an OCI registry with a cosign signature, and verified by the host
-before it is loaded.
+At the end of this chapter Stockroom loads its own plugin from a library
+built from the starter's `plugin/` crate. You will know what the plugin SDK's
+conformance kit checks for each role and what it leaves to your own tests,
+and how a plugin becomes a library that a host can trust: built as a release
+artefact, published to an OCI registry with a cosign signature, and verified
+by the host before it is loaded.
 
 #### Test a plugin with the conformance kit
 
-The plugin SDK's conformance kit drives a source or reaction factory through the
-lifecycle scenarios that every production component must pass, and a secret
-store or identity provider through the scenarios every provider must pass.
-Enable the SDK's `test-support` feature in the plugin's development
-dependencies, as the starter's `Cargo.toml` does, and build a suite from
-`drasi_plugin_sdk::testing`:
+Chapters 20 to 24 test each of Stockroom's kinds with the plugin SDK's
+conformance kit as you write it. This section gathers what the kit checks for
+each role, how to run the same tests against the built library, and what you
+must test yourself.
 
-- `SourceConformance::new(&factory, id)` tests a source. Its `SourceProbe`
-  offers one event through the source's external interface (`offer`).
-- `ReactionConformance::new(&factory, id, inputs)` tests a reaction. Its `ReactionProbe`
-  builds inputs (`input`), waits for deliveries (`expect_delivered`) and, when
-  it can, makes the destination fail (`set_available`).
-
-`id` is the component UUID as a string, and `inputs` are the input bindings
-that the reaction is constructed with. Stockroom's probe for the notifier
-builds a low-stock result row and watches the supplier's file
-([conformance.rs](stockroom/src/extensions/conformance.rs)):
-
-<!-- excerpt: stockroom/src/extensions/conformance.rs#conformance-probe -->
-```rust
-/// Builds the notifier's input and watches, or breaks, its order file.
-struct SupplierFile {
-    path: PathBuf,
-}
-
-#[async_trait::async_trait]
-impl ReactionProbe for SupplierFile {
-    /// One low-stock result row, as the query publishes it.
-    fn input(&self, sequence: u64) -> anyhow::Result<InputEnvelope> {
-        let mut properties = ElementPropertyMap::new();
-        properties.insert("sku", ElementValue::String(Arc::from("bolts")));
-        properties.insert("quantity", ElementValue::Integer(3));
-        let element = Element::Node {
-            metadata: ElementMetadata {
-                reference: ElementReference::new(QUERY, "bolts"),
-                labels: Arc::from([Arc::from("Result")]),
-                effective_from: sequence,
-            },
-            properties,
-        };
-        Ok(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::input(),
-            envelope: GraphChangeCodec::encode_changes(
-                &[SourceChange::Insert { element }],
-                stream()?,
-                sequence,
-                None,
-            )?,
-        })
-    }
-
-    async fn expect_delivered(&self, _configuration: &Value, count: usize) -> anyhow::Result<()> {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        anyhow::ensure!(text.lines().count() >= count, "the file holds {text:?}");
-        Ok(())
-    }
-
-    /// A read-only file is the unavailable supplier of Chapter 21.
-    async fn set_available(&self, available: bool) -> anyhow::Result<bool> {
-        if !self.path.exists() {
-            std::fs::write(&self.path, "")?;
-        }
-        let mode = if available { 0o644 } else { 0o444 };
-        std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(mode))?;
-        Ok(true)
-    }
-}
-```
-
-A read-only file is the unavailable supplier of
-[Chapter 21](#handle-each-change-and-classify-its-failures), so the kit can
-check that the notifier's failure is transient and that the same input
-succeeds once the file is writable. Each scenario is a method of the suite:
-
-<!-- excerpt: stockroom/src/extensions/conformance.rs#conformance-suite -->
-```rust
-#[tokio::test(flavor = "current_thread")]
-async fn notifier_lifecycle_current_thread() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let (probe, configuration) = supplier(&directory);
-    suite()?.lifecycle(configuration, &probe).await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn notifier_lifecycle_multi_thread() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let (probe, configuration) = supplier(&directory);
-    suite()?.lifecycle(configuration, &probe).await
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn notifier_retries_and_disposes() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let (probe, configuration) = supplier(&directory);
-    let suite = suite()?;
-    suite
-        .retry_after_failure(configuration.clone(), &probe)
-        .await?;
-    suite.dispose_matrix(configuration.clone()).await?;
-    suite.configuration_round_trip(&[
-        configuration.clone(),
-        json!({"path": "orders.txt", "onPermanentFailure": "skip"}),
-    ])?;
-    // Both settings only rebuild the notifier: it keeps no state.
-    suite.change_matrix(
-        &configuration,
-        &[
-            (
-                json!({"path": "other.txt"}),
-                Some(FingerprintChange::Runtime),
-            ),
-            (json!({"path": "", "x": 1}), None),
-        ],
-    )
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn secrets_file_passes_secret_store_conformance() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("secrets.env");
-    std::fs::write(&path, "inventory-password=stockroom-secret\n")?;
-    secret_store_conformance(
-        super::plugin()?,
-        super::secrets::SECRETS_FILE,
-        json!({"path": path}),
-        &[("inventory-password", Some("stockroom-secret")), ("absent", None)],
-    )
-    .await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn warehouse_identity_passes_identity_conformance() -> anyhow::Result<()> {
-    let request = drasi_plugin_sdk::CredentialRequest::new().with("hostname", "warehouse.internal");
-    let credentials = identity_conformance(
-        super::plugin()?,
-        super::identity::WAREHOUSE_IDENTITY,
-        json!({"token": "stockroom-token"}),
-        request,
-    )
-    .await?;
-    let (username, _token) = credentials.try_into_auth_pair()?;
-    anyhow::ensure!(username == "stockroom", "unexpected user {username}");
-    Ok(())
-}
-```
+The source and reaction suites, `SourceConformance` and `ReactionConformance`,
+run these scenarios. Each takes the configuration to build the component from:
 
 | Scenario | Checks |
 |---|---|
-| `lifecycle` | Start, a repeated start, a pause that gates new work or returns `unsupported`, Drain and Abort stops, a refused input while stopped, restart and disposal |
-| `cancelled_start` (sources) | A start cancelled before it runs leaves nothing running |
-| `retry_after_failure` (reactions) | A failed input is a transient failure, and a later attempt delivers it without a restart |
-| `erase` and `dispose_matrix` | Erasing disposal succeeds twice; every dispose reason, with each intent it permits, ends a fresh object |
-| `dispose_after_failed_initialize` | Disposal ends an object whose initialization failed |
+| `lifecycle` | A stop before start, start, a refused second start, an offered event or a delivered input, pause and resume, Drain and Abort stops, a refused event or input while stopped, restart and disposal. A paused source must refuse an offered event or return `unsupported` from `pause`; a reaction's pause must succeed or return `unsupported` |
+| `cancelled_start` (sources) | A start cancelled before it runs reports cancellation and leaves nothing running, and the source starts afterwards |
+| `retry_after_failure` (reactions) | A failed input is a transient failure, and a later attempt delivers it without a restart; skipped when the probe cannot make the destination fail |
+| `erase` | An erasing disposal succeeds twice; a reaction must declare `Capabilities::erases_owned_state` |
+| `dispose_matrix` | A shutdown, a removal that keeps or erases state, a replacement that keeps state and the disposal after a failed initialization each end a fresh, initialized object. A replacement that erases state, which a reset of a kind that cannot rebuild its state uses, is not among them: test it yourself |
+| `dispose_after_failed_initialize` | For a configuration that cannot initialize, initialize fails with a kind other than `unsupported`, and the object then disposes |
 | `configuration_round_trip` | `configuration()` reproduces the constructed configuration, published defaults agree, and keys are lowerCamelCase |
-| `change_matrix` | The class (state, runtime or neither) the declared fingerprints give each proposed change; `None` expects the factory to refuse the configuration |
-| `apply` | In-place and restart updates of a running component |
+| `change_matrix` | The class each proposed change gets from the declared fingerprints. `Some(FingerprintChange::None)` expects a change that moves neither fingerprint; `None` expects the factory to refuse the configuration |
+| `apply` | An in-place or restart update of a running component, at the boundary its management assesses; needs the linked factory |
 
-`erase` requires a factory that declares `Capabilities::erases_owned_state`;
-the notifier owns nothing outside the graph, so `dispose_matrix` covers its
-disposal. `secret_store_conformance` opens the store through the same
-providers interface a loaded library uses and checks the present and missing
-secrets you list, the bounds, redaction, the declared concurrency and close;
-`identity_conformance` does the same for an identity provider. Run the suites:
+`ReactionConformance` builds only plain reactions; it refuses a delivery
+reaction with `factory did not create a plain reaction`. For an external or
+transactional delivery reaction, run `change_matrix` and the declaration
+checks, and test its delivery in a running graph, as Stockroom's tracked
+notifier test does. The other roles have no lifecycle suite:
+
+- **Continuous model:** `KindDeclarations` declares instances of one
+  factory as the SDK does when the plugin loads and declares, and checks
+  their claims against the kind's lists; `claim_sets`, `change_class` and the
+  stateful runtime's `assert_stateful_continuous_model_claims` and
+  `assert_stateful_continuous_model_marks` check what they declare
+  ([Check the models' declarations](#check-the-models-declarations)).
+- **Bootstrap provider:** `assert_bootstrap_changes` checks the class of each
+  setting's change, from the fingerprints `bootstrap_fingerprints` computes
+  ([Check the provider's change marks](#check-the-providers-change-marks)).
+  `KindDeclarations` takes a component `Factory`, not a `BootstrapFactory`.
+- **Service:** nothing beyond `create_request` and `testing::contexts`, which
+  let a test build the component and drive its hooks itself
+  ([Run a service beside the graph](#run-a-service-beside-the-graph)).
+- **Secret store and identity provider:** `secret_store_conformance` and
+  `identity_conformance` drive a provider through the same interface a
+  loaded library uses
+  ([Write a secret store](#write-a-secret-store),
+  [Write an identity provider](#write-an-identity-provider)).
+- **State store:** nothing; the
+  [state store standard](../../../components/state-stores/STANDARD.md#tests)
+  lists what its tests cover.
+
+Run every one of Stockroom's kit tests:
 
 ```sh
 cargo test --locked --features plugins conformance
 ```
 
 ```text
-test extensions::conformance::warehouse_identity_passes_identity_conformance ... ok
-test extensions::conformance::secrets_file_passes_secret_store_conformance ... ok
-test extensions::conformance::notifier_lifecycle_current_thread ... ok
-test extensions::conformance::notifier_retries_and_disposes ... ok
-test extensions::conformance::notifier_lifecycle_multi_thread ... ok
-
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.02s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.31s
 ```
 
-The order of the lines and the counts of filtered tests vary.
+The count of filtered tests and the time vary. Run the suites on both Tokio
+runtime flavors, as Stockroom's lifecycle tests do.
 
-**Try it.** In [notifier.rs](stockroom/src/extensions/notifier.rs), delete the
-check at the top of `start` that refuses a second start, and run the suites
-again. Both lifecycle tests fail with
-`Error: a second start must be refused while running`: a linked component
-refuses a start it is already in. Restore the check.
-
-Run the suites on both Tokio runtime flavors, as Stockroom does. To test the
-built library through the C ABI, enable the Host SDK's `test-support` feature,
-load the factory with
-`drasi_host_sdk::plugins::conformance::LoadedTarget::load(path, "<implementation>")`,
+To test the built library through the C ABI, enable the Host SDK's
+`test-support` feature, load the factory with
+`drasi_host_sdk::plugins::conformance::LoadedTarget::load(path, "<kind>")`,
 and pass the target to `SourceConformance::with_target` or
 `ReactionConformance::with_target`. A loaded library acknowledges a repeated,
 completed transition, such as a second start, instead of refusing it, so that
@@ -11605,16 +13918,14 @@ works afterwards. `apply` requires the linked factory.
 
 The kit constructs components without host services, so it exercises a
 factory's standalone path. Test services, the external system, security
-boundaries and every recovery claim separately. There is no kit for
-continuous models, bootstrap providers, services or state stores; their
-standards list what their tests cover
-([continuous model](../../../components/continuous-models/STANDARD.md#tests),
+boundaries and every recovery claim separately, with the graph running, as
+Stockroom's lesson tests do. Each role's standard lists what else its tests
+cover
+([source](../../../components/sources/STANDARD.md#tests),
+[reaction](../../../components/reactions/STANDARD.md#tests),
+[continuous model](../../../components/continuous-models/STANDARD.md#tests),
 [bootstrap provider](../../../components/bootstrap-providers/STANDARD.md#tests),
-[service](../../../components/services/STANDARD.md#tests),
-[state store](../../../components/state-stores/STANDARD.md#tests)). The
-[source](../../../components/sources/STANDARD.md#tests)
-and [reaction](../../../components/reactions/STANDARD.md#tests)
-standards show complete suites.
+[service](../../../components/services/STANDARD.md#tests)).
 
 #### Export and version the library
 
@@ -11633,6 +13944,9 @@ pub fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     extensions::plugin()
 }
 
+/// The settings structs of the plugin's kinds, for DrasiLib's builder.
+pub use extensions::settings;
+
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 ```
@@ -11640,24 +13954,30 @@ drasi_plugin_sdk::export_plugin!(plugin());
 The crate compiles the modules of `src/extensions/`, so the program and the
 library share one copy of the source; a plugin written as its own crate keeps
 its modules in it. Its `plugin()` returns the definition of
-[mod.rs](stockroom/src/extensions/mod.rs), and `export_plugin!(plugin())`
-exports the library's entry points. The export is gated behind the crate's
+[mod.rs](stockroom/src/extensions/mod.rs), `settings` publishes the settings
+structs of
+[Generate settings structs for the plugin's kinds](#generate-settings-structs-for-the-plugins-kinds)
+to programs that depend on the crate, and `export_plugin!(plugin())` exports
+the library's entry points. The export is gated behind the crate's
 `dynamic-plugin` feature, so that a host that links the crate does not export
-duplicate symbols. The definition is built once, when the host first reads the
-library's metadata, and the host refuses the library if:
+duplicate symbols. `PluginDefinition` checks each factory when it is built,
+and refuses the definition if:
 
 - a factory declares host services that contradict each other;
-- a factory declares update planning, activation credentials or bootstrap
-  coordination without returning the matching implementation, or returns one
-  that it does not declare;
+- a factory declares activation credentials, bootstrap coordination or an
+  owned-state inventory without returning the matching implementation, or
+  returns one that it does not declare, or declares an owned-state inventory
+  without `erases_owned_state`;
 - `configuration()` leaves a field undescribed;
 - metadata breaks a role rule, for example by declaring the bootstrap ports
-  that the host adds, or management without a pause or stop update mode.
+  that the Host adds, or management without a pause or stop update mode.
 
-These factory-level mismatches therefore fail when the library loads. A
-component's own handlers and readers are checked when it is constructed.
-State store factories are never exported: the export refuses a definition
-that publishes one, so link them into the host.
+A linked plugin's `plugin()` therefore returns the error at once. A library
+builds its definition once, when the Host first reads its metadata, so the
+Host refuses the library when it loads it. A component's own handlers and
+readers are checked when it is constructed. State store factories are never
+exported: the export refuses a definition that publishes one, so link them
+into the host.
 
 The package needs both library crate types and explicit plugin metadata
 ([plugin/Cargo.toml](stockroom/plugin/Cargo.toml)):
@@ -11682,13 +14002,16 @@ binary, so build and registry tools can identify a library's ABI without
 loading it. Until the ABI reaches 1.0, a host loads only a library whose ABI
 major and minor versions equal its own. The version alone does not prove that
 the host and the library agree on every data definition, so build them from the
-same source revision. Optional interfaces travel in separately versioned
-extension tables, and a host rejects a malformed extension rather than falling
-back to another interface. `name` names the artefact in a registry: lowercase
+same source revision. Every library exports the same set of extension tables,
+whether or not it uses each interface; each table carries the ABI version in
+its header, and a host refuses a library that lacks a table or exports a
+malformed one. `name` names the artefact in a registry: lowercase
 letters, digits and `-`.
 
 Choose a package name to match what the plugin publishes. A package named
-`drasi-<role>-<name>` may publish kinds only of that role; for example,
+`drasi-<role>-<name>` may publish kinds only of that role. The SDK checks the
+plugin ID you pass to `PluginDefinition::new*`, so pass the Cargo package
+name, as drasi-core's plugins do with `env!("CARGO_PKG_NAME")`; for example,
 `drasi-bootstrap-provider-http` publishes `drasi.bootstrap-provider/http`.
 Its metadata `name` is `bootstrap-provider-http`. Stockroom publishes several
 roles, so its package and published name are both `stockroom-plugins`.
@@ -11740,9 +14063,22 @@ The definition is unchanged: its kinds now come from the library. Build with
 Chapter 21.
 
 Write diagnostics through the `log` facade, which the SDK re-exports as
-`drasi_plugin_sdk::log`. A loaded library forwards its records to
-the host's logger; a statically linked plugin shares the host's facade. A
-component must not install its own logger, tracing subscriber or exporter.
+`drasi_plugin_sdk::log`, and record spans and metrics through
+`drasi_plugin_sdk::telemetry`
+([plugin metrics](../../../docs/reference/telemetry.md#plugin-metrics)). A
+loaded library forwards both to the host; a statically linked plugin shares
+the host's facade. A component must not install its own logger, tracing
+subscriber or exporter.
+
+A definition can also describe the plugin to hosts and registries, without
+affecting construction or compatibility: `with_presentation` gives the
+plugin a display name, description and icon, `with_factory_presentation(kind,
+presentation)` does the same for one declared factory, and `with_build_info`
+replaces the build provenance the SDK embeds. The Host reads them as
+`PluginLibrary::info`, for a linked or loaded plugin and in a metadata-only
+scan. `with_io_workers(n)` asks for `n` worker threads for the plugin's own
+I/O runtime, which the `DRASI_PLUGIN_WORKERS` environment variables override
+([presentation and build information](../../../components/plugin-sdk/README.md#presentation-and-build-information)).
 
 The [plugin SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
@@ -11755,27 +14091,64 @@ A release artefact is the library built in release mode for one target, with
 a metadata file beside it. The repository's `xtask` builds and publishes every
 plugin of the drasi-core workspace: a crate with the `dynamic-plugin` feature
 and a `[package.metadata.drasi-plugin]` declaration is a plugin, whatever its
-name. From your `drasi-core` checkout, list them:
+name. A plugin package marked `publish = false`, such as a test component, is
+listed but never built or published. From your `drasi-core` checkout, list
+them:
 
 ```sh
 cargo run --locked -p xtask -- list-plugins
 ```
 
 ```text
-Dynamic plugins (35):
+Dynamic plugins (33):
   SDK: 0.11.3, Core: 0.5.10, Lib: 0.9.3
 
   plugin/bootstrap-provider-http v0.11.3 (…/components/bootstrap-providers/http/Cargo.toml)
+  …
+
+Not built or published (publish = false):
+  - drasi-identity-provider-test-fixture
+  - drasi-test-components
 ```
 
 Each line is `plugin/<name>` and the package version; the count and versions
 follow the checkout. `cargo run --locked -p xtask -- build-plugins --release`
-builds them all into `target/release/plugins/`, add `--target <triple>` for
-another target. For each library it writes `<library>.metadata.json`: the
-Cargo `package` and published `name`, the version, the SDK, core and lib versions, the target triple and the
-ABI version, which it reads from the marker the export macro embedded and
-checks against the declared `abi-version`. A library whose marker disagrees
+builds the published plugins into `target/release/plugins/`; add
+`--target <triple>` to build for another target, into
+`target/<triple>/release/plugins/`. For each library it writes
+`<library>.metadata.json`: the Cargo `package` and published `name`, the
+version, the SDK, core and lib versions, the target triple and the ABI version,
+which it reads from the marker the export macro embedded and checks against the
+declared `abi-version`. A library whose marker disagrees
 is refused before anything is published.
+
+xtask works on the Cargo workspace of the directory you run it in, so a
+plugin that lives in its own workspace uses the same commands. Run drasi-core's
+xtask from the plugin's directory with `--manifest-path`. From your Stockroom
+copy's `plugin/` directory:
+
+```sh
+cargo run --locked --manifest-path ../../drasi-core/Cargo.toml -p xtask -- list-plugins
+```
+
+```text
+No dynamic plugins found.
+
+Not built or published (publish = false):
+  - stockroom-plugins
+```
+
+The starter's `plugin/Cargo.toml` sets `publish = false`, which keeps the
+lesson's crate out of every build and publication. A plugin of your own leaves
+that line out; `build-plugins --release` then builds it into the plugin
+workspace's target directory with its metadata file, and `publish-plugins`
+publishes it, exactly as for a drasi-core plugin. Its metadata reports
+`core_version` and `lib_version` as `unknown`, because neither `drasi-core`
+nor `drasi-lib` is in a plugin's dependency graph. A host that scans a
+directory for plugins loads only the files its `PluginLoaderConfig::file_patterns`
+match, and the Host SDK's defaults (`DEFAULT_PLUGIN_FILE_PATTERNS`,
+`libdrasi_*` and `drasi_*`) match only drasi-core's library names, so such a
+host adds a pattern for yours; Stockroom loads its library by path instead.
 
 **Try it.** Build one plugin library in release mode from your `drasi-core`
 checkout and read its ABI marker:
@@ -11795,16 +14168,18 @@ the ABI the library was built for, the same value as `ABI_VERSION`.
 
 #### Sign and publish to a registry
 
-A published plugin is an OCI artefact. `cargo run --locked -p xtask -- publish-plugins`
-pushes each built library with its metadata to
-`<registry>/plugin/<name>:<tag>`, where the tag is the package version,
-optionally followed by `-<pre-release>` and an architecture suffix:
+A published plugin is an OCI artefact: content stored in an OCI registry, a
+container registry such as GitHub's `ghcr.io`, beside images.
+`cargo run --locked -p xtask -- publish-plugins` pushes each built library with
+its metadata to `<registry>/plugin/<name>:<tag>`, where the tag is the package
+version, optionally followed by `-<pre-release>` and an architecture suffix:
 
 | Option or variable | Meaning |
 |---|---|
 | `--registry` | The registry and namespace, `ghcr.io/drasi-project` by default |
-| `--release`, `--target`, `--plugins-dir` | Which built libraries to publish |
-| `--pre-release <label>`, `--tag <tag>`, `--arch-suffix <suffix>` | The tag |
+| `--release`, `--target`, `--plugins-dir` | Which built libraries to publish. Without `--plugins-dir`, xtask reads `<Cargo target directory>/[<triple>/]<debug\|release>/plugins`, where `build-plugins` writes them, so a `CARGO_TARGET_DIR` you set applies to both |
+| `--pre-release <label>`, `--tag <tag>`, `--arch-suffix <suffix>` | The tag: `--tag` replaces the version and cannot be combined with `--pre-release`; without `--arch-suffix` the suffix comes from the libraries' target triple, such as `linux-amd64`, `darwin-arm64` or `windows-amd64` (GNU), with `linux-musl-amd64` for a musl triple and `windows-msvc-amd64` for an MSVC one. A host resolves only the tags of its own suffix |
+| `--report <path>` | Write the publication's outcomes and the immutable OCI references to a file |
 | `--dry-run` | Show what would be published, without pushing |
 | `--sign` | Sign each pushed artefact with cosign, then verify the signature |
 | `OCI_REGISTRY_USERNAME`, `OCI_REGISTRY_PASSWORD` (or `GHCR_TOKEN`) | The registry login |
@@ -11819,16 +14194,19 @@ With `--sign`, xtask runs `cosign sign --yes <reference>` on each pushed
 artefact and then `cosign verify` against it, and fails the publication if
 either fails:
 
-- **Keyless signing**, the default, uses the ambient OIDC identity of the
-  machine that runs it, such as a GitHub Actions workflow. The signing
-  certificate records that identity, and the signature is logged in Sigstore's
-  public transparency log.
-- **Key-based signing** uses the key in `COSIGN_KEY`, a private key path or a
-  KMS reference.
-- Verification expects drasi-core's own publishing identity unless you set
-  `COSIGN_VERIFY_KEY`, `COSIGN_VERIFY_CERTIFICATE_IDENTITY` or
-  `COSIGN_VERIFY_CERTIFICATE_IDENTITY_REGEXP`, and
-  `COSIGN_VERIFY_CERTIFICATE_OIDC_ISSUER`, to your own.
+- **Keyless signing**, the default, signs with no key of your own. It uses
+  the OIDC identity the machine already has, such as the token a GitHub
+  Actions workflow receives, and the signing certificate records that
+  identity. The signature is logged in Sigstore's public transparency log, a
+  public, append-only record of signatures.
+- **Key-based signing** uses the key in `COSIGN_KEY`: a private key path, or
+  a reference to a key in a cloud key-management service (KMS).
+- Verification uses `COSIGN_VERIFY_KEY` when you set it, and otherwise, after
+  key-based signing, the public key of `COSIGN_KEY`. After keyless signing, it
+  expects drasi-core's publishing workflow as the signer. To verify your own
+  workflow's signature, set `COSIGN_VERIFY_CERTIFICATE_IDENTITY` (or
+  `COSIGN_VERIFY_CERTIFICATE_IDENTITY_REGEXP`) and
+  `COSIGN_VERIFY_CERTIFICATE_OIDC_ISSUER`.
 
 The repository's
 [publish workflow](../../../.github/workflows/publish-plugins.yml) runs these
@@ -11836,7 +14214,7 @@ steps for each release target: it builds the release libraries for the
 target, logs in to the registry, and publishes with `publish-plugins --sign`,
 signing keylessly as the workflow itself. Pushing
 needs registry credentials and signing needs cosign and an identity, so this
-step runs in your release pipeline rather than on a reader's machine. If a
+step runs in your release pipeline rather than on your own machine. If a
 release's signing fails after its artefacts were pushed, the
 [signature repair procedure](../../../docs/contributing/plugin-signature-repair.md)
 signs the existing artefacts without publishing them again.
@@ -11849,25 +14227,37 @@ decides whether to trust a library before it loads it. The Host SDK's
 registry client, behind its `registry` feature, does the checks a download
 needs:
 
-- `OciRegistryClient::with_verifier(config, CosignVerifier::new(verification))`
-  creates a client that checks each downloaded artefact's cosign signature.
+- `OciRegistryClient::with_verifier(config, CosignVerifier::new(verification))`,
+  with `verification.enabled` set to `true`, creates a client that checks each
+  downloaded artefact's cosign signature. With verification disabled, as in
+  `VerificationConfig::default()` and `OciRegistryClient::new`, every artefact
+  reports `Unsigned`.
   The client uses the process's default rustls `CryptoProvider`, which the
   application installs first.
 - `download_plugin` refuses an artefact whose ABI annotation, metadata and
   binary marker disagree or do not match the host, and returns the file's
   path with a `SignatureStatus`: `Verified` with the signer's issuer and
   subject, `Unsigned`, or `Tampered` when a signature exists but does not
-  verify.
+  verify. `Verified` also requires the signed payload to name the artefact's
+  manifest digest, so a valid signature made for another artefact is
+  `Tampered`.
 - The status only reports; the host decides. `matches_trusted_identity`
   compares a verified signer with a list of `TrustedIdentity` values, each an
   exact OIDC issuer and a subject pattern in which `*` matches anything.
   `VerificationConfig::effective_identities` gives drasi-project's GitHub
   Actions workflows when no identities are configured.
 
+A host that installs plugins from a registry also finds the rest of what it
+needs in the Host SDK. `registry::PluginResolver` picks the newest version
+whose declared ABI the host supports, or checks a pinned one, before anything
+is downloaded; `registry::LocalDirRegistry` resolves the same references from
+a directory; and `lockfile` reads and writes a `plugins.lock` that records
+each plugin's resolved version, digest and file name, for repeatable installs
+([Host SDK registry](../../../components/host-sdk/README.md#oci-registry-and-signature-verification)).
 Drasi Server applies these checks to its own plugins: by default it loads
 only plugins whose cosign signature verifies from a trusted identity, and
 checks each file against its lockfile. Its
-[configuration reference](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/README.md#configuration-reference) lists the settings.
+[configuration reference](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/README.md#configuration-reference) lists the settings.
 
 An application that loads libraries from disk without a registry pins them
 instead: the instance host's plugin allowlist names each library's absolute
@@ -11876,104 +14266,152 @@ the library
 ([instance-host configuration](../../../components/instance-host/README.md#configuration-and-persistent-identity)).
 
 **Summary.** The conformance kit drives a source or reaction factory, linked
-or loaded, through the lifecycle, retry, disposal, configuration and update
-scenarios every production component passes, and a secret store or identity
-provider through the provider scenarios. A plugin ships as its own crate with
-both library types, a `dynamic-plugin` feature and a declaration of the ABI it
-is built for, as Stockroom's `plugin/` crate does. xtask builds release artefacts, publishes them to an OCI
-registry and signs them with cosign, and a host checks the ABI, the signature
-and the signer's identity before it loads a library.
+or loaded, through the lifecycle, retry, disposal and configuration scenarios
+every production component passes, and a linked one through live updates; it
+drives a secret store or identity provider through the provider scenarios,
+and checks what continuous model and bootstrap provider factories declare.
+Services and state stores, the external system and recovery claims are
+tested with your own tests. A plugin ships as its own crate with both library
+types, a `dynamic-plugin` feature and a declaration of the ABI it is built
+for, as Stockroom's `plugin/` crate does. xtask builds release artefacts for
+the workspace it runs in, publishes them to an OCI registry and signs them
+with cosign, and a host checks the ABI, the signature and the signer's
+identity before it loads a library.
 
 ## Appendix A: Vocabulary
 
+The book's terms, in alphabetical order. The project
+[glossary](../../../docs/glossary.md) gives the vocabulary every Drasi document
+shares.
+
 | Term | Meaning |
 |---|---|
-| Instance | One `DrasiLib` owner with its own application identity and runtime |
-| Graph | The authoritative owner of components, connections, resources, and lifecycle |
-| Component | A source, continuous model, query, reaction, service, or bootstrap provider in that graph |
-| Reaction | A component that receives changes and acts on them outside the graph; it has no data outputs |
-| Subscriber | A component that receives another component's output; see Subscriber / subscribe |
-| Component ID / name | Immutable UUID / exact editable name unique within an instance |
-| Predictable component ID | An ID derived from a component's instance, name, kind, state fingerprint, producers and stores, so it comes back on every start while those stay the same (`with_predictable_component_ids`) |
-| Storage scope / partition | Where application state is stored / which component or named application store owns it |
-| Output alias | A label for a selected output in a subscriber's configuration; not its producing component's identity |
-| Generation | One constructed object for a component; replacement invalidates old handles |
-| Incarnation | When one numbering of an output began, in microseconds since the Unix epoch; the graph assigns it, and a producer's changes are ordered by incarnation, then sequence; see [replay positions](#distinguish-input-output-and-replay-positions) |
-| Element | A source-qualified graph node or relationship |
-| Record | Immutable schema-defined identity and image bytes |
-| Envelope | One identified change set with system metadata, context, and lineage |
-| Stream | An ordered sequence emitted by one producer output |
-| Port / edge / pipe | A data or bootstrap boundary of a component / a declared connection / its transport implementation |
-| Component description | What a component guarantees: whether its progress survives a restart, the producer identity its outputs carry, and what its inputs require; the graph checks each edge against it |
-| Producer identity | The identity of the stream an output publishes: durable (it and its positions survive a restart) or volatile (it changes with each construction); a component that attaches no producer progress claims no identity |
-| Row signature | The evaluator's identity for a result row; it becomes the node's opaque identity within its output's dataset namespace, not its JSON value |
-| Result node | The ordinary graph node a query publishes for one result row, with one property per `RETURN` alias |
-| Dataset namespace | The data namespace stored in `ElementReference.namespace`: a dataset name the source chooses or receives, or a source plugin's component ID; never a component's editable name |
-| Bootstrap | Coordinated initial loading and handover to live/replayed input |
-| Bootstrap provider | A component with the `BootstrapProvider` role and no data ports; it serves snapshots on a bootstrap output |
-| Bootstrap edge | A connection from a bootstrap output to a bootstrap input; it carries bootstrap sessions, never live data |
-| Bootstrap session | One subscriber's snapshot request and the reply on that subscriber's edge: begin, records, then completion or failure |
-| Handover boundary | The source positions a snapshot covers, reported as watermarks at completion; the subscriber skips live changes within it |
-| Relay | A source that serves each downstream session from the provider on its `bootstrap` input and completes it with its own handover boundary |
-| Snapshot output | A bootstrap output, conventionally `snapshot`, on which a provider or relaying source answers sessions and a query serves its committed results |
-| Local provider | A provider connected directly to a query's `bootstrap` input; as the query's only bootstrap edge, the query's inputs are never asked |
-| Subscriber / subscribe | A query, continuous model or reaction connected by an edge to a producer's output; it subscribes when the edge is added and unsubscribes when the edge is removed, without affecting the producer's other subscribers |
-| Late subscriber | A subscriber added while its producer runs; it gets its own session and handover boundary |
-| Catch-up | A returning persistent subscriber's request for the changes after its saved position, answered from the source's history or by a re-read |
-| Port view | The graph's record of a producer's subscribers' saved positions; the producer resumes from it and confirms its upstream history only up to the oldest position a running subscriber saved |
-| Composite bootstrap | Provider objects that `CompositeBootstrapProvider` combines for one query, with namespaced initialization state and one completion boundary |
-| Checkpoint | A saved position proving only the owning processor's completion boundary |
-| Outbox | Retained committed output that a query publishes again after a restart until its subscribers accept it |
-| Journal | Retained transport entries and the progress of their subscribers |
+| Activation | One run of a component, from a successful `start` to its `stop` |
 | Admission | Acceptance of responsibility for input, possibly at a durable storage boundary |
-| Handling | Completion of the work the reaction promises |
-| Delivery failure | A reaction's classified `handle` error: a transient failure is retried in place with backoff; a permanent one follows the reaction's permanent-failure policy |
-| Permanent-failure policy | Stall (stop at that input and fail the reaction) or Skip (acknowledge it without delivering, and count it) |
-| Recovery domain | The owners whose state and progress must remain consistent with each other |
-| Desired / observed | Accepted intent / the realized and running state |
-| Health | `Healthy`, `Degraded` (running with a retryable failure, such as a reaction retrying a delivery), `Unavailable` or `Unknown` |
-| Publication | One consistent `GraphInspection`: a sequence number, the desired graph, and every component's observed state |
-| Tracing subscriber | The process's single global `tracing` collector, which filters log messages and spans and writes them out; see [Set up logging](#set-up-logging) |
+| Assess / apply | Decide whether and at which boundary a configuration change can be made / make an accepted change at that boundary (`ComponentManagement` in process, `PluginManagement` in a plugin) |
+| Bootstrap | Coordinated initial loading and handover to live/replayed input |
+| Bootstrap edge | A connection from a bootstrap provider's `snapshot` output to a component's `bootstrap` input; it carries bootstrap sessions, never live data. A data edge carries its producer's starting state itself |
+| Bootstrap input | A continuous model's input that receives its producer's starting state before any live input: bounded or quiescent for a volatile model, durable for the stateful runtime (`PluginBootstrapInput`; `PluginDurableBootstrapInput` for the durable profile) |
+| Bootstrap provider | A component with the `BootstrapProvider` role and no data ports; it serves snapshots on a bootstrap output |
+| Bootstrap session | One subscriber's snapshot request and the reply on that subscriber's edge: begin, records, then completion or failure |
+| Catch-up | A returning persistent subscriber's request for the changes after its saved position, answered from the source's history or by a re-read |
+| Change class | The class a schema gives a setting with `Field::change` (`x-drasi-change`): `state`, the default, when the setting changes what the component emits or keeps; `runtime` when it changes only how the object runs; `live` when the running object can take it in place |
+| Checkpoint | A state-store commit point: the processing state of a query or continuous model committed together with the input position it reflects (`SourceCheckpoint`, `QueryPublicationCheckpoint`); recovery resumes from the last one |
+| Claim / capability | What a component says about itself: a capability, such as `persistence` or `outputIdentity(durable)`, that it provides or requires at a site (the component, a port or a resource slot). The graph matches claims on every edge as it binds |
+| Completion | What a reaction's successful `handle` means (`ReactionCompletion`): `Handled`, the effect is done, or `Accepted`, the destination has taken the input and finishes it later |
+| Component | An instance of one of the five graph-component roles in that graph: a source, continuous model (a query is one), reaction, service or bootstrap provider |
+| Component description | A component's relational facts (`ComponentDescription`): what relates it to specific other components, such as its bootstrap ports, a source's coordination offer and element identity, and its permanent-failure policy. Its guarantees, such as whether its progress survives a restart, the producer identity its outputs carry and what its inputs require, are its claims, which sit beside the description in its `InstanceDeclaration`. The graph checks each edge against both |
+| Component ID / name | Immutable UUID / exact editable name unique within an instance |
 | Component-log runtime | A `ComponentLogRuntime`: captures each component's recent log messages through its subscriber layer, for `subscribe_component_logs_by_name` |
-| Telemetry profile | Which traces and metrics Drasi records: `Off` (default), `Basic`, `Debug`, or `Persistence`; logging is configured separately |
-| Metric registration context | A `MetricRegistrationContext`: one host metrics recorder and the instruments registered with it, shared by every instance that uses the recorder |
-| Factory / resource | Code that constructs a component from a specification / a shared service it uses |
-| Graph definition | One YAML document that names each component, its kind, its settings and what it reads; DrasiLib compiles it into stored configuration and derives IDs, ports, streams and connections |
-| Kind | The name of a registered factory, written `<publisher>.<role>/<name>`, such as `drasi.source/postgres-changes`; a definition names one for each component |
-| Derived setting | A configuration field the graph fills in, such as a source's output `stream`; a definition never writes it |
-| Seed / apply / merge | Create a new instance's configuration from a definition / move an existing instance to a definition / add and update from a definition without removing anything |
-| Isolation group | The components a definition places in one child instance, run in its own supervised process |
-| Lifecycle hooks | `initialize` prepares an object once; `start` and `stop` begin and end an activation; `pause` and `resume` hold processing temporarily; `dispose` retires the object |
-| Quiesce / erase | Park processing with ownership retained / dispose with `StateIntent::Erase`, deleting everything a component holds when it is removed or an update resets its state |
-| Assess / apply | Decide whether and at which boundary a configuration change can be made / make an accepted change at that boundary |
-| Fingerprints | The state and runtime fingerprints a factory's `declare` returns for a configuration; a change of the state fingerprint rebuilds the component's state, a change of the runtime one rebuilds its object |
-| Update plan | A `ComponentUpdatePlan`: whether a change is made in place, across a stop, or by replacing the object, and what happens to its state |
-| Rebootstrap / reset | Rebuild a component's state from a consistent snapshot of its inputs / start it as a new component, erasing its own state and keeping what the graph holds for it |
+| Composite bootstrap | Provider objects that `CompositeBootstrapProvider` combines for one query, with namespaced initialization state and one completion boundary |
 | Configuration change | The journaled record of one accepted request: what it added, updated and removed, its update plans and its directives |
-| Orphan | Stored data whose owner the configuration no longer has; pruned in the background at each start |
+| Conformance kit | The plugin SDK's `testing` module (feature `test-support`): lifecycle, erase, configuration and update scenarios for a source or plain reaction factory, linked or loaded (updates linked only); provider scenarios for a secret store or identity provider; and declaration and fingerprint checks for component and bootstrap provider factories. Delivery reactions, services and state stores have no suite |
+| Continuous model | A component that keeps its state up to date from the changes on its inputs and writes changes on its outputs when that state changes; a definition lists them under `continuousModels` |
+| Continuous Query | A continuous model that evaluates a Cypher or GQL query and emits result changes; its descriptor carries the Continuous Query flag (`is_continuous_query()`), and it is not a separate role. "Query" alone means one |
+| Control message / readiness | A low-volume notification between connected components (`ControlNotification`) / whether a component that declares readiness has reported `Ready`; until it does, it is still starting |
+| Cursor | A committed position in a producer's output: its producer identity, including its epoch, and a committed sequence (`OutputCursor`). A snapshot is taken at one and a replay continues after one; paged reads continue after a key, not a cursor |
+| Data schema | The labels and properties of the records a source publishes (`SourceSchema`), described by its `SourceSchemaReader`; not its configuration schema |
+| Dataset namespace | The data namespace stored in `ElementReference.namespace`: a dataset name the source chooses or receives, or a plugin component's ID, as the warehouse feed and the reorder-priority model use; never a component's editable name |
+| Declaration | What a factory's pure `declare` returns for one configuration (`InstanceDeclaration`): the claims the instance provides and requires at its sites, its relational facts (its component description) and its fingerprints |
+| Delivery failure | A reaction's failed `handle`, classified by its `DeliveryFailure` class. A transient failure is retried in place with backoff, a permanent one follows the reaction's permanent-failure policy, and a skip that a delivery reaction recorded under its declared skip policy is reported as skipped. A failure with no class is retried like a transient one, with no attempt limit, even with an explicit `permanent`, `configuration` or `authentication` kind (a `ClassifiedError`). Only a panic, an interruption, a closed or broken plugin activation, or an in-process `LifecycleError` of a kind that is not retried fails the reaction ([failure kinds](../../../docs/reference/errors.md#failure-kinds)) |
+| Delivery position | Where one delivered operation sits in its delivery stream (`DeliveryPosition`, a `DeliveryItem`'s `position`): the stream, the batch's sequence, the operation within the batch and the batch's size, with the producer's epoch for an at-least-once item over a volatile producer or the output generation of a durable query producer. A destination deduplicates by the whole position or by `DeliveryItem::id`, never by the stream, sequence and operation alone. Not a source position |
+| Delivery reaction | A reaction the Host hands one operation at a time (`HostServices::delivery_reaction`). For an exactly-once input the Host's `DeliveryRunner` records each operation's completion, so a retried input resumes at its first unfinished operation; an at-least-once input keeps no Host record, so the destination deduplicates and a retried input starts again at its first operation. A transactional one commits each operation's effect in the host's transaction |
+| Delivery tracking | A reaction's record, kept by its `DeliveryRunner`, of which operations of each input it has completed, so that after a failure or a restart it resumes at the first unfinished one |
+| Derived setting | A configuration field the graph fills in, such as a source's output `stream`; a definition never writes it |
+| Descriptor | A component's `ComponentDescriptor`: its ID and its ports, fixed for its life |
+| Desired / observed | Accepted intent / the realized and running state |
+| Element | A namespace-qualified graph node or relationship |
+| Envelope | One identified change set with system metadata, context, and lineage |
+| Factory / resource | Code that constructs a component from a specification / a graph-owned object bound to one of a component's dependency slots, such as a state store, a journal or a progress owner; `ResourcePurpose` says what it is to the component |
+| Failure kind | One of the seven values of `drasi_contracts::FailureKind`: `transient`, `permanent`, `configuration`, `authentication`, `resetRequired`, `unsupported` and `cancelled`; only `transient` and `cancelled` are retried on the same owner. In-process and plugin errors get their kinds by different rules ([failure kinds](../../../docs/reference/errors.md#failure-kinds)) |
 | Fence | Prevent further use of an owner whose state or operation outcome cannot yet be trusted |
+| Fingerprints | The state and runtime fingerprints a factory's `declare` returns for a configuration; a change of the state fingerprint rebuilds the component's state, a change of the runtime one replaces its object, or makes the change across a stop when the live object allows it, keeping its data |
 | Frontier | An accepted progress boundary, such as an element's latest effective time or a merger's emitted time |
-| Watermark | A source boundary known to be covered by a coordinated snapshot |
-| Receipt | A record of a particular accepted or completed operation at a named boundary |
+| Gap policy | What a subscriber of a lossy QoS or retained pipe does when an entry it needs was dropped: fail (`strict`) or skip it with a logged, counted notice (`skipWithNotification`) |
+| Generation | One constructed object for a component; replacement invalidates old handles |
+| Graph | The authoritative owner of components, connections, resources, and lifecycle |
+| Graph definition | One YAML document that names each component, its kind, its settings and what it reads; DrasiLib compiles it into stored configuration and derives IDs, ports, streams and connections |
+| Handling | Completion of the work the reaction promises |
+| Handover boundary | The source positions a snapshot covers, reported as watermarks at completion; the subscriber skips live changes within it |
+| Health | `Healthy`, `Degraded` (running with a retryable failure, such as a reaction retrying a delivery), `Unavailable` or `Unknown` |
+| Host | "The Host", with a capital H, is the Host SDK code (`drasi-host-sdk`) in the host program: it loads plugins, binds their services and drives their components. A lowercase "host" is the host program, the application that embeds DrasiLib |
+| Host service | A capability the Host provides to a plugin component, such as committed progress, component state or source admission. A factory declares it in `Capabilities::services` (indexed processing in `Capabilities::indexed_processing`); source progress, admission, output snapshots, processing, credentials and component state arrive at construction in `ServiceBindings`, and the others, such as a delivery reaction's runner, reaction batching, bootstrap coordination and activation credentials, through their own interfaces |
+| Identity provider | A resource that supplies identities and credentials; a definition declares it under `identityProviders` |
+| Incarnation | When one numbering of an output began, in microseconds since the Unix epoch; the graph assigns it, and a producer's changes are ordered by incarnation, then sequence; see [replay positions](#distinguish-input-output-and-replay-positions) |
+| Indexed processing | The host-owned stores a continuous model receives as `HostProcessing` when its factory declares `Capabilities::indexed_processing` |
+| Input bindings | A component's incoming edges, each an input port, the producer's output and that output's stream (`InputBinding`); a plugin receives them with `input_binding_updates` or `binds_inputs` |
+| Instance | A `DrasiLib` value: it owns one graph, and has its own instance ID and runtime |
+| Isolation group | The components a definition places in one child instance, run in its own supervised process |
+| Journal | Retained transport entries and the progress of their subscribers |
+| Keyed input | An input that records, for each producer identity, the last position it handled, so that it can recognize a repeat; it requires an output identity of its producer |
+| Keyless signing | Signing with cosign without a key of your own: the signing certificate records the OIDC identity of the machine that signs, such as a GitHub Actions workflow, and the signature is logged in Sigstore's public transparency log |
+| Kind | The name of a registered factory, written `<publisher>.<role>/<name>`, such as `drasi.source/postgres-changes`; a definition names one for each component |
+| Kind lists | The four lists a kind publishes (`KindCapabilities`, with `FactoryMetadata::with_kind_capabilities`): what every instance of the kind provides and requires, and what one may provide or require, depending on its configuration. Every declaration must lie within them |
+| Late subscriber | A subscriber added while its producer runs; it gets its own session and handover boundary |
 | Lease | A retained right or reservation with an explicit lifetime, such as a bounded output reader or a storage-operation reservation |
-| QoS channel | One retained channel with named subscribers, independent cursors, and explicit delivery/retention policy |
-| Plugin | A library of components built with `drasi-plugin-sdk` and loaded by a host from a dynamic library, or linked statically; trusted in-process code, not a sandbox |
-| Host | The application that loads plugin libraries through `drasi-host-sdk` and runs their components in its graph |
-| Host service | A graph-owned capability, such as committed progress or QoS admission, that a factory declares once in `Capabilities::services` and receives at construction in `ServiceBindings` |
-| Quiescent / durable provider | A bootstrap provider that only streams records, consistent while writers are quiet / one whose completion hands over to a saved source position and state |
+| Lifecycle hooks | `initialize` prepares an object once; `start` and `stop` begin and end an activation; `pause` and `resume` hold processing temporarily; `dispose` retires the object |
+| Local provider | A provider connected directly to a query's `bootstrap` input; as the query's only bootstrap edge, the query's inputs are never asked |
+| Metric registration context | A `MetricRegistrationContext`: one host metrics recorder and the instruments registered with it, shared by every instance that uses the recorder |
+| Middleware type | The `kind` of a middleware entry, such as `parseJson`; not a factory kind |
+| Orphan | Stored data whose owner the configuration no longer has; pruned in the background at each start |
+| Outbox | Retained committed output that a query publishes again after a restart until its subscribers accept it |
+| Output alias | A label for a selected output in a subscriber's configuration; not its producing component's identity |
+| Owner | The one object responsible for a piece of state or a resource: it writes the state and decides when its writes commit, or it must finish the resource's cleanup. A query's index bundle owns its indexes, checkpoint and outbox; a `QuerySourceProgress` is a progress owner; a `DeliveryRunner` owns a reaction's completion records |
 | Paired provider | A bootstrap provider opened by its source's coordinator from the source's own settings, so its snapshot hands over to that source's live changes |
-| Conformance kit | The plugin SDK's `testing` module (feature `test-support`) that runs standard lifecycle, erase, configuration and update scenarios against a source or reaction factory, linked or loaded, and provider scenarios against a secret store or identity provider |
-| Starting state | What a new subscriber's results are built from before it follows its producer's changes: a bootstrap session's records, or the producer's current contents |
+| Permanent-failure policy | Stall (stop at that input and fail the reaction) or Skip (acknowledge it without delivering, and count it) |
+| Plugin | A library that registers one or more factories, each implementing a kind, built with `drasi-plugin-sdk` and loaded by a host from a dynamic library or linked statically; trusted in-process code, not a sandbox, and not itself a running component |
+| Port / edge / pipe | A data or bootstrap boundary of a component / a declared connection / its transport implementation |
+| Port view | The graph's record of a producer's subscribers' saved positions; the producer resumes from it and confirms its upstream history only up to the oldest position a running subscriber saved |
+| Position | A location in a source's own change history, such as a PostgreSQL LSN; it says where data came from, not that anyone has processed it |
+| Predictable component ID | An ID derived from a component's instance, name, kind, state fingerprint, producers and stores, so it comes back on every start while those stay the same (`with_predictable_component_ids`) |
+| Producer identity | The identity of the stream an output publishes: durable (it and its positions survive a restart) or volatile (it changes with each construction); a component that attaches no producer progress claims no identity |
+| Progress | An acknowledged, persisted position: how far a subscriber or a reaction has durably handled its input |
+| Publication | One consistent `GraphInspection`: a sequence number, the desired graph, and every component's observed state |
+| Publisher | The owner of a kind's namespace, the part before the dot: `drasi` for the kinds drasi-core ships, `stockroom` for the starter's |
+| QoS channel | One retained channel with named subscribers, each with its own progress, and explicit delivery/retention policy |
+| Quiesce / erase | Park processing with ownership retained / dispose with `StateIntent::Erase`, deleting everything a component holds when it is removed or an update resets its state |
+| Quiescent / durable provider | A bootstrap provider that only streams records, consistent while writers are quiet / one whose completion hands over to a saved source position and state |
+| Re-read check | A source's answer to whether a returning subscriber's saved position is still in the history it re-reads (`SourceRereadCheck`) |
+| Reaction | A component that receives changes and acts on them outside the graph; it has no data outputs |
+| Reaction batch | Inputs of one reaction port that the Host collects up to declared limits (`ReactionBatching`) and delivers in one `handle_batch` call |
+| Reader | Something that reads a snapshot: a bounded, point-in-time read of retained state or output, such as a reaction's `SnapshotReader`; it does not subscribe |
+| Receipt | A record of a particular accepted or completed operation at a named boundary |
+| Reconciliation | Work that brings the running components and resources toward an accepted desired definition |
+| Record | Immutable schema-defined identity and image bytes |
+| Recovery | Resuming retained state after an interruption, without discarding it, from the last checkpoint |
+| Recovery domain | The owners whose state and progress must remain consistent with each other |
+| Recovery requirement / recovery contract | A requirement (`RecoveryRequirement`) states the guarantees every input reaching a subscriber must have across a failure scope; the graph checks it against each component's recovery contract (`ComponentRecovery`), what the component actually built |
+| Relational fact | A fact in a component's description about how it relates to the components it connects to, such as a reaction's permanent-failure policy |
+| Relay | A source that serves each downstream session from the provider on its `bootstrap` input and completes it with its own handover boundary |
+| Release artefact | A plugin library built in release mode for one target, with its metadata, ready to publish to an OCI registry and sign with cosign |
+| Replay receipts | A persistent journal's record of which outputs of its producer, by identity and logical sequence, it has already accepted, so that it recognizes an output the producer publishes again after a restart |
+| Reset | Discarding a component's saved state because it no longer matches its source or configuration. A reset outside an update plan (`autoReset`, `resetConfiguration`) always rebuilds the state from a bootstrap and is refused without one. In an update plan (Chapter 18), `Rebootstrap` rebuilds from the component's starting state when its factory can rebuild state; `Reset` discards the state without a snapshot: a factory that rebuilds state re-reads its input journals from their retained start, and any other component starts empty and reads on from where it stopped |
+| Resource plugin | A plugin factory that supplies a resource rather than a graph component: a state store, secret store or identity provider (`ProviderFactory`) |
+| Resource purpose | What a resource is to its user, described by `ResourcePurpose`: for example a store itself (`StateStore`), state kept in it (`State`) or a checkpoint |
+| Resource role | One of the three roles for resources a definition declares: state store, secret store or identity provider |
+| Result node | The graph node a query publishes for one result row, with one property per `RETURN` alias |
+| Role | What an implementation does: one of the eight values of `drasi_contracts::Role`, the five graph-component roles (`ComponentRole`) and the three resource roles (`ResourceRole`) |
+| Row signature | The evaluator's identity for a result row; it becomes the node's opaque identity within its output's dataset namespace, not its JSON value |
+| Schema | What a port's records are: their version, encoding and definition, as a `SchemaDescriptor`; both ends of a connection must declare the same one |
+| Secret store | A resource that supplies secret values; a definition declares it under `secretStores` |
+| Seed / apply / merge | Create a new instance's configuration from a definition / move an existing instance to a definition / add and update from a definition without removing anything |
+| Sequence floor | The sequence a component's output must continue above when the component is built again in a running host (`StartContext::output_sequence_floors`); the graph refuses an output at or below it |
 | Served source | The source whose namespace and stream a bootstrap provider's records use; the graph supplies it from the edge, never from configuration |
 | Service | A component with no data ports whose work is its `run` method; the graph drops `run` at a pause or stop and runs it again afterwards |
-| Resource role | One of the three roles for resources a definition declares: state store, secret store or identity provider |
-| Resource purpose | What a resource is to its user, described by `ResourcePurpose`: for example a store itself (`StateStore`), state kept in it (`State`) or a checkpoint |
+| Snapshot input | A reaction input that receives its producer's current contents at every start, on the reaction's bootstrap port, then the changes after them |
+| Snapshot output | A bootstrap output, conventionally `snapshot`, on which a provider or relaying source answers sessions and a query serves its committed results |
+| Source | A component that brings changes into the graph from an external system; its plugins are `drasi-source-*` crates |
+| Starting state | What a new subscriber's results are built from before it follows its producer's changes: a bootstrap session's records, or the producer's current contents |
 | State store | A resource that supplies indexed and key-value state; a definition declares it under `stateStores` and selects it with `stateStore` |
-| Release artefact | A plugin library built in release mode for one target, with its metadata, ready to publish to an OCI registry and sign with cosign |
-| Delivery reaction | A reaction whose per-operation completion the host's `DeliveryRunner` records, so delivery resumes at the first unfinished operation; a transactional one commits each operation's effect in the host's transaction |
 | Stateful continuous model | A continuous model built on the plugin SDK's `StatefulContinuousModel` runtime, which owns its storage, recovery, bootstrap and output readers; the plugin supplies only its `ContinuousModelLogic` |
-| Indexed processing | The host-owned stores a continuous model receives as `HostProcessing` when its factory declares `Capabilities::indexed_processing` |
-| Reconciliation | Work that brings the running components and resources toward an accepted desired definition |
+| Storage scope / partition | Where application state is stored / which component or named application store owns it |
+| Stream | An ordered sequence emitted by one producer output |
+| Subscriber / subscribe | A component that receives another component's output through an edge, such as a continuous model (a query, for example) or a reaction; it subscribes when the edge is added and unsubscribes when the edge is removed, without affecting the producer's other subscribers |
+| Telemetry profile | Which traces and metrics Drasi records: `Off` (default), `Basic`, `Debug`, or `Persistence`; logging is configured separately |
+| Temporary store | A state store a definition marks `temporary: true`: DrasiLib gives it a new, empty subdirectory of the instance's temporary directory, fills its location setting, and removes it at shutdown. It never provides `persistence` |
+| Tracing subscriber | The process's single global `tracing` collector, which filters log messages and spans and writes them out; see [Set up logging](#set-up-logging) |
+| Update plan | A `ComponentUpdatePlan`: whether a change is made in place, across a stop, or by replacing the object, and what happens to its state |
+| Watermark | A source boundary known to be covered by a coordinated snapshot |
 
 ## Appendix B: API and example navigation
 
@@ -11981,6 +14419,12 @@ Use the generated API reference for signatures and exhaustive options:
 
 ```sh
 cargo doc --locked -p drasi-lib --no-deps --open
+```
+
+For plugins, generate the plugin SDK's and the Host SDK's reference too:
+
+```sh
+cargo doc --locked -p drasi-plugin-sdk -p drasi-host-sdk --no-deps --open
 ```
 
 The book supplies the application path; the reference supplies the catalog.
@@ -12006,9 +14450,9 @@ The book supplies the application path; the reference supplies the catalog.
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/graph/bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `QueryBootstrapResource`, `SubscriberBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/graph/query/bootstrap.rs) |
-| Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#source-bootstrap-coordination) |
+| Pair source-owned initialization | `HostServices::bootstrap_coordination`, `Factory::bootstrap_coordination`, `SourceBootstrapCoordination`, `PluginSourceBootstrapCoordinator`, `PairedBootstrapFactory`; a paired provider node on the source's `bootstrap` input; [pair a provider](#pair-a-provider-with-its-source) and [Host coordination](../../../components/host-sdk/README.md#source-bootstrap-coordination) |
 | Supply login credentials to a component | `IdentityProvider`, `IdentityResource`, `identity` recipe, `CredentialService`; [supply credentials](#supply-credentials-to-a-component) and [Host identity](../../../components/host-sdk/README.md#identity-and-credentials) |
-| Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/recovery/input_progress.rs) |
+| Publish handled input progress in memory | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/recovery/input_progress.rs) |
 | Recover a result view | `drasi_lib::application::snapshot_input`; [recover a keyed view](#recover-a-keyed-view-at-every-start) |
 | Complete reaction work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
 | Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../../../docs/reference/transaction-model.md) |
@@ -12020,65 +14464,72 @@ The book supplies the application path; the reference supplies the catalog.
 | Discover source data | `DrasiLib::get_source_schema_by_name`, `graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |
 | Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::subscribe_component_logs_by_name`; [Set up logging](#set-up-logging) |
 | Export traces and metrics | `TelemetryOptions`, `TelemetrySettings`, `TelemetryProfile`, `MetricRegistrationContext`, `otel-context` feature; [setup steps](#enable-observability-in-your-application), [observability example](../../../examples/lib/observability/README.md), [telemetry reference](../../../docs/reference/telemetry.md) |
-| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/docs/telemetry-configuration.md) |
+| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/docs/telemetry-configuration.md) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
 | Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `Factory`, `PluginDefinition`, `export_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |
 | Write a source, reaction or continuous model plugin | `config::Schema`, `config::Field`, `DerivedSetting`, `DeclareRequest`, `GraphChangeCodec`, `GraphChangeBatch`, `DeliveryFailure`, `DeliveryHandler`, `PluginTransactionalDeliveryReaction`, `GraphProducerIdentity`, `continuous_model::StatefulContinuousModel`; [source](#20-write-a-source-plugin), [reaction](#21-write-a-reaction-plugin) and [continuous model](#22-write-a-continuous-model-plugin) chapters, [tracked.rs](stockroom/src/extensions/tracked.rs), [reorder_list.rs](stockroom/src/extensions/reorder_list.rs) and [src/extensions](stockroom/src/extensions/mod.rs) |
 | Declare host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
-| Write a bootstrap provider plugin | `BootstrapFactory`, `BootstrapOutputDescription`, `BootstrapSession`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`, `PluginSourceBootstrapCoordinator`; [bootstrap provider chapter](#23-write-a-bootstrap-provider-plugin) and [snapshot.rs](stockroom/src/extensions/snapshot.rs) |
+| Generate settings structs for a plugin's kinds | `drasi_plugin_sdk::settings::generate` and `check`; [settings structs](#generate-settings-structs-for-the-plugins-kinds) and [settings.rs](stockroom/src/extensions/settings.rs) |
+| Publish a source's data schema | `PluginSource::source_schema_reader`, `SourceSchemaReader`, `SourceSchema`; [data schema](#publish-the-feeds-data-schema) |
+| Take a change while a plugin component runs | `PluginManagement`, `update_planning::BoundaryPlanner`, `update_planning::confirm_update`; [live changes](#take-a-change-while-the-component-runs) |
+| Let a returning subscriber catch up from a source's history | Re-read: `ComponentDescription::with_rereads`, `Capabilities::reread_check`, `SourceRereadCheck`; [re-read check](#let-a-returning-subscriber-re-read-the-sources-history). Paired catch-up: `BootstrapCoordination::catch_up`, `PluginSourceBootstrapCoordinator::catches_up` and `open_catch_up`; [catch-up](#catch-up-a-returning-subscriber) |
+| Report readiness and exchange control messages | `ControlSender`, `PluginControlHandler`, `CreatedComponent::control_handler`, `Capabilities::control` and `readiness`; [readiness](#report-readiness-through-control-messages) |
+| Deliver reaction inputs in batches | `HostServices::reaction_batching`, `PluginReaction::batching`, `handle_batch`, `ReactionBatching`; [batches](#deliver-inputs-in-batches) |
+| Start a continuous model from its input's state | `Capabilities::bounded_bootstrap`, `PluginBootstrapInput`, `BootstrapInput`, `BoundedBootstrapCuts`; [starting state](#start-from-the-inputs-current-state) and [priority.rs](stockroom/src/extensions/priority.rs) |
+| Know which producer each input reads | `PluginInputBindings`, `Capabilities::input_binding_updates`, `binds_inputs`; [input bindings](#know-which-producer-each-input-reads) |
+| Write a bootstrap provider plugin | `BootstrapFactory`, `BootstrapFactoryMetadata`, `BootstrapOutputDescription`, `BootstrapSession`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`, `PluginSourceBootstrapCoordinator`; [bootstrap provider chapter](#23-write-a-bootstrap-provider-plugin) and [snapshot.rs](stockroom/src/extensions/snapshot.rs) |
 | Write a service or resource plugin | `PluginService`, `SecretStoreFactory`, `SecretStore`, `IdentityProviderFactory`, `IdentityProvider`, `StateStoreFactory`, `ProviderFactoryMetadata`, `PluginDefinition::with_providers`, `drasi_core::graph::StateStore`; [services and resources chapter](#24-write-services-and-providers), [summary.rs](stockroom/src/extensions/summary.rs), [secrets.rs](stockroom/src/extensions/secrets.rs), [identity.rs](stockroom/src/extensions/identity.rs) and [ledger.rs](stockroom/src/ledger.rs) |
-| Own plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::runtime::workers`; [owned workers](#keep-background-work-owned) |
+| Own plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_plugin_sdk::contracts::runtime::workers`; [owned workers](#keep-background-work-owned) |
 | Load plugin libraries | `drasi_host_sdk::plugins::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs), [connect.rs](stockroom/src/connect.rs) and [Host SDK](../../../components/host-sdk/README.md#plugins) |
 | Package a plugin as a library | `export_plugin!`, `[package.metadata.drasi-plugin]`; [the library crate](stockroom/plugin/src/lib.rs) and [export and version the library](#export-and-version-the-library) |
-| Test a plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `ReactionConformance`, `secret_store_conformance`, `identity_conformance`), `drasi_host_sdk::plugins::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) and [conformance.rs](stockroom/src/extensions/conformance.rs) |
-| Build, sign, publish and verify a plugin | `cargo run -p xtask -- build-plugins`, `publish-plugins --sign`; `drasi_host_sdk::registry` (`OciRegistryClient`, `CosignVerifier`, `TrustedIdentity`); [release artefacts](#build-release-artefacts), [signing](#sign-and-publish-to-a-registry) and [host verification](#verify-a-plugin-before-the-host-loads-it) |
+| Test a plugin | `drasi_plugin_sdk::testing`: `SourceConformance` ([a source](#test-the-feed-with-the-conformance-kit)), `ReactionConformance` ([a reaction](#test-the-notifier-with-the-conformance-kit)), `KindDeclarations`, `claim_sets` and the stateful runtime's checks ([a continuous model](#check-the-models-declarations)), `assert_bootstrap_changes` ([a bootstrap provider](#check-the-providers-change-marks)), `create_request` and `contexts` ([a service](#run-a-service-beside-the-graph)), `secret_store_conformance` and `identity_conformance`; `drasi_host_sdk::plugins::conformance::LoadedTarget`; [what the kit checks](#test-a-plugin-with-the-conformance-kit) and [conformance.rs](stockroom/src/extensions/conformance.rs) |
+| Build, sign, publish and verify a plugin | `cargo run --locked -p xtask -- build-plugins`, `publish-plugins --sign`, run from the plugin's own workspace with `--manifest-path`; `drasi_host_sdk::registry` (`OciRegistryClient`, `CosignVerifier`, `TrustedIdentity`, `PluginResolver`, `LocalDirRegistry`) and `drasi_host_sdk::lockfile`; [release artefacts](#build-release-artefacts), [signing](#sign-and-publish-to-a-registry) and [host verification](#verify-a-plugin-before-the-host-loads-it) |
 | Choose an integration | [Plugin catalogue](../../../docs/reference/plugins.md); [component catalogue](../../../components/PLUGINS.md); [available integrations](#available-integrations) |
 | Build a graph from a definition with linked plugins | `PluginLibrary::from_definition`, `PluginLibrary::register_factories`, `HostManagementResources`, `DrasiLibBuilder::with_definition`; [Connect external systems](#9-connect-external-systems) and [connect.rs](stockroom/src/connect.rs) |
 | Run components in child processes | A definition's `isolation` groups; [process isolation](#run-components-in-a-separate-process), [instance host](../../../components/instance-host/README.md) and [bridges](../../../components/bridge-common/README.md) |
 | Change the library implementation | [Maintainer's guide](../computation-graph-maintainers-guide.md) |
-
-For book maintenance, `python3 lib/docs/developer-guide/check_book.py --test --network`
-checks local links and source-linked excerpts, compiles every Rust fence with
-explicit surrounding types, then runs the starter's default and extended
-lesson tests in a fresh copy. The `--network` option builds the three
-network libraries and Stockroom's `plugin/` library, and exercises HTTP/SSE
-payloads, webhook delivery, retry, recovery and rejection, live destination
-changes and the loaded plugin through the real application with logging
-disabled.
-These bounded smoke tests use local endpoints and temporary files, and run on
-Linux/macOS; Windows remains unqualified. Omit `--network` to run only the
-book and starter checks. The combined command is part of the repository test workflow.
-JSON fences are syntax-checked, and the named Host resource recipes are also
-deserialized into their public Rust configuration types.
-The marked excerpts are compared with their compiled source; contextual
-fragments receive the values named by their surrounding lesson. Compile-only
-fragments are not executed as additional applications.
 
 ## Appendix C: Query-language essentials
 
 Drasi's Cypher and GQL parsers target continuous graph calculations. Choose
 the language with the query plugin's `language` setting (`cypher`, the default,
 or `gql`), or with `Query::cypher` or `Query::gql` in the query builder. GQL means Graph Query Language, not GraphQL.
-The language choice and supported functions are part of the query's
-configuration identity.
+`language` is a state setting: changing it rebuilds the query's results, and
+it decides which functions the query can call.
 
 ### Clauses and patterns
 
-| Construct | Use |
-|---|---|
-| `MATCH (p:Product)` | Select nodes by label and bind a variable |
-| `MATCH (p)-[:STORED_IN]->(w)` | Follow a relationship, including a declared synthetic join |
-| `OPTIONAL MATCH` | Preserve a row when the optional part is absent; missing values are null |
-| `WHERE` | Filter input bindings or rows after a `WITH` |
-| `WITH` | Project intermediate values and group aggregates for later clauses |
-| `RETURN` | Define the maintained result fields and aliases |
-| Aggregates such as `sum`, `count`, `min`, `max`, `avg`, `collect` | Maintain values over the implicit group formed by non-aggregate expressions |
+The two languages share patterns and differ in how a query works on its rows
+after matching:
+
+| Cypher | GQL | Use |
+|---|---|---|
+| `MATCH (p:Product)` | The same | Select nodes by label and bind a variable |
+| `MATCH (p)-[:STORED_IN]->(w)` | The same | Follow a relationship, including a declared synthetic join |
+| `OPTIONAL MATCH` | The same | Preserve a row when the optional part is absent; missing values are null |
+| `WHERE` | `WHERE` after a `MATCH`, `FILTER` anywhere after it | Filter the matched bindings or the rows built from them |
+| `WITH` | `LET name = expression` to add a value, `YIELD` to keep only some, `NEXT` to start a new part from the previous `RETURN` | Work on intermediate values; Cypher refuses a `MATCH` after `WITH`, and GQL a `MATCH` or `WHERE` after `NEXT` |
+| `RETURN` | `RETURN`, with an optional `GROUP BY` | Define the maintained result fields and aliases |
+| Aggregates `sum`, `count`, `min`, `max`, `avg` and `collect` | The same, without `collect` | Maintain values over a group, which the non-aggregate expressions of the projection form; GQL's `GROUP BY` names the group explicitly |
+
+An ungrouped `sum` in the final `RETURN`, such as
+`MATCH (p:Product) RETURN sum(p.quantity) AS total`, keeps its one row: when
+the last product leaves, the total returns to its default 0 rather than the
+row being deleted, and a change from 0 to 0 prints nothing. The same `sum` in
+a `WITH` (`MATCH (p:Product) WITH sum(p.quantity) AS total RETURN total`)
+adds a row for its first contributor and removes it when the last one leaves.
+Aggregate rows in query output carry flags that say whether they hold such a
+default value (Chapter 4); they describe that row, not a rule to delete it.
 
 A continuous result is a changing set of rows. Sort and page a local view;
 `ORDER BY`, `LIMIT`, and `SKIP` are not supported by this query model.
-Query clauses read and calculate; mutations enter through source changes rather
-than query-language writes to an external database.
+Query clauses read and calculate: both parsers refuse `SET` and `DELETE` (the
+Cypher parser says `no SET clause: a continuous query is read-only`), and
+changes enter only through sources. Only the first part's `MATCH` is solved,
+so query construction refuses a Cypher `MATCH` after `WITH`
+(`Unsupported query feature: MATCH after WITH`), and the GQL parser refuses a
+`MATCH` after `NEXT`.
 
 The parsers share an evaluator but are not promises of the entire Neo4j or
 ISO GQL product surface. Validate the query at construction and keep
@@ -12102,27 +14553,49 @@ Use explicit conversion when input is textual. `"3"` is a string, not an
 integer quantity. Temporal strings likewise need parsing or typed construction.
 Use `IS NULL` and deliberate fallback expressions such as `coalesce` for
 optional data; missing related data is not an empty string or numeric zero.
+`=` and `<>` compare two nodes or two relations by identity: they are equal
+when they are the same element, whatever their properties.
+Ordering comparisons (`<`, `<=`, `>`, `>=`) compare numbers with numbers,
+strings with strings in Unicode code point order (`'a' < 'b'` is true),
+durations with durations (a month counts as 30 days), and dates and times of
+every kind with each other. Any other pair, such as a string and a number or
+null and anything, has no order: every ordering comparison of it is false, so
+`"3" < 5` is false rather than an error.
+Integer arithmetic that overflows, and `%` by zero, are evaluation errors,
+never a wrapped value. A list index before the list's start, such as
+`[1, 2, 3][-4]`, is null.
 The starter's `sum(p.quantity)` returns a floating-point total, so its JSON
 result is `3.0` even when the input was integer `3`.
 
 ### Function families
 
-| Need | Starting points |
-|---|---|
-| Numeric calculation | Arithmetic operators, `abs`, `ceil`, `floor`, `round` |
-| Conversion and missing values | `toInteger`, `toFloat`, `toString`, `coalesce` in Cypher |
-| Strings and collections | `size`, supported string functions, list expressions and aggregate `collect` |
-| Time values | `date`, `datetime`, `duration` and the supported temporal constructors for the chosen language |
-| Delayed/expiring conditions | `drasi.trueFor`, `drasi.trueLater`, `drasi.trueNowOrLater`, `drasi.trueUntil` |
-| Previous/rolling values | `drasi.previousValue`, `drasi.previousDistinctValue`, `drasi.slidingWindow` |
-| Historical element versions | `drasi.getVersionByTimestamp`, `drasi.getVersionsByTimeRange`, with an archive-enabled provider |
+| Need | Cypher | GQL |
+|---|---|---|
+| Numeric calculation | Arithmetic operators, `abs`, `ceil`, `floor`, `round`, `sign`, `rand` | Arithmetic operators, `abs`, `ceil`, `floor`, `round` |
+| Conversion and missing values | `toInteger`, `toFloat`, `toString`, `toBoolean`, `coalesce`, `nullIf` | `cast`, `coalesce`, `nullIf` |
+| Strings | `size`, `toUpper`, `toLower`, `trim`, `left`, `right`, `substring`, `replace`, `split` | `size`, `upper`, `lower`, `trim`, `left`, `right`, `substring`, `replace`, `split` |
+| Lists | `size`, `head`, `last`, `tail`, `range`, `reduce`, aggregate `collect` | `size`, `last`, `reduce` |
+| Time values | `date`, `datetime`, `localdatetime`, `time`, `localtime`, `duration`, `duration.between` | `date`, `zoned_datetime`, `local_datetime`, `zoned_time`, `local_time`, `duration`, `duration_between` |
+| Delayed/expiring conditions | `drasi.trueFor`, `drasi.trueLater`, `drasi.trueNowOrLater`, `drasi.trueUntil` | The same |
+| Previous/rolling values | `drasi.previousValue`, `drasi.previousDistinctValue`, `drasi.slidingWindow` | The same |
+| Historical element versions | `drasi.getVersionByTimestamp`, `drasi.getVersionsByTimeRange`, with a state store that keeps the archive (`enableArchive: true` on `drasi.state-store/rocksdb`) | The same |
 
-Function spellings and argument rules can differ between Cypher and GQL.
-The [language function registrations](../../../functions-cypher/src/lib.rs)
-and [GQL registrations](../../../functions-gql/src/lib.rs) are the exact
-implementation inventory for this checkout. Use them with the
-[executable language examples](../../../shared-tests/src) when choosing an
-expression beyond the book's tested queries.
+String functions such as `size`, `substring` and `right` count characters,
+not UTF-8 bytes. `range` counts down with a negative step and refuses a zero
+step. `min` and `max` skip a row whose argument is null and keep the group's
+value. A `duration` such as `PT1.25S` keeps its fraction of a second, to the
+nanosecond.
+
+Each language registers its own functions: the
+[Cypher registrations](../../../functions-cypher/src/lib.rs) and
+[GQL registrations](../../../functions-gql/src/lib.rs) list them for this
+checkout, with their exact names. The query builder adds the `drasi.*`
+temporal functions to both languages
+([future.rs](../../../core/src/evaluation/functions/future.rs)), and the
+history functions only when the query's state store keeps an archive
+([past.rs](../../../core/src/evaluation/functions/past.rs)). Use them with
+the [executable language examples](../../../shared-tests/src) when choosing
+an expression beyond the book's tested queries.
 
 ### More than one query
 
@@ -12131,12 +14604,12 @@ component ID and output stream. Each query owns its own indexes and result
 identity. The application's slowest required downstream path can still apply
 backpressure; independent queries are not a promise of isolated resources.
 
-Chaining needs no conversion: a query's output is ordinary graph-change data,
-so connect it to the second query's `in` port. Each result row is a node with the
+Chaining needs no conversion: a query's output is graph-change data like a
+source's, so connect it to the second query's `in` port. Each result row is a node with the
 `Result` label (or its configured `result.label`) whose properties are the first query's `RETURN` aliases. Result
-nodes retract with ordinary deletions when the upstream row retracts, and the
+nodes are deleted when the upstream row retracts, and the
 second query evaluates them with the same evaluator as any source. Use a single
-query with `WITH` when the calculation fits one query; chain when the maintained
+query with `WITH` (in GQL, `LET` or `NEXT`) when the calculation fits one query; chain when the maintained
 intermediate state is itself a useful application boundary. Queries still have no
 `ORDER BY`, `LIMIT` or `SKIP`.
 

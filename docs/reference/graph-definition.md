@@ -63,17 +63,20 @@ services: {}
 ```
 
 - `version` is required and is `1` (`GRAPH_DEFINITION_VERSION`). Another
-  value is refused: "unsupported format version".
+  value is refused: "unsupported format version …; this release reads
+  version 1".
 - Every section is optional. Field names are lowerCamelCase at every level.
 - An unknown key is refused at the key itself, at every level except inside a
   `config` block, which the plugin's own schema validates.
-- A component's section is its role and must match the role its factory
-  declares; a mismatch is refused at `kind`: "kind `…` is a … component;
-  declare it under …".
+- A component's section is its role. The role in its kind, and the role its
+  factory is registered with, must be the section's; a mismatch is refused
+  at `kind`: "kind `…` is a … kind; declare it under `…`".
 - YAML anchors and aliases are accepted and expanded. They are not kept.
 - A load reports every problem it finds, each at its place in the document,
   for example `continuousModels.late-orders.config.query` or
-  `reactions.notify.inputs[1].as`.
+  `reactions.notify.inputs[1].as`. A refusal by one of the compatibility
+  rules names the rule in brackets, such as `[R3]` or `[M1.h]`; the rules
+  are listed in [Errors and refusals](errors.md#compatibility-rules).
 
 ## Names, kinds and versions
 
@@ -82,8 +85,8 @@ services: {}
 | Component name (the map key) | Non-empty, no whitespace or control characters. Unique across all five role sections | "invalid component name", "component `…` is also declared under …" |
 | State store, secret store and identity provider name | As a component name, and no `/`. Unique across the three resource sections. `memory` is reserved | "a store, secret store or identity provider name contains no `/`", "`memory` is reserved" |
 | Host-reserved names | When the program declares a host with `DrasiLibBuilder::with_host_owner`, names that begin with `<owner>.` belong to that host | "names beginning with `<owner>.` are reserved for the components host `<owner>` adds" |
-| `kind` | A registered factory kind, matched exactly; or `drasi.<role>/application` (the program supplies the component, see [Application components](#application-components)). There are no aliases | "kind `…` is not registered"; for a kind DrasiLib generates (`drasi.source/query-scheduled`): "kind `…` is internal" |
-| `version` | The factory's implementation version. Optional when the host registers one version of the kind; required when it registers several | "kind `…` has several registered versions (…); write `version`", "kind `…` has no registered version `…`" |
+| `kind` | A registered factory kind, written `<publisher>.<role>/<name>` and matched exactly; or `drasi.<role>/application` (the program supplies the component, see [Application components](#application-components)). There are no aliases | "kind `…` is not written <publisher>.<role>/<name>, such as drasi.source/postgres-changes"; "kind `…` is not registered"; for a kind DrasiLib generates (`drasi.source/query-scheduled`): "kind `…` is internal" |
+| `version` | The factory's implementation version. Optional when the host registers one version of the kind; required when it registers several | "kind `…` has several registered versions (…); write `version`" (at `kind`), "kind `…` has no registered version `…`; registered: …" |
 
 Factory kinds have the form `<publisher>.<role>/<name>`; see the
 [identifier grammar](../identifiers.md#factory-kinds). The kinds each plugin
@@ -145,7 +148,7 @@ What each field means, and what is refused:
 - **`identity`.** Names the identity provider that supplies the component's
   credentials. `none` opts out of `defaults.identity`. Refused on a kind that
   takes no credentials. A kind that requires credentials and gets none is
-  refused: "kind `…` requires `identity`; name an identity provider in
+  refused: "kind `…` requires `identity` [M1.l]; name an identity provider in
   `identity` or `defaults.identity`".
 - **`autoStart`.** Whether the component starts with the instance.
 - **`inputMerge`.** `arrival` takes events in the order they arrive.
@@ -444,7 +447,7 @@ identityProviders:
 | `kind` | all | string | required | A resource kind the host registers ([`with_provider_registry`](settings.md#builder-settings)), `drasi.<role>/application`, or for a store `drasi.state-store/memory` |
 | `version` | all | string | the single registered version | Refused on application and memory kinds |
 | `description` | all | string | none | |
-| `config` | all | map | `{}` | Validated by the resource kind's published schema. Refused on application kinds. A secret store's `config` cannot read a secret from that store |
+| `config` | all | map | `{}` | Validated by the resource kind's published schema. Refused on application kinds. A secret store's `config` may use only `${env:NAME}` and `${env-json:NAME}` references: DrasiLib refuses one that reads the store itself ("secret store `…` cannot read a secret from itself"), and the Host refuses any other reference when it checks the change ("secret-store configuration field … may reference only the environment (env:NAME or env-json:NAME)") |
 | `temporary` | stores | boolean | `false` | A private, empty location removed at shutdown |
 | `context` | identity providers | map of strings | `{}` | Properties fixed by the operator; they override properties components supply |
 
@@ -456,8 +459,9 @@ identityProviders:
   past-value query functions need. Any other setting is refused.
 - A store **provides `persistence`** when its committed data survives a
   process restart; its kind's declaration says when it does
-  (`drasi.state-store/rocksdb` unless temporary, `drasi.state-store/garnet` when its
-  configuration says the server keeps data across a restart). `memory`, a
+  (`drasi.state-store/rocksdb` unless temporary, `drasi.state-store/garnet`
+  with `durability: processRestart`, which says the server keeps its data
+  across a restart). `memory`, a
   temporary store and an application store whose object declares no such
   durability provide no `persistence`; all keep `indexedState` and
   `keyValueState`. See [Capabilities](capabilities.md#resource-kinds).
@@ -548,6 +552,7 @@ continuousModels:
   parse:
     kind: drasi.continuous-model/view
     isolation: parsers
+    config: {middleware: [], pipeline: []}
 ```
 
 - `isolation` (the section) holds each group's settings: only
@@ -590,7 +595,7 @@ Where a reference may appear:
 |---|---|
 | Anywhere inside a `config` block (component, input, store or provider) | any reference, as the whole value; a parameter also inside a longer string |
 | A setting outside `config`: a capacity, size, count or timeout; `instance` timeouts and `feedbackShutdown`; `telemetry`'s settings; `defaults.pipeCapacity`, `bootstrapPipeCapacity` and `snapshots`; a pipe's settings other than `kind` and `stateStore`; a `policy` key other than `stateTransfer` (whose `maxFileBytes` takes one); `bootstrapWindow`; `admission`'s numbers; `delivery`; `snapshots`' numbers; a bootstrap pipe's `capacity` | `${env:…}` or `${param:…}` as the whole value; a parameter also inside a longer string setting |
-| The graph's shape: names, `kind`, `version`, `id`, `instance.id`, `from`, `port`, `toPort`, `as`, `stateStore`, `identity`, a bootstrap provider, `controlInputs`, `streams`, `inputMerge`, `completion`, `autoStart`, a pipe's `kind`, a `qos` recovery's `kind`, `recovery`, `publication`, `waitForSubscribers`, `isolation`, `temporary`, `defaults.pipeRequirements`, `allowExternalComponentIds`, `context`, `description`, `stateTransfer` | no reference: "`…` takes no reference: it is part of the graph's shape" |
+| The graph's shape: names, `kind`, `version`, `id`, `instance.id`, `from`, `port`, `toPort`, `as`, `stateStore`, `identity`, a bootstrap provider, `controlInputs`, `streams`, `inputMerge`, `completion`, `autoStart`, a pipe's `kind`, a `qos` recovery's `kind`, `recovery`, `publication`, `waitForSubscribers`, `isolation`, `temporary`, `defaults.pipeRequirements`, `allowExternalComponentIds`, `context`, `description`, `stateTransfer` | no reference: "`…` takes no reference: it is part of the graph's shape, …" (the loader adds "or a setting written literally"; the compiler "so a change at start would rename, rewire or remove components; write its value") |
 
 Rules:
 
@@ -606,8 +611,10 @@ Rules:
   `${secret:<store>/NAME}`"). `${secret:<store>/NAME}` must name a declared
   secret store.
 - A setting the plugin marks secret takes only `${secret:…}` or `${env:NAME}`
-  (no default). A literal or a parameter there is refused: "this setting is
-  secret: write `${secret:NAME}` or `${env:NAME}`".
+  (no default). A literal there is refused ("this setting is secret: write
+  `${secret:NAME}` or `${env:NAME}`; a literal or a parameter is refused"),
+  and so is a parameter ("a parameter cannot fill a secret setting; write
+  `${secret:NAME}` or `${env:NAME}`").
 - A resolved string is converted to the integer, number or boolean the
   setting's schema expects; a value the setting does not take is refused,
   naming the reference.
@@ -682,30 +689,36 @@ The derived settings:
 | `componentId`, `instanceId`, `graphId` | The component's, the instance's and the graph's ID |
 
 The factory validates `config` against its schema and then applies its own
-rules through its pure `declare`, which may refuse a setting by name. Secrets
-are passed to `declare` as placeholders, so a refusal at a secret setting is
-ignored. A plugin's ports cannot depend on a derived setting.
+rules through its pure `declare`, which may refuse a setting by name (a
+`ConfigurationRefusal`). DrasiLib asks `declare` for each component a change
+adds or updates, with the current values of its environment references, and
+reports a refusal at the setting it names with the rule `[R7]`. Secret
+references are passed to `declare` as written, so a refusal of a setting that
+holds one is ignored. A plugin's ports cannot depend on a derived setting.
 
 ## Application components
 
 `kind: drasi.<role>/application` declares a component the program constructs and supplies
 by name (`DrasiLibBuilder::with_application_component`). Its ports follow
 from its role: a source has `out`, a continuous model `in` and `out`, a
-reaction `in`, a bootstrap provider `snapshot`, a service none. It takes no
-`config` and no `version`. `stateStore`, `identity`, `admission` (on a source)
-and `delivery` (on a reaction) are allowed whenever they are written; a
-reaction needs `completion`. A declared name with no constructor, or a
-constructor for a name that is not declared, is refused at build. See
+reaction `in` (and the bootstrap input `bootstrap` when its constructor
+declares a snapshot input), a bootstrap provider `snapshot`, a service none.
+It takes no `config` and no `version`. `stateStore`, `identity`,
+`admission` (on a source) and `delivery` (on a reaction) are allowed
+whenever they are written; a reaction needs `completion`. A declared name
+with no constructor, or a constructor for a name that is not declared, is
+refused at build. See
 [Application components](application-components.md) and the guide's
 [Use the application callback](../../lib/docs/developer-guide/README.md#use-the-application-callback).
 
 ## Applying a definition
 
 A definition is used two ways. Given to a new instance (the builder's
-`with_definition`, `with_definition_yaml` or `with_definition_file`), it
-**seeds** the configuration: with a durable configuration store only when the
-store holds none for the instance. Given to `DrasiLib::apply_definition`, it
-is the instance's **desired state**.
+`with_definition`, `with_definition_yaml` or `with_definition_file`, joined
+by the entries `with_source`, `with_continuous_model` and `with_reaction`
+add), it **seeds** the configuration: with a durable configuration store
+only when the store holds none for the instance. Given to
+`DrasiLib::apply_definition`, it is the instance's **desired state**.
 
 | `ApplyMode` | Meaning |
 |---|---|
@@ -722,9 +735,13 @@ is the instance's **desired state**.
   the `replace` directive); a second update of a component whose update is
   incomplete; new inputs of a built component whose factory binds its own
   inputs (use the `replace` directive).
-- `ApplyOptions` also carries `request_id` (idempotency: a replayed request
-  returns the original receipt) and `expected_revision` (refuse unless the
-  configuration is at that revision).
+- `ApplyOptions` carries the `mode`, `request_id` (idempotency: generated
+  when omitted; a replayed request returns the original receipt and change),
+  `expected_revision` (refuse unless the configuration is at that revision)
+  and the request's `directives`.
+- A refused request returns `DrasiError::InvalidConfig` ("the request is
+  refused") carrying the `DefinitionError`, each problem at its place in the
+  definition; see [Apply refusals](errors.md#apply-refusals).
 - `DrasiLib::preview_definition` computes the same change without committing
   it. The change format is described in
   [Accept a revision, then reconcile it](../../lib/docs/developer-guide/README.md#accept-a-revision-then-reconcile-it).
@@ -757,7 +774,9 @@ same configuration.
 2. Map keys are sorted. Lists keep their order, except `controlInputs` and
    `recovery.guarantees`, which are sorted.
 3. `${definition:dir}` is substituted; every other reference is written as
-   stored, with the `parameters` that declare them.
+   stored, with the `parameters` that declare them. A secret reference takes
+   its shortest spelling: `${secret:NAME}` when the definition declares one
+   secret store and the name has no `/`, else `${secret:<store>/NAME}`.
 4. No anchors, aliases or comments.
 5. A field the author did not write is omitted; one the author wrote is kept
    as written, even when it equals its default.
@@ -770,17 +789,22 @@ same configuration.
    `initialState: false`. An input written with `initialState: true` keeps
    it.
 9. Every component, store and provider with a factory carries `version`.
-10. `id` is omitted unless the export asks for it (`ExportOptions::exact`
-    writes every ID; `ExportOptions::authored_ids` the IDs the author
-    wrote).
+10. `id` and `instance.id` are omitted unless the export asks for them
+    (`ExportOptions::exact` writes every component and step ID and
+    `instance.id`; `ExportOptions::authored_ids` the component and step IDs
+    the author wrote).
 11. Generated components (a scheduled source, bridges) and host-owned
     components never appear.
 
 An export refuses, listing every item, a configuration that holds what a
 definition cannot say: a custom resource entry or one with no recorded
-origin, an external pipe, a component the program supplied as an object, a
-connection waiting for an undeclared endpoint, a component whose kind is not
-registered, a literal in a secret setting, or an ID that names no component.
+origin, an external pipe, a retained pipe with no record of its store, a
+component the program supplied as an object, a connection waiting for an
+undeclared endpoint, a component or step whose kind is not registered, a
+literal in a secret setting, or an ID that names no component.
+`DrasiLib::export_definition` returns the refusal as
+`DrasiError::InvalidConfig` carrying `ExportRefused`; see
+[Export refusals](errors.md#export-refusals).
 See [Export useful definitions](../../lib/docs/developer-guide/README.md#export-useful-definitions).
 
 ## Complete example
@@ -827,6 +851,7 @@ reactions:
 
 From this DrasiLib derives each component's ID and stream, the three
 connections (each a `bounded` pipe of 8), the query's derived `stream`,
-`inputs`, `bootstrap` and `volatile` settings, and the resource entries each
-factory needs. The program supplies the `alerts` constructor; the host
-registers the HTTP source, query and HTTP reaction kinds.
+`inputs`, `bootstrap`, `volatile` and `publication` settings, and the
+resource entries each factory needs. The program supplies the `alerts`
+constructor; the host registers the HTTP source, query and HTTP reaction
+kinds.

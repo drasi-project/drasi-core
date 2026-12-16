@@ -13,6 +13,11 @@ mod notifier;
 mod priority;
 mod reorder_list;
 mod secrets;
+// The settings structs of the plugin's kinds, generated from their schemas,
+// for programs that write components in Rust. The library exports them;
+// Stockroom's lessons are definitions, so only its tests use them.
+#[allow(dead_code)]
+pub mod settings;
 mod snapshot;
 mod stored_priority;
 mod summary;

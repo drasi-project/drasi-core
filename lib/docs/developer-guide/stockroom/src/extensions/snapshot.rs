@@ -37,7 +37,7 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
             false,
             "Serve only this warehouse's products.",
         )
-        .default_description("Every warehouse."),
+        .default_description("every warehouse"),
     ])
 }
 

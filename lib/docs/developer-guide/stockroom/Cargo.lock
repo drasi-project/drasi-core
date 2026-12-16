@@ -1040,7 +1040,6 @@ dependencies = [
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
- "drasi-contracts",
  "serde",
 ]
 
@@ -1057,7 +1056,6 @@ dependencies = [
  "drasi-plugin-sdk",
  "drasi-reaction-common",
  "drasi-template-common",
- "log",
  "reqwest 0.13.5",
  "serde",
  "serde_json",

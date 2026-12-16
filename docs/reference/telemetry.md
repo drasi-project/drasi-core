@@ -95,13 +95,13 @@ the table:
 | `reaction.handle_batch` | Basic | One batch handler call; excludes batch collection | `input_port`, `input_count`, `change_count`, `completion`, `links_truncated` |
 | `reaction.process` | Basic | Handling of one dequeued result by a reaction worker | `input_count`, `change_count`, `completion` |
 | `reaction.process_batch` | Basic | Handling of one batch by a reaction worker; excludes collection | `input_count`, `change_count`, `completion`, `links_truncated` |
-| `query.bootstrap` | Basic | One aggregate bootstrap run, linked to the start that began it; no span per row | `source_count`, `input_count`, `change_count` |
-| `bootstrap.snapshot` | Basic | One bounded provider snapshot run within a bootstrap | `source_count`, `input_count`, `change_count` |
+| `query.bootstrap` | Basic | One aggregate bootstrap run, linked to the start that began it; no span per row | `input_count`, `change_count` |
+| `bootstrap.snapshot` | Basic | One bounded provider snapshot run within a bootstrap | `input_count`, `change_count` |
 | `component.scheduled` | Basic | One unit of due work: `work_kind` `future_queue`, `input_replay` or `output_replay`; idle wake-ups make none | `work_kind`, `output_count` |
 | `component.start` | Basic | One start call, with awaited initialization | — |
 | `component.stop` | Basic | One stop call | — |
 | `component.reconfigure` | Basic | One reconfiguration call, without the configuration | — |
-| `control.apply` | Basic | One control request to its response boundary | `target_count` |
+| `control.apply` | Basic | One control request to its response boundary | — |
 | `query.prepare_input` | Debug | Input decoding, progress and checkpoint checks and output-capacity reservation, waits included | — |
 | `query.evaluate` | Debug | Evaluation only; excludes result hooks and commit, and never runs for output-only replay | `change_count`, `result_change_count` |
 | `query.prepare_output` | Debug | Result projection, serialization and staging before commit, once per result batch | — |
@@ -185,7 +185,7 @@ when their binding ends.
 | `completion` | `accepted`, `handled`, `transformed` |
 | `operation` | `next`, `publish`, `transform`, `continue_transform`, `handle`, `handle_batch`, `scheduled`, `start`, `stop`, `reconfigure`, `run`, `confirm_outputs`, `acknowledge`, `reaction`, `reaction_batch`, `service_work` |
 | `error_kind` | `configuration`, `dependency`, `processing`, `storage`, `transport`, `timeout`, `cancelled`, `other` |
-| `policy` | `strict`, `autoReset`, `autoSkipGap` |
+| `policy` | `strict`, `autoReset`, `autoSkipGap`: the values `drasi.reaction.recovery_triggers` accepts; nothing records that metric |
 
 ### Plugin metrics
 
@@ -267,7 +267,10 @@ component runs in a `graph_component` span carrying `instance_id`,
 `component_id`, `component_role` and `generation`, and the log layer keeps the
 record for the component. Read them with `subscribe_source_logs_by_name`,
 `subscribe_continuous_model_logs_by_name` and `subscribe_reaction_logs_by_name`
-(and the `_by_id` forms), which return the recent history and a live receiver.
+(and the `_by_id` forms), or with `subscribe_component_logs_by_name` and
+`subscribe_component_logs_by_id`, which take the component's `ComponentRole`
+(a Continuous Query's is `ContinuousModel`) and refuse another role. Each
+returns the recent history and a live receiver.
 
 | `LogMessage` field | Meaning |
 |---|---|
@@ -308,10 +311,10 @@ Drasi crates log under their module paths (for example
 
 | Target | Level | Written by | Meaning |
 |---|---|---|---|
-| `drasi::telemetry` | — | DrasiLib | The [operation spans](#spans); no log events |
+| `drasi::telemetry` | warn | DrasiLib, `drasi_contracts::telemetry` | The [operation spans](#spans), and one warning: "Ignoring malformed incoming trace context; starting a fresh trace: …" for malformed incoming W3C trace headers |
 | `drasi::telemetry_loss` | warn | Telemetry bindings | `Telemetry records rejected: reason=<reason>, total=<n>`, at most once a second per reason. Reasons: `full`, `invalid`, `closed`, `shutdown_timeout`, `capture`, `metric`, `unattributed`, `exporter`. `PluginSpanCollector::losses()` returns the counts. |
 | `drasi::providers` | debug | Host SDK | Secret-store, identity-provider and state-store operations; never resolved values |
-| `drasi_plugin` | — | — | Excluded from component routing |
+| `drasi_plugin` (`PLUGIN_LOG_TARGET`) | — | — | Excluded from component routing |
 | `drasi.log` | per record | Log reaction (`drasi.reaction/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
 | `drasi.profiler` | info | Profiler reaction | Profiling reports, one line per statistic, prefixed `[<component>]` |
 

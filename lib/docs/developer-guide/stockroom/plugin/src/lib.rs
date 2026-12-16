@@ -13,6 +13,9 @@ pub fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     extensions::plugin()
 }
 
+/// The settings structs of the plugin's kinds, for DrasiLib's builder.
+pub use extensions::settings;
+
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 // ANCHOR_END: plugin-library

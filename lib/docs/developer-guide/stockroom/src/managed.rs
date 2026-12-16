@@ -387,6 +387,7 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::configuration_change::ConfigurationOperation;
     use drasi_lib::definition::ExportOptions;
     use drasi_lib::management::ApplyOptions;
 
@@ -514,6 +515,27 @@ mod tests {
                 .receipt;
             ensure!(receipt.revision == reopened.revision + 1);
             ensure!(core.desired_configuration()?.revision == receipt.revision);
+            // The text is part of the query's state, and the file source gives
+            // no starting state to rebuild it from, so the query is recreated
+            // and reset: it starts empty and follows only later changes.
+            let query = core.component_by_name(&ComponentName::try_new("low-stock")?)?;
+            for update in receipt.updates()? {
+                let name = if &update.component_id == query.id() {
+                    "low-stock"
+                } else {
+                    "another component"
+                };
+                println!(
+                    "Query text change: {name} gets a {:?} update with {:?} data.",
+                    update.plan.mode, update.plan.data
+                );
+            }
+            ensure!(
+                receipt.updates()?.iter().any(|update| &update.component_id == query.id()
+                    && update.plan.mode == ComponentUpdateMode::Recreate
+                    && update.plan.data == ComponentUpdateData::Reset),
+                "a query text change without a starting state is a reset"
+            );
             Ok(())
         }
         .await;
@@ -761,6 +783,21 @@ reactions:
                 .config
                 .get_or_insert_default()
                 .insert("label".into(), serde_json::json!("reorder"));
+            // ANCHOR_END: relabel-alerts
+            // ANCHOR: preview-relabel
+            let preview = core
+                .preview_definition(&definition, &ApplyOptions::default())
+                .await?;
+            for operation in &preview.operations {
+                if let ConfigurationOperation::Updated {
+                    plan: Some(plan), ..
+                } = operation
+                {
+                    println!("Preview: {:?} update with {:?} data.", plan.mode, plan.data);
+                }
+            }
+            // ANCHOR_END: preview-relabel
+            // ANCHOR: apply-relabel
             let receipt = core
                 .apply_definition(
                     &definition,
@@ -772,7 +809,7 @@ reactions:
                 )
                 .await?
                 .receipt;
-            // ANCHOR_END: relabel-alerts
+            // ANCHOR_END: apply-relabel
             let updates = receipt.updates()?;
             let [update] = updates.as_slice() else {
                 anyhow::bail!("expected one accepted update: {updates:?}");

@@ -15,6 +15,7 @@ use drasi_plugin_sdk::{
 use drasi_state_store_rocksdb::{
     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 };
+use std::path::{Component, Path};
 
 // ANCHOR: state-store-factory
 /// `stockroom.state-store/ledger`: RocksDB stores under the host's storage
@@ -30,7 +31,7 @@ impl StateStoreFactory for LedgerStateStoreFactory {
             "path",
             ValueType::String,
             true,
-            "The store's directory, relative to the host's storage directory.",
+            "The store's directory, relative to the host's storage directory; `..` is refused.",
         )
         // DrasiLib fills it for a `temporary` store.
         .location();
@@ -46,28 +47,53 @@ impl StateStoreFactory for LedgerStateStoreFactory {
         )
     }
 
+    /// Pure: the rules the schema cannot express.
+    fn validate(&self, request: &StateStoreRequest) -> anyhow::Result<()> {
+        path(&request.request.configuration).map(|_| ())
+    }
+
     /// A store's committed data survives a process restart.
     fn declare(&self, configuration: &serde_json::Value) -> anyhow::Result<Vec<Claim>> {
-        ConfigurationRefusal::ensure(
-            configuration["path"]
-                .as_str()
-                .is_some_and(|path| !path.is_empty()),
-            "path",
-            "path must not be empty",
-        )?;
+        path(configuration)?;
         Ok(vec![Claim::component(Capability::Persistence)])
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
-        let path = request.request.configuration["path"]
-            .as_str()
-            .context("path")?;
-        let root = request.storage_root.clone().unwrap_or_default();
+        let path = path(&request.request.configuration)?;
+        // With a storage directory, every store stays inside it. A temporary
+        // store, whose directory DrasiLib fills, gets none.
+        let directory = match &request.storage_root {
+            Some(root) => {
+                ConfigurationRefusal::ensure(
+                    path.is_relative(),
+                    "path",
+                    "path must be relative to the host's storage directory",
+                )?;
+                root.join(path)
+            }
+            None => path.to_path_buf(),
+        };
         Ok(Arc::new(RocksDbGraphStateStore::new(
-            root.join(path),
+            directory,
             RocksIndexOptions::new(false, false, self.budget.clone()),
         )))
     }
+}
+
+/// The store's directory: not empty, and never outside its parent.
+fn path(configuration: &serde_json::Value) -> anyhow::Result<&Path> {
+    let path = Path::new(configuration["path"].as_str().unwrap_or_default());
+    ConfigurationRefusal::ensure(
+        !path.as_os_str().is_empty(),
+        "path",
+        "path must not be empty",
+    )?;
+    ConfigurationRefusal::ensure(
+        !path.components().any(|part| part == Component::ParentDir),
+        "path",
+        "path must not contain `..`",
+    )?;
+    Ok(path)
 }
 
 pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {

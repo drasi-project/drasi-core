@@ -24,7 +24,7 @@ makes an external effect transactional.
 | Durable multicast/unicast | Persistent `QosChannel` | Atomic acceptance, independent durable subscriber cursors, replay and configured retention |
 | Shared producer/output commit | `SharedStorageGroup` plus `QosPipeConfig::with_shared_storage` | Producer input progress, state, retained output and participating journal appends commit together; handling remains separate |
 
-`RetainedPipe` remains a lower-level single-consumer retained transport.
+`RetainedPipe` is a lower-level single-subscriber retained transport.
 Do not share its one progress cursor across independent subscribers.
 Its persistent `IndexedEnvelopeStore` loads and validates retained bytes and
 progress on first use. Its default cache keeps the whole window; optional
@@ -42,8 +42,8 @@ full-binary-envelope byte quota together. Use the retained store's
 `new_with_byte_budget`/`try_new_with_byte_budget`, or
 `QosChannel::volatile_with_byte_budget` and
 `QosChannel::persistent_with_options`. `QosJournalOptions` combines `recovery`,
-optional `max_bytes`, and optional `page_limits`; omitted options preserve the
-existing count-only/eager-cache behavior.
+optional `max_bytes`, and optional `page_limits`; omitted options keep the
+count-only limit and the eager cache.
 
 Bytes are charged once per journal, not once per subscriber. Backpressure only
 prunes handled history; explicit lossy policy can discard obligations and report
@@ -56,11 +56,12 @@ metadata. Binary charges do not depend on the stored JSON representation.
 Persistent retained and QoS owners can select positive
 `OutboxPageLimits { max_records, max_bytes }`. Page bytes measure the **stored**
 record, independently of the binary admission quota. An oversized stored record
-is returned alone. Unsupported backends fail explicitly. Startup still validates
+is returned alone. Unsupported backends fail explicitly
+(`IndexError::NotSupported`). Startup still validates
 all history and receipt/progress relationships, but keeps a bounded payload
-cache; legacy retry lookup may scan pages. Optional byte accounting keeps one
+cache; a retry lookup may scan pages. Optional byte accounting keeps one
 size per retained record, and metadata/backend buffers are separate costs.
-The memory and both RocksDB outboxes implement this API. Pages are not
+The memory, RocksDB and Garnet outboxes implement this API. Pages are not
 multi-call transactional snapshots; do not bypass journal ownership.
 
 Shared transactional QoS keeps count-based reservations. Use
@@ -72,9 +73,10 @@ state, so subscribers cannot repeatedly evict each other's unread pages.
 Paging trades additional reads and group transactions for a bounded payload cache.
 Cancelling an active shared refill fences the group until cleanup and
 reconstruction, just like other interrupted shared transactions.
-Host/Server recipes do not yet expose byte/page owner options: applications must
-reconstruct them explicitly. No pipe-definition or stored-envelope format changes
-are required. See [page and quota boundaries](schemas-ports-pipes.md#journal-byte-budgets-and-bounded-history-pages).
+The `qos` resource entry and a graph definition's `qos` pipe do not expose the
+byte quota or page limits (only `maxEntryBytes`, the size of one entry): an
+application that needs them constructs the channel itself. No pipe-definition
+or stored-envelope format changes are required. See [page and quota boundaries](schemas-ports-pipes.md#journal-byte-budgets-and-bounded-history-pages).
 
 ## Explicit recovery configuration
 
@@ -87,23 +89,25 @@ persisted service rejects without rewriting its metadata. An empty plain
 journal may establish a new tracked boundary; existing messages cannot
 retroactively acquire admission/replay receipts.
 
-The older `persistent` constructor retains its programmatic reopen semantics
-and existing explicit `enable_admission`/`enable_replay` APIs. Host SDK and
-Server recipes use the stricter constructor so omitted configuration cannot
-silently activate persisted services. This distinction does not add work to
-volatile pipes or to per-message processing.
+`QosChannel::persistent` requires no mode: a program configures a service
+with `enable_admission` or `enable_replay` before the first event, and calls
+it again on reconstruction to check the saved settings. The Host SDK resolves
+`qos` resource entries with `persistent_with_recovery`, so an omitted setting
+cannot silently activate a persisted service. This distinction does not add
+work to volatile pipes or to per-message processing.
 
 ## Shared producer/output commits
 
-Supply a dedicated, proven persistent `IndexBundle` bundle to
+Supply a dedicated, proven persistent `IndexBundle` to
 `SharedStorageGroup::new(graph_id, producer_id, indexes)`. Its `resource()` is
 the producer's graph-owned `StateStore` resource. The continuous-query, durable
-middleware and linear-transaction factories all accept it through their existing
-index dependency.
+middleware and linear-transaction factories all accept it through their
+`indexes` dependency.
 
 Create each outgoing journal with `group.channel(definition, journal_name,
 codec, replay_options).await`. Use stable journal names on reconstruction.
-Bind the returned channel as its own `StateStore` resource. Each edge names both:
+Bind the returned channel's `resource()` (purpose `State`) as its own
+resource. Each edge names both:
 
 ```rust,ignore
 let pipe = channel.definition()
@@ -117,22 +121,22 @@ honest. Missing dependencies, another group's resources, untracked producers
 and lossy settings reject; matching directory names are not proof.
 For graph-owned dependent construction, declare the journal's resource dependency
 on that same group. The graph creates the group first and releases it only after
-journal cleanup completes. Direct builders use `resource_dependency`; Host and
-Server definitions use `resource_dependencies`.
+journal cleanup completes. Direct builders use `resource_dependency`; a stored
+configuration (`DesiredTopology`) lists it in `resource_dependencies`.
 
-Both hosts provide `sharedStorage` and `sharedQos` recipes. `sharedStorage` names
-its producer `component` and uses a registered `provider` in Host SDK or a
-RocksDB `path` in Server. `sharedQos` supplies its channel `definition` and
-`recovery: {kind: replay, receiptCapacity: 64}`.
+The Host SDK resolves `sharedStorage` and `sharedQos` resource entries.
+`sharedStorage` names its producer `component` and a registered host state
+store `provider`. `sharedQos` supplies its `channel` settings and
+`recovery: {kind: replay, receiptCapacity: 64}` (client admission is refused).
 Its single `StateStore` dependency selects the actual group; there is no
 second provider open or hidden host cache. The producer still binds that
 group as its indexes, and each pipe retains its `shared_storage` setting.
-Both resources must be graph-owned. Shared QoS does not accept client admission.
-These recipes do not add a plugin-SDK transaction service or migrate existing
+Both resources must be graph-owned. A graph definition cannot declare them.
+These entries do not add a plugin-SDK transaction service or migrate existing
 standalone storage.
 
-Existing transaction participants also work inside the host's linear
-container. Their state requests already use its revocable transaction mailbox,
+Transaction participants also work inside the host's linear
+container. Their state requests use its revocable transaction mailbox,
 so shared journal appends need no new ABI or plugin-side storage handle. This
 does not give standalone continuous models tracked output.
 
@@ -140,8 +144,8 @@ Before processing, the producer reserves space in all participating journals
 in a consistent order. Waiting does not hold a storage transaction, so subscribers
 can acknowledge and free capacity. Multicast reserves/appends once, not once per
 subscriber. Processing then stages state, input progress, retained output and
-the outgoing appends together. Ordinary graph forwarding finds their existing
-receipts instead of appending again.
+the outgoing appends together. Graph forwarding finds those receipts instead
+of appending again.
 
 One producer may also have separate-store output branches. Only participating
 shared journals join its transaction; separate branches still use retained
@@ -176,7 +180,7 @@ Fast configurations do not allocate these reservations, journals or workers.
 ## Opt-in operation completion
 
 `DeliveryRunner` supplies one ordered delivery loop for Rust reactions. It uses a
-dedicated atomic `IndexBundle` bundle for progress, not another input
+dedicated atomic `IndexBundle` for progress, not another input
 journal. Keep the incoming envelope in its lossless upstream pipe until the
 runner succeeds.
 
@@ -185,7 +189,7 @@ let runner = DeliveryRunner::new(
     DeliveryScope::new(
         construction_scope,
         graph_id,
-        ComponentId::try_new("subscriber")?,
+        subscriber_id, // the reaction's ComponentId
     )?,
     indexes,
     codec,
@@ -206,7 +210,7 @@ wrapping its enqueue call.
 For a subscriber whose business state belongs in the graph's storage, instead use
 `DeliveryRunner::new_transactional` and implement
 `TransactionalDeliveryHandler::handle(&self, item, &TransactionContext)`.
-Call `deliver_transactional(&input, &handler)`. The borrowed context is the existing
+Call `deliver_transactional(&input, &handler)`. The borrowed context is the
 transaction-state API, isolated under this subscriber's identity. Its state changes
 and the operation's completion record commit in **one actual transaction**.
 Do not perform external effects, start nested transactions, use independent writers
@@ -229,10 +233,11 @@ handling. There is no implicit migration between the two.
 Before effects, the runner saves the producer identity and exact batch digest.
 It handles operations in order and commits the completed prefix after each one.
 A failed operation leaves the rest pending, and later input on that same
-port/stream cannot skip it. Other port/stream cursors are independent. A handled
-batch retry performs no effects or progress writes. Empty batches still advance
-their logical progress. `progress()` distinguishes the last fully handled
-sequence from the latest batch and its completed operation count.
+port/stream cannot skip it. Progress on other ports and streams is
+independent. A handled batch retry performs no effects or progress writes.
+Empty batches still advance their logical progress. `progress()`
+distinguishes the last fully handled sequence from the latest batch and its
+completed operation count.
 
 `DeliveryItem::id` is a stable `drasi-delivery-v1-...` key covering construction
 scope, graph, subscriber, input port, immediate persistent producer, logical sequence
@@ -262,28 +267,42 @@ validation/identification without loading or changing progress. HTTP confirmatio
 does not make an arbitrary handler's effects atomic; the PostgreSQL adapter's
 transactional contract remains necessary for once-only database effects.
 
-Automatic retries require the handler to classify the error as retryable and an
-explicit retry policy. There are at most 32 attempts per operation per call and
-at most 60 seconds between attempts. Cancelling a call also cancels its delay.
-Exhaustion returns the original handling cause; there is no implicit skip.
-An unknown progress commit fences the owner until cleanup and reconstruction.
-Await `shutdown()` before releasing its storage or opening a replacement.
+The runner makes one attempt per operation per `deliver` call; it never
+retries or waits. A failed operation returns `DeliveryError::Handling` with
+the handler's cause and leaves the rest of the input pending, and delivering
+the same input again resumes at that operation. The handler classifies its
+failures with `DeliveryFailure` (transient, permanent, or skipped), and the
+graph's reaction node retries a transient failure in place with jittered
+backoff (200 ms, doubling to at most 30 s, or after a destination's
+retry-after hint of at most 600 s) and applies the reaction's declared
+permanent-failure policy
+(`onPermanentFailure`) to a permanent one. An external handler that settles an
+operation as skipped (`DeliveryFailureClass::Skipped`, recorded with the
+destination's own progress) advances the ledger past it, and the input is then
+reported as a permanent `DeliveryError::Skipped`. An unknown progress commit
+fences the owner (`DeliveryRunner::recovery_required`) until cleanup and
+reconstruction. Await `shutdown()` before releasing its storage or opening a
+replacement.
 
 Limits are 256 port/stream pairs, 1,024 receipts per pair, 4,096 receipts total,
 256 bytes per identity segment and four MiB of stored metadata. Reopening with
 limits smaller than retained state rejects rather than deleting history.
 Receipt expiry rejects old replay instead of treating it as a new effect.
 
-This is currently a Rust service, not packaged Server configuration or a plugin
-completion service. An external destination can see the same operation again
-if it completed before local progress committed. It must atomically deduplicate
-the supplied ID with its effect for a once-only claim; ordinary destinations
-remain at-least-once. Reference HTTP/database adapters are qualified as separate
-Rust services; stronger factory/plugin exposure remains W3 work. The
+Plugin delivery reactions get this runner from the Host: a reaction whose
+factory declares `HostServices::delivery_reaction`
+(`DeliveryReactionMode::External` or `Transactional`), such as
+`drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery` and the
+stored-procedure reactions, takes `delivery: {maxStreams, receiptsPerStream}`
+in a graph definition (a `deliveryReaction` resource entry on its store), and
+the Host hands it one operation at a time. An external destination can see the
+same operation again if it completed before local progress committed. It must
+atomically deduplicate the supplied ID with its effect for a once-only claim;
+ordinary destinations remain at-least-once. The
 [reaction guide](../../components/reactions/STANDARD.md#delivery-profile)
 records each reaction's delivery profile and failure policy.
-Ordinary reactions do not construct this runner or
-acquire its hashes, progress writes, retries or workers.
+Other reactions do not construct this runner or
+acquire its hashes or progress writes.
 
 ## One append, multiple subscribers
 
@@ -326,11 +345,12 @@ deliveries. This holds for channels with admission or output replay receipts
 too. Admission refuses input while the channel has no unretired subscriber.
 
 A subscriber keeps its position while its component is stopped, rebound,
-replaced, removed with its state preserved, or not yet constructed.
+replaced or not yet constructed, and when a direct graph mutation removes the
+component without erasing it (a managed deletion always erases).
 Cancellation and failed handling do not release its retention obligation.
 Removing the subscriber's edge unsubscribes it: the position is retired after
-its binding is cancelled, unless the subscriber's component is removed with its
-data preserved. Subscribing the same name again starts afresh from the new
+its binding is cancelled, unless the subscriber's component is removed without
+erasure. Subscribing the same name again starts afresh from the new
 edge's `SubscriptionStart`. Old binding handles cannot complete deliveries for a
 replacement subscriber.
 
@@ -348,13 +368,15 @@ bundle from a `StateStore`, then construct the channel:
 ```rust,ignore
 let mut definition = definition;
 definition.durable = true;
-let indexes = provider.create_indexes("my-graph", "output-channel").await?;
+// A ComponentId that stays the same across restarts, such as
+// drasi_lib::management::resource_owner_id(instance, graph, &resource).
+let indexes = provider.create_indexes("my-graph", &channel_owner).await?;
 let codec = factories.envelope_codec(NonZeroUsize::new(64 * 1024 * 1024).unwrap())?;
 let channel = QosChannel::persistent(definition, indexes, codec, "journal").await?;
 ```
 
 The bundle must provide persistent checkpoints and a complete atomic transaction.
-The channel uses the existing outbox and checkpoint interfaces; it does not
+The channel uses the outbox and checkpoint interfaces; it does not
 introduce a mandatory database dependency into drasi-lib. Registered factories
 can supply executable record validators through `record_schemas()`. Standard
 graph and query schemas are included by `FactoryRegistry::envelope_codec`.
@@ -394,7 +416,7 @@ that delivery succeeded. Its recovered output has the same logical identity but
 can have a new transport ID. Ordinary transport-based retry checks do not cover
 that case.
 
-Enable logical output receipts on the existing persistent channel before its
+Enable logical output receipts on the persistent channel before its
 first event **or pipe binding**, and repeat the call on reconstruction to check
 the saved settings:
 
@@ -416,15 +438,18 @@ sequence; inherited markers, snapshots and recovery-skip controls cannot stand
 in for live query output.
 
 The receipt and subscriber obligations commit with the event in the same
-existing channel transaction. There is no second journal or recovery worker.
+channel transaction. There is no second journal or recovery worker.
+Output replay requires a durable channel with `Backpressure` retention
+("output replay tracking requires a lossless persistent QoS channel").
 The window holds 1-1,024 receipts independently of handled payload retention.
 Changed content, expired receipts and a different producer/query generation
 reject explicitly. Identifiers are limited to 256 bytes and serialized receipt
 metadata to 4 MiB. The actual storage must guarantee the selected failure scope.
 Options and channel settings cannot silently change on reopen.
 Replay journals also retain a UUID identifying the actual stored journal, not
-its graph resource name. Reopening old version-1 receipt records upgrades them
-transactionally to version 2 with that UUID, preserving receipts and progress.
+its graph resource name. Only the current receipt format (version 2, with that
+UUID) opens: an earlier or unidentified record is refused ("output replay
+receipt history is inconsistent") and is not rewritten.
 Pipe binding cannot race an unfinished configuration commit.
 
 This mode and client admission are mutually exclusive: client admission
@@ -435,17 +460,17 @@ these fingerprints or maintain these receipts.
 **Limits:** receipts do not make separate stores commit as one transaction.
 A producer must retain unconfirmed output and retry it unchanged. Size the
 receipt window for its unconfirmed output batch; an expired retry fails rather
-than silently appending again. Automatic recovery after receipt expiry remains
-unfinished. These are acceptance receipts, not a promise of once-only external
-effects.
+than silently appending again, and nothing recovers automatically after a
+receipt expires. These are acceptance receipts, not a promise of once-only
+external effects.
 
 ### Remembering where pending output must go
 
-The graph now connects those receipts to saved destination lists for its built-in
+The graph connects those receipts to saved destination lists for its built-in
 durable middleware, linear transactions and tracked persistent queries. Before
 processing, the producer saves every outgoing replay-enabled QoS destination:
 output port, receiving component and input port, journal UUID and subscriber.
-It uses its existing state/progress/output transaction, not another owner.
+It uses its own state/progress/output transaction, not another owner.
 
 That list cannot change while any output remains unconfirmed. The graph checks
 changes before mutation and again after pausing processing, because output could
@@ -465,7 +490,7 @@ the whole batch only after forwarding finishes; there is no separate per-branch
 completion journal.
 
 Membership is bounded to 256 destinations, with 256-byte identifiers and a 1 MiB
-record limit. A cached SHA-256 fingerprint is saved alongside existing producer
+record limit. A cached SHA-256 fingerprint is saved alongside the producer's
 progress in the same transaction. Missing or mismatched records fail recovery;
 the hash is calculated at binding/reconstruction, not per envelope, and adds no
 envelope annotations. Ordinary memory paths have no membership journal or hash.
@@ -473,11 +498,14 @@ Queries validate saved membership before automatic reset and reject reset while
 destinations remain bound. Complete pending output and explicitly unbind first;
 damaged storage requires repair, not automatic clearing.
 
-This support is built into the participating Rust producers. The default
-continuous model hook rejects nonempty bindings, and the plugin SDK does not
-yet expose this shared service. Ordinary untracked branches are not upgraded,
-same-domain publication participation remains unfinished, and the broad
-`Transactions`/`ExactlyOnce` flags remain disabled.
+This support is built into the participating Rust producers, and into plugin
+continuous models whose factories declare `Capabilities::durable_output` (with
+indexed processing, committed input progress and a startup continuation): the
+Host's processing service keeps their destinations and calls
+`PluginDurableOutput`. The default continuous model hook rejects nonempty
+bindings ("this continuous model does not support durable output destination
+tracking"). Untracked branches are not upgraded, and no pipe provides the
+broad `Transactions` or `ExactlyOnce` pipe capabilities.
 
 ## Opt-in producer admission (Rust service)
 
@@ -486,7 +514,8 @@ same-domain publication participation remains unfinished, and the broad
 For a graph whose awaited processing callbacks submit feedback to admitted
 Sources, enable `DrasiLib::builder().with_feedback_shutdown(true)` (or
 `Graph::builder(...).feedback_shutdown(true)` for a standalone graph).
-The serializable instance option is `feedback_shutdown`, defaulting to `false`.
+The serialized instance setting is `feedbackShutdown` (a definition's
+`instance.feedbackShutdown`), defaulting to `false`.
 This opts into a **bounded finite feedback drain** on whole-graph stop, including
 `DrasiLib::stop()` and `shutdown()`. It is not a promise to finish future scheduled
 work or an arbitrary nonterminating feedback loop.
@@ -528,7 +557,7 @@ work and are woken with `Closed`.
 The controller keeps subscribers and admitted Sources running while queued data,
 in-flight callbacks, admitted wakeups, their output continuations and their
 acknowledgements drain. It quiesces ordinary non-admitted producers/services using
-their existing lifecycle contracts. Wakeups not yet admitted at the fence are
+their lifecycle contracts. Wakeups not yet admitted at the fence are
 not polled again: their pending state belongs to the component/provider and must
 survive cancellation/restart under its declared recovery contract. A partial
 host-collected reaction batch remains owned through handling and acknowledgement.
@@ -539,7 +568,7 @@ before a receive or wakeup is polled, retained through processing/acknowledgemen
 and sequenced with mailbox submissions. The controller seals further processing
 only when no work is active and every pipe reports idle at an unchanged activity
 epoch. If sealing wins a dequeue race, the receiver is not polled; accepted input
-remains with its existing pipe/provider. Subscribers are not individually parked
+remains with its pipe/provider. Subscribers are not individually parked
 while other callbacks still need them to relieve backpressure.
 
 Failure remains failure. Unknown pipe-idle evidence, processing failures and
@@ -558,8 +587,8 @@ a bounded failure and retains the first record; it neither increases capacity no
 pretends feedback was accepted. A full journal with an independently progressing
 subscriber can drain normally.
 
-With the option disabled, existing source-first shutdown and fail-fast admission
-remain unchanged. Scoped stop/quiesce keeps its existing selected-edge semantics;
+With the option disabled, a stop shuts sources down first and admission stays
+fail-fast. A scoped stop/quiesce keeps its selected-edge semantics;
 it is not a feedback-aware partial-graph barrier. A successful whole-graph stop
 followed by start reopens external admission on the new activation without
 resetting durable producer sessions or receipts.
@@ -578,23 +607,26 @@ Configure it before the channel's first event:
 channel.enable_admission(AdmissionOptions {
     construction_scope: "my-instance".into(),
     graph_id: "my-graph".into(),
-    component_id: ComponentId::try_new("source")?,
+    component_id: source_id.clone(), // the source's ComponentId
     max_producers: NonZeroUsize::new(64).unwrap(),
     receipts_per_producer: NonZeroUsize::new(128).unwrap(),
 }).await?;
-let session = channel.register_producer(ComponentId::try_new("client-a")?).await?;
+let session = channel.register_producer(client_id).await?; // a ComponentId per client
 let receipt = channel.admit(&session, 1, &input).await?;
 ```
 
 The channel must be persistent and backed by a provider explicitly
-guaranteeing that committed data survives a process restart (`persistence`). Acceptance uses the existing
-atomic transaction and journal, not a second WAL. Admission never drops an
+guaranteeing that committed data survives a process restart (`persistence`). Acceptance uses the
+channel's atomic transaction and journal, not a second WAL. Admission never drops an
 accepted write: the channel's retention must be `Backpressure`
 (`enable_admission` refuses `PruneOldest`), so a full journal refuses the
-submission and the caller decides what to do. The network sources' session
+submission and the caller decides what to do: `admit` returns at once, and
+`SourceAdmission::admit_wait` (below) waits for room until the caller cancels
+it. The network sources' session
 protocols answer HTTP 429 with `Retry-After` or gRPC `RESOURCE_EXHAUSTED`, and
-their server-sequenced requests 503 with `Retry-After` or gRPC `UNAVAILABLE`;
-for an application source, `admit` waits for room until the caller cancels it. Retiring a producer
+their server-sequenced requests 503 with `Retry-After` or gRPC `UNAVAILABLE`.
+Admission refuses input while the channel has no active subscriber ("admission
+requires at least one active subscriber obligation"). Retiring a producer
 waits until every subscriber has read its accepted input. The receipt confirms
 durable acceptance for that scope, **not** downstream processing or an external
 effect.
@@ -646,7 +678,7 @@ entries already belong to every QoS subscriber, so there is no second send.
 
 The handle exposes `register_producer`, `retire_producer`, `producer_status`,
 `admission_receipt`, `admit` and `admit_wait`. All use one mailbox with 16 waiting
-requests and at most one executing request, driven by the existing graph task.
+requests and at most one executing request, driven by the graph's task.
 `admit` remains fail-fast: full mailboxes return `Busy`; admission can also return
 `Busy` while a subscriber commits its progress. Clients retry with the same
 session, sequence and unchanged input.
@@ -660,7 +692,7 @@ graph task before the caller waits, so producer metadata requests can still run.
 It preserves the same session, sequence, payload comparison and receipt rules.
 Even a full journal returns a retained exact duplicate receipt or payload
 conflict immediately once the request is processed. Registration and other
-metadata operations retain their existing fail-fast mailbox behavior.
+metadata operations stay fail-fast.
 
 The caller supplies any deadline, for example
 `tokio::time::timeout(deadline, admission.admit_wait(&session, sequence, &input)).await??`.
@@ -725,8 +757,8 @@ transaction as the admitted input. A retained retry returns the original
 receipt without applying the state again.
 
 Fast channels do not enable this service: they create no producer ledger, hash
-no payloads and gain no admission worker. Existing metadata without admission
-keeps its prior serialized shape.
+no payloads and gain no admission worker. A channel without admission stores
+no admission state in its metadata.
 
 ## Completion and membership
 
@@ -759,8 +791,9 @@ never part of that comparison.
 
 `retire(subscriber)` explicitly abandons a disconnected subscriber's outstanding
 obligation; the graph calls it when it removes the edge (unsubscribing), unless
-it removes the subscriber's component with its data preserved. An edge's
-subscriber name is `{subscriber component ID}/{input port}`. Subscribing a
+it removes the subscriber's component without erasure. Each edge's pipe names
+its subscriber; a graph definition defaults it to the subscriber's component
+ID, and a pipe's `subscriber` sets another. Subscribing a
 retired name again is a fresh start: the new cursor comes from the new edge's
 `SubscriptionStart`, never from the retired position. Capacity reductions that would discard required history fail
 under `Backpressure`.
@@ -781,9 +814,15 @@ moves the input to the journal's head, which becomes that snapshot's cut.
 
 ## Declarative hosts
 
-`DesiredPipe::Qos` stores the resource, subscriber, channel definition, start
-and gap policy. The resource and pipe definitions must agree. The start is part
-of the edge's description, so changing one edge's start rebinds only that edge.
+`DesiredPipe::Qos` stores the resource, subscriber, channel definition, start,
+gap policy and optional `shared_storage`. The resource and pipe definitions must
+agree. The start is part of the edge's description, so changing one edge's
+start rebinds only that edge.
+
+A graph definition writes a connection's `pipe: {kind: qos, stateStore, capacity, …}`
+(see [Pipes](graph-definition.md#pipes)). DrasiLib compiles every `qos` pipe that
+reads one producer port through one store into one channel, the resource
+`qos/<producer ID>/<port>/<store>`, and gives each input its own subscriber.
 
 `HostManagementResources` resolves the `qos` resource entry
 (`drasi_contracts::resources::ResourceEntry::Qos`):
@@ -803,18 +842,20 @@ of the edge's description, so changing one edge's start rebinds only that edge.
 ```
 
 Register `processing-storage` with `HostManagementResources::with_state_store`.
-For volatile channels omit `provider`. `maxEntryBytes` bounds one journal entry
-and defaults to 64 MiB. `QosChannelDefinition::settings` converts a channel
-definition into the entry's `channel`.
+Without `provider`, a durable channel is stored in the entry's single resource
+dependency, a store of purpose `StateStore`; a volatile channel needs neither.
+`maxEntryBytes` bounds one journal entry and defaults to 64 MiB.
+`QosChannelDefinition::settings` converts a channel definition into the entry's
+`channel`.
 
 A source with durable admission is a graph-owned `qos` journal entry with an
 `admission` recovery for that source, owned by the source; the source's
 `admission` dependency is bound to it and every outgoing edge is a strict QoS
-pipe whose subscriber is `{subscriber}/{port}`, starting from the earliest
-retained input. Adding or removing a subscriber changes only its own edge.
-Host-created channels require graph cleanup ownership. Drasi Server supports the same `qos` resource kind with a
-`path` for a RocksDB-backed channel instead of a registered provider name;
-volatile channels omit `path`.
+pipe whose subscriber defaults to the subscriber's component ID, starting from
+the earliest retained input. Adding or removing a subscriber changes only its
+own edge. Host-created channels require graph cleanup ownership ("host-created
+QoS resources require graph ownership"). Drasi Server builds its instances with
+the Host SDK from graph definitions, so it resolves these entries the same way.
 
 Configuration-store persistence remains separate from processing storage.
 Neither persistent configuration nor a durable pipe upgrades a connector that
@@ -841,17 +882,17 @@ again.
 `QueryScheduledSource` is independently reusable through
 `QuerySchedulingResource`. The transaction-bound query exposes only committed
 schedule observations to it. A due notification never removes work; the query
-transaction atomically pops the due item, uses the existing reevaluation logic
+transaction atomically pops the due item, reevaluates it
 and records its output. Schedule insertion, replacement and cancellation use
 the same transaction as the query state that caused them.
 
-The non-query `scheduled_processing` service uses the same committed
-wakeup policy and actual processing transaction for requests and completion.
-Its standalone RocksDB profile is qualified independently of the mixed
-query/non-query application. Neither scheduled completion nor retained output
-is proof of exactly-once external effects.
+The non-query `scheduled_processing` service (`Capabilities::scheduled_processing`)
+uses the same committed wakeup policy and actual processing transaction for
+requests and completion, and requires persistent atomic checkpoints. Neither
+scheduled completion nor retained output is proof of exactly-once external
+effects.
 
 The query processing identity includes the current execution-format version.
-Earlier ComputationGraph processing formats are not migrated. Use a fresh
+Processing data of another execution format is not migrated. Use a fresh
 processing namespace or an explicitly supported reset/rebootstrap; do not assume
-old prototype data can be resumed under a new evaluation/ordering contract.
+such data can be resumed under another evaluation/ordering contract.

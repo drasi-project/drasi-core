@@ -1,4 +1,4 @@
-"""Exercise the book's actual Stockroom binary and native network libraries."""
+"""Exercise the book's actual Stockroom binary and the network plugin libraries."""
 
 import argparse
 from contextlib import contextmanager

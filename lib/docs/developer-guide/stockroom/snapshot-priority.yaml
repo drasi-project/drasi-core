@@ -1,0 +1,27 @@
+# The reorder-priority model takes the warehouse snapshot as its starting state.
+version: 1
+sources:
+  inventory:
+    kind: stockroom.source/warehouse-feed
+    bootstrap:
+      provider: warehouse-snapshot
+    config:
+      path: inventory.json
+bootstrapProviders:
+  warehouse-snapshot:
+    kind: stockroom.bootstrap-provider/warehouse-snapshot
+    config:
+      path: inventory.json
+continuousModels:
+  reorders:
+    kind: stockroom.continuous-model/reorder-priority
+    inputs: [inventory]
+    config:
+      urgentPercent: 50
+reactions:
+  supplier:
+    kind: stockroom.reaction/reorder-notifier
+    inputs: [reorders]
+    config:
+      path: reorders.txt
+      onPermanentFailure: stall

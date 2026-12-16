@@ -1,4 +1,4 @@
-"""Local observation endpoint for the native webhook lesson; Python 3 only.
+"""Local observation endpoint for the webhook lessons; Python 3 only.
 
 Run with --reject to answer every request with 400 Bad Request instead.
 """

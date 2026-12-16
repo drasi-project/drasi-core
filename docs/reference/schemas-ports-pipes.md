@@ -5,8 +5,7 @@
 [QoS and durable handoffs](pipe-qos.md) |
 [Transactions](transaction-model.md)
 
-This describes the current implementation. Suggested improvements are labeled
-separately and are **not implemented features**.
+This describes the current implementation.
 
 Read sections 1-2 for the overview, 3-4 for data and connection rules,
 [5 for pipe choices](#5-the-five-pipe-families), and 6-8 for execution and limits.
@@ -21,14 +20,14 @@ The three mechanisms answer different questions:
 | **Port** | Where can this component send or receive data, and what does that connection require? | Store messages or perform the component's work. |
 | **Pipe** | How does data travel between these ports: in what order, with what buffering and recovery? | Interpret business data or make the subscriber's external actions transactional. |
 
-The ComputationGraph joins these pieces and runs the components.
+The Computation Graph joins these pieces and runs the components.
 
 ```mermaid
 flowchart LR
     A["Source<br/>Output: graph changes"] --> P1["Pipe"]
-    P1 --> Q["Continuous model, such as a query<br/>Input: graph changes<br/>Output: query rows"]
+    P1 --> Q["Continuous model, such as a query<br/>Input: graph changes<br/>Output: graph changes (result rows)"]
     Q --> P2["Pipe"]
-    P2 --> B["Subscriber<br/>Input: query rows"]
+    P2 --> B["Subscriber<br/>Input: graph changes"]
 ```
 
 **The component changes the data; the pipe transports it.** Each connection must
@@ -43,8 +42,8 @@ of 100 means 100 envelopes, not 100 records or a fixed number of bytes.
 
 | Responsibility | Who provides it? |
 |---|---|
-| Schema, record, envelope, port, and pipe interfaces | The ComputationGraph library. |
-| Standard graph-change and query-row schemas | The library, with validators and conversion helpers. |
+| Schema, record, envelope, port, and pipe interfaces | The Computation Graph library. |
+| The standard graph-change schema, which query results also use | The library, with validators and conversion helpers. |
 | A custom schema and its validation rules | The component author or a shared schema library. Multiple components can use the same schema. |
 | A component's port names, directions, schemas, and required delivery guarantees | The component's fixed description, checked by the graph. |
 | Which components connect, and which pipe/configuration each connection uses | The application or pipeline builder; the graph validates and establishes the connections. |
@@ -150,15 +149,18 @@ input contributing to a multi-input computation.
 
 ### Storage and plugin boundaries
 
-The standard data schemas are `drasi.graph-change` and `drasi.query-row`.
-Their record encodings are separate from the envelope's storage/wire format.
+The standard data schema is `drasi.graph-change`. A query's result row is an
+ordinary graph node on it (`QueryChangeCodec::schema` returns the same schema);
+there is no separate query-row schema. Its record encoding
+(`drasi-element-msgpack-v2`) is separate from the envelope's storage/wire
+format.
 A codec is the code that turns data into stored/transmitted bytes and back.
 
 `EnvelopeCodec` explicitly writes a versioned JSON storage envelope. Decoding
 requires registered executable schemas and rebuilds checked records/change sets.
 Unknown or conflicting schemas fail. Its maximum encoded size is configurable.
 Factories can supply custom schemas through `record_schemas()`; the factory
-registry's codec includes the two standard schemas.
+registry's codec includes the standard schema.
 This is explicit registration, not automatic discovery through a global schema
 service.
 
@@ -173,14 +175,17 @@ and required pipe capabilities (delivery guarantees). It is a description, not a
 queue, running task, or storage owner. Port names must be unique **within the component**,
 including across its input and output ports.
 
-Sources have outputs only; reactions have inputs only; continuous models and queries have
-both; services have no data ports. Port descriptions must remain fixed for a
+Sources have data outputs only; reactions have data inputs only; continuous
+models, Continuous Queries included, have both; bootstrap providers have only
+bootstrap outputs; services have no ports ("invalid role/ports/completion for
+…"). Port descriptions must remain fixed for a
 running component instance. A change of interface requires an appropriate
 replacement, not silently changing the description while processing.
 
 Before establishing a connection, the graph checks:
 
-1. Both component/port names exist, and the connection runs from output to input.
+1. Both component/port names exist, the connection runs from output to input,
+   and both ports are of one kind (data or bootstrap).
 2. Their full schema descriptors match.
 3. The pipe satisfies both ports' requirements and any graph-wide requirements.
 4. The pipe has a finite nonzero capacity, compatible resources, and an ordering
@@ -238,14 +243,14 @@ before construction or any I/O:
 - Changing the format of a persisted port is a stopped reconfiguration; existing
   journals are not reinterpreted.
 
-Ordinary factories build a `PortFormatCatalogue` (default ports plus
-`PortFormatAlternative`s), return it from `ComponentFactory::port_formats()`,
-declare the field with `ConfigurationSchema::with_port_formats()`, and use
-`PortFormatCatalogue::describe` in `specification_from_config`. Factories with no
-catalogue behave as before, and the built-in standard factories do not declare
-alternatives: they expose graph-change only and reject a `ports` field as an
-unknown configuration field. Plugins list alternatives in
-`Capabilities::port_formats`; see the Host and plugin SDK READMEs.
+A factory with alternatives builds a `PortFormatCatalogue` (default ports plus
+`PortFormatAlternative`s), returns it from `ComponentFactory::port_formats()`,
+declares the field with `ConfigurationSchema::with_port_formats()`, and uses
+`PortFormatCatalogue::describe` in `specification_from_config`. The built-in
+standard factories do not declare alternatives: they expose graph-change only
+and reject a `ports` field as an unknown configuration field. Plugins list
+alternatives in `Capabilities::port_formats`; see the Host and plugin SDK
+READMEs.
 
 ### Primary ports for shorthand endpoints
 
@@ -269,9 +274,9 @@ primary survives format selection because only the format changes, not the id.
 | `Backpressure` | Capacity pressure waits or fails explicitly rather than silently discarding. It is not a messages-per-second limit. |
 | `RetainedHistory` | Keep a bounded history within the store's lifetime, which may be memory only. |
 | `DurableAcceptance` | A successful send survives the storage provider's documented failure boundary. |
-| `Replay` | Replay retained durable data. This capability currently requires `DurableAcceptance`; memory history can redeliver without advertising `Replay`. |
+| `Replay` | Replay retained durable data. This capability requires `DurableAcceptance`; memory history can redeliver without advertising `Replay`. |
 | `ExplicitAcknowledgement` | Delivery includes a separate, one-use means of confirming handling. |
-| `Transactions`, `ExactlyOnce` | Names exist in the contract, but the current graph rejects pipes advertising them. No built-in pipe supplies these general transport guarantees. |
+| `Transactions`, `ExactlyOnce` | Names exist in the contract, but the graph refuses a pipe advertising them (`ContractError::UnsupportedCapability`). No built-in pipe supplies these general transport guarantees. |
 
 An input requiring durable acceptance cannot connect through a volatile bounded
 pipe. The graph rejects the connection; it does not upgrade the pipe or relax
@@ -304,9 +309,8 @@ in-process buffering is enough and losing that queue on a crash is acceptable
 or recoverable elsewhere.
 
 `ByteBoundedPipeConfig { capacity, max_bytes }` adds an **opt-in serialized-byte
-budget** to the same FIFO and lifecycle contract. It does not change existing
-`BoundedPipeConfig` construction or its saved configuration shape. The desired
-pipe configuration is:
+budget** to the same FIFO and lifecycle contract; `BoundedPipeConfig` and its
+stored shape are separate. The stored pipe configuration is:
 
 ```json
 {"ByteBounded": {"capacity": 128, "max_bytes": 1048576}}
@@ -325,8 +329,9 @@ Received deliveries release capacity even if downstream handling has not finishe
 
 `capacity` must be positive and fit Tokio's channel limit. `max_bytes` must be in
 `1..=min(tokio::sync::Semaphore::MAX_PERMITS, u32::MAX)` (at most 4,294,967,295
-bytes on a 64-bit host). Invalid limits fail explicitly. Topology-as-data exposes
-the `ByteBounded` profile, envelope `capacity`, and `maxBytes`.
+bytes on a 64-bit host). Invalid limits fail explicitly ("pipe byte budget must
+be in 1..=…"). A graph definition writes it as a `bounded` pipe with
+`maxBytes`.
 
 This is **not a heap or process-RAM limit**: allocation overhead, unaccepted sender
 arguments, downstream work and component-local state are not charged as queued
@@ -367,8 +372,8 @@ Missing required metadata fails rather than inventing an order.
 
 Configured query pipelines use this shared inbox. Source rank comes from the
 query's ordered source list; scheduled notifications have their own rank.
-The **source's** dispatch mode selects waiting versus dropping on a full inbox;
-the query's own dispatch mode controls its outgoing results.
+Every pipeline input binds with `drop_when_full: false`, so a full inbox makes
+its producers wait.
 
 Lossy ranked input discards the **new incoming** envelope, unlike broadcast's
 oldest-envelope eviction. It counts the discard but returns a successful receipt:
@@ -402,7 +407,7 @@ its obligations can safely be removed.
 Failed/cancelled loading cannot install a partial cache; uncertain writes require
 cleanup and reconstruction, not reuse of cached state.
 
-This is a lower-level single-consumer facility, not automatic duplicate
+This is a lower-level single-subscriber facility, not automatic duplicate
 suppression for retried producer sends.
 
 `MemoryEnvelopeStore::new_with_byte_budget`,
@@ -422,23 +427,24 @@ Non-shared QoS has the same optional byte policy through
 is charged once for the journal, regardless of subscriber count. Client admission
 charges the derived accepted envelope, including its added identity/progress,
 not just the smaller client input. Disconnect never releases an obligation.
-Shared transactional QoS still reserves count capacity before output size is
+Shared transactional QoS reserves count capacity before output size is
 known; byte budgets are not supported for that profile.
 
 `IndexedJournalOptions::page_limits` and `QosJournalOptions::page_limits` select
 `OutboxPageLimits { max_records, max_bytes }`, with positive limits. Unlike the
 binary admission quota, a page's byte limit counts its **stored payload bytes**.
-One oversized stored record is returned alone to ensure progress. Memory and
-both RocksDB outbox implementations support the bounded API; an unsupported
+One oversized stored record is returned alone to ensure progress. The memory,
+RocksDB and Garnet outbox implementations support the bounded API; an unsupported
 provider returns `NotSupported`, never a full-history read disguised as a page.
 Scoped/group wrappers preserve operation ownership and journal namespaces.
 
 Opt-in owners retain one bounded payload page, not a map of every payload behind
 the paged API. Every retained record is still checked on startup, including late
 corruption and receipt/progress consistency. Normal cache misses read additional
-pages. Legacy QoS retries may scan the retained window with bounded reads;
+pages. A QoS retry lookup may scan the retained window with bounded reads;
 admission/output-replay receipts remain independently bounded. Shared
-transactional QoS currently retains its eager payload cache.
+transactional QoS keeps an eager payload cache unless it is constructed with
+`SharedStorageGroup::channel_with_page_limits` (`QosChannel::shared_with_page_limits`).
 
 These are not constant-memory or process-RAM guarantees. Startup scans all history;
 page replacement/validation has transient buffers; the provider has its own
@@ -447,31 +453,33 @@ Optional binary-byte accounting also keeps one size per retained record.
 Page calls are not a multi-call snapshot: the journal owner must exclude foreign
 writers while reconstructing or reading its history.
 
-Limits are explicit resource-owner construction policy. Existing pipe definitions
-and persisted envelope formats are unchanged; applications must reconstruct
-these options themselves. The standard Host/Server resource recipes do not
-automatically persist or restore these new owner policies.
+Limits are explicit resource-owner construction policy, not part of a pipe
+definition or the persisted envelope format: applications construct these
+options themselves. The `qos` and `retainedHistory` resource entries, and a
+graph definition's pipes, do not store them.
 
-**What "durable" survives:** the Rust storage interfaces now expose
+**What "durable" survives:** the Rust storage interfaces expose
 `StorageDurability`, which declares whether committed data survives a process
 restart (the one `persistence` capability). An unknown declaration cannot
-satisfy the requirement. Memory stores promise none; the RocksDB query/retained
-provider promises process restart, and `syncWrites: true`
+satisfy the requirement. Memory stores promise none; the RocksDB state store
+(`drasi.state-store/rocksdb`) promises process restart, and `syncWrites: true`
 (`RocksIndexOptions::with_sync_writes`) syncs its write-ahead log on every
 commit without declaring more. It does not promise recovery after losing the
 local storage. Subscriber-progress
 wrappers preserve their store's declaration.
 
 These descriptions do not change retention policy or make independent writes
-atomic. Optional `RecoveryRequirement` assertions now check a subscriber's entire
+atomic. Optional `RecoveryRequirement` assertions check a subscriber's entire
 input path against actual component and storage declarations. They distinguish
 acceptance, replay, committed processing, publication and external effects.
 `recovery_report` explains incompatible components/connections and identifies the
-graph revision assessed. Forwarding these descriptions across plugin ABIs remains
-unfinished; the old `durable` setting alone does not select or prove a failure model.
+graph revision assessed. A plugin component's recovery contract is the one the
+Host derives from the Host services it is bound to (its processing service,
+source progress or admission); a `durable` setting alone does not select or
+prove a failure model.
 
 An assertion is a check, not an instruction to add storage or recovery machinery.
-Unknown plugins and ordinary subscription transports cannot satisfy it. A source
+Unknown evidence and plain subscription transports cannot satisfy it. A source
 retaining input until a real atomic subscriber commits may cross a stateless,
 identity-preserving intermediary using memory queues. It must use that subscriber's
 actual progress resource; matching names or hidden timers are insufficient. A
@@ -504,8 +512,9 @@ Each subscriber has its own progress and at most one outstanding delivery.
 With `Backpressure`, the slowest required subscriber determines when space can
 be reclaimed. A disconnected/stopped subscriber still has an obligation.
 Retirement waives it explicitly: the graph retires a subscriber when its edge
-is removed, unless its component is removed with its data preserved. A
-retired subscriber subscribed again starts afresh from its new edge's start.
+is removed, unless a direct graph mutation removes its component without
+erasure (a managed deletion always erases). A retired subscriber subscribed
+again starts afresh from its new edge's start.
 
 With `PruneOldest`, a lagging subscriber either fails on a gap or explicitly
 skips it. A persistent journal can therefore be deliberately lossy: durability
@@ -529,7 +538,7 @@ component's saved logical output, even when restart gives it a new transport ID.
 Its bounded receipts can survive removal of already handled payloads. A changed
 output, expired receipt or different producer/query generation is rejected, not
 accepted again. Graph and query outputs must carry their own persistent producer
-identity; ordinary channels still use the existing transport-based checks.
+identity; channels without it use the transport-based checks.
 Built-in durable producers also save the required replay-enabled destinations
 before processing; that list cannot change while output is pending. It identifies
 the actual journals, not just resource names. This is separate from client
@@ -542,7 +551,7 @@ constructed storage provider's failure-survival declaration; it does not infer
 it from the channel's `durable` flag. See the
 [QoS guide](pipe-qos.md) for construction and resource recipes.
 
-An optional Rust admission service now lets clients register a producer session
+An optional admission service lets clients register a producer session
 and submit increasing event numbers into this same journal. It saves the input
 and retry receipt together, rejects conflicting/expired retries, and retains
 bounded receipts after handled payloads are removed. It requires actual storage
@@ -551,9 +560,10 @@ so the graph validates input and commits it directly into its outgoing QoS
 channel, without a second source queue or another send. All branches must use
 that channel; its bounded mailbox also handles session and receipt operations.
 Stop closes queued requests, while interrupted writes require reconstruction
-before their outcome is resolved. Rebuilt HTTP/gRPC plugins expose it
-through separate versioned protocols and reject old-style submissions on a
-durable source. Unbound sources retain their existing fast behavior. See the
+before their outcome is resolved. The HTTP and gRPC sources expose it through a
+producer-session protocol for client-sequenced admission, and on a durable source
+their standard routes commit through the source's own server-sequenced producer
+before acknowledging. A source without admission keeps volatile acceptance. See the
 [admission contract](pipe-qos.md#opt-in-producer-admission-rust-service)
 for limits, recovery and the remaining integration boundary.
 
@@ -600,10 +610,12 @@ each branch's completion separately. Pending output follows a replacement's new
 configuration under the same component ID, ports, journal and subscriber.
 Removing/changing those destinations while output is pending rejects; damaged
 membership records and automatic query reset cannot erase the obligation.
-Plugin SDK adoption and same-domain publication participation remain unfinished.
+Plugin continuous models that declare `Capabilities::durable_output` get the
+same tracking from the Host's processing service.
 
-For ordinary multi-input components, arrival order is the default.
-`EventTimeAcrossStreams` can select among currently available heads without
+For multi-input components, arrival order is the default.
+`InputMergePolicy::EventTimeAcrossStreams` (a definition's `inputMerge:
+eventTime`) can select among currently available heads without
 reordering a producer's stream or waiting for a quiet source. Untimed heads
 limit this selection; missing times are not invented. This host-level merge is
 separate from the ranked pipe's shared queue.
@@ -651,11 +663,12 @@ envelopes sent through these pipes. A full data queue does not itself fill the
 control queue, although a monopolized controller can still delay servicing it.
 
 Bounded (including byte-bounded), broadcast, and ranked pipes expose accepted, delivered, discarded,
-blocked-send, current-depth, and maximum-depth counters. These are diagnostic,
-not atomic proof of processing or drain completion. Retained and QoS pipes do
-not currently supply the same generic metrics; `QosChannel::progress()` instead
-exposes journal head, earliest retained position, subscriber progress, retirement,
-and producer/source position.
+blocked-send, current-depth, and maximum-depth counters (`PipeMetricsSnapshot`).
+These are diagnostic, not atomic proof of processing or drain completion.
+Retained and QoS pipes do not supply `PipeMetricsSnapshot`; like the other pipes
+they report the [queue metrics](telemetry.md#metrics) (`drasi.queue.*`), and
+`QosChannel::progress()` exposes journal head, earliest retained position,
+subscriber progress, retirement, and producer/source position.
 
 <a id="8-known-limits-and-worthwhile-improvements"></a>
 
@@ -695,4 +708,4 @@ through `drasi_lib::graph`; plugins import the lightweight package directly.
 | Single-subscriber history and storage | [retained.rs](../../lib/src/graph/pipe/retained.rs), [retained_store.rs](../../lib/src/graph/pipe/retained_store.rs) |
 | Shared subscriber history | [qos.rs](../../lib/src/graph/pipe/qos.rs) |
 | Storage/plugin encoding; standard data schemas | [codec.rs](../../components/contracts/src/wire/codec.rs), [binary_codec.rs](../../components/contracts/src/wire/binary_codec.rs), [graph_codec.rs](../../components/contracts/src/wire/graph_codec.rs), [query_codec.rs](../../components/contracts/src/wire/query_codec.rs) |
-| Graph checks, routing, and binding lifecycle | [graph.rs](../../lib/src/graph/engine.rs), [controller.rs](../../lib/src/graph/engine/controller.rs), [topology.rs](../../lib/src/graph/engine/topology.rs) |
+| Graph checks, routing, and binding lifecycle | [engine.rs](../../lib/src/graph/engine.rs), [validation.rs](../../lib/src/graph/engine/validation.rs), [controller.rs](../../lib/src/graph/engine/controller.rs), [topology.rs](../../lib/src/graph/engine/topology.rs) |

@@ -1,4 +1,4 @@
-# The tracked notifier: the host records each delivered reorder in a RocksDB store.
+# The tracked notifier: the Host records each delivered reorder in a RocksDB store.
 version: 1
 stateStores:
   ledger:

@@ -797,7 +797,8 @@ pub fn matches_trusted_identity(
 
 /// Simple glob matching supporting `*` wildcards.
 ///
-/// Only supports `*` at the end or middle of the pattern (not recursive `**`).
+/// Each `*` matches any run of characters, including none, anywhere in the
+/// pattern. There is no `**` or other wildcard syntax.
 fn glob_match(pattern: &str, value: &str) -> bool {
     if pattern == "*" {
         return true;
@@ -812,7 +813,10 @@ fn glob_match(pattern: &str, value: &str) -> bool {
     if parts.len() == 2 {
         let prefix = parts[0];
         let suffix = parts[1];
-        return value.starts_with(prefix) && value.ends_with(suffix);
+        // The prefix and suffix must not overlap: `a*a` does not match `a`.
+        return value.len() >= prefix.len() + suffix.len()
+            && value.starts_with(prefix)
+            && value.ends_with(suffix);
     }
 
     let mut remaining = value;
@@ -1049,6 +1053,9 @@ mod tests {
     fn test_glob_match_prefix_and_suffix() {
         assert!(glob_match("pre*suf", "pre-middle-suf"));
         assert!(!glob_match("pre*suf", "pre-middle-other"));
+        assert!(glob_match("pre*suf", "presuf"));
+        assert!(!glob_match("a*a", "a"));
+        assert!(!glob_match("ab*bc", "abc"));
     }
 
     #[test]

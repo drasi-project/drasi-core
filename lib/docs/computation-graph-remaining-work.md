@@ -6850,9 +6850,7 @@ developer guide is current: its starter and compiled examples pass
     sections of the developer guide.
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
-  `computation-graph-` prefix. Delete `componentgraph-vs-computationgraph.md`
-  (a comparison with the retired model, for users who do not exist; see
-  [CW-73](#cw-73)), and move the GPU cluster demo
+  `computation-graph-` prefix, and move the GPU cluster demo
   runbook out of the core repository's `docs/`.
 - **Generated configuration tables.** The 13 CONFIGURATION files use 8
   different table layouts, and every row repeats metadata the plugin already

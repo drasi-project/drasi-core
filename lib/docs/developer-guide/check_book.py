@@ -160,23 +160,22 @@ def compile_contexts(project):
     illustrations = {block[2]: block[3] for block in blocks if block[1] == "illustration"}
     if len(illustrations) != sum(block[1] == "illustration" for block in blocks):
         raise SystemExit("Illustration IDs must be unique.")
-    provider = "provider: Arc<dyn drasi_core::graph::StateStore>"
+    provider = "state_store: Arc<dyn drasi_core::graph::StateStore>"
     query = "query: PluginQuery"
     batch = "mut batch: ComponentBatchBuilder"
     contexts = {
         "component-members": f"inventory: Inventory, {query}, alerts: Alerts",
         "input-edge": batch,
-        "readiness": "core: &DrasiLib, results: QueryReader",
+        "readiness": "core: DrasiLib, readiness: QueryReadiness",
         "quantity-patch": "items",
         "synthetic-join": "",
         "live-results": "",
         "source-pipeline": "expression",
+        "print-graph": "items",
         "continuation-chunk": "items",
         "byte-pipe": "expression",
-        "time-merge": "",
         "state-store-plugin": "",
         "delivery-tracking": query,
-        "recovery-requirement": "",
         "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
         "bootstrap-binding": f"{query}, {batch}, bootstrap_provider: Arc<dyn SubscriberBootstrapProvider>",
         "channel-definition": "items",
@@ -206,6 +205,14 @@ def compile_contexts(project):
         "component-references": "items",
         "state-partition": "items",
         "query-plugin-host": "items",
+        "builder-entries": "",
+        "external-state-inventory": "items",
+        "delivery-guarantee": "items",
+        "live-management": "items",
+        "reread-check": "items",
+        "control-readiness": "items",
+        "batched-reaction": "items",
+        "input-bindings": "items",
     }
     missing = illustrations.keys() - contexts.keys()
     if missing:

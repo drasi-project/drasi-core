@@ -76,6 +76,7 @@ struct Configuration {
     urgent_percent: i64,
 }
 
+// ANCHOR: stored-parse
 impl Configuration {
     /// The model's own settings; the runtime parses its shared ones.
     fn parse(configuration: &serde_json::Value) -> anyhow::Result<Self> {
@@ -95,6 +96,7 @@ impl Configuration {
         Ok(configuration)
     }
 }
+// ANCHOR_END: stored-parse
 
 // ANCHOR: stored-factory
 pub(crate) struct StoredPriorityFactory;

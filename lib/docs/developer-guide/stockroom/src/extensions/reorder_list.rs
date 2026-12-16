@@ -3,7 +3,7 @@
 
 //! `stockroom.reaction/reorder-list`: a reaction that keeps a file listing the
 //! current reorders. Its input is a snapshot input, so at every start the
-//! host gives it the query's current results before any change.
+//! Host gives it the query's current results before any change.
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{

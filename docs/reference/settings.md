@@ -25,30 +25,38 @@ rustdoc has the full signatures.
 
 `DrasiLib::builder()` returns a `DrasiLibBuilder`; `build()` validates the
 settings and returns a stopped instance. Each `with_*` call sets one setting
-independently and the last call wins, except `with_components` and
-`with_component_batch_factory`, which add, and `with_state_store`, which
-adds or replaces the provider of one name.
+independently and the last call wins, whatever the order of the other calls,
+except these, which add: `with_components` and
+`with_component_batch_factory` add to the instance; `with_source`,
+`with_continuous_model` and `with_reaction` add entries to the graph
+definition; `with_state_store`, `with_application_component` and
+`with_host_owner` add or replace the one of their name.
+`with_plugins` fills the settings of `with_component_factories`,
+`with_provider_registry`, `with_management_resources` and
+`with_query_factory`, each only where its own method is not called.
 
 | Builder method | Default | Meaning |
 |---|---|---|
 | `with_id` | `instance.id`, else `drasi-lib` | The instance ID, which scopes storage, logs and telemetry and selects the stored configuration. Keep it stable when the instance resumes saved state |
 | `with_allow_external_component_ids` | `instance.allowExternalComponentIds`, else `false` | Accept caller-chosen component UUIDs and already constructed component objects. Fixed after `build` |
-| `with_predictable_component_ids` | `false` | A new component without an `id` gets a predictable ID: a SHA-256 over the instance ID and the component's name, kind, state fingerprint and version, producers and bound stores, truncated to a UUID. Not stored; provides stable component IDs with a memory configuration store |
+| `with_predictable_component_ids` | `false` | A new component without an `id` gets a predictable ID: a domain-separated SHA-256, truncated to a UUID, over the instance ID, the component's name and kind, its state fingerprint and fingerprint version, its producers' IDs (feedback and control connections left out) and the name and kind of each store it is bound to. Existing components keep their stored IDs. Not stored; provides `stableComponentIds` with a memory configuration store |
 | `with_definition`, `with_definition_yaml`, `with_definition_file` | none | Seed the instance from a [graph definition](graph-definition.md). With a durable configuration store it seeds only when the store holds no configuration for the instance |
+| `with_source`, `with_continuous_model`, `with_reaction` | none | Add one entry of that role section, by name, to the definition the instance is seeded from (or make one): a plugin's generated settings struct, an `Entry` or a `ComponentEntry`. Compiled, stored and exported like a written entry, and refused with the rest of the definition |
 | `with_parameters` | none | The values of `${param:NAME}` for this run. Never stored. A value for an undeclared parameter refuses the start |
 | `with_temporary_directory` | none | Where `temporary: true` stores get new subdirectories; DrasiLib removes what it created there at shutdown. Not stored. Required when the configuration has a temporary store or an isolation group |
 | `with_provider_registry` | an empty registry | The provider factories the host offers for stores, secret stores and identity providers; read at every compile |
 | `with_component_factories` | `FactoryRegistry::standard()` (the built-in kinds) | The component factories definitions and managed components use |
 | `with_query_factory` | none | The query plugin's factory, which `add_continuous_model` with a `QueryConfig` needs |
+| `with_plugins` | none | A `PluginSet` (the Host SDK's `PluginRegistry`) that supplies the component factories, provider registry, management resources and, with the factories, the query factory, each only where its own method is not called. A failure to derive them is returned by `build` |
 | `with_configuration_store` | a private memory store | Where accepted configuration is kept; see [Configuration store](#configuration-store) |
 | `with_management_resources` | `NoManagementResources` | The resolver of the resources managed definitions require (for example the Host SDK's `HostManagementResources`) |
 | `with_isolation_host` | none | The host that runs the child instances of isolation groups. Without one, a definition that gives a component `isolation` is refused |
-| `with_host_owner` | none | Declares a host that adds components of its own; names beginning `<owner>.` are reserved for it |
-| `with_application_component` | none | The constructor of the `kind: drasi.<role>/application` component of that name |
+| `with_host_owner` | none | Declares a host that adds components of its own (`DrasiLib::apply_host_change`); names beginning `<owner>.` are reserved for it |
+| `with_application_component` | none | The constructor of the `kind: drasi.<role>/application` component of that name, called whenever DrasiLib creates or recreates it |
 | `with_components` | none | Adds a batch of components and connections, accepted at build |
 | `with_component_batch_factory` | none | Adds components whose UUIDs DrasiLib allocates through a callback at build |
 | `with_state_store` | none | Registers a state store by name: queries select it by `stateStore`, and it supplies a definition's `kind: drasi.state-store/application` store of that name |
-| `with_default_state_store` | in-memory store | Registers a state store and makes it the store of queries without a `stateStore` |
+| `with_default_state_store` | in-memory storage | Registers a state store and makes it the store of queries without a `stateStore`; a later call replaces the default |
 | `with_priority_queue_capacity` | 10000 | The default input queue capacity of queries |
 | `with_activation_timeout_ms` | `instance.activationTimeoutMs`, else 300000 | See [Lifecycle deadlines](#lifecycle-deadlines) |
 | `with_startup_timeout_ms` | `instance.startupTimeoutMs`, else 600000 | |
@@ -65,9 +73,12 @@ adds or replaces the provider of one name.
 
 | Error | When |
 |---|---|
-| `DrasiError::InvalidConfig` | a persistent configuration store combined with builder components; an invalid definition or configuration (carrying the `DefinitionError`); invalid telemetry settings; two test controls for one query |
-| `DrasiError::Validation` | a timeout of zero or one too large to represent; a default state store that names no registered store |
-| `DrasiError::InvalidState` | the component logging runtime is closed, or the default logging service cannot be installed |
+| `DrasiError::InvalidConfig` | a persistent configuration store combined with `with_components` or `with_component_batch_factory` ("persistent instances restore authoritative definitions; …"); an invalid definition ("invalid graph definition: …", carrying the `DefinitionError`); a configuration the start check refuses; a timeout of zero or one too large to represent ("… must be positive and representable"); invalid telemetry settings ("invalid telemetry settings", "invalid instance.telemetry: …"); two test controls for one query ("duplicate test control for query '…'"); a query factory (`with_query_factory`) or application component factory the factory registry refuses ("invalid graph topology: …", such as "… configured and managed query factories disagree on an implementation identity" or "… duplicate component implementation"), carrying the registry's `GraphError` as the cause |
+| `DrasiError::Validation` | a default state store that names no registered store |
+| `DrasiError::InvalidState` | the component logging runtime is closed ("component logging is closed"), or the default logging service cannot be installed ("automatic component logging failed") |
+
+Opening the configuration store or accepting the builder's components can
+also fail; see [Start refusals](errors.md#start-refusals).
 
 ## Instance settings
 
@@ -93,7 +104,13 @@ stays as written.
 
 `DrasiLibConfig` is the instance's effective configuration as
 `DrasiLib::current_config` returns it, with its continuous models under
-`continuousModels`. Its keys are camelCase and unknown keys are refused. The
+`continuousModels`: a Continuous Query declared with `QueryConfig` in that
+form, and every other continuous model as the entry a definition writes for
+it. A continuous model with no definition entry (an object the program
+supplied, or a host's own component) is left out, and one whose entry cannot
+be written, such as one whose kind is not registered, makes
+`current_config` fail with `DrasiError::InvalidConfig`. Its keys are
+camelCase and unknown keys are refused. It has no `telemetry` key; the
 definition's `telemetry` keys are in
 [Instance settings](graph-definition.md#instance-settings) of the definition
 reference.
@@ -109,7 +126,9 @@ reference.
 | `resourceConstructionTimeoutMs` | Constructing one resource |
 | `cleanupTimeoutMs` | One owner's cleanup, separately from the whole shutdown |
 
-A timeout of zero, or one too large to represent, fails `build`. Each
+A timeout of zero, or one too large to represent, fails `build` with
+`DrasiError::InvalidConfig` ("activationTimeoutMs must be positive and
+representable", for example). Each
 lifecycle deadline covers the whole operation, from waiting for the lifecycle
 lock to the last phase. It bounds asynchronous work that yields; it cannot
 interrupt code that never returns to the runtime. When it expires, the error
@@ -147,9 +166,9 @@ own settings; see the
 | `enable_bootstrap` | `enableBootstrap` | `true` | Load initial data before live changes; an input's own `enableBootstrap` can turn it off for that input |
 | `with_bootstrap_provider` | `bootstrapProvider` | none | Load initial data only from this local bootstrap provider, never from the inputs. Requires enabled bootstrap |
 | `with_priority_queue_capacity` | `priorityQueueCapacity` | the instance default | The capacity of the input queue, shared by all inputs and the query's scheduled work |
-| `with_state_store` | `stateStore` | the instance default, else in-memory | A named state store (`"rocks"`) or inline `StateStoreSpec` (`{kind: memory, enableArchive: true}`); this `memory` tag is not a factory kind |
+| `with_state_store` | `stateStore` | the instance default, else in-memory | A named state store (`"rocks"`) or inline `StateStoreSpec`, whose one kind is the memory store's (`{kind: drasi.state-store/memory, enableArchive: true}`); any other inline kind, `kind: memory` included, is refused |
 | `with_recovery_policy` | `recoveryPolicy` | `strict` | What a persistent query does when its saved progress cannot be honored |
-| `with_outbox_capacity` | `outboxCapacity` | 1000 | Recent result changes kept for replay; at least 1 |
+| `with_outbox_capacity` | `outboxCapacity` | 1000 | Recent result changes kept for replay; a value outside 1 to 1000000 is clamped to that range |
 | `with_bootstrap_timeout_ms` | `bootstrapTimeoutMs` | 300000 | Not read by DrasiLib |
 
 An input written as a plain string names a component, even when the string
@@ -180,12 +199,14 @@ DrasiLib allocated and the journal of configuration changes. Set it with
 | Store | Provides | Effect |
 |---|---|---|
 | The default: a private memory store DrasiLib creates | nothing | Configuration lasts for the process. Every start seeds from the builder's definition. Components keep data on a persistent store only with stable IDs: predictable component IDs, or an `id` in the definition |
-| `drasi_config_store_redb::RedbConfigurationStore` | `configurationPersistence` (and so `stableComponentIds`) | Configuration, allocated IDs and change history survive a restart. Every component must be reconstructible from its stored configuration, so `build` refuses builder components and preconstructed objects |
+| `drasi_config_store_redb::RedbConfigurationStore` | `configurationPersistence` (and so `stableComponentIds`) | Configuration, allocated IDs and change history survive a restart. Every component must be reconstructible from its stored configuration, so `build` refuses `with_components` and `with_component_batch_factory` |
 
 `RedbConfigurationStore::new(path, key)` opens or creates an encrypted store
 at `path` with a 32-byte key; `new_with_options(path, key, options)` also
 takes `ConfigurationStoreOptions`, whose `receipt_batch_capacity` is the
-number of request IDs per receipt batch (`None` keeps every receipt). See
+number of request IDs per receipt batch (`None`, the default, keeps every
+receipt). Opening refuses a database in a format other than 9 or 10 and a
+key that does not open it. See
 [Managed configuration](managed-configuration.md) and
 [Choose memory or durable configuration](../../lib/docs/developer-guide/README.md#choose-memory-or-durable-configuration).
 
@@ -198,30 +219,35 @@ the builder.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PluginLoaderConfig::plugin_dir` | required | The directory scanned for plugin libraries |
-| `PluginLoaderConfig::file_patterns` | `default_plugin_file_patterns()`: `libdrasi_*`, `drasi_*` | The file globs loaded; a narrower list loads a subset |
+| `PluginLoaderConfig::plugin_dir` | required | The directory scanned for plugin libraries. A missing directory loads nothing and logs a warning |
+| `PluginLoaderConfig::file_patterns` | required; `default_plugin_file_patterns()` gives `libdrasi_*` and `drasi_*` | The file globs loaded; a narrower list loads a subset |
 
-A library that does not export the plugin ABI this host implements is refused;
-see [Plugin load refusals](errors.md#plugin-load-refusals).
+`PluginLoader::load_all` loads one shared library per plugin and returns a
+`PluginLoadBatch`: the plugins that loaded, and each file that did not, with
+its message. A library that does not export the plugin ABI this host
+implements is refused; see
+[Plugin load refusals](errors.md#plugin-load-refusals).
 
 **Managed resources** (`drasi_host_sdk::management::HostManagementResources`,
 passed with `with_management_resources`):
 
 | Method | Meaning |
 |---|---|
-| `new(&registry, middleware)` | Resources for the factories and providers a `PluginRegistry` holds |
+| `new(&registry, middleware)` | Resources for the factories and providers a `PluginRegistry` holds; returns a `Result` |
 | `with_storage_root(path)` | Where file-backed state stores keep data: `<root>/<instance name>` for a host instance and `<root>/<instance>/<graph>/<resource>` for a graph-owned store |
 | `with_provider_instance(name, selector)` | Constructs a named host instance of a registered provider now (async; returns a `Result`). Its configuration may use `env:NAME` and `env-json:NAME`, and, unless it is a secret store, secret stores registered earlier |
-| `with_application_provider(name, provider)` | Registers a state store, secret store or identity provider object the program built, for a definition entry declared `kind: drasi.<role>/application` |
-| `with_state_store(name, provider)` | Registers a state store for durable QoS journal entries |
-| `with_versioned_state_store(name, implementation, version, provider)` | As above, with the implementation identity and configuration version an entry may pin |
+| `with_application_provider(name, provider)` | Registers a state store, secret store or identity provider object the program built (`ApplicationProvider`), for a definition entry declared `kind: drasi.<role>/application`; returns a `Result` |
+| `with_state_store(name, provider)` | Registers a state store for durable QoS journal entries; returns a `Result` |
+| `with_versioned_state_store(name, implementation, configuration_version, provider)` | As above, with the implementation identity and configuration version an entry may pin; an unversioned registration cannot satisfy a pinned entry |
 
 Registered state stores, secret stores and identity providers share one
-namespace of names; `environment` is reserved.
+namespace of names, and a second registration of a name is refused;
+`environment` is reserved.
 
-The RocksDB state store keeps an owner whose instance and query identifiers
-together are too long for a directory name in a fixed-length hashed
-directory, so names never need shortening to fit the file system.
+The RocksDB state store keeps each owner in a directory named by its
+storage identifier, and an identifier longer than 255 bytes in a directory
+named by its SHA-256 hash, so names never need shortening to fit the file
+system.
 
 **Provider factories for definitions.** `definition_registry()` on the Host
 SDK's `drasi_host_sdk::plugins::ProviderRegistry` returns the

@@ -2,14 +2,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! `stockroom.reaction/tracked-notifier`: the reorder notifier as a delivery
-//! reaction. The host's delivery runner records each completed operation in
+//! reaction. The Host's delivery runner records each completed operation in
 //! the store bound to the reaction's `delivery` slot.
 
 use super::notifier::{append, reorder_line, schema, Configuration};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, DeliveryFailure, DeliveryGuarantee, DeliveryHandler, DeliveryItem,
-    GraphChangeBatch, ReactionCompletion,
+    GraphChangeBatch, PermanentFailurePolicy, ReactionCompletion,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{
@@ -24,7 +24,7 @@ const TRACKED_NOTIFIER: &str = "stockroom.reaction/tracked-notifier";
 pub(crate) struct TrackedNotifierFactory;
 
 impl Factory for TrackedNotifierFactory {
-    /// The host's delivery runner tracks this reaction's operations.
+    /// The Host's delivery runner tracks this reaction's operations.
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(TRACKED_NOTIFIER, &schema(), ReactionCompletion::Handled)
             .with_capabilities(Capabilities {
@@ -105,7 +105,7 @@ impl DeliveryHandler for TrackedNotifier {
             .changes()
             .get(item.position.operation())
             .ok_or_else(|| anyhow::anyhow!("the operation is not in its envelope"))?;
-        let line = reorder_line(change).map_err(DeliveryFailure::permanent)?;
+        let line = reorder_line(change).map_err(|error| self.undeliverable(error))?;
         // The ID is the same on every attempt, so the supplier can skip a repeat.
         let line = format!("{} {line}", item.id);
         append(&self.configuration.path, &line)
@@ -116,3 +116,18 @@ impl DeliveryHandler for TrackedNotifier {
     }
 }
 // ANCHOR_END: tracked-handle
+
+// ANCHOR: tracked-skip
+impl TrackedNotifier {
+    /// A change no retry can deliver. Under `skip` the notifier settles it
+    /// itself: the supplier's file keeps no progress to record the skip in,
+    /// so the failure reports the operation as skipped, and the runner
+    /// records it as completed.
+    fn undeliverable(&self, error: anyhow::Error) -> DeliveryFailure {
+        match self.configuration.on_permanent_failure {
+            PermanentFailurePolicy::Skip => DeliveryFailure::skipped(error),
+            PermanentFailurePolicy::Stall => DeliveryFailure::permanent(error),
+        }
+    }
+}
+// ANCHOR_END: tracked-skip

@@ -5,6 +5,7 @@
 
 use super::*;
 use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
+use drasi_lib::application::{snapshot_input, ApplicationContext, ApplicationReaction};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 
 // ANCHOR: connect-factories
@@ -79,11 +80,56 @@ fn resources(plugins: &PluginRegistry) -> anyhow::Result<Arc<HostManagementResou
     )?))
 }
 
+// ANCHOR: application-views
+/// Builds each application reaction `definition` declares as a view. Its
+/// input is a snapshot input, so at every start the view receives the
+/// current rows of what it reads, then the changes after them.
+fn with_views(
+    mut builder: drasi_lib::DrasiLibBuilder,
+    definition: &GraphDefinition,
+) -> drasi_lib::DrasiLibBuilder {
+    for (name, entry) in &definition.reactions {
+        if entry.kind == "drasi.reaction/application" {
+            let label = name.clone();
+            builder = builder.with_application_component(
+                name,
+                snapshot_input(move |context: ApplicationContext| view(&label, &context)),
+            );
+        }
+    }
+    builder
+}
+
+/// A callback reaction that prints the rows it holds after each envelope.
+fn view(label: &str, context: &ApplicationContext) -> anyhow::Result<ConstructedComponent> {
+    let label = label.to_owned();
+    let mut rows = ResultView::default();
+    let reaction = ApplicationReaction::callback_for(context, move |input: InputEnvelope| {
+        // The starting state arrives on the bootstrap port and replaces the
+        // view; every later envelope is a change on `in`.
+        let restored = input.port.as_str() == "bootstrap";
+        let applied = if restored {
+            rows.replace(&input.envelope)
+        } else {
+            rows.apply(&input.envelope)
+        };
+        let printed = applied.and_then(|()| {
+            let current = serde_json::to_string(&rows.rows())?;
+            if restored {
+                println!("{label} restored: {current}");
+            } else {
+                println!("{label}: {current}");
+            }
+            Ok(())
+        });
+        std::future::ready(printed)
+    })?;
+    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+}
+// ANCHOR_END: application-views
+
 // ANCHOR: connect-builder
-async fn build(
-    definition: GraphDefinition,
-    stockroom: Arc<PluginLibrary>,
-) -> anyhow::Result<DrasiLib> {
+fn builder(stockroom: Arc<PluginLibrary>) -> anyhow::Result<drasi_lib::DrasiLibBuilder> {
     let factories = factories(&stockroom)?;
     let plugins = provider_plugins(stockroom)?;
     Ok(DrasiLib::builder()
@@ -94,20 +140,28 @@ async fn build(
         .with_management_resources(resources(&plugins)?)
         // The same name and settings give a component the same ID in
         // every run, so the source finds its replication slot again.
-        .with_predictable_component_ids(true)
-        .with_definition(definition)
-        .build()
-        .await?)
+        .with_predictable_component_ids(true))
+}
+
+async fn build(
+    definition: GraphDefinition,
+    stockroom: Arc<PluginLibrary>,
+) -> anyhow::Result<DrasiLib> {
+    let builder = with_views(builder(stockroom)?, &definition);
+    Ok(builder.with_definition(definition).build().await?)
 }
 // ANCHOR_END: connect-builder
 
-/// Builds the instance from `definition` and starts it once every component
-/// it declares has been constructed.
+/// Builds the instance from `definition` and starts it.
 async fn open(
     definition: GraphDefinition,
     stockroom: Arc<PluginLibrary>,
 ) -> anyhow::Result<(DrasiLib, cli::Health)> {
-    let core = build(definition, stockroom).await?;
+    start(build(definition, stockroom).await?).await
+}
+
+/// Starts `core` once every component it declares has been constructed.
+async fn start(core: DrasiLib) -> anyhow::Result<(DrasiLib, cli::Health)> {
     let setup = async {
         let health = cli::Health::new(&core)?;
         let status = core.reconcile_desired_state().await?;
@@ -167,6 +221,7 @@ mod tests {
             "notify.yaml",
             "priority.yaml",
             "snapshot.yaml",
+            "snapshot-priority.yaml",
             "summary.yaml",
             "secrets.yaml",
             "identity.yaml",
@@ -176,6 +231,8 @@ mod tests {
             "current.yaml",
             #[cfg(feature = "persistence")]
             "stored.yaml",
+            #[cfg(feature = "persistence")]
+            "view.yaml",
         ] {
             let definition = GraphDefinition::from_path(file)?;
             let core = build(definition, stockroom_plugin(None)?)
@@ -184,6 +241,59 @@ mod tests {
             core.shutdown().await?;
         }
         Ok(())
+    }
+
+    /// The plugin's settings structs are current with its kinds' schemas;
+    /// with `persistence` the plugin registers every kind it has.
+    #[cfg(feature = "persistence")]
+    // ANCHOR: settings-check
+    #[test]
+    fn the_settings_structs_are_current() -> anyhow::Result<()> {
+        drasi_plugin_sdk::settings::check(
+            &crate::extensions::plugin()?,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/src/extensions/settings.rs"),
+        )
+    }
+    // ANCHOR_END: settings-check
+
+    /// `notify.yaml` written in Rust with the plugin's settings structs: the
+    /// same reorder reaches the supplier's file.
+    #[tokio::test(flavor = "current_thread")]
+    async fn settings_structs_write_the_notify_lesson() -> anyhow::Result<()> {
+        use crate::extensions::settings::{ReorderNotifierReaction, WarehouseFeedSource};
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let reorders = directory.path().join("reorders.txt");
+        let products = serde_json::json!([
+            {"sku": "bolts", "quantity": 3, "minimum": 5, "warehouse": "west"}
+        ]);
+        std::fs::write(&inventory, serde_json::to_vec(&products)?)?;
+        let stock_file = inventory.display().to_string();
+        let order_file = reorders.display().to_string();
+        // ANCHOR: settings-builder
+        let core = builder(stockroom_plugin(None)?)?
+            .with_source("inventory", WarehouseFeedSource::new(stock_file))
+            .with_continuous_model(
+                "low-stock",
+                drasi_lib::Entry::kind("drasi.continuous-model/query")
+                    .input("inventory")
+                    .setting("query", LOW_STOCK),
+            )
+            .with_reaction(
+                "supplier",
+                ReorderNotifierReaction::new(order_file).input("low-stock"),
+            )
+            .build()
+            .await?;
+        // ANCHOR_END: settings-builder
+        let (core, _health) = start(core).await?;
+        let work = async {
+            let text = tokio::time::timeout(Duration::from_secs(10), lines(&reorders, 1)).await?;
+            ensure!(text == "reorder bolts: 3 on hand\n", "{text}");
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
     }
 
     /// Points the component `name` of `section` at `path` in a test directory.
@@ -243,6 +353,156 @@ mod tests {
                          cancel reorder bolts\n",
                 "{text}"
             );
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
+    }
+
+    /// A feed and a reorder-priority model built again inside the running
+    /// host continue their outputs' numbering, so their next outputs are
+    /// accepted and the supplier's file keeps growing.
+    #[tokio::test(flavor = "current_thread")]
+    async fn rebuilt_feed_and_model_continue_their_numbering() -> anyhow::Result<()> {
+        use drasi_contracts::configuration_change::Directive;
+        use drasi_lib::management::ApplyOptions;
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let reorders = directory.path().join("reorders.txt");
+        let stock = |quantity: i64| -> anyhow::Result<()> {
+            let products = serde_json::json!([
+                {"sku": "bolts", "quantity": quantity, "minimum": 10, "warehouse": "west"}
+            ]);
+            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
+        };
+        stock(8)?;
+        let mut definition = GraphDefinition::from_path("priority.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(&mut definition.reactions, "supplier", &reorders)?;
+        let (core, _health) = open(definition.clone(), stockroom_plugin(None)?).await?;
+        let work = async {
+            let wait = Duration::from_secs(10);
+            tokio::time::timeout(wait, lines(&reorders, 1)).await?;
+            core.apply_definition(
+                &definition,
+                ApplyOptions {
+                    directives: vec![Directive::Replace(vec![
+                        "inventory".into(),
+                        "reorders".into(),
+                    ])],
+                    ..Default::default()
+                },
+            )
+            .await?;
+            tokio::time::timeout(wait, async {
+                loop {
+                    core.reconcile_desired_state().await?;
+                    if core.desired_configuration()?.pending_updates.is_empty() {
+                        return anyhow::Ok(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await??;
+            stock(3)?;
+            let text = tokio::time::timeout(wait, async {
+                loop {
+                    let text = tokio::fs::read_to_string(&reorders)
+                        .await
+                        .unwrap_or_default();
+                    if text.ends_with("reorder bolts: 3 on hand (urgent)\n") {
+                        return text;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await?;
+            ensure!(
+                text.starts_with("reorder bolts: 8 on hand (normal)\n"),
+                "{text}"
+            );
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
+    }
+
+    /// The reorder-priority model takes the warehouse snapshot as its
+    /// starting state: low bolts at the start are already a reorder, so the
+    /// first line the notifier writes is the restock's cancellation.
+    #[tokio::test(flavor = "current_thread")]
+    async fn reorder_priority_starts_from_the_snapshot() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let reorders = directory.path().join("reorders.txt");
+        let stock = |quantity: i64| -> anyhow::Result<()> {
+            let products = serde_json::json!([
+                {"sku": "bolts", "quantity": quantity, "minimum": 5, "warehouse": "west"}
+            ]);
+            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
+        };
+        stock(3)?;
+        let mut definition = GraphDefinition::from_path("snapshot-priority.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(
+            &mut definition.bootstrap_providers,
+            "warehouse-snapshot",
+            &inventory,
+        )?;
+        set_path(&mut definition.reactions, "supplier", &reorders)?;
+        let (core, _health) = open(definition, stockroom_plugin(None)?).await?;
+        let work = async {
+            stock(8)?;
+            let text = tokio::time::timeout(Duration::from_secs(10), lines(&reorders, 1)).await?;
+            ensure!(text == "cancel reorder bolts\n", "{text}");
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
+    }
+
+    /// The feed publishes its data schema: DrasiLib returns it for the
+    /// source, and the graph schema names the feed and the query that reads
+    /// `Product`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_feed_publishes_its_data_schema() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        std::fs::copy("inventory.json", &inventory)?;
+        let mut definition = GraphDefinition::from_path("notify.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(
+            &mut definition.reactions,
+            "supplier",
+            &directory.path().join("reorders.txt"),
+        )?;
+        let (core, _health) = open(definition, stockroom_plugin(None)?).await?;
+        let work = async {
+            let inventory = ComponentName::try_new("inventory")?;
+            let schema = core
+                .get_source_schema_by_name(&inventory)
+                .await?
+                .context("the feed publishes a schema")?;
+            let names: Vec<_> = schema.nodes[0]
+                .properties
+                .iter()
+                .map(|property| property.name.as_str())
+                .collect();
+            ensure!(
+                schema.nodes[0].label == "Product"
+                    && names == ["sku", "quantity", "minimum", "warehouse"]
+            );
+            let graph = core.graph_schema().await?;
+            let product = graph
+                .nodes
+                .get("Product")
+                .context("Product is in the graph schema")?;
+            let feed = core.component_by_name(&inventory)?.id().clone();
+            let query = core
+                .component_by_name(&ComponentName::try_new("low-stock")?)?
+                .id()
+                .clone();
+            ensure!(product.sources.contains(&feed) && product.queried_by.contains(&query));
             Ok(())
         }
         .await;
@@ -391,6 +651,35 @@ mod tests {
         Ok(())
     }
 
+    /// The tracked lesson in `directory`: its definition, and a function
+    /// that saves the bolts' quantity in its stock file.
+    #[cfg(feature = "persistence")]
+    fn tracked_lesson(
+        directory: &Path,
+    ) -> anyhow::Result<(GraphDefinition, impl Fn(i64) -> anyhow::Result<()>)> {
+        let inventory = directory.join("inventory.json");
+        let mut definition = GraphDefinition::from_path("tracked.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(
+            &mut definition.reactions,
+            "supplier",
+            &directory.join("reorders.txt"),
+        )?;
+        definition
+            .state_stores
+            .get_mut("ledger")
+            .and_then(|store| store.config.as_mut())
+            .context("the ledger has a configuration")?
+            .insert("path".into(), serde_json::json!(directory.join("ledger")));
+        let stock = move |quantity: i64| -> anyhow::Result<()> {
+            let products = serde_json::json!([
+                {"sku": "bolts", "quantity": quantity, "minimum": 5, "warehouse": "west"}
+            ]);
+            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
+        };
+        Ok((definition, stock))
+    }
+
     /// The tracked lesson run twice on one ledger: the restarted feed's
     /// changes are newer than the ones the persistent query saved, so the
     /// query applies them and the notifier records each one.
@@ -398,26 +687,8 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn tracked_notifier_resumes_on_its_ledger() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
-        let inventory = directory.path().join("inventory.json");
         let reorders = directory.path().join("reorders.txt");
-        let stock = |quantity: i64| -> anyhow::Result<()> {
-            let products = serde_json::json!([
-                {"sku": "bolts", "quantity": quantity, "minimum": 5, "warehouse": "west"}
-            ]);
-            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
-        };
-        let mut definition = GraphDefinition::from_path("tracked.yaml")?;
-        set_path(&mut definition.sources, "inventory", &inventory)?;
-        set_path(&mut definition.reactions, "supplier", &reorders)?;
-        definition
-            .state_stores
-            .get_mut("ledger")
-            .and_then(|store| store.config.as_mut())
-            .context("the ledger has a configuration")?
-            .insert(
-                "path".into(),
-                serde_json::json!(directory.path().join("ledger")),
-            );
+        let (definition, stock) = tracked_lesson(directory.path())?;
         let wait = Duration::from_secs(10);
         stock(8)?;
         for (run, quantities) in [[3, 4], [2, 8]].into_iter().enumerate() {
@@ -448,6 +719,46 @@ mod tests {
             "{text}"
         );
         Ok(())
+    }
+
+    /// Under `onPermanentFailure: skip` the tracked notifier settles a
+    /// reorder it can never write as skipped: the graph counts the skip, the
+    /// reaction keeps running, and the next reorder is delivered.
+    #[cfg(feature = "persistence")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn tracked_notifier_settles_a_skip() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let reorders = directory.path().join("reorders.txt");
+        let (mut definition, stock) = tracked_lesson(directory.path())?;
+        definition
+            .reactions
+            .get_mut("supplier")
+            .and_then(|supplier| supplier.config.as_mut())
+            .context("the supplier has a configuration")?
+            .insert("onPermanentFailure".into(), serde_json::json!("skip"));
+        let wait = Duration::from_secs(10);
+        stock(8)?;
+        let (core, mut health) = open(definition, stockroom_plugin(None)?).await?;
+        let work = async {
+            let supplier = core.component_by_name(&ComponentName::try_new("supplier")?)?;
+            stock(-1)?;
+            tokio::time::timeout(wait, async {
+                while supplier.observed()?.skipped_inputs == 0 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                anyhow::Ok(())
+            })
+            .await??;
+            stock(3)?;
+            let text = tokio::time::timeout(wait, lines(&reorders, 1)).await?;
+            ensure!(
+                text.lines().count() == 1 && text.ends_with(" reorder bolts: 3 on hand\n"),
+                "{text}"
+            );
+            health.check()
+        }
+        .await;
+        finish(&core, work).await
     }
 
     /// Reads one HTTP request and answers 200; returns its body.

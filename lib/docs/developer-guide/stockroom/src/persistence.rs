@@ -22,6 +22,23 @@ fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("positive example bound")
 }
 
+// ANCHOR: recovery-requirement
+/// What the persistent lesson promises the alert reaction: every input on its
+/// path survives a process restart, from SQLite's commit to the saved reorder.
+fn recovery_requirement() -> RecoveryRequirement {
+    RecoveryRequirement {
+        subscriber: component_id(759),
+        scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
+        guarantees: [
+            RecoveryGuarantee::Acceptance,
+            RecoveryGuarantee::Replay,
+            RecoveryGuarantee::CommittedProcessing,
+        ]
+        .into(),
+    }
+}
+// ANCHOR_END: recovery-requirement
+
 fn codec() -> anyhow::Result<EnvelopeCodec> {
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(QueryChangeCodec::schema())?;
@@ -313,7 +330,7 @@ pub(super) struct PersistentStockroom {
 impl PersistentStockroom {
     async fn open(directory: &Path, hold: bool) -> anyhow::Result<Self> {
         tokio::fs::create_dir_all(directory).await?;
-        let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
+        let state_store: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
             directory.join("indexes"),
             RocksIndexOptions::new(
                 false,
@@ -414,13 +431,13 @@ impl PersistentStockroom {
                 source_transactions: Some(limits),
                 ..Default::default()
             },
-            provider.clone(),
+            state_store.clone(),
         )?
         // The query commits its source positions in its own progress; the
         // source's port view reads them from there.
         .with_dependency("source_progress", progress_id.clone());
         // ANCHOR_END: persistent-query
-        let results = query.results();
+        let readiness = query.readiness();
         // ANCHOR: output-journal
         let journal = QosChannel::persistent_with_recovery(
             QosChannelDefinition {
@@ -429,7 +446,9 @@ impl PersistentStockroom {
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
             },
-            provider.create_indexes(GRAPH, &component_id(767)).await?,
+            state_store
+                .create_indexes(GRAPH, &component_id(767))
+                .await?,
             codec()?,
             "low-stock",
             QosRecoveryOptions::Replay(ReplayOptions {
@@ -439,7 +458,9 @@ impl PersistentStockroom {
         .await?;
         // ANCHOR_END: output-journal
         // ANCHOR: delivery-runner
-        let indexes = provider.create_indexes(GRAPH, &component_id(759)).await?;
+        let indexes = state_store
+            .create_indexes(GRAPH, &component_id(759))
+            .await?;
         let contract = ComponentRecovery::transactional_delivery_reaction(&indexes)?;
         let runner = Arc::new(Mutex::new(DeliveryRunner::new_transactional(
             DeliveryScope::new(INSTANCE.into(), GRAPH.into(), component_id(759))?,
@@ -492,7 +513,7 @@ impl PersistentStockroom {
             })?
             .provide_resource(
                 view_id,
-                QueryStateStoreResource::handle(ResourcePurpose::StateStore, provider.clone()),
+                QueryStateStoreResource::handle(ResourcePurpose::StateStore, state_store.clone()),
             )?
             .declare_resource(ResourceSpecification {
                 id: progress_id.clone(),
@@ -575,6 +596,7 @@ impl PersistentStockroom {
                     SubscriptionStart::Earliest,
                 )),
             )
+            .require_recovery(recovery_requirement())
             .build()?;
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -590,10 +612,21 @@ impl PersistentStockroom {
             for component in ["inventory", "low-stock", "alerts"] {
                 cli::wait_started(&core, component, Duration::from_secs(10)).await?;
             }
-            results
+            readiness
                 .wait_ready(&core)
                 .await
                 .context("wait for query 'low-stock' readiness")?;
+            // ANCHOR: recovery-report
+            let report = core
+                .graph_control()?
+                .recovery_report(recovery_requirement())
+                .await?;
+            println!(
+                "Recovery requirement for alerts: {} across {} components.",
+                if report.satisfied() { "met" } else { "not met" },
+                report.participants.len()
+            );
+            // ANCHOR_END: recovery-report
             print_saved_reorders(&mut *runner.lock().await).await?;
             if pending_at_open == 0 {
                 println!("No pending alerts in the output journal at open.");

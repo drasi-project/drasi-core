@@ -6,6 +6,16 @@ meets. Each kind's claims are in
 [Capabilities: standard kinds](capabilities.md#standard-kinds); the plugin
 ABI is in [Plugin interface](plugin-interface.md).
 
+DrasiLib registers its own kinds, which are not plugins and are not listed
+here: `drasi.continuous-model/transaction`,
+`drasi.continuous-model/transactional-middleware`,
+`drasi.continuous-model/source-time-merge`, `drasi.source/configuration-changes`,
+`drasi.source/topology` and the internal `drasi.source/query-scheduled`; the
+application kinds `drasi.<role>/application` of the components and resources
+the program supplies ([Application components](application-components.md));
+and the state store kind `drasi.state-store/memory`. Their lists are in the
+same capabilities section.
+
 The developer guide teaches how to use plugins in
 [Connect existing plugins](../../lib/docs/developer-guide/README.md#connect-existing-plugins)
 and [Connect external systems](../../lib/docs/developer-guide/README.md#9-connect-external-systems),
@@ -26,20 +36,26 @@ and how to write, test and publish them in
 - [Test components](#test-components)
 - [Hosting](#hosting)
 - [Configuration schemas](#configuration-schemas)
+  - [Settings structs](#settings-structs)
 - [Shared libraries](#shared-libraries)
 
 ## How to read the tables
 
-- **Crate** is the Cargo package name. A plugin library registers one or more
-  kinds; the multi-role `drasi-mock` registers a source and bootstrap provider.
-  Published names omit the package's `drasi-` prefix
-  ([packaging](../identifiers.md#plugin-packaging)).
+- **Crate** is the Cargo package name, linked to its README where it has one.
+  A plugin library registers one or more kinds; the multi-role `drasi-mock`
+  registers a source and bootstrap provider. Published names omit the
+  package's `drasi-` prefix ([packaging](../identifiers.md#plugin-packaging)).
 - **Kinds** are the registered factory kinds. Every kind is implementation
   `1` and configuration version `1`.
-- **Inputs and outputs** are the kind's ports. Every data port carries
-  `drasi.graph-change` (`GraphChangeCodec`). A bootstrap provider's
-  `snapshot` output connects to its source's `bootstrap` input. Resource kinds have
-  no ports: components name them.
+- **Inputs and outputs** are the kind's data ports. Every data port carries
+  `drasi.graph-change` (`GraphChangeCodec`). The Host adds the bootstrap
+  ports: a `bootstrap` input and a `snapshot` output on every source, a
+  `bootstrap` input on a continuous model that initializes from its inputs
+  and a `snapshot` output on one that serves its own output snapshots (not a
+  projection of its input), and a bootstrap input for each snapshot input of
+  a reaction. A bootstrap provider's `snapshot` output connects to its
+  source's `bootstrap` input. Resource kinds have no ports: components name
+  them.
 - **Configuration** links the kind's fields, defaults, an example and its
   capabilities. **Standard** links the checklist its type meets.
 
@@ -49,16 +65,16 @@ Standard: [source standard](../../components/sources/STANDARD.md).
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| `drasi-source-bridge` | `drasi.source/bridge` | source | Receives graph changes from a `drasi.reaction/bridge` in another instance, over a Unix socket, a named pipe or mutual TLS | `out` | [CONFIGURATION](../../components/sources/bridge/CONFIGURATION.md) |
-| `drasi-source-counter` | `drasi.source/counter` | source | Emits a finite, volatile sequence of `Counter` nodes; an example source | `out` | [CONFIGURATION](../../components/sources/counter/CONFIGURATION.md) |
-| `drasi-source-grpc` | `drasi.source/grpc` | source | Accepts graph changes over gRPC (`drasi.v1.SourceService`), optionally with durable admission | `out` | [CONFIGURATION](../../components/sources/grpc/CONFIGURATION.md) |
-| `drasi-source-http` | `drasi.source/http` | source | Accepts graph changes over HTTP, through event routes or configured webhook routes | `out` | [CONFIGURATION](../../components/sources/http/CONFIGURATION.md) |
-| `drasi-mock` | `drasi.source/mock`, `drasi.bootstrap-provider/mock` | source, bootstrap provider | Generates synthetic `counter`, `generic` or `sensorReading` data on a timer, for tests and demos; the provider serves its starting state | `out`; `snapshot` | [CONFIGURATION](../../components/mock/CONFIGURATION.md) |
-| `drasi-source-mssql` | `drasi.source/mssql-changes` | source | Captures SQL Server row changes from CDC change tables | `out` | [CONFIGURATION](../../components/sources/mssql/CONFIGURATION.md) |
-| `drasi-source-mysql` | `drasi.source/mysql-changes`, `drasi.source/mysql-untracked-transactions`, `drasi.source/mysql-transactions`, `drasi.source/mysql-positional-changes` | source | Reads the MySQL binlog: untracked row changes, untracked whole transactions, tracked whole transactions for any number of subscribers, or untracked `@N` rows (limited metadata) | `out` | [CONFIGURATION](../../components/sources/mysql/CONFIGURATION.md) |
-| `drasi-source-otel` | `drasi.source/otel` | source | Receives OTLP exports over gRPC or HTTP and projects an allowlisted subset into a live service graph | `out` | [CONFIGURATION](../../components/sources/otel/CONFIGURATION.md) |
-| `drasi-source-postgres` | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | source | Reads PostgreSQL logical replication: whole commits, or one envelope per row change | `out` | [CONFIGURATION](../../components/sources/postgres/CONFIGURATION.md) |
-| `drasi-source-sqlite` | `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions`, `drasi.source/sqlite-replay-transactions` | source | Captures writes to an embedded SQLite database: changes per commit, complete transactions, or complete transactions from a source-owned journal for any number of subscribers | `out` | [CONFIGURATION](../../components/sources/sqlite/CONFIGURATION.md) |
+| [`drasi-source-bridge`](../../components/sources/bridge/README.md) | `drasi.source/bridge` | source | Receives graph changes from a `drasi.reaction/bridge` in another instance, over a Unix socket, a named pipe or mutual TLS | `out` | [CONFIGURATION](../../components/sources/bridge/CONFIGURATION.md) |
+| [`drasi-source-counter`](../../components/sources/counter/README.md) | `drasi.source/counter` | source | Emits a finite, volatile sequence of `Counter` nodes; an example source | `out` | [CONFIGURATION](../../components/sources/counter/CONFIGURATION.md) |
+| [`drasi-source-grpc`](../../components/sources/grpc/README.md) | `drasi.source/grpc` | source | Accepts graph changes over gRPC (`drasi.v1.SourceService`), optionally with durable admission | `out` | [CONFIGURATION](../../components/sources/grpc/CONFIGURATION.md) |
+| [`drasi-source-http`](../../components/sources/http/README.md) | `drasi.source/http` | source | Accepts graph changes over HTTP, through event routes or configured webhook routes | `out` | [CONFIGURATION](../../components/sources/http/CONFIGURATION.md) |
+| [`drasi-mock`](../../components/mock/README.md) | `drasi.source/mock`, `drasi.bootstrap-provider/mock` | source, bootstrap provider | Generates synthetic `counter`, `generic` or `sensorReading` data on a timer, for tests and demos; the provider serves a fixed batch of ten `Bootstrap` nodes in the namespace of the source it serves | `out`; `snapshot` | [CONFIGURATION](../../components/mock/CONFIGURATION.md) |
+| [`drasi-source-mssql`](../../components/sources/mssql/README.md) | `drasi.source/mssql-changes` | source | Captures SQL Server row changes from CDC change tables | `out` | [CONFIGURATION](../../components/sources/mssql/CONFIGURATION.md) |
+| [`drasi-source-mysql`](../../components/sources/mysql/README.md) | `drasi.source/mysql-changes`, `drasi.source/mysql-untracked-transactions`, `drasi.source/mysql-transactions`, `drasi.source/mysql-positional-changes` | source | Reads the MySQL binlog: untracked row changes, untracked whole transactions, tracked whole transactions for any number of subscribers, or untracked `@N` rows (limited metadata) | `out` | [CONFIGURATION](../../components/sources/mysql/CONFIGURATION.md) |
+| [`drasi-source-otel`](../../components/sources/otel/README.md) | `drasi.source/otel` | source | Receives OTLP exports over gRPC or HTTP and projects an allowlisted subset into a live service graph | `out` | [CONFIGURATION](../../components/sources/otel/CONFIGURATION.md) |
+| [`drasi-source-postgres`](../../components/sources/postgres/README.md) | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | source | Reads PostgreSQL logical replication: whole commits, or one envelope per row change | `out` | [CONFIGURATION](../../components/sources/postgres/CONFIGURATION.md) |
+| [`drasi-source-sqlite`](../../components/sources/sqlite/README.md) | `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions`, `drasi.source/sqlite-replay-transactions` | source | Captures writes to an embedded SQLite database: changes per commit, complete transactions, or complete transactions from a source-owned journal for any number of subscribers | `out` | [CONFIGURATION](../../components/sources/sqlite/CONFIGURATION.md) |
 
 ## Bootstrap providers
 
@@ -69,11 +85,11 @@ declares its pairing protocol; the source's coordinator opens it. A
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| `drasi-bootstrap-provider-http` | `drasi.bootstrap-provider/http` | bootstrap provider | Reads a REST API's pages and maps each item to a node or relation; standalone | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/http/CONFIGURATION.md) |
-| `drasi-bootstrap-provider-mssql` | `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot` | bootstrap provider | Paired with `drasi.source/mssql-changes`: a subscriber's snapshot or its catch-up from the CDC tables; or a standalone read-only table snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mssql/CONFIGURATION.md) |
-| `drasi-bootstrap-provider-mysql` | `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mysql-snapshot` | bootstrap provider | Paired with `drasi.source/mysql-transactions`: a subscriber's snapshot or its catch-up from the binlog; or a standalone repeatable-read snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mysql/CONFIGURATION.md) |
-| `drasi-bootstrap-provider-postgres` | `drasi.bootstrap-provider/postgres-coordinated`, `drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/postgres-snapshot` | bootstrap provider | Paired with `drasi.source/postgres-transactions` or `drasi.source/postgres-changes`: a subscriber's snapshot or its catch-up; or a standalone read-only snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/postgres/CONFIGURATION.md) |
-| `drasi-bootstrap-provider-sqlite` | `drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot` | bootstrap provider | Paired with `drasi.source/sqlite-replay-transactions`: a subscriber's snapshot or its catch-up from the journal; or a read-only file snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/sqlite/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-http`](../../components/bootstrap-providers/http/README.md) | `drasi.bootstrap-provider/http` | bootstrap provider | Reads a REST API's pages and maps each item to a node or relation; standalone | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/http/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-mssql`](../../components/bootstrap-providers/mssql/README.md) | `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot` | bootstrap provider | Paired with `drasi.source/mssql-changes`: a subscriber's snapshot or its catch-up from the CDC tables; or a standalone read-only table snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mssql/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-mysql`](../../components/bootstrap-providers/mysql/README.md) | `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mysql-snapshot` | bootstrap provider | Paired with `drasi.source/mysql-transactions`: a subscriber's snapshot or its catch-up from the binlog; or a standalone repeatable-read snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mysql/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-postgres`](../../components/bootstrap-providers/postgres/README.md) | `drasi.bootstrap-provider/postgres-coordinated`, `drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/postgres-snapshot` | bootstrap provider | Paired with `drasi.source/postgres-transactions` or `drasi.source/postgres-changes`: a subscriber's snapshot or its catch-up; or a standalone read-only snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/postgres/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-sqlite`](../../components/bootstrap-providers/sqlite/README.md) | `drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot` | bootstrap provider | Paired with `drasi.source/sqlite-replay-transactions`: a subscriber's snapshot or its catch-up from the journal; or a read-only file snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/sqlite/CONFIGURATION.md) |
 
 `drasi.bootstrap-provider/mock` is in `drasi-mock` and
 `drasi.bootstrap-provider/test-sequence` in `drasi-test-components`.
@@ -86,34 +102,36 @@ persistent store their output survives a restart and can be replayed.
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| `drasi-continuous-model-arithmetic` | `drasi.continuous-model/arithmetic` | continuous model | Computes `(value + add) * multiply` on one integer property; volatile alone, or a step of a host transaction | `in` → `out` | [CONFIGURATION](../../components/continuous-models/arithmetic/CONFIGURATION.md) |
-| `drasi-continuous-model-geometry` | `drasi.continuous-model/geometry` | continuous model, stateful | Maintains one record per pair of planar shapes that satisfies a spatial relation (`withinDistance`, `intersects`, `contains`, `within`) | `in` → `out` | [CONFIGURATION](../../components/continuous-models/geometry/CONFIGURATION.md) |
-| `drasi-continuous-model-middleware` | `drasi.continuous-model/middleware`, `drasi.continuous-model/stateful-middleware` | continuous model; the second stateful | Runs a pipeline of stateless middleware (`decoder`, `map`, `parseJson`, `promote`, `relabel`) over each change; the stateful kind maintains the transformed current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/middleware/CONFIGURATION.md) |
-| `drasi-continuous-model-optimizer` | `drasi.continuous-model/optimization` | continuous model | Re-solves a declarative mixed-integer or linear model over its inputs in the background, with what-if scenarios, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/optimizer/CONFIGURATION.md) |
-| `drasi-continuous-model-policy` | `drasi.continuous-model/policy` | continuous model | Evaluates a Rego policy for each current input and maintains one decision per input, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/policy/CONFIGURATION.md) |
-| `drasi-continuous-model-query` | `drasi.continuous-model/query` | continuous model (`continuous_query: true`), stateful | Runs a Cypher or GQL query continuously and publishes the changes to its result rows | `in` → `out` | [CONFIGURATION](../../components/continuous-models/query/CONFIGURATION.md) |
-| `drasi-continuous-model-view` | `drasi.continuous-model/view` | continuous model, stateful | Maintains a projection of the current input dataset through a middleware pipeline over complete images | `in` → `out` | [CONFIGURATION](../../components/continuous-models/view/CONFIGURATION.md) |
+| [`drasi-continuous-model-arithmetic`](../../components/continuous-models/arithmetic/README.md) | `drasi.continuous-model/arithmetic` | continuous model | Computes `(value + add) * multiply` on one integer property; volatile alone, or a step of a `drasi.continuous-model/transaction` | `in` → `out` | [CONFIGURATION](../../components/continuous-models/arithmetic/CONFIGURATION.md) |
+| [`drasi-continuous-model-geometry`](../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | continuous model, stateful | Maintains one record per pair of planar shapes that satisfies a spatial relation (`withinDistance`, `intersects`, `contains`, `within`) | `in` → `out` | [CONFIGURATION](../../components/continuous-models/geometry/CONFIGURATION.md) |
+| [`drasi-continuous-model-middleware`](../../components/continuous-models/middleware/README.md) | `drasi.continuous-model/middleware`, `drasi.continuous-model/stateful-middleware` | continuous model; the second stateful | Runs a pipeline of stateless middleware (`decoder`, `map`, `parseJson`, `promote`, `relabel`) over each change; the stateful kind maintains the transformed current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/middleware/CONFIGURATION.md) |
+| [`drasi-continuous-model-optimizer`](../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimization` | continuous model | Re-solves a declarative mixed-integer or linear model over its inputs in the background, with what-if scenarios, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/optimizer/CONFIGURATION.md) |
+| [`drasi-continuous-model-policy`](../../components/continuous-models/policy/README.md) | `drasi.continuous-model/policy` | continuous model | Evaluates a Rego policy for each current input and maintains one decision per input, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/policy/CONFIGURATION.md) |
+| [`drasi-continuous-model-query`](../../components/continuous-models/query/README.md) | `drasi.continuous-model/query` | continuous model (`continuous_query: true`), stateful | Runs a Cypher or GQL query continuously and publishes the changes to its result rows | `in` → `out` | [CONFIGURATION](../../components/continuous-models/query/CONFIGURATION.md) |
+| [`drasi-continuous-model-view`](../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | continuous model, stateful | Maintains a projection of the current input dataset through a middleware pipeline over complete images | `in` → `out` | [CONFIGURATION](../../components/continuous-models/view/CONFIGURATION.md) |
 
 ## Reactions
 
 Standard: [reaction standard](../../components/reactions/STANDARD.md). Every
 reaction accepts graph changes from any source, continuous model or query
 ([reaction input contract](../../components/reactions/REACTION-INPUT.md)).
-A *delivery* kind uses the host's delivery tracking; it declares
-exactly-once or at-least-once input.
+A *delivery* kind is handed its input one operation at a time by the Host
+([Host services](plugin-interface.md#host-services)). It declares exactly-once
+input, which the Host's `DeliveryRunner` records, or at-least-once input,
+which keeps no Host record: its destination deduplicates a redelivery.
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| `drasi-reaction-bridge` | `drasi.reaction/bridge` | reaction | Sends graph changes to a `drasi.source/bridge` in another instance | `in` | [CONFIGURATION](../../components/reactions/bridge/CONFIGURATION.md) |
-| `drasi-reaction-capture` | `drasi.reaction/capture` | reaction | Writes one envelope per line to a file; an example reaction | `in` | [CONFIGURATION](../../components/reactions/capture/CONFIGURATION.md) |
-| `drasi-reaction-grpc` | `drasi.reaction/grpc`, `drasi.reaction/grpc-delivery` | reaction; the second delivery | Calls a receiver's `drasi.v1.ChangeService/ProcessChanges` with ordered, typed changes | `in` | [CONFIGURATION](../../components/reactions/grpc/CONFIGURATION.md) |
-| `drasi-reaction-http` | `drasi.reaction/http`, `drasi.reaction/http-delivery` | reaction; the second delivery | Sends each change, or each batch, as an HTTP request shaped by optional templates | `in` | [CONFIGURATION](../../components/reactions/http/CONFIGURATION.md) |
-| `drasi-reaction-log` | `drasi.reaction/log` | reaction | Writes each change as one line, from a template or as JSON, to the host's logger, stdout or stderr | `in` | [CONFIGURATION](../../components/reactions/log/CONFIGURATION.md) |
-| `drasi-reaction-profiler` | `drasi.reaction/profiler` | reaction | Reads profiling metadata from query envelopes and periodically logs latency statistics | `in` | [CONFIGURATION](../../components/reactions/profiler/CONFIGURATION.md) |
-| `drasi-reaction-sse` | `drasi.reaction/sse` | reaction | Serves changes to browsers over Server-Sent Events, and a snapshot of a bound output | `in` | [CONFIGURATION](../../components/reactions/sse/CONFIGURATION.md) |
-| `drasi-reaction-storedproc-mssql` | `drasi.reaction/mssql-storedproc` | reaction, delivery | Calls SQL Server stored procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-mssql/CONFIGURATION.md) |
-| `drasi-reaction-storedproc-mysql` | `drasi.reaction/mysql-storedproc` | reaction, delivery | Calls MySQL stored procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-mysql/CONFIGURATION.md) |
-| `drasi-reaction-storedproc-postgres` | `drasi.reaction/postgres-storedproc` | reaction, delivery | Calls PostgreSQL procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-postgres/CONFIGURATION.md) |
+| [`drasi-reaction-bridge`](../../components/reactions/bridge/README.md) | `drasi.reaction/bridge` | reaction | Sends graph changes to a `drasi.source/bridge` in another instance; a volatile link also carries its producer's current contents | `in` (a snapshot input) | [CONFIGURATION](../../components/reactions/bridge/CONFIGURATION.md) |
+| [`drasi-reaction-capture`](../../components/reactions/capture/README.md) | `drasi.reaction/capture` | reaction | Writes one envelope per line to a file; an example reaction | `in` | [CONFIGURATION](../../components/reactions/capture/CONFIGURATION.md) |
+| [`drasi-reaction-grpc`](../../components/reactions/grpc/README.md) | `drasi.reaction/grpc`, `drasi.reaction/grpc-delivery` | reaction; the second delivery | Calls a receiver's `drasi.v1.ChangeService/ProcessChanges` with ordered, typed changes | `in` | [CONFIGURATION](../../components/reactions/grpc/CONFIGURATION.md) |
+| [`drasi-reaction-http`](../../components/reactions/http/README.md) | `drasi.reaction/http`, `drasi.reaction/http-delivery` | reaction; the second delivery | Sends each change, or each batch, as an HTTP request shaped by optional templates | `in` | [CONFIGURATION](../../components/reactions/http/CONFIGURATION.md) |
+| [`drasi-reaction-log`](../../components/reactions/log/README.md) | `drasi.reaction/log` | reaction | Writes each change as one line, from a template or as JSON, to the host's logger, stdout or stderr | `in` | [CONFIGURATION](../../components/reactions/log/CONFIGURATION.md) |
+| [`drasi-reaction-profiler`](../../components/reactions/profiler/README.md) | `drasi.reaction/profiler` | reaction | Reads profiling metadata from query envelopes and periodically logs latency statistics | `in` | [CONFIGURATION](../../components/reactions/profiler/CONFIGURATION.md) |
+| [`drasi-reaction-sse`](../../components/reactions/sse/README.md) | `drasi.reaction/sse` | reaction | Serves changes to browsers over Server-Sent Events, and a snapshot of a bound output | `in` | [CONFIGURATION](../../components/reactions/sse/CONFIGURATION.md) |
+| [`drasi-reaction-storedproc-mssql`](../../components/reactions/storedproc-mssql/README.md) | `drasi.reaction/mssql-storedproc` | reaction, delivery | Calls SQL Server stored procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-mssql/CONFIGURATION.md) |
+| [`drasi-reaction-storedproc-mysql`](../../components/reactions/storedproc-mysql/README.md) | `drasi.reaction/mysql-storedproc` | reaction, delivery | Calls MySQL stored procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-mysql/CONFIGURATION.md) |
+| [`drasi-reaction-storedproc-postgres`](../../components/reactions/storedproc-postgres/README.md) | `drasi.reaction/postgres-storedproc` | reaction, delivery | Calls PostgreSQL procedures for added, updated and deleted results; exactly once by default | `in` | [CONFIGURATION](../../components/reactions/storedproc-postgres/CONFIGURATION.md) |
 
 <a id="providers"></a>
 
@@ -130,10 +148,10 @@ Resources are named in a definition's `stateStores`, `secretStores` and
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| `drasi-secret-store-file` | `drasi.secret-store/file` | secret store | Resolves `${secret:…}` references from one JSON file | none | [CONFIGURATION](../../components/secret_stores/file/CONFIGURATION.md) |
-| `drasi-identity-provider-test-fixture` | `drasi.identity-provider/test` | identity provider | Returns fixed test credentials or a fixed failure; tests only, not published | none | [CONFIGURATION](../../components/identity-providers/test-fixture/CONFIGURATION.md) |
-| `drasi-state-store-rocksdb` | `drasi.state-store/rocksdb` | state store | Keeps indexed and key-value state in RocksDB; provides `indexedState`, `keyValueState`, and `persistence` unless `temporary` | none | [CONFIGURATION](../../components/state-stores/rocksdb/CONFIGURATION.md) |
-| `drasi-state-store-garnet` | `drasi.state-store/garnet` | state store | Keeps indexed and key-value state in Garnet or Redis; provides both storage services, and `persistence` when the server keeps data across a restart | none | [CONFIGURATION](../../components/state-stores/garnet/CONFIGURATION.md) |
+| [`drasi-secret-store-file`](../../components/secret_stores/file/README.md) | `drasi.secret-store/file` | secret store | Resolves `${secret:…}` references from one JSON file | none | [CONFIGURATION](../../components/secret_stores/file/CONFIGURATION.md) |
+| [`drasi-identity-provider-test-fixture`](../../components/identity-providers/test-fixture/README.md) | `drasi.identity-provider/test` | identity provider | Returns fixed test credentials or a fixed failure; tests only, not published | none | [CONFIGURATION](../../components/identity-providers/test-fixture/CONFIGURATION.md) |
+| [`drasi-state-store-rocksdb`](../../components/state-stores/rocksdb/README.md) | `drasi.state-store/rocksdb` | state store | Keeps indexed and key-value state in RocksDB; provides `indexedState`, `keyValueState`, and `persistence` unless `temporary` | none | [CONFIGURATION](../../components/state-stores/rocksdb/CONFIGURATION.md) |
+| `drasi-state-store-garnet` | `drasi.state-store/garnet` | state store | Keeps indexed and key-value state in Garnet or Redis; provides both storage services, and `persistence` when its configuration declares that the server keeps data across a restart (`durability: processRestart`) | none | [CONFIGURATION](../../components/state-stores/garnet/CONFIGURATION.md) |
 
 The instance's configuration store is a builder setting, not a plugin:
 `drasi-config-store-redb`
@@ -144,7 +162,8 @@ The instance's configuration store is a builder setting, not a plugin:
 What each kind completes, and what survives a failure or a restart. A
 reaction's completion is `Handled` or `Accepted`
 ([Maintain an application view](../../lib/docs/developer-guide/README.md#4-maintain-an-application-view));
-every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
+every plugin reaction also accepts `onPermanentFailure` (`stall` or `skip`);
+the application reaction always stalls.
 
 **Sources**
 
@@ -157,8 +176,8 @@ every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
 | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
 | `drasi.source/mysql-{changes,untracked-transactions,transactions,positional-changes}` | `transactions` needs durable progress, serves any number of subscribers and, with `startFrom: snapshot`, catches each returning one up from the binary log; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
 | `drasi.source/mssql-changes` | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
-| `drasi.source/counter` | Volatile; reconstruction resets its position |
-| `drasi.source/bridge` | Volatile acceptance or durable receiver admission; a statically linked factory only |
+| `drasi.source/counter` | Volatile; a reconstructed source starts again from `start` |
+| `drasi.source/bridge` | A volatile link accepts into a bounded queue; a durable link admits through the Host's source admission into a dedicated journal |
 
 **Continuous models**
 
@@ -171,7 +190,7 @@ every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
 | `drasi.continuous-model/policy` | Volatile, with memory-backed snapshots |
 | `drasi.continuous-model/optimization` | Volatile |
 | `drasi.continuous-model/geometry` | The query's recovery: volatile in memory, or with a persistent store it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
-| `drasi.continuous-model/arithmetic` | Volatile; can join the host's transaction |
+| `drasi.continuous-model/arithmetic` | Volatile; can be a step of a `drasi.continuous-model/transaction` |
 
 **Reactions**
 
@@ -185,9 +204,9 @@ every reaction also accepts `onPermanentFailure` (`stall` or `skip`).
 | `drasi.reaction/log` | `Handled` after the lines are emitted |
 | `drasi.reaction/capture` | `Handled` after write and flush, not fsync; replay can append duplicates |
 | `drasi.reaction/profiler` | `Handled` |
-| `drasi.reaction/{postgres,mysql,mssql}-storedproc` | A delivery reaction (`DeliveryRunner`). Each call commits with the reaction's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
-| `drasi.reaction/bridge` | Volatile acceptance or durable receiver admission; a statically linked factory only |
-| An [application callback or channel](../../lib/src/application/reaction.rs), in process only | Callback completion or bounded channel acceptance |
+| `drasi.reaction/{postgres,mysql,mssql}-storedproc` | A delivery reaction: exactly once through the Host's `DeliveryRunner` by default, or with `deliveryGuarantee: atLeastOnce` with no Host record. Each call commits in one transaction with the reaction's delivery progress in the destination (its cursor row), so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
+| `drasi.reaction/bridge` | `Handled` once the receiving source has admitted the change: into its bounded queue on a volatile link, or into its journal on a durable link. A durable sender keys its mapping on the producer's durable identity and requires exactly-once input, so a replayed change is never admitted twice |
+| An [application callback or channel](../../lib/src/application/reaction.rs), in process only | Callback completion or bounded channel acceptance; a permanent failure always stalls |
 
 ## Catch-up and stopped history
 
@@ -210,23 +229,23 @@ A query that returns behind the released history takes a new snapshot
 
 | Database | Required setup |
 |---|---|
-| [SQLite](../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
+| [SQLite](../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. The journal factory (`sqlite-replay-transactions`) needs durable progress (its `source_progress` binding on a store that provides `persistence`), and both transaction factories a transaction-enabled query (`sourceTransactions`); paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
 | [PostgreSQL](../../components/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
 | [MySQL](../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest subscriber; MariaDB is not supported |
-| [SQL Server](../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Coordinated snapshots also need an administrator-provisioned barrier table and `ALLOW_SNAPSHOT_ISOLATION ON` |
+| [SQL Server](../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Every snapshot, paired or standalone, reads under snapshot isolation and needs `ALLOW_SNAPSHOT_ISOLATION ON`; a gap-free paired snapshot also needs an administrator-provisioned barrier table (`barrierTable`) |
 
 Registering a factory does not qualify it. Selected MySQL and SQLite factories
 are qualified statically linked, as rebuilt libraries and through Drasi Server,
 on both Tokio runtime flavors. The PostgreSQL source, bootstrap and procedure
 libraries have a live container suite that runs them statically linked and as
 built libraries. The SQL Server libraries are verified only by unit tests and
-database-free host checks, and are not qualified against a real server
+database-free Host checks, and are not qualified against a real server
 ([status](../../components/sources/mssql/README.md#qualification)).
 
 Choose the MySQL positional factories explicitly for servers without full row
 metadata, such as MySQL 5.7. They name properties by column position (`@N`),
 need explicit key positions, fence the source when a selected table's catalog
-changes, and offer no coordinated snapshot. MySQL cursors are binary-log
+changes, and offer no coordinated snapshot. MySQL positions are binary-log
 positions, so a failover to another server needs a new source. Procedure
 templates bind every value as a parameter rather than interpolating SQL.
 
@@ -246,7 +265,7 @@ standard applies.
 | `drasi.continuous-model/test-keyed-total` | continuous model, stateful | A per-group running total | `in` → `out` |
 | `drasi.continuous-model/test-map-filter` | continuous model | A stateless filter and map | `in` → `out` |
 | `drasi.reaction/test-recorder` | reaction | Records every change it receives, then completes it | `in` |
-| `drasi.reaction/test-delivery-recorder` | reaction, delivery | The same, with the host's delivery tracking | `in` |
+| `drasi.reaction/test-delivery-recorder` | reaction, delivery | The same, with the Host's delivery tracking | `in` |
 | `drasi.reaction/test-results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents | `in` |
 
 ## Hosting
@@ -263,18 +282,43 @@ the ABI and loading rules are in [Plugin interface](plugin-interface.md).
 ## Configuration schemas
 
 Each kind publishes its configuration schema: every field with its type,
-default, range, description, secret and change marks. A host checks a
+default, range, description, secret and change marks. DrasiLib checks a
 definition's `config` against it before anything is stored.
 
 | Where | What |
 |---|---|
 | A kind's `CONFIGURATION.md` | The same fields, for reading |
 | `Factory::configuration`, `BootstrapFactory::metadata`, `ProviderFactoryMetadata` | The schema in Rust |
-| Drasi Server `GET /api/v1/plugins/computation` | `configurationSchemas`, version-qualified, for every loaded plugin. The kind-schema endpoint and the OpenAPI document use the same schema. `detailsAvailable` is false for a factory that publishes only field and type metadata |
+| Drasi Server `GET /api/v1/plugins/kinds` | Every registered kind under its definition section, with its configuration version, schema name, presentation and four capability lists |
+| Drasi Server `GET /api/v1/plugins/kinds/{kind}/schema` | The JSON Schema of the kind's `config`, for each registered version |
+| Drasi Server `GET /api/v1/instances/{instanceId}/definition/schema` | The instance's graph definition schema, composed from the registered factories: one `config` schema per kind (`DrasiLib::definition_schema`) |
+| A plugin's `settings` module | Rust structs generated from the schema, for DrasiLib's builder ([Settings structs](#settings-structs)) |
 
 Secret fields (for example `password`, `authToken`, `tlsPrivateKeyPem`) take
-only secret references in a definition
-([references](graph-definition.md#plugin-settings)).
+only a secret or environment reference (`${secret:NAME}` or `${env:NAME}`) in
+a definition ([references](graph-definition.md#plugin-settings)).
+
+### Settings structs
+
+`drasi_plugin_sdk::settings::generate(&plugin)` turns the schemas of a
+plugin's source, continuous model and reaction kinds into Rust structs for
+DrasiLib's builder (`with_source`, `with_continuous_model`, `with_reaction`;
+[builder settings](settings.md#builder-settings)). A plugin keeps the
+generated file, usually `src/settings.rs`, current from one test that calls
+`settings::check(&plugin()?, path)`: a stale file is rewritten and the test
+fails once, so the change is committed. A struct is named `<Name><Role>`
+after the kind (`drasi.source/counter` is `CounterSource`, `drasi.reaction/log`
+is `LogReaction`), or `Continuous<Name>` for a continuous model
+(`drasi.continuous-model/query` is `ContinuousQuery`). It has one public
+field for each setting an author writes, and writes its kind and version to
+its entry; bootstrap providers and services get none.
+
+| Crate | Structs |
+|---|---|
+| `drasi-source-counter` | `drasi_source_counter::settings::CounterSource` |
+| `drasi-source-http` | `drasi_source_http::settings::HttpSource` |
+| `drasi-continuous-model-query` | `drasi_continuous_model_query::settings::ContinuousQuery` |
+| `drasi-reaction-log` | `drasi_reaction_log::settings::LogReaction` |
 
 ## Shared libraries
 
@@ -289,10 +333,10 @@ These crates hold code the plugins share. They register no kinds.
 | `drasi-network-common` | Source admission, lifecycle, validation and wire projection for the network plugins ([wire contract](../../components/network-common/NETWORK.md)) |
 | `drasi-bridge-common` | Bridge framing, transport, TLS, controls and mapping state |
 | `drasi-middleware-common` | The one middleware pipeline and its configuration, shared by the Continuous Middleware and Continuous View |
-| `drasi-query-common` | Query definitions, configuration and validation shared by the linked and plugin query adapters |
+| `drasi-query-common` | Query-component behavior shared by the query plugin and DrasiLib's query APIs |
 | `drasi-storedproc-common` | The stored-procedure reaction and its destination-cursor protocol; each database supplies a backend |
 | `drasi-template-common` | The template engine every templating reaction uses |
-| `drasi-http-common`, `drasi-grpc-common` | HTTP content parsing and templates; the gRPC protocol |
+| `drasi-http-common`, `drasi-grpc-common` | HTTP payload parsing, the source mapping templates and the outbound HTTP clients; the gRPC wire contracts |
 | `drasi-mssql-common`, `drasi-mysql-common`, `drasi-postgres-common`, `drasi-sqlite-common` | Each system's element IDs, type mapping and change capture, shared by its source and bootstrap provider |
 | `drasi-mapping-common`, `drasi-reaction-common` | The source payload mapping engine; shared reaction configuration and rendering |
 | `drasi-state-store-common` | Storage models shared by the RocksDB and Garnet state stores |

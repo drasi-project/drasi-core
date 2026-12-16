@@ -22,11 +22,12 @@ explains the internals.
 | Page | Contents |
 |---|---|
 | [Schemas, ports and pipes](schemas-ports-pipes.md) | Data contracts, ports, connections and the pipe families, with their ordering, acknowledgement and recovery guarantees |
-| [Pipe QoS and durable handoffs](pipe-qos.md) | `qos` pipes: shared and lossy multicast, durable journals with per-subscriber progress, admission receipts |
-| [Transaction model](transaction-model.md) | `TransactionModel`: a linear sequence of continuous model steps with one commit |
-| [Middleware model](middleware-model.md) | `MiddlewareModel`: query middleware on graph changes without a query |
-| [Source-time merging](time-merge.md) | `SourceTimeMergeModel`: merging source streams by source-change time |
+| [Pipe QoS and durable handoffs](pipe-qos.md) | `qos` pipes: shared and lossy multicast, durable journals with per-subscriber progress, delivery completion (`DeliveryRunner`), replay and admission receipts |
+| [Transaction model](transaction-model.md) | `TransactionModel` (`drasi.continuous-model/transaction`): a linear sequence of continuous model steps with one commit, built in code or from a graph definition |
+| [Middleware model](middleware-model.md) | `MiddlewareModel` (`drasi.continuous-model/transactional-middleware`): query middleware on graph changes without a query |
+| [Source-time merging](time-merge.md) | `SourceTimeMergeModel` (`drasi.continuous-model/source-time-merge`): merging source streams by source-change time |
 | [Application components](application-components.md) | The built-in application source, reaction and bootstrap provider in `drasi_lib::application` |
+| [In-process component contract](component-contract.md) | The traits an in-process component implements (`Component` and its role traits), `ComponentFactory`, and the specification and contexts a factory gets, with their required and optional methods |
 
 ## Plugins
 
@@ -41,7 +42,7 @@ explains the internals.
 |---|---|
 | [Telemetry](telemetry.md) | Every span, metric and log target, with its labels and meaning; telemetry settings and the logging API |
 | [API entry points](api.md) | Where to start in each crate's rustdoc, the crate features, the `DrasiLib` methods by family and the query result types |
-| [Test controls](test-controls.md) | The `test-support` feature: per-query clocks and output frontiers for deterministic tests |
+| [Test controls](test-controls.md) | The `test-support` feature: per-query clocks and output frontiers for deterministic tests, and its other test helpers |
 
 The words used throughout are defined in the [glossary](../glossary.md), and
 the forms of factory kinds and other identifiers in
