@@ -310,8 +310,8 @@ neither who published them nor what role they played.
   stops, updates, inspects and removes a query with the same operations as
   every other continuous model, and a graph definition lists queries in its
   continuous models section. A query's logs and events report the continuous
-  model role and its kind; inspection and the query measurements show which
-  continuous models are queries.
+  model role and its kind, and inspection shows which continuous models are
+  queries. Any continuous model can report the measurements a query reports.
 - **Every component reports its role and kind.** Events, logs, measurements
   and inspection report each component's role and the full name of its kind.
   A component that your program built itself reports no kind.
@@ -460,6 +460,11 @@ two forms of storage a state store provides.
   [Configuration changes are planned](#configuration-changes-are-planned-then-applied-at-a-safe-point)).
   A plugin that claims something outside its kind's lists is refused as
   faulty.
+- **A plugin's own rules count too.** A plugin can refuse the settings of a
+  component, a state store, a secret store or an identity provider by rules of
+  its own. Drasi reports that refusal at the setting when the definition is
+  checked, except for a value, such as a secret, that is known only when the
+  component or store is built.
 - **Requirements are asked of one provider each:** of the producer and the
   connection an input reads from, of the store a component is bound to, or of
   the instance as a whole (its configuration store, secret stores, identity
@@ -489,6 +494,14 @@ kept in memory only. That query's results get new identities each time it
 restarts, so the reaction could not tell a repeated result from a new one. Drasi
 refuses the definition at that reaction's input. An at-least-once reaction on
 the same query is accepted.
+
+The same reaction is refused, even behind a persistent query, on a connection
+that can drop changes, such as a broadcast connection or a queue that drops its
+oldest changes when it is full: a dropped change could never be sent again.
+Over an ordinary connection, a query or other continuous model that can send
+its output again after a restart counts each change as delivered only once such
+a reaction has handled it, so a crash cannot lose a change that was on its way.
+The producer then goes only as fast as the reaction delivers.
 
 ### Stating the guarantees you need
 
@@ -734,7 +747,10 @@ error or, if you choose, as a logged and counted skip.
 
 **What this means for you:** A stuck dashboard cannot stop a query from
 stopping. A subscriber that must never miss a change uses an ordinary
-connection or a shared saved queue, not a broadcast connection.
+connection or a shared saved queue, not a broadcast connection. A reaction
+that needs each change exactly once is refused on a connection that can drop
+changes; see
+[Combinations are checked before anything is stored](#combinations-are-checked-before-anything-is-stored).
 
 ### Read the current results, then follow them
 
@@ -984,6 +1000,17 @@ carefully: any change to its entry is a state change. The stores a component
 is bound to count too, so moving a component to another store is a state
 change.
 
+**Stores, secret stores and identity providers are planned too.** A changed
+state store is built again, and so is each running component that uses it. When
+the change touches only settings that do not decide which data the store holds,
+such as its memory budget or its sign-in details, those components keep their
+data. A change to a setting that does decide it, such as where the store keeps
+its data, is refused while components use the store, unless a directive in the
+same request retires their data. A changed secret store or identity provider is
+built again whatever changed, and so is every component that uses it, keeping
+its data; the change is refused if one of those components cannot be rebuilt
+that way.
+
 A **Reset** erases the component's own state: its saved state and any outside
 state its plugin keeps for it, such as a database object. It keeps what the
 graph keeps for the component: its input and delivery progress, the numbering
@@ -1049,13 +1076,16 @@ them.
 
 **Data left behind is pruned.** Each persistent store keeps a record of the
 owners this instance has stored data for. At every start, once the
-configuration is known, Drasi lists what each store, and each plugin that
-keeps outside state, holds for the instance. A background task then erases
-the data of owners that no component has any more, for example after a crash
-part-way through a removal. A store that cannot list what it holds is reported
-and left alone. A saved record with accepted input not yet handled, or
-delivery progress with deliveries not yet confirmed, is never pruned: it is
-reported at every start until an operator retires it.
+configuration is known, Drasi lists what each store, and each plugin that keeps
+outside state, holds for the instance. A background task then erases the data
+of owners that no component has any more, for example after a crash part-way
+through a removal. The RocksDB store and the Garnet store both list and erase
+what they hold. A store your program supplies that cannot list what it holds,
+or a store that cannot be read at that start, is reported, and nothing in it is
+pruned. Data whose owner a store cannot tell is never pruned either. A saved
+record with accepted input not yet handled, or delivery progress with
+deliveries not yet confirmed, is never pruned: it is reported at every start
+until an operator retires it.
 
 **What this means for you:** Scripts and tools can retry a removal and know
 exactly what happened, and removed components do not leave data behind.
@@ -1266,9 +1296,12 @@ definition, its exports and its changes. Drasi Server's live views, which its
 web interface and its Visual Studio Code extension show, are one: an
 SSE reaction that the Server adds and changes itself.
 
-Bridge sources and reactions can also be written by hand to join instances in
-different programs or on different machines, over encrypted connections where
-both sides prove who they are, and with saved delivery where you choose it.
+Bridges are part of Drasi itself, not plugins: Drasi Server and Drasi's
+instance host program include them, and a program of your own registers them
+before it uses isolation groups or bridges. Bridge sources and reactions can
+also be written by hand to join instances in different programs or on different
+machines, over encrypted connections where both sides prove who they are, and
+with saved delivery where you choose it.
 
 **What this means for you:** You can move a heavy or crash-prone part of an
 application into its own process by naming a group, without rewriting the
@@ -1320,7 +1353,10 @@ management interface.
 
 **Before:** Separately built plugins could supply sources, reactions, bootstrap
 providers, secret stores and identity providers. Each plugin ran its work on
-its own private set of helpers, outside Drasi's control.
+its own private set of helpers, outside Drasi's control. A plugin published a
+description of its settings, but nothing checked it. Sources and reactions
+had written checklists for their authors, but there were no shared tests that
+a plugin could run.
 
 **Now:**
 
@@ -1334,7 +1370,10 @@ its own private set of helpers, outside Drasi's control.
   providers. A state store plugin is built into the program; every other
   plugin can be built in or loaded from a separate file. Plugins can use
   Drasi's data formats without including its query engine (the query plugin
-  and the state store plugins do include it).
+  and the state store plugins do include it). No plugin depends on DrasiLib,
+  not even in its own tests; a test that needs a whole running application
+  belongs in Drasi's own test suites, and Drasi's checks enforce this for the
+  plugins it ships.
 - **The Host runs the plugin's components.** A plugin's components work,
   pause and stop when Drasi says, under the same lifecycle rules as every
   other component, and the Host carries out each step. The plugin still
@@ -1360,8 +1399,16 @@ its own private set of helpers, outside Drasi's control.
   its components use, such as saved progress or snapshot reads, and receives
   only those: an optional service only when the definition provides what it
   needs, such as an identity provider for fresh credentials. Drasi refuses a
-  plugin whose statements contradict each other or that states a service it
-  does not provide the code for.
+  plugin whose statements contradict each other, or whose statements and code
+  disagree either way: a service or feature it states without the code for
+  it, or code for one it does not state. What the plugin provides as a whole
+  is checked before Drasi uses the plugin, and what each component provides
+  is checked when the component is built; a component that fails the check is
+  not created.
+- **Settings described and named alike.** Every kind, whatever its role,
+  describes each setting it accepts, and every setting name follows one
+  style: words run together, each after the first starting with a capital
+  letter. A plugin that breaks either rule is refused before Drasi uses it.
 - **Declared, not discovered.** Each kind publishes its four capability lists,
   and the plugin answers one call that declares a configured component from its
   settings, without building it: what it provides and requires, its relations
@@ -1369,16 +1416,21 @@ its own private set of helpers, outside Drasi's control.
   the checks in
   [Combinations are checked before anything is stored](#combinations-are-checked-before-anything-is-stored)
   and for planning changes.
-- **Standard tests.** Shared standard tests check sources, and reactions other
-  than delivery reactions: start, stop and restart, a real pause, finishing and
-  abandoning stops, retried delivery, a repeated erase on removal, settings
-  that survive saving, and updates. They do not check the erase that a plugin's
-  source or reaction must carry out when a change to a setting its saved state
-  depends on replaces it with a new copy that starts without that state, so a
-  plugin's own tests must check that case. Smaller standard tests check secret
-  stores and identity providers, and shared checks test what any kind declares.
-  The tests can check a plugin built into the program or one loaded from a
-  separate file.
+- **Standard tests.** Every kind of plugin has shared standard tests: sources,
+  reactions, continuous models, services, bootstrap providers, on their own or
+  paired with a source, state stores, secret stores and identity providers.
+  Each set checks what its role must do. Depending on the role, that includes
+  starting, stopping, pausing and restarting, a cancelled start, every way a
+  component can be retired, including a replacement that erases its saved data,
+  a repeated erase, settings that survive saving, and updates; a reaction's
+  retried and batched deliveries; a bootstrap provider's snapshots and, for a
+  paired one, its hand-over to its source; and a state store keeping each
+  owner's data apart, reopening, and erasing one owner. Shared checks also test
+  what any kind declares. The tests do not build delivery reactions, and for a
+  continuous model that keeps its state through Drasi they check only what it
+  declares; Drasi's own tests cover how such a model runs. The source and
+  reaction tests can check a plugin built into the program or one loaded from a
+  separate file; the others check a plugin built into the program.
 - **Fresh credentials.** A component can receive fresh credentials from an
   identity provider at every start, instead of keeping the ones it was built
   with.
@@ -1395,18 +1447,21 @@ Ready-made plugins include:
   of them in more than one form, for example one that sends single changes and
   one that sends whole database transactions; the HTTP source and the
   gRPC source, which receive changes from other programs; an OpenTelemetry
-  source for monitoring data; and bridge, counter and mock sources.
+  source for monitoring data; and counter and mock sources.
 - **Bootstrap providers:** for the same four databases, both on their own and
   paired with their source, and for data fetched from a web address.
 - **Reactions:** the HTTP reaction and the gRPC reaction, each also in a
   delivery form; the SSE reaction for live browser updates; and reactions for
-  logs, captured test output, timing measurements, saved database routines in
-  PostgreSQL, MySQL and SQL Server, and bridges.
+  logs, captured test output, timing measurements, and saved database routines
+  in PostgreSQL, MySQL and SQL Server.
 - **Continuous models:** those listed in
   [Steps that are not queries](#steps-that-are-not-queries).
 - **State stores:** RocksDB and Garnet, besides the built-in memory store.
 - **Secret stores and identity providers:** a secret store that reads a file,
   and an identity provider for tests.
+
+Bridges are not on this list because they are part of Drasi itself; see
+[Isolation groups and separate processes](#isolation-groups-and-separate-processes).
 
 Systems that had only a retired plugin have no plugin yet. They include the
 Kafka, Kubernetes, Oracle, Neo4j and Dataverse sources and bootstrap providers,
@@ -1439,9 +1494,9 @@ tools.
   after a restart start a new record.
 - **Logs for every component.** Continuous models, reactions, services and
   bootstrap providers have their own logs too, and plugin logs keep their
-  original times. Your program can combine Drasi's logs with its own logging. A
-  logging setup that conflicts with your program's is reported as an error, not
-  ignored.
+  original times and say which part of the plugin wrote them. Your program can
+  combine Drasi's logs with its own logging. A logging setup that conflicts
+  with your program's is reported as an error, not ignored.
 - **Role and kind on everything.** Measurements, logs and events name each
   component's role and kind; see
   [One set of roles and names](#one-set-of-roles-and-names).
@@ -1564,10 +1619,17 @@ which holds the details.
   coordinate its snapshot, can miss changes in some stop, restart and
   replacement cases. Producers that catch up from their own history, such as
   the PostgreSQL, MySQL and SQL Server sources, are not affected.
-- **Unfinished deliveries after a restart** ([CW-170][cw-170]). In a test of
-  a delivery reaction, an operation that was not finished when the program
-  stopped was not delivered after the restart over an ordinary connection, and
-  was written twice over a saved queue. The cause is still being investigated.
+- **Unfinished deliveries after a restart** ([CW-170][cw-170]). In a test of a
+  delivery reaction reading through a saved queue, an operation that was not
+  finished when the program stopped was written to its destination twice, once
+  even without a restart. The cause is still being investigated. Over an
+  ordinary connection, Drasi waits until each delivery is handled before
+  counting it delivered, which covers this case; the example that found it has
+  not been run again.
+- **Some failures are handled the wrong way** ([CW-190][cw-190]). A reaction
+  failure that a plugin marks as permanent in the general way, rather than as a
+  failed delivery, is retried forever, and a temporary failure of a bootstrap
+  provider fails its subscriber for good.
 - **Some query expressions give wrong answers** ([CW-181][cw-181],
   [CW-12][cw-12]). A few expressions give a wrong result without an error, such
   as an aggregate inside a list that is built from another list, or a
@@ -1605,11 +1667,8 @@ which holds the details.
 **Checks and reports that come late**
 
 - **Not every requirement is checked when a definition is accepted**
-  ([CW-106][cw-106], [CW-171][cw-171]). A persistent query that starts from
-  the results of a query kept in memory only is accepted, and fails only when
-  it loads them. Nothing yet refuses a source whose saved place does not
-  survive a restart feeding a persistent query. A state store whose own check
-  refuses its settings is accepted, and fails later, when a component opens it.
+  ([CW-106][cw-106]). A persistent query that starts from the results of a
+  query kept in memory only is accepted, and fails only when it loads them.
 - **Problems reported late at start** ([CW-150][cw-150], [CW-141][cw-141]). A
   source that refuses to start has been reported to show only as its
   subscriber's activation timeout, five minutes later, and an incompatible
@@ -1635,11 +1694,9 @@ which holds the details.
   while other components depend on it is not yet covered for every chain, and
   rebuilds have been tested end to end only with test components, not through
   real plugins.
-- **Changed stores, secret stores and identity providers** ([CW-180][cw-180]).
-  These are not planned from their fingerprints yet. Any change to a secret
-  store or an identity provider builds it again, and every built component that
-  uses it, keeping their state. A change to a state store that a built
-  component uses is refused.
+- **Changing an identity provider is untested** ([CW-184][cw-184]). A changed
+  identity provider is planned like any other resource, but no test changes one
+  yet.
 - **A secret's value is not in the fingerprints** ([CW-165][cw-165]). A
   component whose secret changes behind the same reference is not rebuilt for
   it.
@@ -1667,12 +1724,14 @@ which holds the details.
 - **Not every system has a plugin yet** ([CW-44][cw-44], [CW-118][cw-118]).
   The systems that had only a retired plugin, listed under [Plugins](#plugins),
   have none yet.
-- **Standard plugin tests** ([Source X-02][source-x-02]). Not every plugin
-  runs the standard tests yet, and few run them loaded from a separate file.
-  Continuous models, services, bootstrap providers, state stores and delivery
-  reactions have no standard tests of starting, stopping and removal yet, and
-  no standard test checks the erase when a change replaces a component; see
-  [Plugins](#plugins).
+- **Standard plugin tests** ([Source X-02][source-x-02], [CW-186][cw-186],
+  [CW-187][cw-187]). Every plugin that ships with Drasi runs its role's
+  standard tests for each of its kinds except the delivery reactions, which the
+  tests do not build. Only a few run them loaded from a separate file, and a
+  loaded run gives the plugin none of Drasi's services. For a continuous model
+  that keeps its state through Drasi, the tests check only what it declares,
+  and they do not yet check every promise a plugin makes about its data, such
+  as catching a subscriber up; see [Plugins](#plugins).
 - **SQL Server** ([MS-30][ms-30]). The SQL Server source has not been
   tested against a real SQL Server.
 - **Matching builds** ([CW-73][cw-73]). The plugin compatibility version is
@@ -1690,6 +1749,11 @@ which holds the details.
 - **Whole-node results** ([CW-108][cw-108]). The fix that returns a whole
   node's properties still needs its full test run and a check through Drasi
   Server.
+- **Waiting for each delivery** ([CW-192][cw-192]). A query or other continuous
+  model that feeds a reaction needing each change exactly once, over an
+  ordinary connection, waits for the reaction to handle each change before the
+  next, so it goes only as fast as the reaction. How much that costs has not
+  been measured yet.
 - **Stopping very large graphs** ([CW-107][cw-107]). Stopping thousands of
   components at once can miss each component's 5-second cleanup limit; raise
   the limit if that happens.
@@ -1825,9 +1889,12 @@ which holds the details.
 [cw-162]: computation-graph-remaining-work.md#cw-162
 [cw-165]: computation-graph-remaining-work.md#cw-165
 [cw-170]: computation-graph-remaining-work.md#cw-170
-[cw-171]: computation-graph-remaining-work.md#cw-171
-[cw-180]: computation-graph-remaining-work.md#cw-180
 [cw-181]: computation-graph-remaining-work.md#cw-181
+[cw-184]: computation-graph-remaining-work.md#cw-184
+[cw-186]: computation-graph-remaining-work.md#cw-186
+[cw-187]: computation-graph-remaining-work.md#cw-187
+[cw-190]: computation-graph-remaining-work.md#cw-190
+[cw-192]: computation-graph-remaining-work.md#cw-192
 [ms-30]: computation-graph-remaining-work.md#ms-30
 [net-10]: computation-graph-remaining-work.md#net-10
 [net-11]: computation-graph-remaining-work.md#net-11

@@ -45,7 +45,7 @@ resource bound to a slot, or of the component's scope.
 | `replay` | connection | The output, or its connection, can publish again from a committed position |
 | `startingState` | connection | The output can give a new subscriber its current contents |
 | `atomicCommit` | connection | The output is published in the same commit as the producer's state and input progress |
-| `exactlyOnceDelivery` | connection | Each change reaches the subscriber once |
+| `exactlyOnceDelivery` | connection | Each change reaches the subscriber once: an output with a durable identity that can be replayed, read over a lossless pipe |
 | `fifoPerStream` | connection (transport) | FIFO for each logical producer stream |
 | `rankedEventOrder` | connection (transport) | Merged by event time and query-local rank |
 | `backpressure` | connection (transport) | Capacity pressure waits or refuses instead of dropping |
@@ -122,10 +122,11 @@ claimed requires nothing.
 
 Every component factory publishes its kind's lists
 (`ComponentFactory::kind_capabilities`; for a plugin
-`FactoryMetadata::with_kind_capabilities`), and so does every provider factory
-(`ProviderFactoryMetadata::with_kind_capabilities`). A bootstrap factory has
-no lists: its compatibility is the bootstrap output its pure `describe`
-returns, matched at the bootstrap edge.
+`FactoryMetadata::with_kind_capabilities`), and so does every provider factory:
+`ProviderFactoryMetadata::new` declares its role's lists, and a factory that
+replaces them (`with_kind_capabilities`) must keep the role's `provides`. A
+bootstrap factory has no lists: its compatibility is the bootstrap output its
+pure `describe` returns, matched at the bootstrap edge.
 
 | List | Meaning |
 |---|---|
@@ -151,7 +152,8 @@ The plugin SDK has lists for common shapes: `wire::kind_lists::volatile_source`,
 `untracked_source`, `progress_source`, `volatile_continuous_model` and
 `delivery_reaction`; `continuous_model::kind_capabilities` for a stateful
 continuous model; and, from the contracts, `KindCapabilities::origin_outputs`
-and `KindCapabilities::state_store`.
+and the resource roles' lists `KindCapabilities::state_store`, `secret_store`
+and `identity_provider`.
 
 ## What `declare` returns
 
@@ -161,15 +163,17 @@ ABI `FactoryVtable::declare`). It sees the component's configuration with
 secrets as placeholders, its descriptor, the graph's inputs (for a factory
 that binds them) and the claims of the resources bound to its slots. It builds
 nothing and performs no I/O. It returns an `InstanceDeclaration`, or refuses
-with a `ConfigurationRefusal` naming the setting. A state store factory's
-`StateStoreFactory::declare` returns only what a store of that configuration
-provides at itself, by default nothing beyond the kind's `provides`.
+with a `ConfigurationRefusal` naming the setting. A state store factory
+declares its configuration's durability instead
+(`StateStoreFactory::durability`), and what the store provides at itself
+follows from it: `declare`, which no factory overrides, returns
+`state_store_claims` of that durability.
 
 | Field | Meaning |
 |---|---|
 | `provides` | The claims the instance provides |
 | `requires` | The claims the instance requires |
-| `relations` | Its relational facts (`ComponentDescription`): per-port relay and atomic relations, outputs whose starting state is their input's (`relayedStartingState`), whether it starts only after its subscribers (`startsAfterSubscribers`), its permanent-failure policy (`onPermanentFailure`), whether its inputs initialize from their producers (`upstreamInitialState`), whether its inputs must share one consistent cut (`requiresSharedInputCut`), whether it has its own component-wide seed (`localSeed`), a source's bootstrap coordination offer and element identity, whether it re-reads its live stream for a returning subscriber (`rereads`). The Host adds the facts of the bootstrap ports it owns |
+| `relations` | Its relational facts (`ComponentDescription`): per-port relay and atomic relations, outputs whose starting state is their input's (`relayedStartingState`), whether it starts only after its subscribers (`startsAfterSubscribers`), its permanent-failure policy (`onPermanentFailure`), whether its inputs initialize from their producers (`upstreamInitialState`), whether its inputs must share one consistent cut (`requiresSharedInputCut`), whether it has its own component-wide seed (`localSeed`), a source's bootstrap coordination offer and element identity, whether it re-reads its live stream for a returning subscriber (`rereads`), the node and relation labels it reads (`bootstrapLabels`; none means every element), which the Host asks a plugin continuous model's producers for in every bootstrap request. The Host adds the facts of the bootstrap ports it owns |
 | `fingerprints` | `{version, state, runtime}` of its configuration; see below. Absent for a kind that computes none |
 
 An output that relays its input's starting state gives `startingState` only
@@ -230,13 +234,21 @@ when it is built. A rebuilt component's subscribers that keep state are
 rebuilt with it. The guide shows this in
 [Change a component's configuration](../../lib/docs/developer-guide/README.md#change-a-components-configuration).
 
+A changed state store, secret store or identity provider entry is planned
+from its provider's fingerprints too (`ProviderFactoryMetadata::fingerprints`
+over the entry as stored, `graph::stored_configuration`), by
+`graph::resource_update_plan`: the resource is built again and its running
+users keep their state, except that a state change of a state store discards
+the data they keep there and is refused unless the `retire` directive allows
+it ([Managed configuration](managed-configuration.md#resource-dependencies)).
+
 ## When checks run
 
 The same pure functions of `drasi-contracts` decide at every check point.
 
 | Check point | When | What is matched | A refusal reports |
 |---|---|---|---|
-| Configuration | `apply_definition`, `preview_definition`, `make_values_permanent`, a merge, a partial edit (`create_managed_component`), seeding, `apply_desired_state`, snapshot restore | The whole proposed state, with the values resolved at the check: each input against its producer and connection, each slot against its bound resource, each scope requirement against the environment; the activation wait graph; each component the change adds or updates is asked to `declare` (an unchanged component is not asked again) | `DrasiError::InvalidConfig` carrying a `DefinitionError`: every problem, each at the field that asks for it. Nothing is stored |
+| Configuration | `apply_definition`, `preview_definition`, `make_values_permanent`, a merge, a partial edit (`create_managed_component`), seeding, `apply_desired_state`, snapshot restore | The whole proposed state, with the values resolved at the check: each input against its producer and connection, each slot against its bound resource, each scope requirement against the environment; the activation wait graph; each component the change adds or updates is asked to `declare` (an unchanged component is not asked again); each state store, secret store and identity provider entry is checked by its kind's own rules (`ProviderDescriptor::validate`) and asked what it provides (`ProviderDescriptor::declare`) | `DrasiError::InvalidConfig` carrying a `DefinitionError`: every problem, each at the field that asks for it. Nothing is stored |
 | Start | Each start of the instance, when `DrasiLibBuilder::build` opens the stored configuration, after references resolve with this run's values and this process's facts (configuration store, temporary directory, child instances, application objects). `DrasiLib::start` resolves the references again; a change of their values is stored as a new revision and applied before the start continues, or it refuses the start, naming the fields and their references | The stored state again, including application objects and temporary stores | An instance-wide problem refuses the start. A component that does not match is not created ("component … will not be created: …"), and the rest start |
 | Build | Every creation of a component | The component's scope requirements in this process; the Host also asks the plugin to `declare` again, checking the schema first | The component is not created and is reported failed |
 | Binding | When the graph binds each connection and resource | Producer output claims × pipe × subscriber input claims (`check_edge`), a bootstrap edge's pairing (`check_bootstrap_edge`), a slot's requirements against the bound resource's claims (`check_dependency`) | The graph change is not rejected: the edge is `BindingState::Failed` and unbound, the subscriber carries a terminal Binding failure `GraphError::Incompatible` ("component … is incompatible: …"), unrelated components proceed, and reconciliation clears it once either side changes or the edge is removed |
@@ -244,7 +256,12 @@ The same pure functions of `drasi-contracts` decide at every check point.
 A component whose configuration holds a reference that is unset at the check
 is matched when it is built. A plugin's refusal through `declare` is reported
 only for what the change adds or updates, at the setting it names; one at a
-secret setting is ignored, because the secret is a placeholder. The messages are
+secret setting is ignored, because the secret is a placeholder. A store or
+provider kind's refusal is reported at the setting it names
+(`<section>.<name>.config.<setting>`, or `config` when it names none), tagged
+[R7], and one at a secret setting is ignored; any other error from its rules
+is a defect of the kind, reported at `kind` ("the kind's declaration is
+defective: …"). The messages are
 listed in [Errors and refusals](errors.md#compatibility-refusals).
 
 ## Connection rules
@@ -257,9 +274,12 @@ provides (`connection_provides`):
   is lossless (applies backpressure rather than dropping): a `qos` or
   `retained` pipe kept on a store that provides `persistence`, with
   `retention: backpressure`; otherwise neither;
-- `exactlyOnceDelivery` when the producer's output provides
-  `outputIdentity(durable)` and either the producer or the connection
-  provides `replay`.
+- `exactlyOnceDelivery` when the pipe is lossless, the producer's output
+  provides `outputIdentity(durable)`, and either the producer or the
+  connection provides `replay`. A producer's replay sends again only output it
+  has not confirmed, so it cannot restore an entry that a pipe without
+  backpressure (`broadcast`, or `qos` with `retention: pruneOldest`) dropped
+  after accepting it ([pipe QoS](pipe-qos.md#opt-in-operation-completion)).
 
 What a subscriber's input requirement needs (`match_input`):
 
@@ -267,7 +287,7 @@ What a subscriber's input requirement needs (`match_input`):
 |---|---|
 | `restartableOutput` | The producer's output provides it, **or the connection provides `persistence`**. A component that keeps its state persistently requires it of every input, so a persistent subscriber reads a volatile producer only through a persistent lossless `qos` pipe; otherwise "give `…` `admission` or a persistent output, read it through a persistent lossless `qos` pipe, or keep `…` on a volatile store" |
 | `outputIdentity` | The producer's output provides it at that grade or higher |
-| `exactlyOnceDelivery` | The producer's output provides `outputIdentity(durable)` and the connection provides `exactlyOnceDelivery` |
+| `exactlyOnceDelivery` | The producer's output provides `outputIdentity(durable)` and the connection provides `exactlyOnceDelivery`. Otherwise the input is refused (M1.c); when its pipe can drop entries, a definition check places the refusal at the input's `pipe`: "… the connection's pipe can drop entries it accepted, which no replay restores: read `…` through a lossless pipe (`bounded`, or `qos` with `retention: backpressure`)" |
 | `startingState` | The producer's output provides it (for an input with `initialState: true`) |
 | `atomicCommit` | The producer's output provides it |
 | `replay` | The producer's output provides it |
@@ -400,7 +420,10 @@ The lists below are each kind's lists with the laws applied
 lists are what its factory publishes (`FactoryMetadata`,
 `ProviderFactoryMetadata`) when `PluginLibrary::from_definition` loads the
 plugin's `plugin()`, with the Host's storage-service additions described
-above; a built-in kind's are its `ComponentFactory::kind_capabilities`.
+above; a built-in kind's are its `ComponentFactory::kind_capabilities`. The
+bridge kinds are DrasiLib's built-in bridge, not plugins, but publish their
+lists the plugin way: a host registers `drasi_bridge::built_in()` through
+`PluginLibrary::from_definition` ([plugin catalogue](plugins.md#built-in-bridge)).
 Sites: "outputs" and "inputs" mean every data output or input; "slot" names a
 dependency slot; a claim without a site is at the component.
 
@@ -417,7 +440,7 @@ dependency slot; a claim without a site is at the component.
 | `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions` | — | — | — | — |
 | `drasi.source/http`, `drasi.source/grpc` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
 | `drasi.source/otel` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds`, `keyValueState` (slot `state`) |
-| `drasi.source/bridge` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
+| `drasi.source/bridge` (built in, `drasi-bridge`) | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
 | `drasi.source/counter`, `drasi.source/mock` | — | — | — | — |
 
 A network source with `admission` on a store that provides `persistence`
@@ -441,7 +464,7 @@ matched at the bootstrap edge.
 | `drasi.continuous-model/query` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slots `processing` and `indexes`), `stableComponentIds` |
 | `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slot `processing`), `stableComponentIds` |
 | `drasi.continuous-model/middleware` | `outputIdentity(volatile)` (outputs) | `startingState` (`out`) | — | `keyValueState` (slot `input_progress`) |
-| `drasi.continuous-model/optimization`, `drasi.continuous-model/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | `keyValueState` (slot `input_progress`) |
+| `drasi.continuous-model/optimizer`, `drasi.continuous-model/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | `keyValueState` (slot `input_progress`) |
 | `drasi.continuous-model/arithmetic` | `outputIdentity(volatile)` (outputs) | — | — | `keyValueState` (slot `input_progress`) |
 
 A stateful continuous model (the first two rows) always gives starting state.
@@ -453,13 +476,19 @@ and `stableComponentIds`. The query's `indexes` slot is the store of a
 declared `QueryConfig` query, which binds its store directly instead of
 through `processing`.
 
+Arithmetic's outputs carry the model's own producer identity, new at every
+construction and scoped to the instance and graph, and their own progress
+boundary (`outputProgress: Origin`, `Capabilities::output_progress`).
+DrasiLib treats a continuous model that declares no `outputProgress` as
+relaying its inputs' progress boundary (`Relay`).
+
 **Reactions**
 
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
 | `drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery` | — | — | `exactlyOnceDelivery` (inputs), `persistence` (slot `delivery`), `keyValueState` (slot `delivery`) | — |
 | `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | — | `exactlyOnceDelivery` | `stableComponentIds`, `persistence` (slot `delivery`), `keyValueState` (slot `delivery`) | `outputIdentity(volatile)` (inputs), `exactlyOnceDelivery` (inputs), `identity` |
-| `drasi.reaction/bridge` | — | `persistence` | — | `exactlyOnceDelivery` (inputs), `stableComponentIds`, `keyValueState` (slot `input_progress`) |
+| `drasi.reaction/bridge` (built in, `drasi-bridge`) | — | `persistence` | — | `exactlyOnceDelivery` (inputs), `stableComponentIds`, `keyValueState` (slot `input_progress`) |
 | `drasi.reaction/http`, `drasi.reaction/grpc`, `drasi.reaction/log`, `drasi.reaction/capture`, `drasi.reaction/profiler` | — | — | — | `keyValueState` (slot `input_progress`) |
 | `drasi.reaction/sse` | — | — | — | — |
 

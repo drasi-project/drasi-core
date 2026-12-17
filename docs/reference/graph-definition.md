@@ -447,7 +447,7 @@ identityProviders:
 | `kind` | all | string | required | A resource kind the host registers ([`with_provider_registry`](settings.md#builder-settings)), `drasi.<role>/application`, or for a store `drasi.state-store/memory` |
 | `version` | all | string | the single registered version | Refused on application and memory kinds |
 | `description` | all | string | none | |
-| `config` | all | map | `{}` | Validated by the resource kind's published schema. Refused on application kinds. A secret store's `config` may use only `${env:NAME}` and `${env-json:NAME}` references: DrasiLib refuses one that reads the store itself ("secret store `…` cannot read a secret from itself"), and the Host refuses any other reference when it checks the change ("secret-store configuration field … may reference only the environment (env:NAME or env-json:NAME)") |
+| `config` | all | map | `{}` | Validated by the resource kind's published schema, then by the kind's own rules (for a plugin provider, its `validate`), whose refusal is reported at the setting it names (`<section>.<name>.config.<setting>`) with `[R7]`. Refused on application kinds. A secret store's `config` may use only `${env:NAME}` and `${env-json:NAME}` references: DrasiLib refuses a secret reference there ("secret store `…` may reference only the environment in its own settings (`${env:NAME}` or `${env-json:NAME}`), not a secret"), and the Host refuses any other reference when it checks the change ("secret-store configuration field … may reference only the environment (env:NAME or env-json:NAME)") |
 | `temporary` | stores | boolean | `false` | A private, empty location removed at shutdown |
 | `context` | identity providers | map of strings | `{}` | Properties fixed by the operator; they override properties components supply |
 
@@ -542,7 +542,9 @@ same defaults.
 
 A component with `isolation: <group>` runs in a child DrasiLib instance in its
 own process, shared by every component of that group. Connections that cross
-the boundary go through generated bridges.
+the boundary go through generated bridges: components of DrasiLib's built-in
+bridge kinds `drasi.source/bridge` and `drasi.reaction/bridge`, which are not
+plugins.
 
 ```yaml
 isolation:
@@ -559,7 +561,9 @@ continuousModels:
   `description`. A group used but not declared takes the defaults.
 - A group name is 1 to 64 ASCII letters, digits, `-` or `_`.
 - The program must give the instance a host that runs child instances
-  (`DrasiLibBuilder::with_isolation_host`) and a temporary directory.
+  (`DrasiLibBuilder::with_isolation_host`) and a temporary directory, and
+  register the built-in bridge (`drasi_bridge::built_in()`) with the host's
+  plugin registry, so that its kinds resolve.
 - Refused across a boundary: an `application` component in a group; a
   control input; a bootstrap provider in another instance than its source;
   `snapshots` outputs; a `qos` or `retained` pipe (the bridge is volatile); an
@@ -688,13 +692,15 @@ The derived settings:
 | `publication` | The component's `publication` |
 | `componentId`, `instanceId`, `graphId` | The component's, the instance's and the graph's ID |
 
-The factory validates `config` against its schema and then applies its own
-rules through its pure `declare`, which may refuse a setting by name (a
-`ConfigurationRefusal`). DrasiLib asks `declare` for each component a change
-adds or updates, with the current values of its environment references, and
-reports a refusal at the setting it names with the rule `[R7]`. Secret
-references are passed to `declare` as written, so a refusal of a setting that
-holds one is ignored. A plugin's ports cannot depend on a derived setting.
+The factory validates `config` against its schema, refusing a value outside
+a field's allowed values or range at that setting ("configuration field … is
+below its minimum"), and then applies its own rules through its pure
+`declare`, which may refuse a setting by name (a `ConfigurationRefusal`).
+DrasiLib asks `declare` for each component a change adds or updates, with the
+current values of its environment references, and reports a refusal at the
+setting it names with the rule `[R7]`. Secret references are passed to
+`declare` as written, so a refusal of a setting that holds one is ignored. A
+plugin's ports cannot depend on a derived setting.
 
 ## Application components
 
@@ -735,6 +741,14 @@ only when the store holds none for the instance. Given to
   the `replace` directive); a second update of a component whose update is
   incomplete; new inputs of a built component whose factory binds its own
   inputs (use the `replace` directive).
+- A changed store, secret store or identity provider entry is planned from
+  the change of its fingerprints, and is built again with the components
+  that use it. A state store's `runtime` setting, a secret store's or an
+  identity provider's settings, and a value no fingerprint sees keep those
+  components' state. A state store's `state` setting (every unmarked one), or
+  another kind, version or `temporary`, discards the data its running users
+  keep there, so it needs the `retire` directive; see
+  [Resource dependencies](managed-configuration.md#resource-dependencies).
 - `ApplyOptions` carries the `mode`, `request_id` (idempotency: generated
   when omitted; a replayed request returns the original receipt and change),
   `expected_revision` (refuse unless the configuration is at that revision)

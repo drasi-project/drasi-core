@@ -9,7 +9,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ConfigurationRefusal, DeliveryFailure, GraphChange, GraphChangeBatch,
     InputEnvelope, PermanentFailurePolicy, ReactionCompletion,
 };
-use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::lifecycle::{LifecycleError, LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{
     wire::{CreateRequest, DeclareRequest},
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
@@ -115,7 +115,11 @@ impl PluginComponent for ReorderNotifier {
 
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
-    async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A Start cancelled before it runs starts nothing, so input stays refused.
+        if context.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
         // A second start while running is a host error, not a no-op.
         if self.running {
             return Err(anyhow::anyhow!("the reorder notifier is already running").into());

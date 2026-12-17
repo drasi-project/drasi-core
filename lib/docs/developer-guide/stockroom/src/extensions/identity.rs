@@ -5,7 +5,6 @@
 //! warehouse's credential requests with a token from its configuration.
 
 use async_trait::async_trait;
-use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory,
@@ -42,14 +41,12 @@ pub(crate) struct WarehouseIdentityFactory;
 impl IdentityProviderFactory for WarehouseIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         let token = Field::new("token", ValueType::String, true, "The warehouse API token.");
+        // Every identity provider provides `identity`, which `new` declares.
         ProviderFactoryMetadata::new(
             drasi_plugin_sdk::implementation(WAREHOUSE_IDENTITY),
             ResourceRole::IdentityProvider,
             1,
             &Schema::new([token.secret()]),
-        )
-        .with_kind_capabilities(
-            KindCapabilities::new().with_provides(Claim::component(Capability::Identity)),
         )
     }
 

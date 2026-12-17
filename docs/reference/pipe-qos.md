@@ -261,8 +261,10 @@ Other reactions are not upgraded by it.
 The separate [HTTP completion service](../../components/network-common/NETWORK.md#opt-in-http-completion-service)
 sends a whole batch once and confirms its exact `DeliveryBatchIdentity`, which
 includes delivery scope, producer identity, sequence, operation count and canonical
-content. The endpoint derives that identity independently before effects and
-responds only after all operations finish. `runner.batch_identity(&input)` performs
+content. The reference endpoint, `HttpDeliveryEndpoint` in the
+`drasi-http-delivery-receiver` crate (a library an application hosts beside its
+own `DeliveryRunner`, not a plugin), derives that identity independently before
+effects and responds only after all operations finish. `runner.batch_identity(&input)` performs
 validation/identification without loading or changing progress. HTTP confirmation
 does not make an arbitrary handler's effects atomic; the PostgreSQL adapter's
 transactional contract remains necessary for once-only database effects.
@@ -295,14 +297,39 @@ factory declares `HostServices::delivery_reaction`
 `drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery` and the
 stored-procedure reactions, takes `delivery: {maxStreams, receiptsPerStream}`
 in a graph definition (a `deliveryReaction` resource entry on its store), and
-the Host hands it one operation at a time. An external destination can see the
+the Host hands it one operation at a time. An input the reaction declares
+at-least-once (the stored-procedure reactions'
+`deliveryGuarantee: atLeastOnce`) bypasses the runner: the Host keeps no
+ledger for it, the destination cursor removes a redelivery, and a retried
+input starts again at its first operation. An external destination can see the
 same operation again if it completed before local progress committed. It must
 atomically deduplicate the supplied ID with its effect for a once-only claim;
-ordinary destinations remain at-least-once. The
-[reaction guide](../../components/reactions/STANDARD.md#delivery-profile)
-records each reaction's delivery profile and failure policy.
+ordinary destinations remain at-least-once. `http-delivery` and
+`grpc-delivery` send that ID as `x-drasi-delivery-id`, and their receivers
+deduplicate by it: a crash after the destination took an operation and before
+the runner recorded it complete repeats that operation once, with the same ID
+and content. The reaction standard defines the
+[delivery profiles](../../components/reactions/STANDARD.md#delivery-profile)
+and the [delivery-failure model](../../components/reactions/STANDARD.md#delivery-failures),
+including `onPermanentFailure`; [per-reaction behavior](../../components/reactions/REACTION-INPUT.md#per-reaction-behavior)
+lists each reaction's completion.
 Other reactions do not construct this runner or
 acquire its hashes or progress writes.
+
+An exactly-once input needs a connection that loses nothing the producer's
+`replay` cannot restore. Over a lossless in-memory pipe (`bounded`, with or
+without `maxBytes`), a continuous model whose output provides `replay` and
+feeds a `Handled` reaction's exactly-once input, such as a delivery reaction's,
+confirms each output only once the reaction has handled it. After a crash the
+producer still holds the output the reaction had not completed, and its replay
+sends it again, so the connection stays exactly-once across the crash. The
+producer then handles one output at a time, so throughput follows the
+reaction's round trip, and a reaction that cannot deliver holds the producer
+back at once. A durable `qos` pipe keeps unconfirmed output itself. An
+exactly-once input behind a pipe that can drop an entry it accepted
+(`broadcast`, or `qos` with `retention: pruneOldest`) is refused at
+`reactions.<name>.inputs[i].pipe` [M1.c]: "the connection's pipe can drop
+entries it accepted, which no replay restores".
 
 ## One append, multiple subscribers
 

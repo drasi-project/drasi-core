@@ -41,7 +41,7 @@ host gives in `TelemetryOptions` win over the stored `instance.telemetry`.
 | `sampling` | `with_sampling(RootSampling)` | `always` | `always`, `never` or a ratio from 0 to 1, for new root spans only; a child follows its parent. Metrics are never sampled. |
 | `requireDistributedTracing` | `require_distributed_tracing()` | `false` | Refuses construction without a `TraceContextAdapter` |
 | `requirePluginMetrics` | `require_plugin_metrics()` | `false` | Refuses a plugin without metric support; needs metrics on |
-| `requirePluginQueryObservations` | `require_plugin_query_observations()` | `false` | Refuses a query plugin without query observations; needs tracing or metrics on |
+| `requirePluginQueryObservations` | `require_plugin_query_observations()` | `false` | Refuses a Continuous Query plugin without query observations; needs tracing or metrics on. Any continuous model may declare query instrumentation (`supports_query_instrumentation`) and report query observations; only a Continuous Query's missing ones are refused, or, when this is off and tracing or metrics are on, logged as a warning |
 | `handledBranchLatency` | `with_handled_branch_latency(HandledBranchLimits)` | absent | Turns on [handled-branch latency](#handled-branch-latency); `maxRecords` 16,384, `maxBytes` 8 MiB |
 | `traceDirectives` | `TelemetryOptions::with_trace_directives` | none | `EnvFilter` directives for the operation-span layer |
 | `linkLimits` | `TelemetryOptions::with_trace_link_limits` | `maxLinks` 128, `maxBytes` 64 KiB | Bounds on the links one batch span carries |
@@ -318,11 +318,18 @@ Drasi crates log under their module paths (for example
 | `drasi.log` | per record | Log reaction (`drasi.reaction/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
 | `drasi.profiler` | info | Profiler reaction | Profiling reports, one line per statistic, prefixed `[<component>]` |
 
-A plugin library logs through the `log` facade; the Host installs a forwarding
-logger in each loaded library, so its records reach the host's logger and the
-component's log stream. The policy applied to them supports target and level
+A plugin library logs through the `log` facade. A record it writes while one
+of its components runs, inside that component's telemetry scope (which covers
+the workers it starts with `ActivationScope::spawn`), goes only to that
+component's log history in DrasiLib (`subscribe_*_logs_*`, with
+`LogMetadata`); it is not written to the host's subscriber or logger, or to
+standard error. Records written outside any component's scope reach the
+host's logger. The policy applied to plugin records supports target and level
 directives only; a policy with span or field directives is refused for plugin
-records.
+records. A plugin record is filtered by its own target, normally its module
+path: a `log` record that reaches the plugin's capture through the `tracing`
+bridge keeps its `log.target` rather than the bridge's `log`, so a directive
+such as `drasi_source_counter=info` selects it.
 
 ## Trace context
 

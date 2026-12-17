@@ -351,11 +351,14 @@ impl PersistentStockroom {
         PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
         let source_factory = factories
-            .get_by_name(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS, Some("1"))?
+            .get_by_name(
+                drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND,
+                Some("1"),
+            )?
             .clone();
         let bootstrap_factory = factories
             .get_by_name(
-                drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
+                drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND,
                 Some("1"),
             )?
             .clone();

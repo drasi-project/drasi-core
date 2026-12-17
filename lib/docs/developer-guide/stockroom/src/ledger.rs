@@ -5,7 +5,7 @@
 //! are linked into the host, never loaded from a library.
 
 use super::*;
-use drasi_core::graph::StateStore;
+use drasi_core::graph::{StateStore, StorageDurability};
 use drasi_plugin_sdk::contracts::{Capability, Claim, ConfigurationRefusal, KindCapabilities};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
@@ -52,10 +52,11 @@ impl StateStoreFactory for LedgerStateStoreFactory {
         path(&request.request.configuration).map(|_| ())
     }
 
-    /// A store's committed data survives a process restart.
-    fn declare(&self, configuration: &serde_json::Value) -> anyhow::Result<Vec<Claim>> {
+    /// A store's committed data survives a process restart, so it provides
+    /// `persistence`.
+    fn durability(&self, configuration: &serde_json::Value) -> anyhow::Result<StorageDurability> {
         path(configuration)?;
-        Ok(vec![Claim::component(Capability::Persistence)])
+        Ok(StorageDurability::LOCAL_PROCESS_RESTART)
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
@@ -104,3 +105,36 @@ pub(crate) fn ledger_plugin(budget: RocksDbMemoryBudget) -> anyhow::Result<Plugi
     )
 }
 // ANCHOR_END: state-store-factory
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_plugin_sdk::testing::{StateStoreCase, StateStoreConformance};
+    use serde_json::json;
+
+    // ANCHOR: ledger-conformance
+    /// The ledger's declaration, refusals and location rules, and its
+    /// stores' bundles, reopening and inventory, under a root the test owns.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ledger_passes_the_state_store_scenarios() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let factory = LedgerStateStoreFactory {
+            budget: RocksDbMemoryBudget::default(),
+        };
+        let suite = StateStoreConformance::new(&factory, root.path());
+        let ledger = json!({"path": "ledger"});
+        suite
+            .declaration(&[StateStoreCase {
+                configuration: ledger.clone(),
+                durability: StorageDurability::LOCAL_PROCESS_RESTART,
+            }])
+            .await?;
+        suite.refusals(&[(json!({"path": ""}), "path"), (json!({"path": "../ledger"}), "path")])?;
+        suite.location_rules(&ledger).await?;
+        suite.temporary(&ledger).await?;
+        suite.bundles(&ledger).await?;
+        suite.reopen(&ledger).await?;
+        suite.inventory(&ledger).await
+    }
+    // ANCHOR_END: ledger-conformance
+}

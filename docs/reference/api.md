@@ -25,14 +25,25 @@ Replace `drasi-lib` with the package name from the table below. Add
 |---|---|---|---|
 | `drasi-lib` | `drasi_lib` | The crate page's "Choosing an interface" table | `DrasiLib`, `DrasiLibBuilder`, `Query`, `DrasiError`; `graph` (`ComponentHandle`, `FactoryRegistry`, `ConstructedComponent`, `QueryChangeCodec`); `application` (`ApplicationSource`, `ApplicationReaction`, `ApplicationContext`); `definition` (`GraphDefinition`, `GraphDefinitionExt`); `management`; `observability` (`TelemetryOptions`, `TelemetrySettings`, `LogMessage`); `query_results` (`QueryResult`, `ResultDiff`); `state_stores` (`StateStoreRef`) |
 | `drasi-contracts` | `drasi_contracts` | The crate root's re-exports | `ComponentId`, `ComponentName`, `ChangeEnvelope`, `GraphChangeCodec`, `QueryChangeCodec`, `FailureKind`, `ConfigurationRefusal`; `graph::exchange` (`QueryResult`, `ResultDiff`); `definition::GraphDefinition`; `telemetry` (the span and metric catalogue) |
-| `drasi-plugin-sdk` | `drasi_plugin_sdk` | The crate page, then `prelude` | `PluginDefinition`, `Factory`, `FactoryMetadata`, `Capabilities`, `HostServices`, `ServiceBindings`, `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `BootstrapFactory`, `ProviderFactory`, `config::Schema`, `export_plugin!` |
+| `drasi-plugin-sdk` | `drasi_plugin_sdk` | The crate page, then `prelude` | `PluginDefinition`, `Factory`, `FactoryMetadata`, `Capabilities`, `HostServices`, `ServiceBindings`, `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `BootstrapFactory`, `PairedBootstrapFactory`, `BootstrapFactoryEntry`, `ProviderFactory`, `config::Schema`, `export_plugin!` |
 | `drasi-host-sdk` | `drasi_host_sdk` | The crate page's "Loading plugins" section | `PluginLoader`, `PluginLoaderConfig`, `PluginRegistry`, `plugins::PluginLibrary`, `management::HostManagementResources`, `PluginLifecycleManager`, `HostError` |
 | `drasi-core-types` | `drasi_core_types` (in a plugin, `drasi_plugin_sdk::types`) | The crate page | `ComponentId`, `ComponentName`; `models` (`Element`, `ElementValue`, `SourceChange`); `evaluation::variable_value::VariableValue`; `interface` (`ElementIndex`, `ResultIndex`); `schema` |
 | `drasi-plugin-abi` | `drasi_plugin_abi` | The [plugin ABI guide](../../components/plugin-abi/README.md) | The C tables; see [Plugin interface](plugin-interface.md) |
+| `drasi-bridge` | `drasi_bridge` | The crate page, then its [README](../../components/bridge/README.md) | `built_in()`, the definition a host registers with `PluginLibrary::from_definition`; `BRIDGE_SOURCE_KIND`, `BRIDGE_REACTION_KIND`; `BridgeConfig`; `BridgeControl`, `BridgeEndpointControl`. DrasiLib's built-in bridge, not a plugin ([plugin catalogue](plugins.md#built-in-bridge)) |
+| `drasi-http-delivery-receiver` | `drasi_http_delivery_receiver` | The crate page, then its [README](../../components/http-delivery-receiver/README.md) | `HttpDeliveryEndpoint` (`new`, `router`, `shutdown`), `DELIVERY_PATH`: the reference receiver of `drasi.reaction/http-delivery`, which an application hosts beside a DrasiLib `DeliveryRunner`. Not a plugin, and no plugin depends on it |
 
 The same type has one definition: `drasi_lib::graph::ComponentId` and
 `drasi_contracts::ComponentId` are the same type, defined in
 `drasi-core-types`.
+
+`drasi_lib::graph` also exports the functions that plan a configuration
+change from fingerprints: `change_class`, `plan_for_change`, `state_rebuild`,
+`takes_starting_state`, `specification_fingerprints` and
+`specification_fallback` for a component
+([capabilities](capabilities.md#fingerprints-and-change-marks)), and
+`resource_update_plan` and `stored_configuration` for a state store, secret
+store or identity provider entry
+([managed configuration](managed-configuration.md#resource-dependencies)).
 
 ## Crate features
 
@@ -44,12 +55,12 @@ The same type has one definition: `drasi_lib::graph::ComponentId` and
 | `drasi-contracts` | `test-support` | Codec helpers for tests (`GraphChangeCodec::encode_futures_due_with_metadata`, `QueryChangeCodec::snapshot_row_projections`) |
 | `drasi-contracts` | `schema` | `schemars::JsonSchema` for the graph definition types |
 | `drasi-plugin-sdk` | `otel-context` | The same OpenTelemetry types, in `telemetry` |
-| `drasi-plugin-sdk` | `test-support` | The conformance helpers for plugin tests (`testing`: `SourceConformance`, `ReactionConformance`) and an in-memory continuous model state (`continuous_model::MemoryState`) |
-| `drasi-plugin-sdk` | `state-stores` | `StateStoreFactory` and `StateStoreRequest`, for in-process state store factories (statically linked only) |
+| `drasi-plugin-sdk` | `test-support` | The conformance kits for every role, their Host service doubles (`TestHost`) and test helpers (`testing`, with loopback ports and TLS certificates in `testing::network`; see [Test a plugin](plugin-interface.md#test-a-plugin)), and an in-memory continuous model state (`continuous_model::MemoryState`, `MemoryTransaction`) |
+| `drasi-plugin-sdk` | `state-stores` | `StateStoreFactory` and `StateStoreRequest`, for in-process state store factories (statically linked only); with `test-support`, the state store kit (`testing::StateStoreConformance`) |
 | `drasi-host-sdk` | `registry` | Resolving, downloading and verifying plugins in OCI registries |
 | `drasi-host-sdk` | `fetcher` | Fetching plugin files from `file://` and HTTP(S) locations |
 | `drasi-host-sdk` | `watcher` | Nothing: `PluginWatcher` always polls the directory (`PluginWatcher::prepare_owned_polling`) |
-| `drasi-host-sdk` | `otel-context`, `test-support` | The same, through drasi-lib and the plugin SDK |
+| `drasi-host-sdk` | `otel-context`, `test-support` | The same, through drasi-lib and the plugin SDK. `test-support` also adds `plugins::conformance::LoadedTarget`, which runs the source and reaction kits against a built dynamic library ([Test a plugin](plugin-interface.md#linked-and-loaded-runs)) |
 | `drasi-core-types` | `openapi` | OpenAPI schemas of `ComponentId` and `ComponentName` (`utoipa::ToSchema`) |
 
 No feature is on by default.

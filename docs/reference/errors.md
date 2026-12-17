@@ -44,7 +44,12 @@ and [Preserve errors across cleanup](../../lib/docs/developer-guide/README.md#pr
 (`drasi_lib::error::Result`). Match `error.classification()`, not the outer
 variant: an error that keeps its underlying cause is `Internal` with the
 category attached, and `error.downcast_ref::<T>()` reaches a typed cause.
-Format an error with `{:#}` to see its whole chain.
+Format an error with `{:#}` to see its whole chain. A `ClassifiedError` or
+`LifecycleError` displays as the error it wraps and keeps it as its source,
+so `{:#}` shows that message twice; `drasi_contracts::ErrorChain(&error)`
+renders the chain as `{:#}` does but skips a cause whose message equals the
+one before it. The plugin SDK renders each error a plugin returns across the
+plugin interface this way.
 
 | Kind | Message | Meaning |
 |---|---|---|
@@ -90,7 +95,11 @@ are views of it. `drasi_contracts::failure_kind(&error)` reads a kind from an
 error chain: the first explicit kind wins; without one, a transport failure
 is `transient` (an I/O error of any kind except `PermissionDenied`,
 `InvalidInput`, `InvalidData` and `Unsupported`, or a tokio timeout); any
-other error is unclassified (`None`).
+other error is unclassified (`None`). `failure_kind` also reads a
+`drasi_contracts::CredentialError`, the error of an on-demand credential
+request, by its `CredentialErrorKind`: `NotFound`, `Denied` and `Invalid` are
+`authentication`; `Busy` and `Unavailable` are `transient`; `Closed` and
+`Failed` give no kind.
 
 | Kind | Meaning | Retried on the same owner |
 |---|---|---|
@@ -194,7 +203,7 @@ in brackets, and `DefinitionIssue::rule` records it.
 | `R4` | The transport meets the transport requirements |
 | `R5` | An admitted source is read only through its journal |
 | `R6` | One `qos` channel: one setting, one owner per subscriber |
-| `R7` | The plugin's own rules, which its `declare` applies |
+| `R7` | The plugin's own rules, which its `declare` applies (for a provider, also its `validate`) |
 
 ## Graph definition refusals
 
@@ -340,6 +349,7 @@ in [Graph definition format](graph-definition.md).
 | "kind `…` marks no location setting (x-drasi-location), so its store cannot be temporary" | `temporary` | Remove `temporary` |
 | "`…` is the location of a temporary store, which DrasiLib fills from the instance's temporary directory; remove it, or make the store not temporary" | `config.…` | Follow the message |
 | A schema violation of the provider's `config`, with its message | `config` | Fix the setting as the provider's schema says |
+| The provider kind's own refusal of its `config` (a `ConfigurationRefusal` from its `validate` or its declaration), with its message followed by `[R7]`, and the "with … as resolved now: " prefix when it depends on a reference's current value | `config.<the setting it names>`, or `config` | Fix the setting the provider names. A plugin provider's refusal crosses the plugin interface with the setting it names. A refusal of a setting that holds a secret reference is ignored |
 | "… requires store `…` [R3]; this definition declares no store `…` under `stateStores`: declare it there, or name a declared store or `memory`, which always exists" | `stateStore` and other store fields | Follow the message |
 | "… requires identity provider `…` [R3]; this definition declares no identity provider `…` under `identityProviders`: declare it there, or name a declared identity provider" | `identity`, `defaults.identity` | Follow the message |
 
@@ -360,8 +370,8 @@ in [Graph definition format](graph-definition.md).
 | "`${secret:…}` requires `secrets` [M1.k]; the definition declares no secret store: declare one under `secretStores`" | the setting | Declare a secret store |
 | "`${secret:…}` is ambiguous: the definition declares several secret stores (…); write `${secret:<store>/…}`" | the setting | Name the store |
 | "this reference requires secret store `…` [R3]; this definition declares no secret store `…` under `secretStores`: declare it there, or name a declared secret store" | the setting | Follow the message |
-| "secret store `…` cannot read a secret from itself" | the secret store's `config` | Read the value from the environment (`${env:NAME}` or `${env-json:NAME}`): a secret store's configuration reads no secret store |
-| "secret-store configuration field … may reference only the environment (env:NAME or env-json:NAME)" (the Host's check of the change, for a reference to any secret store, including another declared one) | the secret store's `config` | As above |
+| "secret store `…` may reference only the environment in its own settings (`${env:NAME}` or `${env-json:NAME}`), not a secret" | the setting in the secret store's `config` | Read the value from the environment (`${env:NAME}` or `${env-json:NAME}`): a secret store's configuration reads no secret store |
+| "secret-store configuration field … may reference only the environment (env:NAME or env-json:NAME)" (the Host's check of the change) | the secret store's `config` | As above |
 | "`${definition:…}` is filled only when a definition is read from a file" / "${definition:dir} needs a definition read from a file" | the setting | Load the definition from a file, or write the path |
 | "unknown placeholder ${definition:…}" / "unterminated placeholder in "…"" | the setting | Use `${definition:dir}` |
 | "unterminated reference in "…"" | the setting | Close the reference with `}` |
@@ -382,7 +392,7 @@ in [Graph definition format](graph-definition.md).
 
 | Message | Location | Fix |
 |---|---|---|
-| A schema violation, with the plugin's message | `config.…` | Fix the setting as the plugin's schema says |
+| A schema violation, with the plugin's message, such as "unknown configuration field …", "missing configuration field …", "configuration field … is not one of its supported values", "configuration field … is below its minimum" or "configuration field … exceeds its maximum" | `config.<the setting it names>` (a nested setting by its dotted path, a list item as `[i]`) | Fix the setting as the plugin's schema says. A setting the kind does not take is refused at its key: the MySQL and SQL Server snapshot providers take only their snapshot settings, so a source-only setting such as `startFrom` or `barrierTable` is refused there (their own check says "… is not a setting of a standalone MySQL snapshot" or "… is not a setting of a read-only SQL Server snapshot") |
 | The plugin's own refusal from `declare` (a `ConfigurationRefusal`), with its message followed by `[R7]` | `config.<the setting it names>`, or `config` | Fix the setting the plugin names. DrasiLib asks only for a component the change adds or updates, and ignores a refusal of a setting that holds a secret reference, which the plugin sees as written |
 | "with … as resolved now: …" (a prefix) | the setting | The refusal depends on an environment reference's current value: change the value or the setting |
 | "`…` is a derived setting (`…`): DrasiLib fills it in from the graph, and an author never writes it" | `config.…` | Remove it |
@@ -398,7 +408,7 @@ in [Graph definition format](graph-definition.md).
 | "an isolation group's name is 1 to 64 ASCII letters, digits, `-` or `_`" | `isolation` | Rename the group |
 | "`…` requires this process [R3]; it is an application component, an object of this program, and `isolation` runs it in another process: remove `isolation`, or give `…` a plugin kind" | `isolation` | Follow the message |
 | "a host's own component runs in the instance itself, never in an isolation group" | `isolation` | Remove it |
-| "an isolated component connects through bridges, and kind `…` is not registered" | `isolation` | Register the bridge plugin (`drasi.source/bridge`, `drasi.reaction/bridge`) |
+| "an isolated component connects through bridges, and kind `…` is not registered" | `isolation` | Register DrasiLib's built-in bridge (`drasi_bridge::built_in()`, the `drasi.source/bridge` and `drasi.reaction/bridge` kinds) with the host's plugin registry |
 | "`…` runs in another instance, and a control input does not cross an isolation boundary" | `controlInputs[i]` | Put both in one instance |
 | "bootstrap provider `…` runs in another instance; a source and its provider run in one instance" | `bootstrap` | Put both in one instance |
 | "`…` runs in another instance, and current output is not read across an isolation boundary" | `snapshots.outputs[i]` | Put both in one instance |
@@ -448,6 +458,7 @@ refusal is at the field that asks.
 | "`…` requires `…` of `…` […]; `…` provides …" with a remedy: "give `…` `admission` or a persistent output, read it through a persistent lossless `qos` pipe, or keep `…` on a volatile store" (restartable output, M1.a); "put `…` on a persistent store, or set `deliveryGuarantee: atLeastOnce`" (exactly-once delivery); "read a producer whose output carries an identity" (output identity); "remove `initialState: true`, or read a producer that gives starting state" (M1.d); "remove `publication: nonAtomic` from `…`, or ask for a weaker guarantee" (M1.e) | `inputs[i].from`; `inputs[i].initialState` for M1.d, `inputs[i].pipe` for R4 | Follow the remedy |
 | "`…` cannot read `…` […]: …" | `inputs[i].from`, or `inputs[i].pipe` for R4 | Follow the reason |
 | "`…` requires `…` of its connection to `…` [R4]; the connection's pipe does not provide it: choose a pipe that provides `…`" | `inputs[i].pipe` | Choose such a pipe |
+| "`…` requires `exactlyOnceDelivery` of its connection to `…` [M1.c]; the connection's pipe can drop entries it accepted, which no replay restores: read `…` through a lossless pipe (`bounded`, or `qos` with `retention: backpressure`)" | `inputs[i].pipe` | The producer replays its output, but a pipe without backpressure (`broadcast`, or `qos` with `retention: pruneOldest`) can drop an entry the producer has already confirmed. Use a lossless pipe |
 | "`…` requires `atomicCommit` along its recovery path [M1.e]; `…`, which it reads through this input, publishes outside its commit: remove `publication: nonAtomic`, or ask for a weaker guarantee" | `inputs[i].from` | Follow the message |
 | "`…` keeps its output in persistent state until each subscriber acknowledges it, and requires `persistence` of this connection [R4]; the connection provides none: read it through a `qos` pipe on a store that provides `persistence`, with `retention: backpressure`" | `inputs[i].pipe` | Follow the message |
 | "`recovery` keeps the channel's replay receipts and requires `persistence` of its store [M1.h]; the store provides none: name a store that provides `persistence`" | `inputs[i].pipe.stateStore` | Follow the message |
@@ -471,13 +482,15 @@ refusal is at the field that asks.
 At binding the same mismatches are reported on the subscriber as
 `GraphError::Incompatible` ("component … is incompatible: …: …"), with an
 `Incompatibility` cause such as "the input requires `…` of the producer's
-output, which provides … […]", "the connected output cannot supply the
-requested initial state [M1.d]", "slot '…' requires `…` of its bound
-resource, which does not provide it [M1.h]", a bootstrap pairing mismatch
-([R2]), or "the subscriber keeps its progress, but its producer can neither
-re-read its live stream nor catch it up from history through this
-subscriber's bootstrap edge". The edge stays unbound and the rest of the
-graph runs; the failure clears once either side changes.
+output, which provides … […]", "the input requires `exactlyOnceDelivery` of
+the connection, but its pipe can drop entries, or neither the producer's
+output nor the pipe provides `replay` [M1.c]", "the connected output cannot
+supply the requested initial state [M1.d]", "slot '…' requires `…` of its
+bound resource, which does not provide it [M1.h]", a bootstrap pairing
+mismatch ([R2]), or "the subscriber keeps its progress, but its producer can
+neither re-read its live stream nor catch it up from history through this
+subscriber's bootstrap edge". The edge stays unbound and the rest of the graph
+runs; the failure clears once either side changes.
 
 ## Query refusals
 
@@ -536,6 +549,18 @@ this instance; the program declares its hosts with `with_host_owner`",
 component the request removes; remove it or put it without that input" and
 "component `…` uses `…`, which the request removes; remove it or put it
 without that".
+
+A changed store, secret store or identity provider entry that running
+components use is planned from the change of its fingerprints (see
+[Managed configuration](managed-configuration.md#resource-dependencies)). The
+request is refused when the plan would discard their data ("a state change
+of resource … discards the data its users keep in it, which changes their
+recovery domain; only the `retire` directive allows that"), when one of them
+has an incomplete accepted update ("component … already has an incomplete
+accepted update"), when one is not built by a factory ("external resource
+users require explicit removal and addition"), when its factory refuses to be
+recreated with its state kept, and for a resource the graph borrows ("live
+recipe updates cannot take authority over borrowed resource …").
 
 ## Start refusals
 
@@ -688,24 +713,31 @@ cannot read the directory.
 | "plugin metadata symbol is missing" / "plugin entry symbol is missing" / "library does not export the … table" / "incomplete plugin table" | The library was not built with `export_plugin!` and its `dynamic-plugin` feature |
 | "plugin has no component, bootstrap or provider factories" | The plugin registers nothing |
 | "duplicate bootstrap factory" / "duplicate provider factory …" | The plugin registers a kind twice |
-| "factory … does not describe configuration field …" / "provider factory … does not describe configuration field …" | Every configuration field needs a description |
+| "factory … does not describe configuration field …" / "provider factory … does not describe configuration field …" / "bootstrap factory … does not describe configuration field …" | Every configuration field needs a description |
+| "configuration key `…` is not lowerCamelCase" (for a component factory: "factory … publishes an invalid configuration", with that cause) | Write every configuration key, at every nesting level, in lowerCamelCase (`intervalMs`, `host`); a component, bootstrap or provider factory with another key is refused |
 | "factory … declares an invalid configuration" / "factory … publishes a configuration in its metadata that differs from its declared configuration" / "factory … is inconsistent with its declaration" | A defect of the plugin's metadata |
 | "… is … but its implementation is …" (activation credentials, bootstrap coordination, owned-state inventory) | A declared capability needs its implementation |
 | "an owned-state inventory requires erases_owned_state: pruning erases what deletion erases" | Declare `erases_owned_state` |
 | "provider factory … declares the role … but implements …" | A defect of the provider plugin |
+| "provider factory … must provide exactly … as a … kind" | A provider kind's `provides` list is exactly its role's: `secrets` for a secret store, `identity` for an identity provider, `indexedState` and `keyValueState` for a state store. `ProviderFactoryMetadata::new` declares it; `KindCapabilities::secret_store()`, `identity_provider()` and `state_store()` give it |
+| "state store factory … declares a request concurrency; state stores have none" / "provider concurrency must be 1..=…" | Leave a state store's concurrency unset; give a secret store or identity provider a concurrency of 1 to 64 (`with_max_concurrency`) |
+| "bootstrap factory … declares a pairing only a PairedBootstrapFactory serves" | Serve a paired bootstrap provider through `PairedBootstrapFactory`, and declare a pairing only there |
 | "source progress requires a source" / "source admission requires a single-output source" / "output snapshot reads require a reaction or continuous model" / "host-owned batching requires a reaction" / "component state requires a source or reaction" | The factory declares a Host service its role cannot use; declare it only on that role |
-| "source admission owns the source's replay; it cannot also declare a progress owner" / "a delivery reaction's deliveries are Host-owned; it cannot also declare Host-owned batching" / "bootstrap coordination requires a source declaring source progress" / "bootstrap coordination constructs its source from source progress alone; it cannot also declare component state or on-demand credentials" | The factory declares Host services that contradict each other: declare only one of the two. Bootstrap coordination needs `source_progress` and takes neither `component_state` nor `credentials` |
+| "source admission owns the source's replay; it cannot also declare a progress owner" / "a delivery reaction's deliveries are Host-owned; it cannot also declare Host-owned batching" / "bootstrap coordination requires a source declaring source progress" / "bootstrap coordination cannot also declare component state" | The factory declares Host services that contradict each other: declare only one of the two. Bootstrap coordination needs `source_progress` and does not take `component_state` |
 | "plugin requests … I/O workers; at most … are supported" | Request fewer I/O workers |
+| "query instrumentation requires a continuous model" | Opt into query instrumentation (`supports_query_instrumentation`) only for a continuous model factory |
 
-Other defects of a plugin show only when a component of it is declared or
-built. When DrasiLib finds a declaration defective while checking a
-definition, it reports it at `kind` as "the kind's declaration is
+Other defects of a plugin show only when a component or provider of it is
+declared, built or called. When DrasiLib finds a declaration defective while
+checking a definition, it reports it at `kind` as "the kind's declaration is
 defective: …".
 
 | Message | Fix |
 |---|---|
 | "kind … declares a claim outside its lists" / "kind … declares a relay it does not project" / "kind … declares fingerprints of version … but its fingerprint version is …" / "kind … declares an inconsistent instance" | A defect of the plugin's capability declarations; see [Capabilities](capabilities.md#a-kinds-four-lists) |
 | "factory does not declare source progress" (also source admission, output snapshot reads, on-demand credentials, component state, activation credentials, bootstrap coordination, source/bootstrap coordination) | The plugin's component uses a host service its factory does not declare |
+| "continuation handler does not match its declared capability" / "wakeup handler does not match its declared capability" / "reaction batch handler does not match its declared capability" / "management capability mismatch" (a continuous model's updates handler) | Refused when the component is built: the component returns a handler (`continuations()`, `wakeups()`, `batching()`, `ContinuousModelLogic::updates()`) its factory does not declare, or declares one it does not return. Return a handler exactly when the factory's capabilities declare it |
+| "provider requests are refused until OPEN succeeds" / "provider OPEN runs once, before requests" (status `PROTOCOL`) | A provider plugin refuses a request that arrives before its OPEN succeeds, and a second OPEN. Open the provider once, before its first request |
 
 ### Clock regression
 

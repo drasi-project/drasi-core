@@ -14,7 +14,9 @@ here: `drasi.continuous-model/transaction`,
 application kinds `drasi.<role>/application` of the components and resources
 the program supplies ([Application components](application-components.md));
 and the state store kind `drasi.state-store/memory`. Their lists are in the
-same capabilities section.
+same capabilities section. The bridge kinds `drasi.source/bridge` and
+`drasi.reaction/bridge` are not plugins either: they are DrasiLib's
+[built-in bridge](#built-in-bridge), which a host links statically.
 
 The developer guide teaches how to use plugins in
 [Connect existing plugins](../../lib/docs/developer-guide/README.md#connect-existing-plugins)
@@ -35,6 +37,7 @@ and how to write, test and publish them in
 - [Database setup](#database-setup)
 - [Test components](#test-components)
 - [Hosting](#hosting)
+- [Built-in bridge](#built-in-bridge)
 - [Configuration schemas](#configuration-schemas)
   - [Settings structs](#settings-structs)
 - [Shared libraries](#shared-libraries)
@@ -65,7 +68,6 @@ Standard: [source standard](../../components/sources/STANDARD.md).
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| [`drasi-source-bridge`](../../components/sources/bridge/README.md) | `drasi.source/bridge` | source | Receives graph changes from a `drasi.reaction/bridge` in another instance, over a Unix socket, a named pipe or mutual TLS | `out` | [CONFIGURATION](../../components/sources/bridge/CONFIGURATION.md) |
 | [`drasi-source-counter`](../../components/sources/counter/README.md) | `drasi.source/counter` | source | Emits a finite, volatile sequence of `Counter` nodes; an example source | `out` | [CONFIGURATION](../../components/sources/counter/CONFIGURATION.md) |
 | [`drasi-source-grpc`](../../components/sources/grpc/README.md) | `drasi.source/grpc` | source | Accepts graph changes over gRPC (`drasi.v1.SourceService`), optionally with durable admission | `out` | [CONFIGURATION](../../components/sources/grpc/CONFIGURATION.md) |
 | [`drasi-source-http`](../../components/sources/http/README.md) | `drasi.source/http` | source | Accepts graph changes over HTTP, through event routes or configured webhook routes | `out` | [CONFIGURATION](../../components/sources/http/CONFIGURATION.md) |
@@ -85,7 +87,7 @@ declares its pairing protocol; the source's coordinator opens it. A
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| [`drasi-bootstrap-provider-http`](../../components/bootstrap-providers/http/README.md) | `drasi.bootstrap-provider/http` | bootstrap provider | Reads a REST API's pages and maps each item to a node or relation; standalone | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/http/CONFIGURATION.md) |
+| [`drasi-bootstrap-provider-http`](../../components/bootstrap-providers/http/README.md) | `drasi.bootstrap-provider/http` | bootstrap provider | Reads a REST API's pages and maps each item to a node or relation; standalone. A snapshot that needs more than `maxPages` pages of an endpoint, or whose pagination repeats a request, fails | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/http/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-mssql`](../../components/bootstrap-providers/mssql/README.md) | `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot` | bootstrap provider | Paired with `drasi.source/mssql-changes`: a subscriber's snapshot or its catch-up from the CDC tables; or a standalone read-only table snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mssql/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-mysql`](../../components/bootstrap-providers/mysql/README.md) | `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mysql-snapshot` | bootstrap provider | Paired with `drasi.source/mysql-transactions`: a subscriber's snapshot or its catch-up from the binlog; or a standalone repeatable-read snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mysql/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-postgres`](../../components/bootstrap-providers/postgres/README.md) | `drasi.bootstrap-provider/postgres-coordinated`, `drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/postgres-snapshot` | bootstrap provider | Paired with `drasi.source/postgres-transactions` or `drasi.source/postgres-changes`: a subscriber's snapshot or its catch-up; or a standalone read-only snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/postgres/CONFIGURATION.md) |
@@ -105,7 +107,7 @@ persistent store their output survives a restart and can be replayed.
 | [`drasi-continuous-model-arithmetic`](../../components/continuous-models/arithmetic/README.md) | `drasi.continuous-model/arithmetic` | continuous model | Computes `(value + add) * multiply` on one integer property; volatile alone, or a step of a `drasi.continuous-model/transaction` | `in` → `out` | [CONFIGURATION](../../components/continuous-models/arithmetic/CONFIGURATION.md) |
 | [`drasi-continuous-model-geometry`](../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | continuous model, stateful | Maintains one record per pair of planar shapes that satisfies a spatial relation (`withinDistance`, `intersects`, `contains`, `within`) | `in` → `out` | [CONFIGURATION](../../components/continuous-models/geometry/CONFIGURATION.md) |
 | [`drasi-continuous-model-middleware`](../../components/continuous-models/middleware/README.md) | `drasi.continuous-model/middleware`, `drasi.continuous-model/stateful-middleware` | continuous model; the second stateful | Runs a pipeline of stateless middleware (`decoder`, `map`, `parseJson`, `promote`, `relabel`) over each change; the stateful kind maintains the transformed current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/middleware/CONFIGURATION.md) |
-| [`drasi-continuous-model-optimizer`](../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimization` | continuous model | Re-solves a declarative mixed-integer or linear model over its inputs in the background, with what-if scenarios, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/optimizer/CONFIGURATION.md) |
+| [`drasi-continuous-model-optimizer`](../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimizer` | continuous model | Re-solves a declarative mixed-integer or linear model over its inputs in the background, with what-if scenarios, starting from its inputs' current state; its output records are in its component ID's namespace | `in` → `out` | [CONFIGURATION](../../components/continuous-models/optimizer/CONFIGURATION.md) |
 | [`drasi-continuous-model-policy`](../../components/continuous-models/policy/README.md) | `drasi.continuous-model/policy` | continuous model | Evaluates a Rego policy for each current input and maintains one decision per input, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/policy/CONFIGURATION.md) |
 | [`drasi-continuous-model-query`](../../components/continuous-models/query/README.md) | `drasi.continuous-model/query` | continuous model (`continuous_query: true`), stateful | Runs a Cypher or GQL query continuously and publishes the changes to its result rows | `in` → `out` | [CONFIGURATION](../../components/continuous-models/query/CONFIGURATION.md) |
 | [`drasi-continuous-model-view`](../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | continuous model, stateful | Maintains a projection of the current input dataset through a middleware pipeline over complete images | `in` → `out` | [CONFIGURATION](../../components/continuous-models/view/CONFIGURATION.md) |
@@ -122,7 +124,6 @@ which keeps no Host record: its destination deduplicates a redelivery.
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| [`drasi-reaction-bridge`](../../components/reactions/bridge/README.md) | `drasi.reaction/bridge` | reaction | Sends graph changes to a `drasi.source/bridge` in another instance; a volatile link also carries its producer's current contents | `in` (a snapshot input) | [CONFIGURATION](../../components/reactions/bridge/CONFIGURATION.md) |
 | [`drasi-reaction-capture`](../../components/reactions/capture/README.md) | `drasi.reaction/capture` | reaction | Writes one envelope per line to a file; an example reaction | `in` | [CONFIGURATION](../../components/reactions/capture/CONFIGURATION.md) |
 | [`drasi-reaction-grpc`](../../components/reactions/grpc/README.md) | `drasi.reaction/grpc`, `drasi.reaction/grpc-delivery` | reaction; the second delivery | Calls a receiver's `drasi.v1.ChangeService/ProcessChanges` with ordered, typed changes | `in` | [CONFIGURATION](../../components/reactions/grpc/CONFIGURATION.md) |
 | [`drasi-reaction-http`](../../components/reactions/http/README.md) | `drasi.reaction/http`, `drasi.reaction/http-delivery` | reaction; the second delivery | Sends each change, or each batch, as an HTTP request shaped by optional templates | `in` | [CONFIGURATION](../../components/reactions/http/CONFIGURATION.md) |
@@ -148,10 +149,15 @@ Resources are named in a definition's `stateStores`, `secretStores` and
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
-| [`drasi-secret-store-file`](../../components/secret_stores/file/README.md) | `drasi.secret-store/file` | secret store | Resolves `${secret:…}` references from one JSON file | none | [CONFIGURATION](../../components/secret_stores/file/CONFIGURATION.md) |
+| [`drasi-secret-store-file`](../../components/secret_stores/file/README.md) | `drasi.secret-store/file` | secret store | Resolves `${secret:…}` references from one JSON file, read when the store opens and again at every request, so a changed value is used the next time a component that references it is built, with no rebuild of the store | none | [CONFIGURATION](../../components/secret_stores/file/CONFIGURATION.md) |
 | [`drasi-identity-provider-test-fixture`](../../components/identity-providers/test-fixture/README.md) | `drasi.identity-provider/test` | identity provider | Returns fixed test credentials or a fixed failure; tests only, not published | none | [CONFIGURATION](../../components/identity-providers/test-fixture/CONFIGURATION.md) |
-| [`drasi-state-store-rocksdb`](../../components/state-stores/rocksdb/README.md) | `drasi.state-store/rocksdb` | state store | Keeps indexed and key-value state in RocksDB; provides `indexedState`, `keyValueState`, and `persistence` unless `temporary` | none | [CONFIGURATION](../../components/state-stores/rocksdb/CONFIGURATION.md) |
-| `drasi-state-store-garnet` | `drasi.state-store/garnet` | state store | Keeps indexed and key-value state in Garnet or Redis; provides both storage services, and `persistence` when its configuration declares that the server keeps data across a restart (`durability: processRestart`) | none | [CONFIGURATION](../../components/state-stores/garnet/CONFIGURATION.md) |
+| [`drasi-state-store-rocksdb`](../../components/state-stores/rocksdb/README.md) | `drasi.state-store/rocksdb` | state store | Keeps indexed and key-value state in RocksDB; provides `indexedState`, `keyValueState`, and `persistence` unless `temporary`. Lists and erases its owners' databases for orphan pruning (`inventory`, `erase_owner`) | none | [CONFIGURATION](../../components/state-stores/rocksdb/CONFIGURATION.md) |
+| [`drasi-state-store-garnet`](../../components/state-stores/garnet/README.md) | `drasi.state-store/garnet` | state store | Keeps indexed and key-value state in Garnet or Redis; provides both storage services, and `persistence` when its configuration declares that the server keeps data across a restart (`durability: processRestart`). Connects to a `redis://` `connectionString` that holds no credentials (`rediss://` is refused: this build includes no TLS), and authenticates with the secret `username` and `password` fields, both `runtime`. Lists and erases its owners' partitions for orphan pruning (`inventory`, `erase_owner`) | none | [CONFIGURATION](../../components/state-stores/garnet/CONFIGURATION.md) |
+
+Every bundle a state store opens has a `BundleCleanup` (`IndexBundle::with_cleanup`)
+that owns its outstanding work; durable pipes, shared storage, the source
+time merge, durable middleware and delivery progress refuse a bundle without
+one ([state store standard](../../components/state-stores/STANDARD.md)).
 
 The instance's configuration store is a builder setting, not a plugin:
 `drasi-config-store-redb`
@@ -165,6 +171,15 @@ reaction's completion is `Handled` or `Accepted`
 every plugin reaction also accepts `onPermanentFailure` (`stall` or `skip`);
 the application reaction always stalls.
 
+Deleting a component erases what the graph keeps for it, and the Host asks
+the component to erase the state it owns outside the Host too
+(`StateIntent::Erase`). The kinds that own such state declare
+`erases_owned_state`: the PostgreSQL, SQL Server and SQLite sources, the
+stored-procedure reactions, the stateful continuous models, and the built-in
+bridge reaction. The PostgreSQL and SQL Server sources, the SQLite journal
+source, the stored-procedure reactions and the bridge reaction also list it
+for orphan pruning (`owned_state_inventory`).
+
 **Sources**
 
 | Kinds | Completion or recovery boundary |
@@ -176,8 +191,7 @@ the application reaction always stalls.
 | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
 | `drasi.source/mysql-{changes,untracked-transactions,transactions,positional-changes}` | `transactions` needs durable progress, serves any number of subscribers and, with `startFrom: snapshot`, catches each returning one up from the binary log; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
 | `drasi.source/mssql-changes` | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
-| `drasi.source/counter` | Volatile; a reconstructed source starts again from `start` |
-| `drasi.source/bridge` | A volatile link accepts into a bounded queue; a durable link admits through the Host's source admission into a dedicated journal |
+| `drasi.source/counter` | Volatile. A counter built again starts its values and element IDs again from `start`, while in the same process its `out` numbering continues above the port's sequence floor (`output_sequence_floors`). A live counter takes only an `intervalMs` change (at most `86400000`, one day), inside a completed Pause or while stopped; any other change builds a new counter |
 
 **Continuous models**
 
@@ -188,16 +202,16 @@ the application reaction always stalls.
 | `drasi.continuous-model/stateful-middleware` | The query's recovery: volatile in memory, or with a persistent store it commits state and retained output together and replays unconfirmed output after a restart |
 | `drasi.continuous-model/view` | The query's recovery: volatile in memory, or with a persistent store it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
 | `drasi.continuous-model/policy` | Volatile, with memory-backed snapshots |
-| `drasi.continuous-model/optimization` | Volatile |
+| `drasi.continuous-model/optimizer` | Volatile |
 | `drasi.continuous-model/geometry` | The query's recovery: volatile in memory, or with a persistent store it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
-| `drasi.continuous-model/arithmetic` | Volatile; can be a step of a `drasi.continuous-model/transaction` |
+| `drasi.continuous-model/arithmetic` | Volatile: each output carries the model's own producer identity, new at every construction and scoped to the instance and graph, and its own progress boundary (`outputProgress: Origin`). It can be a step of a `drasi.continuous-model/transaction` |
 
 **Reactions**
 
 | Kinds | Completion |
 |---|---|
 | `drasi.reaction/http` | `Handled` when the destination returns a configured success status. Each delivery is one attempt; the graph retries a retryable failure. Each request carries a stable `x-drasi-delivery-id` |
-| `drasi.reaction/http-delivery` | A delivery reaction (`DeliveryRunner`), complete only on an exact `200` that echoes the batch identity |
+| `drasi.reaction/http-delivery` | A delivery reaction (`DeliveryRunner`), complete only on an exact `200` that echoes the batch identity. The reference receiver, `HttpDeliveryEndpoint`, is in [`drasi-http-delivery-receiver`](../../components/http-delivery-receiver/README.md), which an application hosts beside a DrasiLib `DeliveryRunner`; it is not a plugin |
 | `drasi.reaction/grpc` | `Handled` when the receiver returns `success=true` with an exact `items_processed` count |
 | `drasi.reaction/grpc-delivery` | A delivery reaction (`DeliveryRunner`): each operation completes on an exact acknowledgement, and a replay repeats none that completed |
 | `drasi.reaction/sse` | `Accepted` into a volatile broadcast; clients receive only what is sent while they are connected |
@@ -205,7 +219,6 @@ the application reaction always stalls.
 | `drasi.reaction/capture` | `Handled` after write and flush, not fsync; replay can append duplicates |
 | `drasi.reaction/profiler` | `Handled` |
 | `drasi.reaction/{postgres,mysql,mssql}-storedproc` | A delivery reaction: exactly once through the Host's `DeliveryRunner` by default, or with `deliveryGuarantee: atLeastOnce` with no Host record. Each call commits in one transaction with the reaction's delivery progress in the destination (its cursor row), so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
-| `drasi.reaction/bridge` | `Handled` once the receiving source has admitted the change: into its bounded queue on a volatile link, or into its journal on a durable link. A durable sender keys its mapping on the producer's durable identity and requires exactly-once input, so a replayed change is never admitted twice |
 | An [application callback or channel](../../lib/src/application/reaction.rs), in process only | Callback completion or bounded channel acceptance; a permanent failure always stalls |
 
 ## Catch-up and stopped history
@@ -231,8 +244,8 @@ A query that returns behind the released history takes a new snapshot
 |---|---|
 | [SQLite](../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. The journal factory (`sqlite-replay-transactions`) needs durable progress (its `source_progress` binding on a store that provides `persistence`), and both transaction factories a transaction-enabled query (`sourceTransactions`); paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
 | [PostgreSQL](../../components/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
-| [MySQL](../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest subscriber; MariaDB is not supported |
-| [SQL Server](../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Every snapshot, paired or standalone, reads under snapshot isolation and needs `ALLOW_SNAPSHOT_ISOLATION ON`; a gap-free paired snapshot also needs an administrator-provisioned barrier table (`barrierTable`) |
+| [MySQL](../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest subscriber; MariaDB is not supported. The standalone snapshot (`mysql-snapshot`) takes only the connection, TLS, table and protocol-limit settings it shares with the source, and `labels`: it refuses each of the source's replication, start, transaction and reconnect settings at that key ("is not a setting of a standalone MySQL snapshot"), and requires an explicit `tables` |
+| [SQL Server](../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Every snapshot, paired or standalone, reads under snapshot isolation and needs `ALLOW_SNAPSHOT_ISOLATION ON`; a gap-free paired snapshot also needs an administrator-provisioned barrier table (`barrierTable`). The standalone snapshot (`mssql-snapshot`) takes only the connection, encryption, timeout, table and page settings it shares with the source, and `labels` and `stopTimeoutMs`: it refuses each of the source's own settings (`barrierTable`, `startPosition`, `pollIntervalMs`, `reconnectBudgetMs`, `serverTimeZone`) at that key ("is not a setting of a read-only SQL Server snapshot"), and, having no activation credentials, requires `user`, `password` and an explicit `tables`. Each refusal names its setting when the graph asks for the provider's description |
 
 Registering a factory does not qualify it. Selected MySQL and SQLite factories
 are qualified statically linked, as rebuilt libraries and through Drasi Server,
@@ -273,11 +286,33 @@ standard applies.
 | Plugins | How a host loads them |
 |---|---|
 | Sources, bootstrap providers, continuous models, reactions, the secret store, the identity fixture and the test components | Statically, by passing the crate's `plugin()` definition to `drasi_host_sdk::plugins::PluginLibrary::from_definition`, or dynamically, as the library the crate builds with the `dynamic-plugin` feature. Both declare the same factories |
-| State stores | Statically only, from `provider::plugin()`. They are not loadable libraries |
+| State stores | Statically only, from `provider::plugin()`; RocksDB also offers `provider::plugin_with(budget)`, whose stores share a memory budget the host owns unless a store sets `memoryBudgetBytes`. They are not loadable libraries |
 
 Each library holds its declared factories. How to build one is in
 [Build just one plugin](../../components/PLUGINS.md#build-just-one-plugin);
 the ABI and loading rules are in [Plugin interface](plugin-interface.md).
+
+## Built-in bridge
+
+[`drasi-bridge`](../../components/bridge/README.md) (`components/bridge`) is
+DrasiLib's built-in bridge: internal infrastructure, not a plugin. The plugin
+standards don't govern it, and it is never built, published or loaded as a
+plugin library. A bridge reaction and a bridge source connect two DrasiLib
+instances: DrasiLib generates a pair for every connection that crosses an
+isolation boundary into a child instance, and an author declares a pair to
+link instances hosted separately. A host that must resolve the bridge kinds
+links the crate statically and registers its factories with
+`PluginLibrary::from_definition(drasi_bridge::built_in()?)`: the instance host
+and the child instances it runs, and Drasi Server. Its endpoints are built on
+the plugin SDK, so the Host drives them through the same ABI tables as any
+statically linked component. Its guarantees are in
+[DESIGN](../../components/bridge/DESIGN.md) and its settings in
+[CONFIGURATION](../../components/bridge/CONFIGURATION.md).
+
+| Kind | Role | What it does | Inputs and outputs | Completion or recovery |
+|---|---|---|---|---|
+| `drasi.source/bridge` | source | Receives graph changes from a `drasi.reaction/bridge` in another instance, over a Unix socket, a named pipe or mutual TLS | `out` | A volatile link accepts into a bounded queue; a durable link admits through the Host's source admission into a dedicated journal. A `Drain` stop takes no new connection or frame and lets the admission in flight finish and answer; an `Abort` stop cancels at once |
+| `drasi.reaction/bridge` | reaction | Sends graph changes to a `drasi.source/bridge` in another instance; a volatile link also carries its producer's current contents | `in` (a snapshot input) | `Handled` once the receiving source has admitted the change: into its bounded queue on a volatile link, or into its journal on a durable link. A durable sender keys its mapping on the producer's durable identity and requires exactly-once input, so a replayed change is never admitted twice |
 
 ## Configuration schemas
 
@@ -288,7 +323,7 @@ definition's `config` against it before anything is stored.
 | Where | What |
 |---|---|
 | A kind's `CONFIGURATION.md` | The same fields, for reading |
-| `Factory::configuration`, `BootstrapFactory::metadata`, `ProviderFactoryMetadata` | The schema in Rust |
+| `Factory::configuration`, `BootstrapFactoryMetadata` (`configuration` and its field `details`), `ProviderFactoryMetadata` | The schema in Rust |
 | Drasi Server `GET /api/v1/plugins/kinds` | Every registered kind under its definition section, with its configuration version, schema name, presentation and four capability lists |
 | Drasi Server `GET /api/v1/plugins/kinds/{kind}/schema` | The JSON Schema of the kind's `config`, for each registered version |
 | Drasi Server `GET /api/v1/instances/{instanceId}/definition/schema` | The instance's graph definition schema, composed from the registered factories: one `config` schema per kind (`DrasiLib::definition_schema`) |
@@ -331,13 +366,12 @@ These crates hold code the plugins share. They register no kinds.
 | `drasi-host-sdk` | Loading plugins and hosting them in DrasiLib ([README](../../components/host-sdk/README.md)) |
 | `drasi-contracts` | Messages, codecs, capabilities and configuration contracts shared by DrasiLib, hosts and plugins ([README](../../components/contracts/README.md)) |
 | `drasi-network-common` | Source admission, lifecycle, validation and wire projection for the network plugins ([wire contract](../../components/network-common/NETWORK.md)) |
-| `drasi-bridge-common` | Bridge framing, transport, TLS, controls and mapping state |
 | `drasi-middleware-common` | The one middleware pipeline and its configuration, shared by the Continuous Middleware and Continuous View |
 | `drasi-query-common` | Query-component behavior shared by the query plugin and DrasiLib's query APIs |
 | `drasi-storedproc-common` | The stored-procedure reaction and its destination-cursor protocol; each database supplies a backend |
 | `drasi-template-common` | The template engine every templating reaction uses |
 | `drasi-http-common`, `drasi-grpc-common` | HTTP payload parsing, the source mapping templates and the outbound HTTP clients; the gRPC wire contracts |
 | `drasi-mssql-common`, `drasi-mysql-common`, `drasi-postgres-common`, `drasi-sqlite-common` | Each system's element IDs, type mapping and change capture, shared by its source and bootstrap provider |
-| `drasi-mapping-common`, `drasi-reaction-common` | The source payload mapping engine; shared reaction configuration and rendering |
-| `drasi-state-store-common` | Storage models shared by the RocksDB and Garnet state stores |
+| `drasi-mapping-common`, `drasi-reaction-common` | The source payload mapping engine; the route template configuration the templating reactions share (`TemplateSpec`, `RouteTemplates`), which `drasi-template-common` compiles and renders |
+| `drasi-state-store-common` | Storage models shared by the RocksDB and Garnet state stores, and the reading of a partition's owner from its storage key that their inventories use (`storage_keys::owner_of`) |
 | `drasi-instance-host` | Hosting DrasiLib instances, including isolation groups in child processes ([README](../../components/instance-host/README.md)) |

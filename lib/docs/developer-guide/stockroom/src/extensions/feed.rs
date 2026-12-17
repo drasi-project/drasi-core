@@ -9,7 +9,7 @@ use drasi_plugin_sdk::contracts::{
     definition::RecordNamespace, ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec,
     OutputEnvelope, PortId, SourceSchemaReader, StreamId,
 };
-use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::lifecycle::{LifecycleError, LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -252,6 +252,14 @@ impl PluginComponent for WarehouseFeed {
     drasi_plugin_sdk::passive_lifecycle!(initialize);
 
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A Start cancelled before it runs starts nothing.
+        if context.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
+        // A second start while running is a host error, not a no-op.
+        if self.running {
+            return Err(anyhow::anyhow!("the warehouse feed is already running").into());
+        }
         // A feed built again in a running host continues the numbering its
         // output carried: the graph refuses an output at or below the floor.
         if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {

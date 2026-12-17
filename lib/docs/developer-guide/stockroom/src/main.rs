@@ -1387,12 +1387,16 @@ async fn init_tracing() -> anyhow::Result<drasi_lib::ComponentLogRuntime> {
     use drasi_lib::observability::{ComponentLogRuntime, LogPolicy};
     use tracing_subscriber::{prelude::*, EnvFilter};
 
-    let filter = match std::env::var("RUST_LOG") {
-        Ok(value) => EnvFilter::try_new(value)?,
-        Err(std::env::VarError::NotPresent) => EnvFilter::new("warn"),
+    // What stderr shows, and what each component's log history keeps. By
+    // default stderr shows warnings and errors, and the histories also keep
+    // information messages, such as a service's reports.
+    let (shown, kept) = match std::env::var("RUST_LOG") {
+        Ok(value) => (value.clone(), value),
+        Err(std::env::VarError::NotPresent) => ("warn".to_owned(), "info".to_owned()),
         Err(error) => return Err(error.into()),
     };
-    let logging = ComponentLogRuntime::new(LogPolicy::new(&filter.to_string())?)?;
+    let filter = EnvFilter::try_new(shown)?;
+    let logging = ComponentLogRuntime::new(LogPolicy::new(&kept)?)?;
     let setup: anyhow::Result<()> = (|| {
         tracing_subscriber::registry()
             .with(logging.layer())

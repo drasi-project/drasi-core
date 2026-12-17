@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     continuous_model::{
         self, derive_output, ContinuousModelLogic, HostState, ModelState, Observations,
-        QueryObservationPhase, StatefulContinuousModel,
+        OutputRetention, QueryObservationPhase, StatefulContinuousModel,
     },
     wire::{CreateRequest, DeclareRequest},
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostProcessingContext,
@@ -63,7 +63,9 @@ fn schema() -> Schema {
             .maximum(100),
         ]
         .into_iter()
-        .chain(continuous_model::configuration_fields()),
+        .chain(continuous_model::configuration_fields(
+            OutputRetention::default(),
+        )),
     )
 }
 // ANCHOR_END: stored-configuration
@@ -84,8 +86,8 @@ impl Configuration {
             .as_object()
             .context("the configuration must be an object")?
             .clone();
-        for field in continuous_model::configuration_fields() {
-            fields.remove(field.name());
+        for field in continuous_model::OPTION_FIELDS {
+            fields.remove(field);
         }
         let configuration: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
         ConfigurationRefusal::ensure(

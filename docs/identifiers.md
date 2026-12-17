@@ -45,9 +45,12 @@ derives a kind from another. The query plugin has one kind,
 the Host SDK the same factory also accepts declared queries (`QueryConfig`)
 and their graph resources, such as their indexes, middleware and bootstrap.
 
-A Rust constant holding a kind names its implementation:
-`POSTGRES_TRANSACTIONS`, `NETWORK_HTTP_SOURCE`, `STANDARD_CAPTURE`,
-`LIB_MIDDLEWARE`, `ROCKSDB_STATE_STORE`. Constant names are not parsed to
+A Rust constant holding a kind is named `<NAME>_KIND`, where `<NAME>` is
+the kind's name segment in upper snake case: `POSTGRES_TRANSACTIONS_KIND`,
+`HTTP_KIND`, `CAPTURE_KIND`, `TRANSACTIONAL_MIDDLEWARE_KIND`,
+`ROCKSDB_KIND`. Where one crate has two kinds of the same name in different
+roles, the role is added: `<NAME>_<ROLE>_KIND` (`MOCK_SOURCE_KIND`,
+`MOCK_BOOTSTRAP_PROVIDER_KIND`). Constant names are not parsed to
 discover kinds or roles. Code uses a kind's constant instead of
 repeating the string.
 
@@ -92,7 +95,12 @@ kind's role from a package name.
 A multi-role plugin carries no role in its package name: `drasi-mock` in
 `components/mock/` registers `drasi.source/mock` and
 `drasi.bootstrap-provider/mock`. One library may also register several
-kinds of one role.
+kinds of one role. Two crates in `components/` are not plugins and carry no
+role either: `drasi-bridge` is DrasiLib's built-in bridge
+(`drasi.source/bridge`, `drasi.reaction/bridge`), which a host links
+statically with `drasi_bridge::built_in()` and never builds or loads as a
+plugin library, and `drasi-http-delivery-receiver` is a library an
+application hosts to receive `drasi.reaction/http-delivery` batches.
 
 `[package.metadata.drasi-plugin]` declares `abi-version` and `name`, the
 published plugin name (the package name without `drasi-`), never a factory

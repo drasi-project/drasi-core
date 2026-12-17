@@ -8,6 +8,7 @@ is linked, never cloned or modified by this checker.
 """
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import textwrap
 import unicodedata
 
@@ -248,13 +248,33 @@ use std::num::NonZeroUsize;
     print(f"Compiling {len(illustrations)} illustrations and the source for {len(blocks)-len(illustrations)} exact excerpts.", flush=True)
 
 
+@contextlib.contextmanager
+def reader_layout(work):
+    """Yields one fixed directory for the reader's layout, emptied of the last run.
+
+    The same path every run keeps the dependencies' package paths, and so their
+    build artifacts, the same: a random directory would rebuild every drasi-core
+    crate on each run and fill the build folder.
+    """
+    root = work / "book-reader"
+    root.mkdir(exist_ok=True)
+    link = root / "drasi-core"
+    if link.is_symlink() or link.is_file():
+        link.unlink()
+    shutil.rmtree(root / "stockroom", ignore_errors=True)
+    yield str(root)
+
+
 def test_starter(test, network):
     environment = dict(os.environ)
     environment.setdefault("CARGO_TARGET_DIR", str(REPOSITORY / "target"))
     environment["RUST_LOG"] = "error"
-    work = REPOSITORY / "target"
-    work.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="drasi-book-", dir=work) as directory:
+    # The reader's copy lives in the build folder, so a run writes nothing
+    # into the repository's target/ when another build folder is chosen.
+    work = Path(environment["CARGO_TARGET_DIR"]).resolve()
+    environment["CARGO_TARGET_DIR"] = str(work)
+    work.mkdir(parents=True, exist_ok=True)
+    with reader_layout(work) as directory:
         root = Path(directory)
         (root / "drasi-core").symlink_to(REPOSITORY, target_is_directory=True)
         project = root / "stockroom"

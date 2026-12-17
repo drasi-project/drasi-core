@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: cb124971e31098df
+// Digest: b18e276fda687397
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -239,8 +239,10 @@ impl From<ContinuousReorderPriority> for Entry {
 /// whether it starts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContinuousStoredPriority {
-    /// Committed outputs retained for replay and restart delivery (default 1).
-    pub outbox_capacity: Option<i64>,
+    /// Committed outputs retained for replay and restart delivery.
+    ///
+    /// Default: `1`.
+    pub outbox_capacity: u64,
     /// Recovery policy for retained state that cannot be reused: strict (default)
     /// or autoReset.
     pub recovery: Option<String>,
@@ -275,7 +277,7 @@ impl ContinuousStoredPriority {
 impl Default for ContinuousStoredPriority {
     fn default() -> Self {
         Self {
-            outbox_capacity: None,
+            outbox_capacity: 1,
             recovery: None,
             reset_configuration: None,
             urgent_percent: 50,
@@ -286,7 +288,7 @@ impl Default for ContinuousStoredPriority {
 impl Serialize for ContinuousStoredPriority {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut settings = Writer::new(serializer)?;
-        settings.optional("outboxCapacity", &self.outbox_capacity)?;
+        settings.unless("outboxCapacity", &self.outbox_capacity, &1)?;
         settings.optional("recovery", &self.recovery)?;
         settings.optional("resetConfiguration", &self.reset_configuration)?;
         settings.unless("urgentPercent", &self.urgent_percent, &50)?;

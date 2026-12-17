@@ -6,9 +6,7 @@
 //! of the source it is connected to.
 
 use async_trait::async_trait;
-use drasi_plugin_sdk::contracts::{
-    BootstrapSnapshot, ComponentId, ConfigurationRefusal, GraphChangeCodec,
-};
+use drasi_plugin_sdk::contracts::{BootstrapSnapshot, ConfigurationRefusal, GraphChangeCodec};
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
@@ -97,9 +95,11 @@ impl BootstrapFactory for WarehouseSnapshotFactory {
             "the warehouse snapshot keeps no source position"
         );
         let configuration = Configuration::parse(&request.configuration)?;
+        // A session is for one subscriber, named by the request's scope. The
+        // SDK binds the provider to it and refuses any other.
+        SubscriberScope::of_request(request, WAREHOUSE_SNAPSHOT)?;
         Ok(PluginBootstrapProvider::Quiescent(std::sync::Arc::new(
             WarehouseSnapshot {
-                subscriber: SubscriberScope::of_request(request, WAREHOUSE_SNAPSHOT)?,
                 served: session.served()?.clone(),
                 products: session.selects("Product"),
                 configuration,
@@ -110,7 +110,6 @@ impl BootstrapFactory for WarehouseSnapshotFactory {
 // ANCHOR_END: snapshot-factory
 
 struct WarehouseSnapshot {
-    subscriber: SubscriberScope,
     served: ServedSource,
     /// Whether the subscriber reads Product nodes at all.
     products: bool,
@@ -120,16 +119,6 @@ struct WarehouseSnapshot {
 // ANCHOR: snapshot-provider
 #[async_trait]
 impl QuiescentBootstrapProvider for WarehouseSnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> anyhow::Result<()> {
-        self.subscriber
-            .validate(instance_id, graph_id, component_id, WAREHOUSE_SNAPSHOT)
-    }
-
     async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         let products = if self.products {
             super::feed::read_products(

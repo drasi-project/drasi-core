@@ -707,7 +707,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "log",
  "ordered-float",
  "serde",
  "serde_json",

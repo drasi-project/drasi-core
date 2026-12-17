@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeClass, ComponentDescriptor, ComponentRole, ConfigurationRefusal,
+    Capability, ChangeClass, Claim, ComponentDescriptor, ConfigurationRefusal, KindCapabilities,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{
@@ -23,7 +23,8 @@ fn interval_ms() -> u64 {
     2000
 }
 
-fn schema() -> drasi_plugin_sdk::config::Schema {
+/// The published configuration; [`ReorderSummaryServiceConfig`] parses it.
+fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::config::{Field, Schema, ValueType::*};
     Schema::new([
         Field::new(
@@ -45,15 +46,16 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
     ])
 }
 
+/// The parsed configuration; [`definition`] publishes its schema.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Configuration {
+struct ReorderSummaryServiceConfig {
     path: std::string::String,
     #[serde(default = "interval_ms")]
     interval_ms: u64,
 }
 
-impl Configuration {
+impl ReorderSummaryServiceConfig {
     fn parse(value: &serde_json::Value) -> anyhow::Result<Self> {
         let configuration: Self = serde_json::from_value(value.clone())?;
         ConfigurationRefusal::ensure(
@@ -66,37 +68,43 @@ impl Configuration {
 }
 
 // ANCHOR: summary-factory
-pub(crate) struct ReorderSummaryFactory;
+pub(crate) struct ReorderSummaryServiceFactory;
 
-impl Factory for ReorderSummaryFactory {
+impl Factory for ReorderSummaryServiceFactory {
     /// A service has no data ports. It can take credentials from an
-    /// identity provider, when its definition names one.
+    /// identity provider, when its definition names one, so an instance may
+    /// require `identity`.
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            role: ComponentRole::Service,
-            ports: Vec::new(),
-            ..FactoryMetadata::source(REORDER_SUMMARY, &schema())
-        }
-        .with_capabilities(Capabilities {
-            services: HostServices {
-                credentials: true,
-                ..HostServices::default()
-            },
-            ..Capabilities::default()
-        })
+        FactoryMetadata::service(REORDER_SUMMARY, &definition())
+            .with_capabilities(Capabilities {
+                services: HostServices {
+                    credentials: true,
+                    ..HostServices::default()
+                },
+                ..Capabilities::default()
+            })
+            .with_kind_capabilities(
+                KindCapabilities::new().with_may_require(Claim::component(Capability::Identity)),
+            )
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        schema()
+        definition()
     }
 
-    /// It keeps nothing and publishes nothing, so it claims nothing.
+    /// It keeps nothing and publishes nothing. With an identity bound, it
+    /// requires `identity` of it.
     fn declare(
         &self,
         request: &DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        Configuration::parse(&request.request.configuration)?;
-        Ok(request.declaration())
+        ReorderSummaryServiceConfig::parse(&request.request.configuration)?;
+        let declaration = request.declaration();
+        Ok(if request.bound("identity") {
+            declaration.requiring(Claim::component(Capability::Identity))
+        } else {
+            declaration
+        })
     }
 
     fn create(
@@ -105,21 +113,21 @@ impl Factory for ReorderSummaryFactory {
         _control: ControlSender,
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let summary = ReorderSummary {
+        let service = ReorderSummaryService {
             descriptor: self.metadata().descriptor(request.id.clone())?,
-            configuration: Configuration::parse(&request.configuration)?,
+            configuration: ReorderSummaryServiceConfig::parse(&request.configuration)?,
             credentials: services.credentials,
             reported: None,
             running: false,
         };
-        Ok(Component::Service(Box::new(summary)).into())
+        Ok(Component::Service(Box::new(service)).into())
     }
 }
 // ANCHOR_END: summary-factory
 
-struct ReorderSummary {
+struct ReorderSummaryService {
     descriptor: ComponentDescriptor,
-    configuration: Configuration,
+    configuration: ReorderSummaryServiceConfig,
     /// The credential service, when the definition names an identity.
     credentials: Option<CredentialService>,
     /// The count last reported; kept in the object, because a pause or stop
@@ -129,7 +137,7 @@ struct ReorderSummary {
 }
 
 #[async_trait]
-impl PluginComponent for ReorderSummary {
+impl PluginComponent for ReorderSummaryService {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -158,28 +166,40 @@ impl PluginComponent for ReorderSummary {
 
 // ANCHOR: summary-run
 #[async_trait]
-impl PluginService for ReorderSummary {
-    /// Runs until the graph stops it; the graph drops this future at a pause
-    /// or stop and calls `run` again when the service resumes or restarts.
+impl PluginService for ReorderSummaryService {
+    /// Runs until the graph stops it or reading the file fails; the graph
+    /// drops this future at a pause or stop and calls `run` again when the
+    /// service resumes or restarts.
     async fn run(&mut self) -> anyhow::Result<()> {
         if let (Some(service), None) = (&self.credentials, self.reported) {
             let request = CredentialRequest::new().with("hostname", "warehouse.internal");
             let (username, _token) = service.request(request).await?.try_into_auth_pair()?;
-            println!("Reporting to warehouse.internal as {username}.");
+            drasi_plugin_sdk::log::info!("Reporting to warehouse.internal as {username}.");
         }
         loop {
-            let text = tokio::fs::read_to_string(&self.configuration.path)
-                .await
-                .unwrap_or_default();
-            let count = text
-                .lines()
-                .filter(|line| line.starts_with("reorder"))
-                .count();
+            let count = self.count_reorders().await?;
             if self.reported != Some(count) {
-                println!("Reorders sent so far: {count}");
+                drasi_plugin_sdk::log::info!("Reorders sent so far: {count}");
                 self.reported = Some(count);
             }
             tokio::time::sleep(Duration::from_millis(self.configuration.interval_ms)).await;
+        }
+    }
+}
+
+impl ReorderSummaryService {
+    /// Counts the reorder lines in the file. A missing file holds none: the
+    /// notifier has sent nothing yet. Any other failure to read it fails
+    /// `run`; the I/O error stays in the chain and gives the failure its kind.
+    async fn count_reorders(&self) -> anyhow::Result<usize> {
+        let path = &self.configuration.path;
+        match tokio::fs::read_to_string(path).await {
+            Ok(text) => Ok(text
+                .lines()
+                .filter(|line| line.starts_with("reorder"))
+                .count()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            Err(error) => Err(anyhow::Error::new(error).context(format!("cannot read {path}"))),
         }
     }
 }

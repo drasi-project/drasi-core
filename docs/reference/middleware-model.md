@@ -356,7 +356,7 @@ expands a very large array can still allocate a large result batch.
 ## Declarative construction and checks
 
 `MiddlewareModelFactory` is in `FactoryRegistry::standard()`, kind
-`drasi.continuous-model/transactional-middleware` (`LIB_MIDDLEWARE`),
+`drasi.continuous-model/transactional-middleware` (`TRANSACTIONAL_MIDDLEWARE_KIND`),
 implementation version `"1"` and configuration version `1`.
 `definition.specification(registry)` creates its specification, where
 `registry` is the ID of a `ResourcePurpose::Middleware` resource containing

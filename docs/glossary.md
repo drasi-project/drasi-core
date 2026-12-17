@@ -19,7 +19,9 @@ Write it as two words in title case.
 implements a kind; one plugin can supply several kinds, including kinds of
 different roles. A plugin is not a running component. Its Cargo package,
 published name and kinds are separate identifiers
-([packaging](identifiers.md#plugin-packaging)).
+([packaging](identifiers.md#plugin-packaging)). The built-in bridge
+(`drasi-bridge`) registers its kinds through the plugin SDK but is DrasiLib
+infrastructure that a host links statically, not a plugin.
 
 **Host.** "The Host", with a capital H, is the Host SDK code
 (`drasi-host-sdk`) in the host program: it loads plugins, binds their
@@ -84,7 +86,7 @@ naming the concept. Not "transformer".
 **Derived names.** A specific kind of continuous model takes a derived name:
 **Continuous Query** (`drasi.continuous-model/query`), **Continuous Policy**
 (`drasi.continuous-model/policy`), **Continuous Optimizer**
-(`drasi.continuous-model/optimization`), **Continuous View** (`drasi.continuous-model/view`),
+(`drasi.continuous-model/optimizer`), **Continuous View** (`drasi.continuous-model/view`),
 **Continuous Arithmetic** (`drasi.continuous-model/arithmetic`), **Continuous
 Geometry** (`drasi.continuous-model/geometry`) and **Continuous Middleware**
 (`drasi.continuous-model/middleware`, `drasi.continuous-model/stateful-middleware`). Text about
@@ -117,11 +119,15 @@ time: it declares `HostServices::delivery_reaction`
 (`DeliveryReactionMode::External` or `Transactional`), and its declared
 input guarantee selects how the Host delivers. The Host's `DeliveryRunner`
 records exactly-once deliveries only: it keeps their delivery progress and
-resumes a retried input at its first unfinished operation. An at-least-once
-delivery keeps no Host record: the destination's own cursor deduplicates,
-and a retried input starts again at its first operation. The stored-procedure
-reactions offer it (`deliveryGuarantee: atLeastOnce`). Examples:
-`drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery`,
+resumes a retried input at its first unfinished operation. A continuous model
+that feeds an exactly-once input over a lossless in-memory pipe confirms each
+output only once the reaction has handled it, so its `replay` covers a crash,
+and a pipe that can drop accepted entries cannot carry that input
+([pipe QoS](reference/pipe-qos.md#opt-in-operation-completion)). An
+at-least-once delivery keeps no Host record: the destination's own cursor
+deduplicates, and a retried input starts again at its first operation. The
+stored-procedure reactions offer it (`deliveryGuarantee: atLeastOnce`).
+Examples: `drasi.reaction/http-delivery`, `drasi.reaction/grpc-delivery`,
 `drasi.reaction/postgres-storedproc`.
 Every other reaction acknowledges its own inputs.
 

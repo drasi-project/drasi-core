@@ -56,7 +56,7 @@ are `async` (`#[async_trait]`).
 | Method | Required | Default, or what it does |
 |---|---|---|
 | `descriptor` | Yes | The instance's ID, role and ports; unchanged for the object's life |
-| `description` | Yes | Its relational facts (`ComponentDescription`): bootstrap pairing, element identity, relays, `onPermanentFailure` and the rest; `ComponentDescription::undeclared()` declares none and stalls on a permanent failure |
+| `description` | Yes | Its relational facts (`ComponentDescription`): bootstrap pairing, element identity, relays, `onPermanentFailure`, the labels it reads (`with_bootstrap_labels`) and the rest; `ComponentDescription::undeclared()` declares none and stalls on a permanent failure |
 | `initialize`, `start`, `pause`, `resume`, `stop`, `dispose` | Yes | The six lifecycle hooks. `passive_component_lifecycle!()` implements all six as successful no-ops, and `passive_component_lifecycle!(initialize, pause, resume, dispose)` only those listed. A component that cannot pause returns `unsupported(…)` from `pause`; it never succeeds as a no-op |
 | `claims` | No | Nothing: a capability that is not claimed is not provided |
 | `recovery_contract` | No | `ComponentRecovery::default()`: unknown, which is no recovery guarantee |

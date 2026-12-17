@@ -183,6 +183,39 @@ async fn start(core: DrasiLib) -> anyhow::Result<(DrasiLib, cli::Health)> {
     }
 }
 
+// ANCHOR: service-logs
+/// Prints what each of `services` logs, as `<name>: <message>`. A service
+/// has no output port, so its reports are log messages, and DrasiLib keeps
+/// each component's messages for the application to read.
+async fn print_service_logs(
+    core: &DrasiLib,
+    services: &[String],
+) -> anyhow::Result<tokio::task::JoinSet<()>> {
+    let mut printers = tokio::task::JoinSet::new();
+    for name in services {
+        let service = ComponentName::try_new(name.as_str())?;
+        let (history, mut live) = core
+            .subscribe_component_logs_by_name(ComponentRole::Service, &service)
+            .await?;
+        let name = name.clone();
+        printers.spawn(async move {
+            for message in history {
+                println!("{name}: {}", message.message);
+            }
+            loop {
+                match live.recv().await {
+                    Ok(message) => println!("{name}: {}", message.message),
+                    // Behind by more than the channel holds: go on from the oldest kept.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+    Ok(printers)
+}
+// ANCHOR_END: service-logs
+
 pub(super) async fn run(
     path: &Path,
     library: Option<&Path>,
@@ -190,9 +223,12 @@ pub(super) async fn run(
 ) -> anyhow::Result<()> {
     let definition = GraphDefinition::from_path(path)
         .with_context(|| format!("read the definition {}", path.display()))?;
+    let services: Vec<String> = definition.services.keys().cloned().collect();
     let (core, mut health) = open(definition, stockroom_plugin(library)?).await?;
     let work = async {
         println!("Ready: running {}. Ctrl-C stops.", path.display());
+        // Dropping the set when the run ends stops the printers.
+        let _printers = print_service_logs(&core, &services).await?;
         tokio::select! {
             biased;
             result = health.failed() => result?,

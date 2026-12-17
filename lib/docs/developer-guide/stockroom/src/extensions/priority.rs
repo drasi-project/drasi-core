@@ -125,6 +125,7 @@ impl Factory for ReorderPriorityFactory {
             sequence: 0,
             cuts: BoundedBootstrapCuts::default(),
             initialized: false,
+            running: false,
         };
         Ok(Component::ContinuousModel(Box::new(model)).into())
     }
@@ -158,6 +159,8 @@ struct ReorderPriority {
     /// This activation's starting state has been loaded, or none is
     /// configured.
     initialized: bool,
+    /// Started and not stopped since, so a second start is refused.
+    running: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -182,6 +185,10 @@ impl PluginComponent for ReorderPriority {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A second start while running is a host error, not a no-op.
+        if self.running {
+            return Err(anyhow::anyhow!("the reorder-priority model is already running").into());
+        }
         // A model rebuilt in a running host continues its output's numbering.
         if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {
             self.sequence = self.sequence.max(*floor);
@@ -203,10 +210,12 @@ impl PluginComponent for ReorderPriority {
             self.products.clear();
             self.reorders.clear();
         }
+        self.running = true;
         Ok(())
     }
 
     async fn stop(&mut self, _context: &StopContext) -> LifecycleResult {
+        self.running = false;
         Ok(())
     }
 }

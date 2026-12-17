@@ -31,7 +31,7 @@ use reorder_list::ReorderListFactory;
 use secrets::SecretsFileFactory;
 use snapshot::WarehouseSnapshotFactory;
 use stored_priority::StoredPriorityFactory;
-use summary::ReorderSummaryFactory;
+use summary::ReorderSummaryServiceFactory;
 
 // ANCHOR: plugin-definition
 /// The plugin's definition: its identity, its factories, the record schemas
@@ -44,7 +44,7 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
         Arc::new(ReorderNotifierFactory),
         Arc::new(ReorderPriorityFactory),
         Arc::new(StoredPriorityFactory),
-        Arc::new(ReorderSummaryFactory),
+        Arc::new(ReorderSummaryServiceFactory),
         Arc::new(ReorderListFactory),
         #[cfg(feature = "persistence")]
         Arc::new(tracked::TrackedNotifierFactory),

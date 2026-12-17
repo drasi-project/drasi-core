@@ -34,7 +34,7 @@ explains the internals.
 | Page | Contents |
 |---|---|
 | [Plugin catalogue](plugins.md) | Every plugin and kind in this repository, with its role, inputs and outputs, and links to its configuration and standard |
-| [Plugin interface](plugin-interface.md) | The plugin ABI and payload format, exported symbols, Host services, the SDK traits by role, and loading |
+| [Plugin interface](plugin-interface.md) | The plugin ABI and payload format, exported symbols, Host services, the SDK traits by role, loading, and the conformance kits that test a plugin |
 
 ## Operation and API
 

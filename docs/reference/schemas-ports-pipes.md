@@ -353,7 +353,7 @@ envelopes and continues. Neither option can recover the removed data.
 Despite the name, a `BroadcastPipe` has **one receiver**. Sending to several
 components normally means several graph connections and queues. This differs
 from the shared QoS journal below. Use it only where missing older events is an
-explicitly acceptable tradeoff.
+explicitly acceptable tradeoff; it cannot carry an exactly-once input.
 
 ### Ranked input: combine several sources predictably
 
@@ -625,6 +625,13 @@ separate from the ranked pipe's shared queue.
 A crash after a side effect but before its handling checkpoint can cause that
 effect to repeat. Durable pipes preserve work; they do not make arbitrary HTTP
 calls or database writes happen exactly once.
+
+An exactly-once input needs a lossless connection: a producer's `replay` sends
+again only output it has not confirmed. Behind a `bounded` pipe, a continuous
+model that feeds a reaction's exactly-once input confirms each output only once
+the reaction has handled it; an exactly-once input behind a pipe that can drop
+an entry it accepted (`broadcast`, or `qos` with `retention: pruneOldest`) is
+refused [M1.c]. See [pipe QoS](pipe-qos.md#opt-in-operation-completion).
 
 An uncertain durable commit returns an explicit unknown-acceptance or
 unknown-acknowledgement error. Interrupted storage owners can reject further work

@@ -119,13 +119,15 @@ depend on each other; the second maps `drasi-lib`'s modules.
 | `drasi-query-common` | [`components/query-common/`](../../components/query-common/src/lib.rs) | Query definitions, configuration and execution settings. The query plugin takes input preparation, result projection, input scopes and the reset-owner check from it, and the Host's processing reset takes `QueryResetMarker`. Its output and state types (`QueryOutputState`, `QueryResults`) and recovery helpers back DrasiLib's test-only query model |
 | `drasi-continuous-model-query` | [`components/continuous-models/query/`](../../components/continuous-models/query/src/lib.rs) | The query plugin: the Continuous Query kind `drasi.continuous-model/query` and the query factory `QueryConfig` queries use |
 | `drasi-plugin-abi` | [`components/plugin-abi/`](../../components/plugin-abi/src/lib.rs) | The C ABI of plugin libraries: versions, tables and extension symbols |
-| `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the stateful continuous model runtime the query plugin and other stateful models run on, the export machinery and the conformance kit |
+| `drasi-plugin-sdk` | [`components/plugin-sdk/`](../../components/plugin-sdk/README.md) | The traits plugin authors implement, the stateful continuous model runtime the query plugin and other stateful models run on, the export machinery and the conformance kits |
 | `drasi-host-sdk` | [`components/host-sdk/`](../../components/host-sdk/README.md) | Loading plugin libraries, the proxies that drive them, Host services and managed recipes |
 | Plugins | [`components/{sources,bootstrap-providers,continuous-models,reactions}/`](../../components/PLUGINS.md) | Sources, bootstrap providers, continuous models and reactions, one plugin crate each; the multi-role mock plugin is in `components/mock/` |
 | Resource plugins | [`components/{state-stores,secret_stores,identity-providers}/`](../../components/PLUGINS.md) | State stores (linked statically only), secret stores and identity providers: provider factories (`PluginDefinition::with_providers`), not graph components |
 | `drasi-test-components` | [`components/testing/`](../../components/testing/src/lib.rs) | Deterministic test components for sources, bootstrap providers, continuous models and reactions: real plugins loaded through the Host SDK, in no production registry |
 | `shared-tests` | [`shared-tests/`](../../shared-tests/src/lib.rs) | Evaluator use cases (`use_cases`) that each state store's tests run against its own indexes (`QueryTestConfig`) |
 | `drasi-instance-host` | [`components/instance-host/`](../../components/instance-host/README.md) | Running a `DrasiLib` instance in a separate process, including the child instances of isolation groups |
+| `drasi-bridge` | [`components/bridge/`](../../components/bridge/README.md) | DrasiLib's built-in inter-instance bridge: the `drasi.source/bridge` and `drasi.reaction/bridge` kinds, built on the plugin SDK and registered statically (`drasi_bridge::built_in()`). Internal infrastructure, not a plugin: the plugin standards do not govern it ([design](../../components/bridge/DESIGN.md)) |
+| `drasi-http-delivery-receiver` | [`components/http-delivery-receiver/`](../../components/http-delivery-receiver/README.md) | The reference receiver of the HTTP delivery reaction's confirmation protocol (`HttpDeliveryEndpoint`). Not a plugin: it owns a `DeliveryRunner`, so it depends on `drasi-lib` |
 | `drasi-config-store-redb` | [`components/config_stores/redb/`](../../components/config_stores/redb/src/lib.rs) | The persistent configuration store; the in-memory store is part of `drasi-lib` |
 
 Dependencies point one way. A plugin library, as
@@ -133,12 +135,18 @@ Dependencies point one way. A plugin library, as
 `dynamic-plugin` exports), depends on the plugin SDK, which carries the
 contracts and shared values, and on shared `*-common` libraries, never on
 `drasi-lib`, `drasi-core` or the query parsers; only the query plugin also uses
-the query engine. The Host SDK, the instance host and the redb configuration
-store depend on `drasi-lib`. `drasi-lib` never depends on a plugin or on the
-Host SDK at run time: its own integration tests load the query plugin through
-the Host SDK as path-only dev-dependencies, and tests that need other crates
-built on `drasi-lib` live in
-[`lib-integration-tests`](../../lib-integration-tests).
+the query engine. No plugin declares `drasi-lib` or `drasi-host-sdk` in any
+dependency section, dev and optional dependencies included
+([`ci/check_plugin_dependencies.py`](../../ci/check_plugin_dependencies.py)):
+a plugin test that needs a DrasiLib graph goes in the Host SDK's suites, as
+the arithmetic model's
+[recovery test](../../components/host-sdk/tests/arithmetic_recovery.rs) does.
+The Host SDK, the instance host, the redb configuration store and
+`drasi-http-delivery-receiver`, none of them plugins, depend on `drasi-lib`.
+`drasi-lib` never depends on a plugin or on the Host SDK at run time: its own
+integration tests load the query plugin through the Host SDK as path-only
+dev-dependencies, and tests that need other crates built on `drasi-lib` live
+in [`lib-integration-tests`](../../lib-integration-tests).
 
 ### Modules inside `drasi-lib`
 
@@ -1147,9 +1155,15 @@ requirements: whoever provides `configurationPersistence` requires
 `stableComponentIds`. What a
 connection provides follows the connection law (`connection_provides`): a pipe
 that accepts durably, replays and applies backpressure provides `persistence`
-and `replay`, and the connection provides `exactlyOnceDelivery` when the
-output provides `outputIdentity(durable)` and either the output or the pipe
-provides `replay`.
+and `replay`, and the connection provides `exactlyOnceDelivery` when the pipe
+is lossless (it applies backpressure rather than dropping entries), the output
+provides `outputIdentity(durable)` and either the output or the pipe provides
+`replay`. A producer's replay cannot restore an entry that a lossy pipe
+dropped after accepting it, so an exactly-once input behind a `broadcast`
+pipe, or a `qos` pipe with `retention: pruneOldest`, is refused at the input's
+`pipe` ([M1.c]: "the connection's pipe can drop entries it accepted, which no
+replay restores", naming `bounded` and `qos` with `retention: backpressure` as
+the lossless choices).
 
 An output that claims no identity carries none of its own, such as a source
 whose outputs carry only source replay progress, or a relay
@@ -1514,18 +1528,26 @@ A hook reports a classified failure with `LifecycleError`, which carries a
 - A plugin's error is classified inside the plugin by
   `drasi_contracts::failure_kind`, which gives the kind of the first
   `ClassifiedError`, `LifecycleError`, interruption, timed-out worker join
-  (`transient`), `SourceFailure`, `DeliveryFailure` or query recovery refusal
-  in the chain; otherwise `transient` for a transport failure (any I/O error
-  except `PermissionDenied`, `InvalidInput`, `InvalidData` and `Unsupported`,
-  or an elapsed Tokio timeout); otherwise none. Plugin hooks return
+  (`transient`), `SourceFailure`, `DeliveryFailure`, query recovery refusal or
+  `CredentialError` in the chain (`cause_kind` classifies one cause); otherwise
+  `transient` for a transport failure (any I/O error except
+  `PermissionDenied`, `InvalidInput`, `InvalidData` and `Unsupported`, or an
+  elapsed Tokio timeout); otherwise none. A `CredentialError` (in
+  `drasi-contracts`, re-exported at `drasi_plugin_sdk::providers::identity`)
+  is `authentication` for a missing, refused or invalid credential and
+  `transient` for a busy or unavailable provider. Plugin hooks return
   `LifecycleResult`, where `?` converts a plain `anyhow::Error` to that kind,
   or `permanent` when there is none; another operation's error crosses with its
-  kind, or without one. The Host restores the kind as a typed cause: a
-  `LifecycleError` for a lifecycle hook, otherwise a `ClassifiedError` (or a
-  `DeliveryFailure` for a reaction's classified delivery) inside a
-  `ComponentOperationError`. So a lifecycle hook's failure is retried when its
-  kind is, and any other operation's only when the plugin reports a retryable
-  failed status: a `cancelled` one is not retried.
+  kind, or without one. The message that crosses is rendered with
+  `drasi_contracts::ErrorChain`, which writes the chain as `{:#}` does but
+  skips a cause that repeats the message before it; DrasiLib renders error
+  chains in its logs and status the same way, so a plugin's message does not
+  repeat there either. The Host restores the kind
+  as a typed cause: a `LifecycleError` for a lifecycle hook, otherwise a
+  `ClassifiedError` (or a `DeliveryFailure` for a reaction's classified
+  delivery) inside a `ComponentOperationError`. So a lifecycle hook's failure
+  is retried when its kind is, and any other operation's only when the plugin
+  reports a retryable failed status: a `cancelled` one is not retried.
 
 The same error can therefore be retried on one path and be terminal on the
 other, for example an `UnexpectedEof` I/O error, an elapsed timeout or a
@@ -1595,11 +1617,26 @@ mean that none of them is doing so. The shared mechanism is
   `requests()` without acknowledging.
 
 Pausing an activation that is already stopping fails terminally. The SDK's
-`ActivationScope` wraps this for components: each worker takes a gate,
-and `pause(&ctx)` and `stop(&ctx)` honor the hook's deadline and cancellation.
-When the deadline passes, `stop` keeps the unjoined workers and returns a
-retryable error, so a retried stop joins them; a worker that failed or panicked
-makes `stop` fail terminally once all are joined.
+`ActivationScope` ([`lifecycle.rs`](../../components/plugin-sdk/src/lifecycle.rs))
+wraps this for components: each worker takes a gate, and `pause(&ctx)` and
+`stop(&ctx)` honor the hook's deadline and cancellation. `spawn` starts a
+worker as `drasi_contracts::runtime::workers::spawn_component_worker` does, in
+the component's telemetry scope and under the panic observer, so the worker's
+logs name the component and its panic is reported when it happens. A worker
+failure is reported once, when it happens: an error a worker returns before
+Stop begins fails the activation as a retryable failure through the instance's
+`WORKER_FAILURE` operation (without a Host, it is logged). `stop` then logs a
+failure or panic that was already reported at debug level, and succeeds. It
+fails only for an error a worker returns while stopping (terminal, once every
+worker is joined) or for a worker still running at the deadline (retryable:
+the unjoined workers are kept, so a retried stop joins them). The SDK
+transport records which instance's operation is being polled
+(`observed_instance` in
+[`transport.rs`](../../components/plugin-sdk/src/transport.rs)), so a worker
+spawned from that operation reports to that instance. This matches the source
+and reaction standards: a failure reaches the graph once, through `next`,
+`HostAdmission::report_failure` for an admission source, or as status, and Stop
+and Dispose never repeat it.
 
 ### Owned workers report failures between operations
 
@@ -1615,13 +1652,17 @@ waiting. The default, `None`, means such failures surface only through the
 component's operations.
 
 Plugin components get this automatically for workers registered through
-`drasi_contracts::runtime::workers`: the SDK records a panic in such a
-worker, and the Host waits on the plugin's separate `WORKER_FAILURE`
-operation. An in-process component reports its own through
-`worker_failures`. A worker
-panic fails the activation; unlike a panic inside an operation, it does not
-quarantine the instance. See the
-[worker-failure tests](../tests/lifecycle/worker_failures.rs).
+`drasi_contracts::runtime::workers` or `ActivationScope::spawn`: the SDK
+records a panic in such a worker, and the error an `ActivationScope` worker
+returns before Stop, and the Host waits on the plugin's separate
+`WORKER_FAILURE` operation. An in-process component reports its own through
+`worker_failures`. A worker panic fails the activation; unlike a panic inside
+an operation, it does not quarantine the instance. Because the failure was
+reported when it happened, Stop does not report it again:
+`ActivationScope::stop` succeeds, and a component that joins its own workers
+logs a failure it joins at debug level and succeeds (`SseReaction::stop` in
+[`sse/src/component.rs`](../../components/reactions/sse/src/component.rs)).
+See the [worker-failure tests](../tests/lifecycle/worker_failures.rs).
 
 ### Returned failures belong to nodes, not the controller
 
@@ -1845,6 +1886,29 @@ The Host also enforces a plugin delivery reaction's permanent-failure policy
 - Under `stall`, a settled skip fails the node ("delivery reaction settled a
   skip although it declares onPermanentFailure: stall").
 
+**A replaying producer waits for an exactly-once reaction.** When a
+continuous model whose output provides `replay` feeds a `Handled` reaction's
+exactly-once input over a lossless in-memory pipe (`bounded`, byte-bounded, or
+ranked without dropping), the producer confirms each output
+(`delivery_completed`) only once the reaction has handled it
+(`confirms_on_handling` in
+[`controller/wiring.rs`](../src/graph/engine/controller/wiring.rs), and the
+handling tickets in [`engine/emissions.rs`](../src/graph/engine/emissions.rs)).
+After a crash the producer still holds the output the reaction had not
+completed, its `replay` sends it again, and the reaction's ledger resumes it:
+that is how such a connection is exactly-once across a crash. The cost is
+throughput: the producer handles one output at a time, bound by the
+reaction's round trip and ledger writes, and a reaction that cannot deliver
+holds the producer back at once. A durable pipe keeps an unconfirmed entry
+itself. A crash after the destination took an operation and before the
+ledger recorded it complete still repeats that operation once, with the same
+delivery ID, so destinations deduplicate by it (`x-drasi-delivery-id`). A
+lossy pipe (`broadcast`, or `qos` with `retention: pruneOldest`) cannot carry
+an exactly-once input at all: it can drop an entry the producer already
+confirmed, so the connection provides no `exactlyOnceDelivery` and the
+configuration check refuses it at the input's `pipe` (M1.c; see
+[Component descriptions](#component-descriptions-and-connection-checks)).
+
 Because an unclassified error is retried, a reaction must classify content
 rejections as permanent, or it will retry them forever. Callbacks and handlers
 that the node retries must be idempotent for the same input. The
@@ -1870,9 +1934,16 @@ processing resources and the query's read and output-catalogue facades. It is a
 separately loadable continuous model, not a callback that asks the Host to
 evaluate a query.
 
-DrasiLib's own `ContinuousQueryFactory` ([`query.rs`](../src/graph/query.rs))
-is `QueryConfig` authoring and resource validation around a query plugin's
-execution factory (its `QueryConstructor`); it evaluates nothing itself. The
+DrasiLib's own `ContinuousQueryFactory`
+(`drasi_lib::graph::ContinuousQueryFactory`,
+[`query.rs`](../src/graph/query.rs)) is `QueryConfig` authoring and resource
+validation around a query plugin's execution factory (its `QueryConstructor`);
+it evaluates nothing itself. For the query plugin, the Host supplies that
+constructor (`PluginQueryConstructor` in
+[`factory/query.rs`](../../components/host-sdk/src/plugins/factory/query.rs)),
+which builds through the plugin's own factory: a different type with the same
+name, `drasi_continuous_model_query::ContinuousQueryFactory`
+([`lib.rs`](../../components/continuous-models/query/src/lib.rs)). The
 in-process `ContinuousQueryModel` in the test-only `fixture` module is the
 evaluator DrasiLib's own unit tests use, and hosts never select it.
 `TransactionModel` is only the linear transaction container, not a second query
@@ -2198,9 +2269,17 @@ inputs, and bootstrap must be enabled. A provider that uses its served source's
 namespace needs exactly one served source
 ([bootstrap edge checks](#bootstrap-edges-have-their-own-checks)).
 
-**Labels.** Queries send the labels they read in `BootstrapRequest::labels`,
-derived from the query text and inputs, or no labels when middleware can rename
-them. Relays forward the labels unchanged, and providers select by them.
+**Labels.** A continuous model declares the node and relation labels it reads
+(`ComponentDescription::bootstrap_labels`), and every bootstrap request it
+makes over its connected inputs carries them in `BootstrapRequest::labels`
+(for a plugin, the Host's `bind_graph_bootstrap` in
+[`proxy/bootstrap_control.rs`](../../components/host-sdk/src/plugins/proxy/bootstrap_control.rs)).
+A declared query's labels come from its query text and inputs
+(`configuration::bootstrap_labels`, through `declared_labels` in
+[`query.rs`](../src/graph/query.rs)); a query whose middleware or input
+pipelines can rename or derive labels, or that matches an unlabeled node or
+relation, declares none, and no labels asks for everything. Relays forward the
+labels unchanged, and providers select by them.
 
 **Assembly.** A configured pipeline connects a `bootstrapProvider` to the
 query's `bootstrap` input with a seed relationship
@@ -2306,15 +2385,19 @@ protocol in its `*-common` crate.
 
 A coordination-capable source declares
 `HostServices::bootstrap_coordination` together with `source_progress`, and
-without `component_state` or `credentials` (`HostServices::validate` refuses
-both beside coordination). The Host creates the library's coordinator, a
-`PluginSourceBootstrapResource`, from the source's own port view through the
-library's `bootstrap_coordination` extension
-(`drasi_plugin_bootstrap_coordination`), and keeps it for the source's
-lifetime. The coordinator constructs the source
-with the same view, and serves any subscriber the graph found on the source's
-edges with that subscriber's actual progress owner
-(`QuerySourceProgress::subscriber_progress`). There is no coordinator resource
+without `component_state` (`HostServices::validate` refuses component state
+beside coordination); it may declare on-demand `credentials`. The Host creates
+the library's coordinator, a `PluginSourceBootstrapResource`, from the
+source's own port view through the library's `bootstrap_coordination`
+extension (`drasi_plugin_bootstrap_coordination`), and keeps it for the
+source's lifetime. The coordinator constructs the source
+(`PluginSourceBootstrapCoordinator::create_source`) with the same view and the
+same `ServiceBindings` that `create` would receive, on-demand credentials
+included when the graph binds an identity, and serves any subscriber the graph
+found on the source's edges with that subscriber's actual progress owner
+(`QuerySourceProgress::subscriber_progress`). The SQL Server source uses those
+credentials to renew its identity before each later connection, paired
+snapshots and catch-ups included. There is no coordinator resource
 to declare and no application database service.
 
 Every bootstrap factory is registered as a `BootstrapProvider` component
@@ -2323,9 +2406,14 @@ and its `source_progress` dependency lists one progress resource per
 bootstrapping query. For each session, the node opens a provider from the served
 source's coordinator, bound to the requesting query's progress owner. The
 source's ID, implementation, resolved configuration and instance and graph scope
-must agree with the coordinator's. The provider uses the source's own settings,
-selects only elements with the session's labels, runs through PREPARE, SNAPSHOT,
-NEXT, COMPLETE and STOP, and keeps query-owned initialization state. The source
+must agree with the coordinator's, and the SDK checks once, when the
+coordinator opens the provider, that it serves the subscriber whose progress
+it is bound to, in the coordinator's instance and graph
+(`SubscriberScope::of_subscriber(..).validate` in
+[`export/bootstrap_coordination.rs`](../../components/plugin-sdk/src/export/bootstrap_coordination.rs)).
+The provider uses the source's own settings, selects only elements with the
+session's labels, runs through PREPARE, SNAPSHOT, NEXT, COMPLETE and STOP, and
+keeps query-owned initialization state. The source
 relays each session to its subscriber and adds its handover boundary.
 
 `SourceBootstrapProgress` supplies the source's port view (`SourceProgressView`);
@@ -2403,8 +2491,9 @@ tell the query that work is due, and there are two ways:
   SDK runtime, is woken by its runtime. After each commit the runtime asks the
   query for its next due time (`QueryLogic::next_due`, which peeks at the
   future queue) and publishes it to a `CommittedSchedule`; the graph polls the
-  model's `wakeup_source()` and calls `on_wakeup` when the time comes
-  ([`continuous_model/component.rs`](../../components/plugin-sdk/src/continuous_model/component.rs)).
+  model's `wakeup_source()` and calls `on_wakeup` when the time comes, which
+  reach the runtime's `PluginWakeups` handler (`wakeups()` in
+  [`continuous_model/component.rs`](../../components/plugin-sdk/src/continuous_model/component.rs)).
 - **A `QueryConfig` query** gets a `QueryScheduledSource` helper on its input
   ([`scheduling.rs`](../src/graph/query/scheduling.rs)). It observes a
   read-only committed view of the queue and emits a hint that work is due. A
@@ -3698,8 +3787,8 @@ The Host reports the listed modes as the kind's `live_update_modes`.
 **Which factories rebuild state.**
 `ComponentFactory::supports_state_reconstruction` is false unless a factory
 overrides it. DrasiLib's `ContinuousQueryFactory` answers for its
-`QueryConstructor`, and the query plugin's constructor rebuilds. A plugin
-factory (`PluginComponentFactory`,
+`QueryConstructor`, and the Host's `PluginQueryConstructor` for the query
+plugin rebuilds. A plugin factory (`PluginComponentFactory`,
 [`factory/component_factory.rs`](../../components/host-sdk/src/plugins/factory/component_factory.rs))
 rebuilds only for the query plugin, or for a continuous model that declares
 `indexed_processing`, `durable_output`, `durable_bootstrap` and
@@ -3730,6 +3819,22 @@ producer is recreated and takes a new one; one that takes changes only
 follows the rebuilt producer. The cascade crosses isolation boundaries: a
 generated bridge reaction that takes a new starting state has its bridge
 source in the other instance recreated to serve it.
+
+**A changed resource entry is planned from its fingerprints too.** A state
+store, secret store or identity provider has no operation that takes a change
+in place, so every accepted change of its entry builds the resource again and
+rebuilds its running users over it (`resource_update_plan` and
+`stored_configuration` in
+[`engine/update_plan.rs`](../src/graph/engine/update_plan.rs); the Host's
+`plan_update` and `provider_change` in
+[`management.rs`](../../components/host-sdk/src/management.rs)). A `runtime`
+change, or a change no fingerprint sees (a `live` setting, another secret
+reference), keeps the users' state. A `state` change of a state store means its
+data no longer applies, which changes its users' recovery domain: it is
+refused unless `retire` allows it. A secret store or identity provider keeps
+no data, so every change of one keeps its users' state. Fingerprints see a
+reference as written, so a changed value behind an unchanged reference is not
+a change of the entry.
 
 The configuration owner commits the current and proposed recipes, the plan and a
 stable operation ID as pending intent before any effect
@@ -3834,6 +3939,9 @@ removes it:
   every start, never erased; an operator removes them with `retire`.
 - One erase at a time. An owner leaves the record only when nothing of it is
   left in any store, so a crash part-way through resumes at the next start.
+- Shutdown stops the run and the owner-record task and waits until both have
+  ended (`Pruner::halt`), so no pruning or owner-record work touches a store
+  after `shutdown()` returns; the next start resumes.
 
 ### Isolation groups run in child instances
 
@@ -3859,8 +3967,10 @@ IDs while the subscriber keeps the input, and an export never writes them. A
 bridge is volatile: a `qos` or `retained` pipe, an admission journal, control
 inputs, a bootstrap provider and a snapshot reader do not cross; starting
 state does. [`drasi-instance-host`](../../components/instance-host/README.md)
-is the host that supervises child processes on Unix; the bridge transport is in
-[`bridge-common`](../../components/bridge-common/src/lib.rs).
+is the host that supervises child processes on Unix. The bridge kinds are
+DrasiLib's built-in inter-instance bridge, [`drasi-bridge`](../../components/bridge/src/lib.rs),
+which a host registers statically (`drasi_bridge::built_in()`); they are
+internal infrastructure, not plugins.
 
 ### Server and process hosting keep the same instance boundary
 
@@ -3884,8 +3994,8 @@ documents those boundaries.
 
 For process separation, the [instance host](../../components/instance-host/README.md)
 runs a normal `DrasiLib` in each process, and
-[bridge components](../../components/bridge-common/README.md) carry data
-between them; an isolation group's child instance and its generated bridge
+the [built-in bridge](../../components/bridge/README.md) (`drasi-bridge`)
+carries data between them; an isolation group's child instance and its generated bridge
 pairs, in the previous subsection, are the configured form. This is process
 hosting, not a special remote node executor. Child-process ownership, bridge
 delivery and storage recovery remain distinct. In-process plugins are trusted
@@ -4001,7 +4111,7 @@ The subsections follow a plugin component from the Host's side: how the Host
 drives it, the ABI's version rule and how to extend the ABI, factories and the
 services they declare, construction checks, resource plugins, position
 policies and progress bindings, input bindings and a reaction's starting state,
-output reads, activation credentials, the conformance kit and the plugins in
+output reads, activation credentials, the conformance kits and the plugins in
 this repository.
 
 ### How the Host drives a plugin component
@@ -4158,6 +4268,11 @@ place:
    the flag without its implementation (`FactoryMetadata::validate`,
    `PluginDefinition::new`) and, when the constructed object must match it, a
    check in [`export/instance.rs`](../../components/plugin-sdk/src/export/instance.rs).
+   A component hook that a capability enables is a typed handler the
+   component returns, never a defaulted trait method: the export dispatches
+   the new operation only through the handler, and construction refuses a
+   handler that disagrees with the flag
+   ([What the SDK checks at construction](#what-the-sdk-checks-at-construction)).
    A service that binds a resource also needs its slot in
    `FactoryMetadata::slots`.
 3. **The Host SDK**: the table check in
@@ -4165,9 +4280,12 @@ place:
    (`read_extension`), the proxy method or service binding under `proxy/` or
    `services/`, and the binding of the service's slot in
    [`factory/component_factory.rs`](../../components/host-sdk/src/plugins/factory/component_factory.rs).
-4. **Tests**: the conformance kit
+4. **Tests**: the role's conformance kit
    ([`testing.rs`](../../components/plugin-sdk/src/testing.rs)) when every
-   plugin of a role must pass the new behavior, the Host SDK's plugin tests
+   plugin of a role must pass the new behavior, with a test double in
+   [`testing/host.rs`](../../components/plugin-sdk/src/testing/host.rs)
+   (`TestHost::bind`) for a new service the kits should bind, the Host SDK's
+   plugin tests
    ([`plugins/tests/`](../../components/host-sdk/src/plugins/tests.rs)), and a
    run against separately built libraries (`make build-test-plugins`).
 5. **Documentation**: the
@@ -4194,11 +4312,31 @@ What matters on the graph side:
   configuration-only constructor. It must carry an accepted `update_directive`
   into the new object or reject it. I/O belongs in lifecycle and processing.
 - A source whose bootstrap coordinator is bound is constructed by that
-  coordinator (`PluginSourceBootstrapCoordinator::create_source`) with the
-  same progress binding, not by `create`.
+  coordinator (`PluginSourceBootstrapCoordinator::create_source`), not by
+  `create`; it receives the same `ServiceBindings`, whose source progress is
+  the binding its live view reads.
 - `PluginComponent::configuration` is required; the Host validates it against
   the factory schema at construction and uses it for update planning and
   reconstruction.
+
+**Bootstrap factories come in two kinds**
+([`bootstrap.rs`](../../components/plugin-sdk/src/bootstrap.rs)). An unpaired
+`BootstrapFactory` (`metadata`, `describe`, `create`) builds its providers from
+their own configuration. A `PairedBootstrapFactory` is a concrete type
+(`metadata`, `describe`, `create_with_source_bootstrap`) whose providers the
+served source's coordinator opens. A definition takes them as
+`BootstrapFactoryEntry` variants (`Unpaired`, `Paired`; `new_with_bootstrap`
+and `with_bootstrap_factories` accept anything that converts into one), refuses
+an unpaired factory that declares a pairing, and the export dispatches each
+entry by its variant, so neither kind can be asked to construct a provider the
+other way. A bootstrap provider has no subscriber-scope hook of its own: the
+SDK checks a paired provider's subscriber once, when the coordinator opens it
+(see [Paired bootstrap](#paired-bootstrap-borrows-the-sources-engine)). The
+Host's `PluginBootstrapProxy` keeps the subscriber it created an unpaired
+provider for, and the graph's own
+`SubscriberBootstrapProvider::validate_subscriber_scope` checks it when it
+binds the provider
+([`bootstrap.rs`](../../components/host-sdk/src/plugins/bootstrap.rs)).
 
 `Capabilities::services` (`HostServices` in
 [`metadata.rs`](../../components/plugin-sdk/src/metadata.rs)) is the one
@@ -4212,10 +4350,12 @@ Contradictory combinations name two owners of the same fact and are refused
 (`HostServices::validate` in
 [`metadata.rs`](../../components/plugin-sdk/src/metadata.rs)):
 `source_admission` with `source_progress`, `delivery_reaction` with
-`reaction_batching`, and `bootstrap_coordination` with `component_state` or
-`credentials` (on-demand credentials), because the coordinator constructs its
-source from the source's progress binding alone. `bootstrap_coordination` is
-also refused except on a source that declares `source_progress`.
+`reaction_batching`, and `bootstrap_coordination` with `component_state`. A
+coordinated source may declare on-demand `credentials`: its coordinator
+receives them with the other bound services. `bootstrap_coordination` is
+also refused except on a source that declares `source_progress`, and
+`source_admission` except on a source with a single output; the reference
+lists every service's roles.
 Each service is implemented on the Host side under
 `components/host-sdk/src/plugins/`:
 
@@ -4240,9 +4380,16 @@ factory-level implementation (credential endpoint, bootstrap coordinator or
 owned-state inventory) that is present without being declared or declared
 without being present, an owned-state inventory without
 `erases_owned_state`, a published configuration that differs from the
-factory's `configuration()`, a configuration field without a description,
-duplicate bootstrap or provider factories, and a provider factory whose
-declared role differs from the role it implements. The developer guide covers
+factory's `configuration()`, a configuration field without a description or a
+key that is not camelCase (for every component, bootstrap and provider
+factory), bootstrap `details` that do not match the bootstrap schema, an
+unpaired bootstrap factory that declares a pairing, duplicate bootstrap or
+provider factories, and a provider factory whose declared role differs from
+the role it implements. A bootstrap factory's `details` are published with its
+metadata, as every other factory's are, and reach the graph definition's
+schema through the bootstrap node's `configuration_json_schema`
+([`bootstrap/node.rs`](../../components/host-sdk/src/plugins/bootstrap/node.rs)),
+so each setting's description is shown. The developer guide covers
 the author's side in
 [Implement the factory](developer-guide/README.md#implement-the-factory) and
 [Declare Host services](developer-guide/README.md#declare-host-services).
@@ -4256,12 +4403,41 @@ optional control handler. Before the Host sees the object, the SDK checks it
 against the factory's metadata
 ([`export/instance.rs`](../../components/plugin-sdk/src/export/instance.rs)):
 its descriptor against the declared ports, its role, a reaction's completion,
-snapshot handlers and batching, the delivery-reaction mode, the transactional
-interface and its schemas, and that each optional handler (control, management,
-input bindings, bootstrap input, durable output, wakeups, continuations) exists
-exactly when its capability is declared. A source with a recovery reader but no
-negotiated progress service is refused. Most plugin defects surface here, at
-the first construction, rather than at load.
+snapshot handlers and batching policy, the delivery-reaction mode, the
+transactional interface and its schemas, and that each optional handler
+(control, management, input bindings, bootstrap input, durable output, wakeups,
+continuations, batching) exists exactly when its capability is declared. A
+source with a recovery reader but no negotiated progress service is refused.
+Most plugin defects surface here, at the first construction, rather than at
+load.
+
+**Capability hooks are typed handlers.** A component exposes each optional
+capability as a handler object that its accessor returns, present exactly when
+the factory declares the capability and fixed for the object's lifetime
+([`component.rs`](../../components/plugin-sdk/src/component.rs)):
+
+| Capability | Accessor | Handler and its methods |
+|---|---|---|
+| `Capabilities::continuations` | `PluginContinuousModel::continuations()` | `PluginContinuations`: `has_pending_emissions`, `continue_transform` |
+| `Capabilities::wakeups` | `PluginContinuousModel::wakeups()` | `PluginWakeups`: `wakeup_source`, `on_wakeup` |
+| `HostServices::reaction_batching` | `PluginReaction::batching()` | `PluginReactionBatching`: `policy`, `handle_batch` |
+| `Capabilities::management`, for the logic of a stateful continuous model | `ContinuousModelLogic::updates()` | `continuous_model::ContinuousModelUpdates`: `plan_update`, `apply_update` |
+
+Construction refuses a handler that disagrees with the declaration in either
+direction ("… handler does not match its declared capability"). The export
+([`export/instance.rs`](../../components/plugin-sdk/src/export/instance.rs),
+[`payload.rs`](../../components/plugin-sdk/src/export/payload.rs),
+[`plugin.rs`](../../components/plugin-sdk/src/export/plugin.rs)) dispatches
+`CONTINUE`, `ON_WAKEUP`, `HANDLE_BATCH` and the batching policy only through
+these handlers, so a hook without its capability cannot be reached. A
+component-level handler belongs to the object, so construction is the earliest
+point it can be checked; factory-level handlers (activation credentials,
+bootstrap coordination, owned-state inventory) are checked when the plugin is
+defined. Two hooks keep a default because it is the right answer:
+`PluginContinuousModel::delivery_completed` does nothing for a model without
+durable output, which retains nothing to trim, and
+`PluginDurableBootstrapInput::begin_rebuild` returns `false`, so the Host
+resets the model and reads a fresh snapshot.
 
 ### Resource plugins
 
@@ -4272,9 +4448,20 @@ publishes nothing else;
 [`providers.rs`](../../components/plugin-sdk/src/providers.rs)). A
 `ProviderFactoryMetadata` names the kind and its version, its `role` (a
 `ResourceRole`), its protocol and configuration versions, a described
-configuration schema, its kind lists, its fingerprint version and its request
-concurrency. A state store factory's `declare` adds what one configuration
-provides, such as `persistence`, without building anything.
+configuration schema, its kind lists, its fingerprint version and, for a secret
+store or identity provider, its request concurrency
+([`metadata.rs`](../../components/plugin-sdk/src/metadata.rs)).
+`ProviderFactoryMetadata::new` declares the role's kind lists, and `validate`
+refuses lists whose `provides` differ from the role's: exactly `secrets`
+(`KindCapabilities::secret_store`), `identity` (`identity_provider`) or the two
+storage services (`state_store`). `max_concurrency` is an `Option` set with
+`with_max_concurrency` (1 to 64, 16 by default); a state store declares none
+and is refused if it does. A state store factory states the durability of one
+configuration (`StateStoreFactory::durability`, required and pure), and what
+the store provides follows from it: `declare`, an inherent method of
+`dyn StateStoreFactory` that a store cannot override, returns
+`state_store_claims` (the two storage services, and `persistence` for a
+durability that survives a process restart).
 
 Secret stores and identity providers load from a library's `providers`
 extension table. State stores are linked in process only: exporting a library
@@ -4284,6 +4471,19 @@ concurrent requests and gives each operation a deadline (the numbers are in
 [Service and provider limits](../../docs/reference/plugin-interface.md#service-and-provider-limits)),
 and logs provider messages only at debug level on target `drasi::providers`
 ([`services/providers.rs`](../../components/host-sdk/src/plugins/services/providers.rs)).
+The SDK refuses a provider `REQUEST` until `OPEN` has succeeded (`PROTOCOL`,
+[`export/providers.rs`](../../components/plugin-sdk/src/export/providers.rs)).
+A provider's refusal of its configuration crosses the ABI as a typed
+`ConfigurationRefusal` (`transport::Failure::refusal`, built by
+`Failure::refused` or from the plugin's error), which stays in the Host's error
+chain with the refused setting. The Host passes every kind's `validate` to
+DrasiLib (`ProviderDescriptor::validate` in
+[`definition/registry.rs`](../src/definition/registry.rs)), and a state
+store's `declare` (`ProviderDescriptor::declare`). DrasiLib asks them when it
+checks a configuration and reports a refusal at
+`<section>.<name>.config.<field>`, tagged `[R7]`; an error that names no
+setting is reported at the entry's `kind` as a defective declaration
+([`compatibility.rs`](../src/definition/compatibility.rs)).
 The [Host SDK guide](../../components/host-sdk/README.md#resource-plugins-secret-stores-identity-providers-and-state-stores)
 has the registry and the resource entries.
 
@@ -4316,7 +4516,7 @@ component:
 | Plugin source | Its own port view, which the Host creates; an optional `source_progress` binding names the state store (`QueryStateStoreResource`) that keeps it |
 | `QueryConfig` query, DrasiLib's own continuous models | A `sourceProgress` resource entry bound under `source_progress` |
 | Plugin continuous model without committed input progress, Handled reaction that is not a delivery reaction | `input_progress`: graph-owned, volatile handled-input progress |
-| Delivery reaction | For an exactly-once input, the Host's `DeliveryRunner` ledger in its `delivery` binding; for an at-least-once input, no Host record: the destination's cursor ([Delivery runners and handlers](#delivery-runners-and-handlers)) |
+| Delivery reaction | For an exactly-once input, the Host's `DeliveryRunner` ledger in its `delivery` binding, and, over a lossless in-memory pipe from a replaying continuous model, the producer's unconfirmed output, which it confirms only once the reaction has handled it; for an at-least-once input, no Host record: the destination's cursor ([Delivery runners and handlers](#delivery-runners-and-handlers)) |
 | A definition's query, and any other plugin continuous model on the SDK runtime | Its committed input progress, which its `processing` resource publishes (`Capabilities::committed_input_progress`); for a `QueryConfig` query the same publication goes into its `sourceProgress` entry |
 
 A `sourceProgress` resource entry names the component whose input positions it
@@ -4348,9 +4548,9 @@ an inherited annotation. Multi-output producers use explicit aliases through
 the shared `OutputAliases` and `ReactionOutputs` helpers
 ([`graph_view.rs`](../../components/contracts/src/data/graph_view.rs)).
 
-This is how the HTTP, gRPC and SSE reactions receive graph changes from
-sources and continuous models (queries included) without treating them all
-as query results. The application reaction hands its inputs to the program
+This is how the HTTP, gRPC, SSE, log and stored-procedure reactions, and the
+built-in bridge reaction, receive graph changes from sources and continuous
+models (queries included) without treating them all as query results. The application reaction hands its inputs to the program
 through a channel or a callback; it reads any producer output whose schema
 it names, and binds its inputs only for a snapshot input.
 
@@ -4394,8 +4594,10 @@ Declared storage, progress, bootstrap and identity services keep the graph's
 explicit ownership, borrowing and dependency rules. Plugins spawn and join their
 owned I/O workers with the helpers described in
 [Cancellation must not lose cleanup](#cancellation-must-not-lose-cleanup),
-reached as `drasi_plugin_sdk::contracts::runtime::workers`; a plugin should not
-depend on the query runtime for that.
+reached as `drasi_plugin_sdk::contracts::runtime::workers`, or through the
+SDK's `ActivationScope`, which spawns with the same helper
+([Pausing waits for every worker to reach a boundary](#pausing-waits-for-every-worker-to-reach-a-boundary)); a plugin should
+not depend on the query runtime for that.
 
 ### Output read services
 
@@ -4480,53 +4682,82 @@ A trait implemented by an in-process Rust component does not automatically exist
 across FFI. Test separately built libraries and real capability negotiation, not
 only Rust mocks in one binary.
 
-### Test plugins with the conformance kit
+<a id="test-plugins-with-the-conformance-kit"></a>
+
+### Test plugins with the conformance kits
 
 The SDK's `testing` module (feature `test-support`, never enabled by plugin
-libraries) drives a factory through the lifecycle scenarios every production
-source and plain reaction must pass:
+libraries) has a conformance kit for every role
+([`testing.rs`](../../components/plugin-sdk/src/testing.rs)). Each role's
+standard lists its kit's scenarios in its Tests section, and the plugin
+interface reference covers what the kits share
+([Test a plugin](../../docs/reference/plugin-interface.md#test-a-plugin)):
 
-| Suite | Plugin supplies | Scenarios |
-|---|---|---|
-| `SourceConformance` | A `SourceProbe` that offers one event to the source from outside | Start, stop and restart; real Pause gating or an explicit `unsupported`; Drain and Abort stops; cancelled starts; the dispose matrix, and disposal after a failed initialization; idempotent erasing disposal; configuration round trips; the update-planning matrix and live updates |
-| `ReactionConformance` | A `ReactionProbe` that builds inputs and observes the destination | Start, stop and restart; Pause; Drain and Abort; retrying a failed input without a restart; the dispose matrix, and disposal after a failed initialization; idempotent erasure; configuration round trips; the update matrix and live updates |
+| Role | Kit |
+|---|---|
+| [Source](../../components/sources/STANDARD.md#tests) | `SourceConformance`, with a `SourceProbe` that offers one event from outside |
+| [Reaction](../../components/reactions/STANDARD.md#tests) | `ReactionConformance`, with a `ReactionProbe` that builds inputs and observes the destination |
+| [Continuous model](../../components/continuous-models/STANDARD.md#tests) | `ContinuousModelConformance`, with a `ModelProbe`; `TestTransaction` for a transactional model |
+| [Service](../../components/services/STANDARD.md#tests) | `ServiceConformance` |
+| [Bootstrap provider](../../components/bootstrap-providers/STANDARD.md#tests) | `BootstrapConformance` (standalone) and `PairedBootstrapConformance` (paired, with its source's factory) |
+| [State store](../../components/state-stores/STANDARD.md#tests) | `StateStoreConformance` (feature `state-stores`) |
+| [Secret store](../../components/secret_stores/STANDARD.md#tests), [identity provider](../../components/identity-providers/STANDARD.md#tests) | `secret_store_conformance`, `identity_conformance` ([`testing/providers.rs`](../../components/plugin-sdk/src/testing/providers.rs)) |
 
-The dispose matrix (`DISPOSE_MATRIX`) is every `DisposeReason` with
-`StateIntent::Preserve`, and `Removal` with `Erase`. It does not include
-`Replacement` with `Erase`, the disposal of a Reset of a factory that does not
-rebuild state ([Live updates](#live-updates-assess-then-apply-at-a-boundary)),
-which every plugin source and reaction meets on a state change. A plugin that
-keeps state of its own needs its own test of that pair.
+The component kits construct through the factory as a Host does: in the graph
+scope `testing::host::scope()`, through the source's bootstrap coordinator when
+it declares coordination, and with exactly the Host services the factory
+declares bound to test doubles (`TestHost`,
+[`testing/host.rs`](../../components/plugin-sdk/src/testing/host.rs)). Each
+double serves the service's own ABI table, so the component reads source
+progress, admission, component state and credentials through the real
+`HostSourceProgress`, `HostAdmission`, `ComponentStateService` and
+`CredentialService`. `TestHost::without(OptionalService::..)` leaves unbound a
+service that a definition may omit although the factory declares it. At every
+construction a kit checks that the component's handlers match its declaration
+([What the SDK checks at construction](#what-the-sdk-checks-at-construction))
+and that its `configuration()` passes the schema.
 
-`SourceConformance::new` and `ReactionConformance::new` wrap a linked `Factory`. The
-Host SDK's `plugins::conformance::LoadedTarget::load(path, kind)` (the
-library's factory of that kind, such as `drasi.source/http`; Host SDK feature
-`test-support`) supplies a target that drives a built dynamic
-library through the exported C ABI, using the same proxy as a host graph. The
-same scenarios and probes therefore cover the linked and the loaded path; only
-live update application needs the linked factory. See
-[`testing.rs`](../../components/plugin-sdk/src/testing.rs),
+The dispose matrix (`DISPOSE_MATRIX`) has six entries: every `DisposeReason`
+with `StateIntent::Preserve`, `Removal` with `Erase`, and `Replacement` with
+`Erase`, the disposal of a Reset of a factory that does not rebuild state
+([Live updates](#live-updates-assess-then-apply-at-a-boundary)), which every
+plugin source and reaction meets on a state change.
+
+`SourceConformance::new` and `ReactionConformance::new` wrap a linked
+`Factory`. The Host SDK's `plugins::conformance::LoadedTarget::load(path, kind)`
+(the library's factory of that kind, such as `drasi.source/http`; Host SDK
+feature `test-support`) supplies a target that drives a built dynamic library
+through the exported C ABI, using the same proxy as a host's graph, so the
+source and reaction scenarios cover the loaded path too. A loaded run binds no
+Host service: the target keeps the defaults of `ConformanceTarget`'s
+`create_bound_source` and `create_bound_reaction`. Declared services are
+therefore exercised only on the linked path, and live update application
+(`apply`) needs the linked factory. See
 [`conformance.rs`](../../components/host-sdk/src/plugins/conformance.rs) and
 [Test a plugin with the conformance kit](developer-guide/README.md#test-a-plugin-with-the-conformance-kit).
 
-The SDK also checks resource plugins (`secret_store_conformance` and
-`identity_conformance` in
-[`testing/providers.rs`](../../components/plugin-sdk/src/testing/providers.rs))
-and any factory's declarations, table-driven (`KindDeclarations`, with
-`assert_stateful_continuous_model_claims`, `assert_stateful_continuous_model_marks`,
+Two kinds of component are only partly covered:
+
+- **Delivery reactions.** `ReactionConformance` builds only a plain reaction
+  and refuses any other ("factory did not create a plain reaction; a delivery
+  reaction runs through the Host's delivery runner"), so neither an external
+  nor a transactional delivery reaction runs its lifecycle scenarios. Test one
+  with `ReactionConformance::change_matrix`, which only declares, the
+  declaration checks and the Host SDK's
+  [delivery reaction tests](../../components/host-sdk/src/plugins/tests/delivery_reaction.rs),
+  which drive its lifecycle and deliveries through the Host.
+- **Stateful continuous models.** Their lifecycle, recovery and output belong
+  to the SDK's stateful runtime over the Host's indexed processing, which the
+  kit does not imitate: it refuses to construct such a model and checks its
+  factory with `ContinuousModelConformance::stateful_declaration`. The Host
+  SDK's suites drive the runtime, such as the
+  [processing tests](../../components/host-sdk/src/plugins/tests/processing.rs)
+  and the [query plugin suite](../../components/host-sdk/tests/query_plugin).
+
+The table-driven declaration checks (`KindDeclarations`,
 `bootstrap_fingerprints` and `assert_bootstrap_changes` in
-[`testing/declaration.rs`](../../components/plugin-sdk/src/testing/declaration.rs)).
-No lifecycle suite covers continuous models, bootstrap providers or delivery
-reactions. `ReactionConformance` builds only a plain reaction and refuses any
-other ("factory did not create a plain reaction"), so neither an external nor
-a transactional delivery reaction runs its lifecycle scenarios. Test a
-continuous model with its own unit tests and those declaration checks; a
-bootstrap provider with its fingerprint checks and the Host SDK's
-[bootstrap tests](../../components/host-sdk/src/plugins/tests/bootstrap.rs);
-and a delivery reaction with `ReactionConformance::change_matrix`, which only
-declares, the declaration checks and the Host SDK's
-[delivery reaction tests](../../components/host-sdk/src/plugins/tests/delivery_reaction.rs),
-which drive its lifecycle and deliveries through the Host.
+[`testing/declaration.rs`](../../components/plugin-sdk/src/testing/declaration.rs))
+serve any factory.
 
 <a id="current-source-adoption-and-subscriber-boundaries"></a>
 
@@ -4534,15 +4765,15 @@ which drive its lifecycle and deliveries through the Host.
 
 The [plugin catalogue](../../docs/reference/plugins.md) lists every plugin
 and kind, [components/PLUGINS.md](../../components/PLUGINS.md) says how to
-build and load one, and each plugin's `README.md`, `DESIGN.md` and
-`CONFIGURATION.md` own its detailed behavior:
+build and load one, and each plugin's `README.md` and `CONFIGURATION.md`, and
+for a source, reaction or service its `DESIGN.md`, own its detailed behavior:
 
 | Role | Plugins |
 |---|---|
-| Sources | HTTP, gRPC, OpenTelemetry, PostgreSQL, MySQL, SQL Server, SQLite, bridge, counter, mock |
+| Sources | HTTP, gRPC, OpenTelemetry, PostgreSQL, MySQL, SQL Server, SQLite, counter, mock |
 | Bootstrap providers | HTTP, PostgreSQL, MySQL, SQL Server, SQLite, mock |
 | Continuous models | Continuous Query, Continuous Middleware (stateless and stateful), Continuous View, Continuous Arithmetic, Continuous Policy, Continuous Optimizer, Continuous Geometry |
-| Reactions | HTTP, gRPC, SSE, log, capture, profiler, bridge, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
+| Reactions | HTTP, gRPC, SSE, log, capture, profiler, and stored-procedure reactions for PostgreSQL, MySQL and SQL Server |
 | State stores | RocksDB and Garnet, linked statically only; `drasi.state-store/memory` is built in |
 | Secret stores | file |
 | Identity providers | the test identity provider (`drasi.identity-provider/test`) |
@@ -4557,12 +4788,19 @@ Every plugin meets its role's standard:
 [services](../../components/services/STANDARD.md),
 [secret stores](../../components/secret_stores/STANDARD.md),
 [identity providers](../../components/identity-providers/STANDARD.md) and
-[state stores](../../components/state-stores/STANDARD.md). A plugin crate
-follows one layout: `lib.rs` (kind constants, factory, `plugin()` and the
+[state stores](../../components/state-stores/STANDARD.md). A component plugin
+crate follows one layout: `lib.rs` (kind constants, factory, `plugin()` and the
 export), `config.rs` (its configuration and published definition), and
-`component.rs`, or `snapshot.rs` for a bootstrap provider. Its component type is
-named `<Name><Role>` (`CounterSource`, `CaptureReaction`); see
-[`components/AGENTS.md`](../../components/AGENTS.md).
+`component.rs`, or `snapshot.rs` for a bootstrap provider. Its component type
+is named `<Name><Role>` and its configuration type `<Name><Role>Config`
+(`CounterSource` and `CounterSourceConfig`, `CaptureReaction` and
+`CaptureReactionConfig`); a continuous model's are `Continuous<Name>`,
+`<Name>Logic` and `<Name>Config` (`ContinuousPolicy`, `ViewLogic`,
+`PolicyConfig`). See [`components/AGENTS.md`](../../components/AGENTS.md).
+The resource standards give their own layouts: a secret store keeps its store
+in `store.rs`, an identity provider its provider in `provider.rs`, and a state
+store its parts in `provider.rs`, `provider/factory.rs`, `provider/config.rs`,
+`provider/session.rs` and `owners.rs`.
 
 A few boundaries matter to `drasi-lib` maintainers:
 
@@ -4636,10 +4874,13 @@ Events and graph inspection expose `role` and `kind`; metric labels are
 `component_role` and `component_kind` (the kind string or `none`).
 Operation spans carry the kind string in `component_kind`, not a separate
 implementation field; log-routing spans use `component_role`.
-Plugins log through the `log` facade. The Host keeps each record's original
-timestamp (`LogMessage::timestamp`) and its target, attributes and trace
-context, with the graph ID, plugin kind and generation, in
-`LogMessage::metadata`.
+Plugins log through the `log` facade. A `log` record bridged into `tracing`
+keeps its own target (its `log.target` field, not the bridge's `log`), and the
+SDK filters it by that target
+([`telemetry/capture.rs`](../../components/plugin-sdk/src/telemetry/capture.rs)).
+The Host keeps each record's original timestamp (`LogMessage::timestamp`) and
+its target, attributes and trace context, with the graph ID, plugin kind and
+generation, in `LogMessage::metadata`.
 
 ### Telemetry policy belongs to the instance, not the graph
 
@@ -4712,7 +4953,12 @@ exports the telemetry table, and its capability bits say which of spans,
 metrics and logs it supports. For each one the profile asks for and the
 library lacks, the Host keeps its own observations and logs a warning;
 required plugin metrics fail before construction, and a malformed table is
-refused at load.
+refused at load. Any continuous model may declare query instrumentation
+(`Factory::supports_query_instrumentation`, which the Host reads through the
+table's `supports_query_factory` when the table advertises
+`QUERY_OBSERVATIONS`) and report query observations; the Host and the SDK
+refuse it from a factory of any other role
+([`factory/requests.rs`](../../components/host-sdk/src/plugins/factory/requests.rs)).
 
 `PluginSpanCollector` collects internal spans with bounded, nonblocking
 submission and an owned worker (`TelemetryOptions::with_plugin_span_collector`).
@@ -5393,14 +5639,48 @@ on both Tokio flavors. It runs against a fresh Podman database and exercises
 static and dynamic providers, a held HTTP snapshot with concurrent PostgreSQL
 writes and a feedback fence, live input, restart and retirement hold and resume.
 Follow its database and plugin prerequisites; a Rust-only mock is not equivalent
-evidence. For a new or changed source or plain reaction, run the
-[conformance kit](#test-plugins-with-the-conformance-kit) against both the
-linked factory and the built library; for other plugin kinds, run the tests
-that section names instead.
+evidence.
 
-Use the connector-specific suites for source recovery behavior: PostgreSQL
-[row, snapshot and transaction cases](../../components/sources/postgres/tests/live_transactions)
-and MySQL [live replication](../../components/sources/mysql/tests/live_replication).
+For a new or changed plugin, run its role's
+[conformance kit](#test-plugins-with-the-conformance-kits), and the Host-driven
+tests for what the kit leaves out:
+
+| Role | What to run |
+|---|---|
+| Source | `SourceConformance` linked, with its declared services bound, and against the built library (`LoadedTarget`, which binds no Host service); for a source with a paired provider, also `PairedBootstrapConformance` |
+| Plain reaction | `ReactionConformance` linked and against the built library |
+| Delivery reaction | `ReactionConformance::change_matrix`, the declaration checks and the Host SDK's delivery reaction tests |
+| Volatile or transactional continuous model | `ContinuousModelConformance` |
+| Stateful continuous model | `ContinuousModelConformance::stateful_declaration`, and the Host SDK's processing and query plugin suites for the runtime |
+| Service | `ServiceConformance` |
+| Bootstrap provider | `BootstrapConformance`, or `PairedBootstrapConformance` for a paired provider, with the Host SDK's bootstrap tests |
+| State store | `StateStoreConformance` (feature `state-stores`), in the container suite for a store with a server |
+| Secret store or identity provider | `secret_store_conformance` or `identity_conformance` |
+
+Each role's reference plugin shows a complete run: the
+[SQLite source](../../components/sources/sqlite/src/tests.rs) (its own kit and
+the paired kit), the [HTTP reaction](../../components/reactions/http/src/tests/reaction.rs),
+the [arithmetic](../../components/continuous-models/arithmetic/src/component.rs)
+(volatile and transactional) and [view](../../components/continuous-models/view/src/tests.rs)
+(stateful) continuous models, the
+[SQLite snapshot provider](../../components/bootstrap-providers/sqlite/src/tests.rs),
+the [RocksDB state store](../../components/state-stores/rocksdb/src/provider/factory.rs),
+the [file secret store](../../components/secret_stores/file/src/tests.rs) and the
+[test identity provider](../../components/identity-providers/test-fixture/src/tests.rs).
+No service crate exists, so the service kit's own test proves it
+([`testing/service.rs`](../../components/plugin-sdk/src/testing/service.rs)).
+
+Use the connector-specific suites for source recovery behavior. They are
+Host SDK test targets, because they build DrasiLib graphs: PostgreSQL
+[row, snapshot and transaction cases](../../components/host-sdk/tests/postgres_components)
+(target `postgres_components`, which `make test-postgres-plugins` runs with
+the PostgreSQL plugins' own tests) and MySQL
+[live replication](../../components/host-sdk/tests/mysql_replication) (target
+`mysql_replication`, run by `make test-mysql-plugins`). The MySQL source's
+definition test, which needs no database, is
+[`mysql_components/definition.rs`](../../components/host-sdk/tests/mysql_components/definition.rs).
+The PostgreSQL and MySQL source crates keep their kit-level cases in their own
+`tests/conformance.rs`.
 Check unequal snapshot positions and unrelated counters, the retention floor,
 exact transaction effects, failure and cancellation, and explicit replacement.
 Passing row output does not qualify whole-transaction output.

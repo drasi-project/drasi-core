@@ -138,7 +138,9 @@ omitted versions filled from the instance's registered factories, and
 `DrasiLib::definition_schema` the definition schema with one `config` branch
 for each registered kind. A branch's `config` schema is the one the kind's
 plugin publishes (`ComponentFactory::configuration_json_schema`, a provider's
-`ProviderDescriptor::json_schema`) without its derived settings. Each value
+`ProviderDescriptor::json_schema`) without its derived settings; a plugin's
+carries each field's description, default, range and allowed values, a
+bootstrap provider's included. Each value
 position that takes a
 [reference](graph-definition.md#values-and-references) is written
 `if <reference> then <reference text> else <value schema>`, with the
@@ -245,15 +247,44 @@ inspection exposes resource-to-resource links. Direct builders support
 `resource_dependency`, and desired definitions expose
 `resource_construction_order` for validation.
 
-For recipe changes affecting constructed component users, the provider's
-`ManagementResourceResolver::plan_update` must assess the explicit change.
-The supported plan is `Recreate` (the Replace boundary) with `Preserve`, retaining the graph-owned
-resource's ID, role and binding interface. The default assessment rejects live
-changes. Subscribers do not reconfigure their injected provider or approve its
-configuration: their unchanged recipes are reconstructed as dependency effects.
-Their registered factories must still support the reconstruction's safety
-contract. Concurrent changes to a subscriber's own configuration require its
-ordinary factory assessment and a compatible `Recreate`/`Preserve` plan.
+For a recipe change with constructed component users, the resolver's
+`ManagementResourceResolver::plan_update` plans the change; the default
+refuses every update. `HostManagementResources` plans a changed state store,
+secret store or identity provider entry from the change of its fingerprints,
+computed over the entry as stored (`graph::stored_configuration`: a
+reference as written, a secret as a placeholder), with
+`graph::resource_update_plan`. A resource has no operation that takes a
+change in place, so every accepted change builds it again (`Recreate`) and
+rebuilds its running users over it:
+
+- A state store's `runtime` change, or a change no fingerprint sees (a
+  `live` setting, a secret's value, which secret a reference names), is
+  `Preserve`: the users get a new generation and keep their state.
+- A state store's `state` change (every unmarked setting), or another kind,
+  version, configuration version, provider instance or `temporary`, is
+  `Reset`: it discards the data its users keep there, which changes their
+  recovery domain, so it is refused unless the `retire` directive retires
+  that domain ("a state change of resource … discards the data its users
+  keep in it, which changes their recovery domain; only the `retire`
+  directive allows that").
+- Any change of a secret store or identity provider (an identity provider's
+  `context` included) is `Preserve`: the components that use it are rebuilt
+  and keep their state.
+
+Only running users are checked, so a change to a resource none of them uses
+is accepted without a plan. The plan retains the graph-owned resource's ID,
+role, ownership and binding interface; a borrowed resource is never updated
+live. Users do not reconfigure their injected provider or approve its
+configuration: their unchanged recipes are reconstructed as dependency
+effects, and their registered factories must accept `Recreate` with
+`Preserve`. A user with an incomplete accepted update, or one not built by a
+factory, refuses the change. A changed value behind an unchanged reference
+is not a change of the entry. Concurrent changes to a user's own
+configuration require its ordinary factory assessment and a compatible
+`Recreate`/`Preserve` plan. The role standards describe each kind's plan:
+[state stores](../../components/state-stores/STANDARD.md#updates),
+[secret stores](../../components/secret_stores/STANDARD.md#changes-to-the-entry)
+and [identity providers](../../components/identity-providers/STANDARD.md#changes-to-the-entry).
 
 Acceptance persists the desired provider recipe and original request receipt
 before cleanup or construction. Failed cleanup retains the old owner; failed
