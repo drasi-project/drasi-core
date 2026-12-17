@@ -105,20 +105,13 @@ pub(crate) fn definition(middleware: &MiddlewareTypeRegistry) -> Schema {
             .derived(DerivedSetting::Stream),
         ]
         .into_iter()
-        .chain(continuous_model::configuration_fields().map(|field| {
-            // Retention grows in place, and a query keeps more of it.
-            if field.name() == "outboxCapacity" {
-                Field::new(
-                    "outboxCapacity",
-                    Integer,
-                    false,
-                    "Committed outputs retained for replay and restart delivery (default 1000).",
-                )
-                .change(ChangeClass::Live)
-            } else {
-                field
-            }
-        })),
+        // Retention grows in place, and a query keeps more of it.
+        .chain(continuous_model::configuration_fields(
+            continuous_model::OutputRetention {
+                default: DEFAULT_OUTBOX_CAPACITY,
+                live: true,
+            },
+        )),
     )
 }
 

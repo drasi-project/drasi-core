@@ -360,7 +360,12 @@ impl PipelineBuilder {
             query_authoring
                 .expect("query authoring was required")
                 .validate_execution(&execution, Some(&self.middleware))
-                .map_err(|error| invalid(format!("{error:#}")))?;
+                .map_err(|error| {
+                    invalid(format!(
+                        "{chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    ))
+                })?;
             let mut settings = Vec::with_capacity(query.inputs.len());
             for input in &query.inputs {
                 let source = input.id().map_err(|error| invalid(error.to_string()))?;
@@ -588,7 +593,12 @@ impl PipelineBuilder {
             let descriptor = query_authoring
                 .expect("query authoring was required")
                 .query_descriptor(query_id.clone())
-                .map_err(|error| invalid(format!("{error:#}")))?;
+                .map_err(|error| {
+                    invalid(format!(
+                        "{chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    ))
+                })?;
             if descriptor.id() != &query_id {
                 return Err(invalid(
                     "query factory substituted its assigned UUID".into(),

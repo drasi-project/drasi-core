@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The test host: every plugin of this workspace, linked statically, the
-//! built-in kinds and stand-ins for the kinds of one application.
+//! built-in kinds (the bridge among them) and stand-ins for the kinds of one
+//! application.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,6 +34,7 @@ pub fn host() -> &'static Host {
     HOST.get_or_init(|| {
         let mut plugins = PluginRegistry::new();
         for definition in [
+            drasi_bridge::built_in(),
             drasi_bootstrap_provider_http::plugin(),
             drasi_bootstrap_provider_mssql::plugin(),
             drasi_bootstrap_provider_mysql::plugin(),
@@ -41,7 +43,6 @@ pub fn host() -> &'static Host {
             drasi_identity_provider_test_fixture::plugin(),
             drasi_state_store_garnet::provider::plugin(),
             drasi_state_store_rocksdb::provider::plugin(),
-            drasi_reaction_bridge::plugin(),
             drasi_reaction_capture::plugin(),
             drasi_reaction_grpc::plugin(),
             drasi_reaction_http::plugin(),
@@ -52,7 +53,6 @@ pub fn host() -> &'static Host {
             drasi_reaction_storedproc_mysql::plugin(),
             drasi_reaction_storedproc_postgres::plugin(),
             drasi_secret_store_file::plugin(),
-            drasi_source_bridge::plugin(),
             drasi_source_counter::plugin(),
             drasi_source_grpc::plugin(),
             drasi_source_http::plugin(),

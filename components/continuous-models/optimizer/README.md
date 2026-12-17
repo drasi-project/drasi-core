@@ -1,7 +1,7 @@
 # Continuous Optimizer
 
 `drasi-continuous-model-optimizer` provides the Continuous Optimizer,
-`drasi.continuous-model/optimization`, built by `ContinuousOptimizerFactory`: a declarative
+`drasi.continuous-model/optimizer`, built by `ContinuousOptimizerFactory`: a declarative
 mixed-integer/linear model over its current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
@@ -75,7 +75,8 @@ objectives and scenarios) and an example definition are in
 | Status (`statusLabel`) | `status` | `status`, `detail`, `objective`, `objectives`, `signature`, `variables`, `constraints`, `members`; `provenance` and `solution` when configured |
 | Scenario (`scenarioLabel`) | `scenario/<name>/<value>` | `scenario`, `property`, `value`, `status`, `feasible`, `detail`, `objectives`, `signature` |
 
-In ids, `%` is escaped as `%25` and `/` as `%2F`.
+In ids, `%` is escaped as `%25` and `/` as `%2F`. Every row is in the
+component's namespace: its ID.
 
 - **Status.** One of `optimal`, `infeasible`, `unbounded`, `limit` (a time or size
   limit was reached) or `error`.

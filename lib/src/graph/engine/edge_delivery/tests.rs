@@ -169,6 +169,46 @@ fn a_replacement_edge_keeps_what_the_replaced_one_skipped() {
     assert_eq!(offer(&new, &policy, 4, 4), Some(None), "the re-read");
 }
 
+/// A restarting subscriber resumes from its own progress only when its
+/// edges skipped nothing while it was stopped. The producer can still skip
+/// a change after the start first looks and before the edges are on; the
+/// answer is taken as they are switched on, so that change is not missed.
+#[test]
+fn switching_on_reports_a_change_skipped_up_to_that_moment() {
+    let policy = policy();
+    let mut switches = Switches::default();
+    let subscriber = id(9);
+    let ordered = Arc::new(EdgeDelivery::new());
+    let unordered = Arc::new(EdgeDelivery::new());
+    switches.install(1, &subscriber, ordered.clone());
+    switches.install(2, &subscriber, unordered.clone());
+    let _ = switches.set(&subscriber, false);
+    assert!(!switches.set(&subscriber, true), "nothing was skipped");
+
+    // With an ordering rule: skipped after the start would have looked.
+    let _ = switches.set(&subscriber, false);
+    assert_eq!(offer(&ordered, &policy, 1, 3), None);
+    assert!(
+        switches.set(&subscriber, true),
+        "the skipped change is reported"
+    );
+    assert!(
+        !switches.set(&subscriber, true),
+        "already on: nothing skipped"
+    );
+
+    // Without one.
+    let _ = switches.set(&subscriber, false);
+    assert!(matches!(
+        unordered.admit(None, &envelope(2, None)),
+        Admission::Skip
+    ));
+    assert!(
+        switches.set(&subscriber, true),
+        "the skipped change is reported"
+    );
+}
+
 #[test]
 fn an_edge_without_an_ordering_rule_only_switches() {
     let mut switches = Switches::default();

@@ -13,5 +13,6 @@ pub use crate::wire::{self, ApplyUpdateRequest, CreateRequest, DeclareRequest, U
 pub use crate::{
     export_plugin, types, BootstrapFactory, BootstrapFactoryMetadata, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginComponent,
-    PluginContinuousModel, PluginDefinition, PluginReaction, PluginSource, ServiceBindings,
+    PluginContinuousModel, PluginDefinition, PluginReaction, PluginService, PluginSource,
+    ServiceBindings,
 };

@@ -208,7 +208,7 @@ object takes it, so it is a recreation.
 |---|---|
 | Pause (InPlace) | `routes`, `defaultTemplate`, `heartbeatIntervalMs`, `keepAliveIntervalMs`, `eventIds`, `authToken`, `authTokenSecondary`, `allowQueryToken`, `allowUnauthenticated`, `corsAllowedOrigins`, `rateLimitPerSecond`, `rateLimitBurst`, `maxSubscribers` |
 | Stop (Restart) | `host`, `port`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `ssePath`, `broadcastCapacity`, `maxPaths`, `maxConnections`, `headerReadTimeoutMs` |
-| Replace (Recreate) | `outputs`, or any change to the incoming edges |
+| Replace (Recreate) | The input labels (`outputs`), or any change to the incoming edges |
 
 `apply` re-parses the request, refuses if the live configuration is no longer
 the assessed `current`, re-assesses and refuses a plan that no longer matches.

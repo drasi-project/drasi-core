@@ -619,3 +619,22 @@ mod fingerprints {
             .is_none());
     }
 }
+
+#[test]
+fn out_of_range_values_are_refused_at_their_setting() {
+    let definition = nested_definition();
+    let details = definition.details();
+    for (configuration, field) in [
+        (json!({"ports": [80, 0]}), "ports[1]"),
+        (json!({"ports": [70000]}), "ports[0]"),
+        (json!({"auth": {"mode": "basic"}}), "auth.mode"),
+    ] {
+        let error = details.validate(&configuration).unwrap_err();
+        assert_eq!(
+            drasi_contracts::ConfigurationRefusal::of(&error)
+                .and_then(|refusal| refusal.field.as_deref()),
+            Some(field),
+            "{configuration}"
+        );
+    }
+}

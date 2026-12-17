@@ -26,7 +26,7 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::{
     BootstrapSnapshot, Capability, ChangeClass, ChangeEnvelope, Claim, ComponentDescriptor,
-    ComponentId, ComponentUpdateMode, ConfigurationRefusal, GraphChangeCodec, InstanceDeclaration,
+    ComponentUpdateMode, ConfigurationRefusal, GraphChangeCodec, InstanceDeclaration,
     OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
@@ -53,9 +53,9 @@ use crate::control::{self, SourceControl};
 use crate::script::{self, Row, Rows, ScriptSettings, Step};
 
 /// The source's factory kind.
-pub const TEST_SEQUENCE: &str = "drasi.source/test-sequence";
+pub const TEST_SEQUENCE_SOURCE_KIND: &str = "drasi.source/test-sequence";
 /// The bootstrap provider's factory kind.
-pub const TEST_SEQUENCE_BOOTSTRAP: &str = "drasi.bootstrap-provider/test-sequence";
+pub const TEST_SEQUENCE_BOOTSTRAP_PROVIDER_KIND: &str = "drasi.bootstrap-provider/test-sequence";
 
 const POSITION: &str = "position";
 const ROW: &str = "row/";
@@ -593,7 +593,7 @@ impl PluginSource for SequenceSource {
     }
 }
 
-/// Creates [`TEST_SEQUENCE`] sources.
+/// Creates [`TEST_SEQUENCE_SOURCE_KIND`] sources.
 pub struct SequenceSourceFactory;
 
 impl Factory for SequenceSourceFactory {
@@ -617,7 +617,7 @@ impl Factory for SequenceSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(TEST_SEQUENCE, &definition())
+        FactoryMetadata::source(TEST_SEQUENCE_SOURCE_KIND, &definition())
             .with_capabilities(Capabilities {
                 management: true,
                 // Recreate: a `replace` directive builds the source again.
@@ -651,12 +651,12 @@ impl Factory for SequenceSourceFactory {
     }
 }
 
-/// Creates [`TEST_SEQUENCE_BOOTSTRAP`] providers.
-pub struct SequenceBootstrapFactory;
+/// Creates [`TEST_SEQUENCE_BOOTSTRAP_PROVIDER_KIND`] providers.
+pub struct SequenceBootstrapProviderFactory;
 
-impl BootstrapFactory for SequenceBootstrapFactory {
+impl BootstrapFactory for SequenceBootstrapProviderFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(TEST_SEQUENCE_BOOTSTRAP, &Schema::new([]))
+        BootstrapFactoryMetadata::new(TEST_SEQUENCE_BOOTSTRAP_PROVIDER_KIND, &Schema::new([]))
     }
 
     /// A quiescent provider in the namespace of the source it serves.
@@ -698,15 +698,6 @@ struct SequenceBootstrapProvider {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for SequenceBootstrapProvider {
-    fn validate_subscriber_scope(
-        &self,
-        _instance_id: &str,
-        _graph_id: &str,
-        _component_id: &ComponentId,
-    ) -> Result<()> {
-        Ok(())
-    }
-
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let namespace = self.served.source.to_string();
         let control = control::source(&namespace)?;

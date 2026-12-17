@@ -22,7 +22,7 @@ use drasi_plugin_sdk::{
     wire::Scope,
     wire::UpdateRequest,
     BootstrapInput, BoundedBootstrapCuts, PluginBootstrapInput, PluginComponent,
-    PluginContinuousModel, PluginManagement,
+    PluginContinuations, PluginContinuousModel, PluginManagement,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -561,6 +561,54 @@ impl PluginContinuousModel for ContinuousPolicy {
         Some(BootstrapInput::Bounded(self))
     }
 
+    async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
+        self.ensure_running()?;
+        ensure!(input.port == PortId::input(), "unknown policy input port");
+        ensure!(
+            input.envelope.system().control().is_none(),
+            "policy transforms accept graph data, not scheduling or recovery controls"
+        );
+        // The starting state already holds what this input carries.
+        if self.cuts.covers(&input.envelope)? {
+            return Ok(Vec::new());
+        }
+        let sequence = self.next_sequence()?;
+        let (touched, staged) = self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
+        let mut changes = Vec::new();
+        let mut rows = Vec::new();
+        for (reference, effective_from) in &touched {
+            let desired = match staged.get(reference).and_then(Option::as_ref) {
+                Some(element) => Some(self.live.decide(element, *effective_from)?),
+                None => None,
+            };
+            if let Some(change) = row_change(
+                self.published.get(reference),
+                desired.as_ref(),
+                *effective_from,
+            ) {
+                changes.push(change);
+                rows.push((reference.clone(), desired));
+            }
+        }
+        let envelope = GraphChangeCodec::derive_changes(
+            &input.envelope,
+            &changes,
+            self.live.config.stream.clone(),
+            sequence,
+        )?;
+        let output = self.emit(envelope, sequence, rows)?;
+        self.retain(touched, staged);
+        self.last_system = Some(input.envelope.system().clone());
+        Ok(vec![output])
+    }
+
+    fn continuations(&mut self) -> Option<&mut dyn PluginContinuations> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginContinuations for ContinuousPolicy {
     fn has_pending_emissions(&self) -> bool {
         self.started && !self.paused && !self.retired && !self.pending.is_empty()
     }
@@ -605,47 +653,6 @@ impl PluginContinuousModel for ContinuousPolicy {
         for key in keys {
             self.pending.remove(&key);
         }
-        Ok(vec![output])
-    }
-
-    async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
-        self.ensure_running()?;
-        ensure!(input.port == PortId::input(), "unknown policy input port");
-        ensure!(
-            input.envelope.system().control().is_none(),
-            "policy transforms accept graph data, not scheduling or recovery controls"
-        );
-        // The starting state already holds what this input carries.
-        if self.cuts.covers(&input.envelope)? {
-            return Ok(Vec::new());
-        }
-        let sequence = self.next_sequence()?;
-        let (touched, staged) = self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
-        let mut changes = Vec::new();
-        let mut rows = Vec::new();
-        for (reference, effective_from) in &touched {
-            let desired = match staged.get(reference).and_then(Option::as_ref) {
-                Some(element) => Some(self.live.decide(element, *effective_from)?),
-                None => None,
-            };
-            if let Some(change) = row_change(
-                self.published.get(reference),
-                desired.as_ref(),
-                *effective_from,
-            ) {
-                changes.push(change);
-                rows.push((reference.clone(), desired));
-            }
-        }
-        let envelope = GraphChangeCodec::derive_changes(
-            &input.envelope,
-            &changes,
-            self.live.config.stream.clone(),
-            sequence,
-        )?;
-        let output = self.emit(envelope, sequence, rows)?;
-        self.retain(touched, staged);
-        self.last_system = Some(input.envelope.system().clone());
         Ok(vec![output])
     }
 }

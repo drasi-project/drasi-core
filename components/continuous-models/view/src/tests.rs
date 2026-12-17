@@ -1296,16 +1296,18 @@ async fn mapping_failure_rolls_back_all_staged_inputs_and_output_associations() 
 
 #[test]
 fn the_view_declares_the_claims_of_its_storage_profile_and_its_change_classes() {
-    use drasi_plugin_sdk::testing::{
-        assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks,
-        KindDeclarations,
-    };
+    use drasi_plugin_sdk::testing::KindDeclarations;
     let declarations = KindDeclarations::new(&ContinuousViewFactory);
     let base = mapped_configuration(json!([
         {"op": "Insert", "label": "Projected", "properties": {"v": "$.v"}}]));
-    assert_stateful_continuous_model_claims(&declarations, &base);
     // The view applies no update in place: retention is rebuilt with.
-    assert_stateful_continuous_model_marks(&declarations, &base, false);
+    drasi_plugin_sdk::testing::ContinuousModelConformance::new(
+        &ContinuousViewFactory,
+        "4d6e1b0a-2f3c-4a5b-8c7d-9e0f1a2b3c4d",
+        Vec::new(),
+    )
+    .and_then(|suite| suite.stateful_declaration(&base, false))
+    .expect("the view's factory declares the stateful runtime");
     let bound: &[(&str, bool)] = &[("processing", true)];
     let mut renamed = base.clone();
     renamed["middleware"][0]["config"]["Input"]["insert"][0]["label"] = json!("Other");

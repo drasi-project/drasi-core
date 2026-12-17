@@ -24,7 +24,7 @@ mod config;
 mod factory;
 mod session;
 
-pub use factory::{plugin, GarnetStateStoreFactory, CONFIGURATION_VERSION, GARNET_STATE_STORE};
+pub use factory::{plugin, GarnetStateStoreFactory, CONFIGURATION_VERSION, GARNET_KIND};
 
 use std::sync::Arc;
 
@@ -37,6 +37,7 @@ use drasi_core::{
     interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
+use redis::IntoConnectionInfo;
 
 use crate::{
     element_index::GarnetElementIndex, future_queue::GarnetFutureQueue,
@@ -51,6 +52,8 @@ use session::SessionCleanup;
 /// own hash tag, the storage key of its graph scope and component ID.
 pub struct GarnetGraphStateStore {
     connection_string: String,
+    username: Option<String>,
+    password: Option<String>,
     enable_archive: bool,
     durability: StorageDurability,
 }
@@ -62,9 +65,19 @@ impl GarnetGraphStateStore {
     pub fn new(connection_string: impl Into<String>, enable_archive: bool) -> Self {
         Self {
             connection_string: connection_string.into(),
+            username: None,
+            password: None,
             enable_archive,
             durability: StorageDurability::UNKNOWN,
         }
+    }
+
+    /// Authenticates as `username` (the server's default user when `None`)
+    /// with `password`, in place of any credentials in the connection URL.
+    pub fn with_credentials(mut self, username: Option<String>, password: String) -> Self {
+        self.username = username;
+        self.password = Some(password);
+        self
     }
 
     /// Declares the failures committed data survives, as the Redis or Garnet
@@ -75,11 +88,20 @@ impl GarnetGraphStateStore {
     }
 
     async fn connect(&self) -> Result<redis::aio::MultiplexedConnection, IndexError> {
-        redis::Client::open(self.connection_string.as_str())
-            .map_err(IndexError::connection_failed)?
+        let mut connection = self
+            .connection_string
+            .as_str()
+            .into_connection_info()
+            .map_err(crate::failure::redis)?;
+        if self.password.is_some() {
+            connection.redis.username.clone_from(&self.username);
+            connection.redis.password.clone_from(&self.password);
+        }
+        redis::Client::open(connection)
+            .map_err(crate::failure::redis)?
             .get_multiplexed_async_connection()
             .await
-            .map_err(IndexError::connection_failed)
+            .map_err(crate::failure::redis)
     }
 }
 
@@ -92,7 +114,7 @@ fn partition(graph_id: &str) -> Result<StorageScope, IndexError> {
             .chars()
             .any(|value| value.is_control() || value.is_whitespace())
     {
-        return Err(IndexError::other(std::io::Error::new(
+        return Err(crate::failure::permanent(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "index storage scope identifiers must be nonempty without whitespace or controls",
         )));
@@ -182,7 +204,7 @@ impl StateStore for GarnetGraphStateStore {
                 .with_cleanup(cleanup)
                 .with_durability(self.durability)
         })
-        .map_err(IndexError::other)
+        .map_err(crate::failure::permanent)
     }
 
     /// Every partition of the database in this provider's `computation`

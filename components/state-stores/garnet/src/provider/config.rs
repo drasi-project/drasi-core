@@ -7,6 +7,7 @@
 use drasi_contracts::{ChangeClass, ConfigurationRefusal};
 use drasi_core::interface::StorageDurability;
 use drasi_plugin_sdk::config::{Field, Schema, ValueType};
+use redis::IntoConnectionInfo;
 use serde_json::Value;
 
 /// The published configuration schema.
@@ -16,9 +17,25 @@ pub(super) fn definition() -> Schema {
             "connectionString",
             ValueType::String,
             true,
-            "Redis or Garnet connection URL, such as redis://host:6379. It may contain a \
-             password, so supply it through a reference.",
+            "Redis or Garnet server URL naming the host, port and database, such as \
+             redis://host:6379/0. It holds no credentials: set username and password instead.",
         ),
+        Field::new(
+            "username",
+            ValueType::String,
+            false,
+            "User to authenticate as (Redis ACL). Requires password.",
+        )
+        .secret()
+        .change(ChangeClass::Runtime),
+        Field::new(
+            "password",
+            ValueType::String,
+            false,
+            "Password to authenticate with, for username or the server's default user.",
+        )
+        .secret()
+        .change(ChangeClass::Runtime),
         Field::new(
             "enableArchive",
             ValueType::Boolean,
@@ -43,7 +60,10 @@ pub(super) fn definition() -> Schema {
 /// One store's settings, parsed from a configuration the Host has checked
 /// against [`definition`].
 pub(super) struct GarnetStateStoreConfig {
+    /// The server's URL, without credentials.
     pub(super) connection_string: String,
+    pub(super) username: Option<String>,
+    pub(super) password: Option<String>,
     pub(super) enable_archive: bool,
     /// What the configuration declares the server guarantees; `UNKNOWN`
     /// without `durability`.
@@ -52,8 +72,8 @@ pub(super) struct GarnetStateStoreConfig {
 
 impl GarnetStateStoreConfig {
     /// Parses `configuration`, adding the rules the schema cannot express:
-    /// `connectionString` is a nonempty `redis://` or `rediss://` URL. Pure:
-    /// it connects to nothing.
+    /// `connectionString` is a nonempty `redis://` URL without credentials,
+    /// and `username` comes with a `password`. Pure: it connects to nothing.
     ///
     /// # Errors
     ///
@@ -70,9 +90,38 @@ impl GarnetStateStoreConfig {
                 )
             })?;
         ConfigurationRefusal::ensure(
-            connection_string.starts_with("redis://") || connection_string.starts_with("rediss://"),
+            connection_string.starts_with("redis://"),
             "connectionString",
-            "Garnet connectionString must be a redis:// or rediss:// URL",
+            "Garnet connectionString must be a redis:// URL; rediss:// needs TLS, which this \
+             build does not include",
+        )?;
+        // The parser's messages never repeat the URL, so they cannot echo a
+        // password.
+        let server = connection_string
+            .into_connection_info()
+            .map_err(|error| {
+                ConfigurationRefusal::at(
+                    "connectionString",
+                    format!("Garnet connectionString is not a usable Redis URL: {error}"),
+                )
+            })?
+            .redis;
+        ConfigurationRefusal::ensure(
+            server.username.is_none() && server.password.is_none(),
+            "connectionString",
+            "Garnet connectionString must not hold credentials: set username and password",
+        )?;
+        let secret = |name: &str| {
+            configuration
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let (username, password) = (secret("username"), secret("password"));
+        ConfigurationRefusal::ensure(
+            username.is_none() || password.is_some(),
+            "username",
+            "Garnet username requires password",
         )?;
         let enable_archive = configuration
             .get("enableArchive")
@@ -91,6 +140,8 @@ impl GarnetStateStoreConfig {
         };
         Ok(Self {
             connection_string: connection_string.to_owned(),
+            username,
+            password,
             enable_archive,
             durability,
         })

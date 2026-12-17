@@ -9,7 +9,7 @@
 //! operation whose earlier attempt committed is recognised and not repeated.
 //! TLS is verified (`sslMode: require`) unless `sslMode: disable` is chosen;
 //! `prefer` is refused. Factory:
-//! [`PostgresStoredProcFactory`](type@PostgresStoredProcFactory). See
+//! [`PostgresStoredProcReactionFactory`](type@PostgresStoredProcReactionFactory). See
 //! `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -33,11 +33,11 @@ pub mod management;
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
+use drasi_storedproc_common::{StoredProcReaction, StoredProcReactionFactory};
 use std::sync::Arc;
 
 pub use backend::Postgres;
-pub use config::{CommandRoute, CommandSpec, PostgresStoredProcConfig, TlsMode};
+pub use config::{CommandRoute, CommandSpec, PostgresStoredProcReactionConfig, TlsMode};
 pub use connection::{ConnectError, APPLICATION_NAME};
 pub use drasi_postgres_common::storedproc::session::{
     create_table_sql, disposition_of_code, qualified, Disposition, ProgressTable,
@@ -48,13 +48,14 @@ pub use drasi_storedproc_common::{owner, RenderError};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const POSTGRES_STOREDPROC: &str = "drasi.reaction/postgres-storedproc";
+pub const POSTGRES_STOREDPROC_KIND: &str = "drasi.reaction/postgres-storedproc";
 
-/// The factory type of [`POSTGRES_STOREDPROC`].
-pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;
+/// The factory type of [`POSTGRES_STOREDPROC_KIND`].
+pub type PostgresStoredProcReactionFactory = StoredProcReactionFactory<Postgres>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
-pub const PostgresStoredProcFactory: PostgresStoredProcFactory = StoredProcFactory::new();
+pub const PostgresStoredProcReactionFactory: PostgresStoredProcReactionFactory =
+    StoredProcReactionFactory::new();
 /// The PostgreSQL stored-procedure reaction (`DeliveryReactionMode::External`).
 pub type PostgresStoredProcReaction = StoredProcReaction<Postgres>;
 
@@ -68,7 +69,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(PostgresStoredProcFactory)],
+        vec![Arc::new(PostgresStoredProcReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

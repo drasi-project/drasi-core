@@ -894,7 +894,7 @@ fn shared_graph_with_pipes(
                             name: id.into(),
                             id: ComponentId::try_new(id)?,
                             implementation: ImplementationIdentity::try_new(
-                                drasi_lib::graph::LIB_MIDDLEWARE,
+                                drasi_lib::graph::TRANSACTIONAL_MIDDLEWARE_KIND,
                                 "1",
                             )?,
                             configuration_version: 1,

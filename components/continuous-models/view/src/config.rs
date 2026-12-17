@@ -27,8 +27,8 @@ impl ViewConfig {
             .as_object()
             .context("view configuration must be an object")?
             .clone();
-        for field in continuous_model::configuration_fields() {
-            fields.remove(field.name());
+        for field in continuous_model::OPTION_FIELDS {
+            fields.remove(field);
         }
         Ok(serde_json::from_value(serde_json::Value::Object(fields))?)
     }
@@ -46,6 +46,8 @@ pub(crate) fn definition() -> Schema {
         Mode::Images
             .options()
             .into_iter()
-            .chain(continuous_model::configuration_fields()),
+            .chain(continuous_model::configuration_fields(
+                continuous_model::OutputRetention::default(),
+            )),
     )
 }

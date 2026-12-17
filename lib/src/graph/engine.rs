@@ -77,8 +77,9 @@ pub use topology::{
     DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
 };
 pub use update_plan::{
-    change_class, plan_for_change, specification_fallback, specification_fingerprints,
-    state_rebuild, takes_starting_state, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
+    change_class, plan_for_change, resource_update_plan, specification_fallback,
+    specification_fingerprints, state_rebuild, stored_configuration, takes_starting_state,
+    UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
 pub(crate) use update_plan::{comparable_inputs, replaced_state};
 

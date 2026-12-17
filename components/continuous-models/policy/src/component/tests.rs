@@ -1426,3 +1426,73 @@ fn each_policy_refusal_lands_at_its_setting() {
         );
     }
 }
+
+struct Probe;
+
+impl drasi_plugin_sdk::testing::ModelProbe for Probe {
+    fn input(&self, sequence: u64) -> Result<InputEnvelope> {
+        input(
+            &[insert(item(&format!("k{sequence}"), sequence, 50))],
+            sequence,
+        )
+    }
+    fn check_outputs(&self, sequence: u64, outputs: &[OutputEnvelope]) -> Result<()> {
+        let [output] = outputs else {
+            anyhow::bail!("one output per input");
+        };
+        let changes = GraphChangeCodec::decode_changes(&output.envelope)?;
+        anyhow::ensure!(
+            matches!(&changes[..], [SourceChange::Insert { element }]
+                if element.reference().element_id.as_ref() == format!("k{sequence}")
+                    && property(element, "big") == json!(true)),
+            "the output carries the new element's decision: {changes:?}"
+        );
+        Ok(())
+    }
+}
+
+async fn conformance() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange;
+    let suite = drasi_plugin_sdk::testing::ContinuousModelConformance::new(
+        &ContinuousPolicyFactory,
+        ID,
+        Vec::new(),
+    )?;
+    let configuration = base(json!({}));
+    suite.lifecycle(configuration.clone(), &Probe).await?;
+    suite.cancelled_start(configuration.clone(), &Probe).await?;
+    suite.unknown_port(configuration.clone(), &Probe).await?;
+    suite.dispose_matrix(configuration.clone()).await?;
+    suite.erase(configuration.clone()).await?;
+    suite.configuration_round_trip(&[
+        configuration.clone(),
+        base(json!({"outputLabel": "Verdict", "timeoutMs": 50})),
+    ])?;
+    suite.change_matrix(
+        &configuration,
+        &[
+            (
+                base(json!({"labels": ["Item", "Other"]})),
+                Some(FingerprintChange::State),
+            ),
+            (
+                base(json!({"data": {"limit": 20}})),
+                Some(FingerprintChange::None),
+            ),
+            (base(json!({"query": "data.t.missing"})), None),
+        ],
+    )?;
+    suite
+        .apply(configuration, base(json!({"data": {"limit": 1}})), &Probe)
+        .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn conformance_current_thread() -> Result<()> {
+    conformance().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conformance_multi_thread() -> Result<()> {
+    conformance().await
+}

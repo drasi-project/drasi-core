@@ -35,7 +35,7 @@ use drasi_plugin_sdk::update_planning::{
 };
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
-    PluginReaction,
+    PluginReaction, PluginReactionBatching,
 };
 use drasi_template_common::change_context;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
@@ -555,9 +555,21 @@ impl PluginReaction for HttpReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<ReactionBatching>> {
+    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+        self.process(vec![input]).await
+    }
+
+    fn batching(&mut self) -> Option<&mut dyn PluginReactionBatching> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginReactionBatching for HttpReaction {
+    fn policy(&self) -> Result<Option<ReactionBatching>> {
         Ok(self.adaptive.as_ref().map(AdaptivePolicy::current))
     }
+
     /// Accepts any nonempty batch within the host's input bound, even one
     /// collected under an earlier tier. `process` splits it only at
     /// `adaptive.maxBatchSize`, `maxRequestBytes` and output changes, never at
@@ -573,8 +585,5 @@ impl PluginReaction for HttpReaction {
             "reaction batch is empty or exceeds the host input bound"
         );
         self.process(inputs).await
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        self.process(vec![input]).await
     }
 }

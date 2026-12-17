@@ -836,7 +836,10 @@ impl DrasiLib {
                 Ok(())
             }
             Err(e) => {
-                warn!("drasi-lib stopped with errors; stop() again to retry: {e:#}");
+                warn!(
+                    "drasi-lib stopped with errors; stop() again to retry: {chain_e}",
+                    chain_e = drasi_contracts::ErrorChain(&e)
+                );
                 Err(DrasiError::Internal(e))
             }
         }

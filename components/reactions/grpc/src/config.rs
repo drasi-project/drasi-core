@@ -93,10 +93,9 @@ pub enum Compression {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GrpcReactionConfig {
-    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
-    /// graph edge is accepted whether or not it is aliased; the graph supplies the producing
-    /// component, output port and stream. An unaliased output is named after its producing
-    /// component. The alias names the output in templates.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     /// Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and
@@ -197,7 +196,7 @@ impl GrpcReactionConfig {
         use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         use serde_json::json;
         [
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in template routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()).change(Runtime),
             Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint.").change(Runtime),
             Field::new("metadata", Object, false, "ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied automatically and may not be set.").default(json!({})).change(Live),

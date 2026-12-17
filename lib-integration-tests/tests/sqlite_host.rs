@@ -78,7 +78,7 @@ async fn snapshot_then_live(
     PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
         .register_factories(&mut factories)?;
     let source_factory = factories
-        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES_KIND, Some("1"))?
         .clone();
     let bootstrap_plugin =
         PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?;
@@ -87,7 +87,7 @@ async fn snapshot_then_live(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
+                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
         })
         .context("missing SQLite file bootstrap factory")?;
     let instance = format!("sqlite-file-{name}");

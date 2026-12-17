@@ -54,7 +54,7 @@ Every item is in `drasi_plugin_sdk` unless the path says otherwise.
 |---|---|
 | `IdentityProviderFactory` | The factory. Required: `metadata` (constant; read once, when the plugin definition is built) and `create`. Optional: `validate`, which passes everything by default. |
 | `IdentityProvider` | The provider. Required: `get_credentials`. Optional: `open` and `close`, which do nothing by default. |
-| `ProviderFactoryMetadata` | The published declaration: `new(implementation, role, configuration_version, &schema)`, `with_kind_capabilities`, `with_fingerprint_version`, the public field `max_concurrency`, and `fingerprints` for tests. |
+| `ProviderFactoryMetadata` | The published declaration: `new(implementation, role, configuration_version, &schema)`, `with_kind_capabilities`, `with_fingerprint_version`, `with_max_concurrency`, and `fingerprints` for tests. |
 | `ResourceRole::IdentityProvider` | The role every identity provider factory declares. |
 | `implementation(kind)` | The `ImplementationIdentity` of a kind at implementation version `1`. |
 | `ProviderCreateRequest` | One construction: `implementation`, `configuration_version`, the resolved `configuration` (its `Debug` redacts it) and `scope`. |
@@ -88,9 +88,9 @@ services. Its life is the resource's.
 | Definition | `plugin()` builds the `PluginDefinition`; the SDK validates `metadata()` | Return constant metadata (see Declaration). |
 | Check | The Host checks the entry against the schema. When every value is a literal, it also calls `validate` with a placeholder `ProviderScope` | `validate` is pure: no I/O, no clock, no dependence on `scope`. |
 | Construct | The Host resolves secret and environment references, then calls `validate` and `create` | `create` builds the provider from its configuration alone: no I/O, no connection, no worker. |
-| Open | One `open`, before any request, bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. Neither example has an `open`. |
+| Open | One `open`, before any request (the SDK refuses a request until `open` succeeds), bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. Neither example has an `open`. |
 | Requests | `get_credentials` calls, concurrently up to `max_concurrency`, each bounded by the deadline | Answer each request independently (see Requests and Credentials). |
-| Change | Any change to the entry recreates the resource: a new provider is built and opened, and the components bound to it are rebuilt with their state kept (`HostManagementResources::plan_update`, `components/host-sdk/src/management.rs`) | Nothing: a changed setting reaches a new provider. |
+| Change | Every change to the entry, whatever the mark of the changed setting, recreates the resource: a new provider is built and opened, and the components that use it are recreated with their data kept ([Changes to the entry](#changes-to-the-entry)) | Nothing: a changed setting reaches a new provider. |
 | Close | The Host waits for in-flight requests, then calls `close` once; no request follows | Release what `open` acquired. Drop any cache. |
 
 How requests line up with a component's lifecycle:
@@ -113,27 +113,78 @@ must not need to.
 
 - The factory's `metadata` returns
   `ProviderFactoryMetadata::new(implementation(KIND), ResourceRole::IdentityProvider, CONFIGURATION_VERSION, &schema)`
-  (`TestIdentityProviderFactory::metadata`, `test-fixture/src/lib.rs:90`). The SDK
+  (`TestIdentityProviderFactory::metadata`, `test-fixture/src/lib.rs`). The SDK
   refuses it unless the configuration version is above zero, the schema is
   valid, every key is lowerCamelCase and every field is described.
 - The kind is written `<publisher>.identity-provider/<name>`
   (`drasi.identity-provider/test`). The SDK refuses a kind whose role segment
   is not `identity-provider`.
 - The kind's lists provide `identity` and nothing else:
-  `KindCapabilities::new().with_provides(Claim::component(Capability::Identity))`.
+  `KindCapabilities::identity_provider()`, which `ProviderFactoryMetadata::new`
+  declares for the role, so the factory sets no lists of its own
+  (`TestIdentityProviderFactory::metadata`); the SDK refuses lists whose
+  `provides` differ when the plugin is defined.
   A provider has no slots and requires nothing. The Host gives a provider
   exactly the claims its kind provides (`provider_claims`,
   `components/host-sdk/src/management/providers.rs`).
 - `max_concurrency` (1 to 64, 16 by default) is the number of requests one
   provider serves at once. The Host and the SDK both refuse a request beyond
   it as busy, at once, without queueing. Lower it when the issuer cannot take
-  16 concurrent calls; set the public field on the metadata `new` returns. No
-  plugin in this repository lowers it.
+  16 concurrent calls, with `ProviderFactoryMetadata::with_max_concurrency`.
+  No plugin in this repository lowers it.
 - Mark every setting `runtime` (`Field::change(ChangeClass::Runtime)`): the
   provider keeps no data, and a changed entry builds it again while its
   users keep their state. Never mark a setting `state` or `live`. The
   fingerprints come from the marks (`ProviderFactoryMetadata::fingerprints`);
   raise `with_fingerprint_version` only when their meaning changes.
+
+## Changes to the entry
+
+DrasiLib plans a changed `identityProviders` entry as it plans a changed
+component, from the change of the entry's fingerprints
+(`HostManagementResources::plan_update` and `provider_change`,
+`components/host-sdk/src/management.rs`; `resource_update_plan`,
+`lib/src/graph/engine/update_plan.rs`). The fingerprints are computed with
+`ProviderFactoryMetadata::fingerprints` over the stored entry: a reference
+counts as its written text and a `Field::secret()` value as a placeholder,
+so a changed value behind an unchanged reference is not a change of the
+entry.
+
+An identity provider keeps no data, so the mark of a setting does not change
+the plan; every change rebuilds it:
+
+| What changed | Fingerprint change | Plan |
+|---|---|---|
+| A `runtime` setting | runtime | Recreate, users keep their data |
+| A `state` setting, or an unmarked one (unmarked counts as `state`) | state | Recreate, users keep their data |
+| A `live` setting, which enters no fingerprint | none | Recreate, users keep their data |
+| Only the entry's fixed `context` | runtime | Recreate, users keep their data |
+| Another kind, implementation version or configuration version, another named host instance, or a switch between a factory entry and a host instance | state | Recreate, users keep their data |
+
+So every change of the entry has one plan, Recreate with Preserve, and is
+never refused for discarding data: an identity provider holds none. What
+happens:
+
+1. The Host closes the old identity provider and builds a new one from the
+   new entry (`create`, then `open`).
+2. DrasiLib recreates, with their data kept, every created component that
+   uses it: each component bound to it through `identity` or
+   `defaults.identity`. It also recreates the users of any resource that
+   depends on it.
+3. Each user's factory must accept Recreate with Preserve
+   (`validate_update_plan`); a user that refuses it, a user with an
+   unfinished accepted update, or a user not built by a factory refuses the
+   whole change (`lib/src/management/runtime/update_planning.rs`).
+4. Each recreated user asks the new provider for credentials at its Start,
+   and its on-demand `CredentialService`, if it declares one, reaches the
+   new provider.
+
+Because the plan does not depend on the mark, the mark only states what a
+change means; mark every setting `runtime`, as [Declaration](#declaration)
+says. The planning is tested in
+`provider_recipes::a_changed_provider_entry_is_planned_from_its_fingerprints`
+(`components/host-sdk/tests/provider_recipes.rs`), which covers state stores
+and the file secret store; no test changes an identity provider entry.
 
 ## Configuration
 
@@ -147,13 +198,15 @@ must not need to.
   literal or a parameter is refused. The Host resolves it once, when it constructs the
   provider, and it never enters a fingerprint. A secret field has no default.
   An identity provider may read a secret store; the Stockroom example's
-  `token` is one (`identity.rs:44`).
+  `token` is one (`WarehouseIdentityFactory::metadata`, `identity.rs`).
 - `validate` parses what `create` parses and refuses what the schema cannot,
   with a `ConfigurationRefusal` naming the setting
-  (`ConfigurationRefusal::at`). Its message reaches the operator as written,
-  so it never quotes a configuration value. The fixture's
-  `TestIdentityProviderConfig::parse` (`test-fixture/src/config.rs:98`) is the one parser
-  both use.
+  (`ConfigurationRefusal::at`). The refusal crosses the ABI with its
+  setting, and DrasiLib refuses the definition at
+  `identityProviders.<name>.config.<setting>`. Its message reaches the
+  operator as written, so it never quotes a configuration value. The
+  fixture's `TestIdentityProviderConfig::parse` (`test-fixture/src/config.rs`)
+  is the one parser both use.
 - A configuration value that only the issuer can check (a client ID the
   issuer does not know) is checked in `open`, not in `validate`.
 
@@ -172,7 +225,7 @@ must not need to.
   host, scope or resource the provider does not serve with `denied`, and a
   request that lacks a property the provider needs with `invalid`. The
   Stockroom example denies any `hostname` but its warehouse
-  (`WarehouseIdentity::get_credentials`, `identity.rs:29`). A provider that
+  (`WarehouseIdentity::get_credentials`, `identity.rs`). A provider that
   serves every destination, as the test fixture does, needs no check; say so
   in its README.
 - Ignore properties the provider does not use.
@@ -190,7 +243,7 @@ must not need to.
   PEM private key, both nonempty). Each field is at most 64 KiB. The SDK
   checks the reply with `Credentials::validate` and turns a reply beyond the
   bounds into an `invalid` failure. The fixture returns each form
-  (`TestIdentityProvider::get_credentials`, `test-fixture/src/provider.rs:32`).
+  (`TestIdentityProvider::get_credentials`, `test-fixture/src/provider.rs`).
 - Set `expires_at_ms` (Unix milliseconds) on a token whose expiry the
   provider knows. The Host does not read it; it tells the component when to
   ask again.
@@ -198,10 +251,10 @@ must not need to.
   sources and stored-procedure reactions take a username with a password or
   token through `Credentials::try_into_auth_pair`, which refuses a
   certificate with `UnsupportedCredentials` (`PostgresSource::activate`,
-  `components/sources/postgres/src/component.rs:284`). The SQL Server source
+  `components/sources/postgres/src/component.rs`). The SQL Server source
   uses a token as an access token and refuses a certificate
-  (`components/sources/mssql/src/component.rs:198`). Document which forms
-  the provider returns.
+  (`provider_authentication`, `components/sources/mssql/src/credentials.rs`).
+  Document which forms the provider returns.
 - The provider owns caching, renewal and expiry. When it caches, key the cache
   by the merged request properties, keep it in memory only and drop it at
   `close`; never return a credential issued for one destination or scope to
@@ -211,9 +264,11 @@ must not need to.
 - Activation credentials last for one activation. A component that needs a
   credential to outlive its token declares `HostServices::credentials` and
   asks again, as Stockroom's summary service does
-  (`ReorderSummary::run`,
-  `lib/docs/developer-guide/stockroom/src/extensions/summary.rs:164`). No
-  component in `components/` uses the on-demand service yet.
+  (`ReorderSummaryService::run`,
+  `lib/docs/developer-guide/stockroom/src/extensions/summary.rs`). The SQL
+  Server source renews its activation credentials this way before each
+  later connection (`ActivationIdentity`,
+  `components/sources/mssql/src/credentials.rs`).
 
 ## Errors
 
@@ -271,9 +326,9 @@ yet.
 - Publish the factory with
   `PluginDefinition::new_with_providers(PLUGIN_ID, env!("CARGO_PKG_VERSION"), vec![ProviderFactory::IdentityProvider(…)])`,
   or with `with_providers` beside component factories, from a `plugin()`
-  function (`test-fixture/src/lib.rs:73`).
+  function (`plugin`, `test-fixture/src/lib.rs`).
 - Export it with `export_plugin!(plugin())` behind the crate's
-  `dynamic-plugin` feature (`test-fixture/src/lib.rs:83`). An identity
+  `dynamic-plugin` feature (`test-fixture/src/lib.rs`). An identity
   provider loads statically (`PluginLibrary::from_definition`) or as a
   library, through the `providers` extension.
 - Name the package `drasi-identity-provider-<name>`; such a package may
@@ -283,7 +338,8 @@ yet.
   `dynamic-plugin` feature (`test-fixture/Cargo.toml`). A test-only provider
   sets `publish = false`.
 - Depend on `drasi-plugin-sdk` and no other Drasi crate.
-- Lay the crate out as the fixture does: `lib.rs` holds the kind and other
+- Lay the crate out as the fixture does: `lib.rs` holds the kind constant
+  (`<NAME>_KIND`, the kind's name in upper snake case: `TEST_KIND`) and other
   constants, `plugin()`, the export and the factory
   (`<Name>IdentityProviderFactory`); `config.rs` the schema `definition()` and
   the parsed `<Name>IdentityProviderConfig`; `provider.rs` the
@@ -296,8 +352,9 @@ Each identity provider crate covers:
 
 - `testing::identity_conformance(plugin()?, KIND, configuration, request)` for
   each credential form it returns: the provider opens, answers, returns
-  bounded and redacted credentials, refuses an oversized request, and fails
-  every request after `close` as closed
+  bounded and redacted credentials, refuses an oversized request, fails a
+  request beyond its declared `max_concurrency` busy, and fails every
+  request after `close` as closed
   (`every_credential_kind_passes_identity_conformance`);
 - each failure reason it returns, with its retryability, and a message free of
   credential material (`testing::ProviderUnderTest::credentials`;
@@ -315,9 +372,7 @@ Each identity provider crate covers:
   (`every_provider_provides_identity`).
 
 Run `cargo test --locked -p <package>` with and without
-`--features dynamic-plugin`. The conformance kit does not check
-`max_concurrency`; a provider that lowers it tests that a request beyond it
-fails busy (`ProviderUnderTest::begin`). Component-side behaviour (activation
+`--features dynamic-plugin`. Component-side behaviour (activation
 credentials, the on-demand service and its limits) is covered by the Host
 SDK's tests, using the test fixture.
 
@@ -373,9 +428,10 @@ SDK's tests, using the test fixture.
 - [ ] The files are `lib.rs`, `config.rs`, `provider.rs` and `tests.rs`, and
       the types are `<Name>IdentityProviderFactory`,
       `<Name>IdentityProviderConfig` and `<Name>IdentityProvider`.
-- [ ] Tests cover conformance for each credential form, each failure reason,
-      destination checks, `open` failures and a lowered `max_concurrency`
-      where they exist, `validate` refusals and defaults, change classes and
+- [ ] Tests cover `identity_conformance` (which also checks the declared
+      `max_concurrency`) for each credential form, each failure reason,
+      destination checks and `open` failures where they exist, `validate`
+      refusals and defaults, change classes and
       the kind's lists, with and without `dynamic-plugin`.
 - [ ] `README.md` and `CONFIGURATION.md` say what the Documentation section
       requires.

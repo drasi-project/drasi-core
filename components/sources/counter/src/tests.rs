@@ -83,13 +83,15 @@ fn fingerprints_follow_the_change_class_of_each_field() {
     }
 }
 
-/// The range rule refuses at `count`. (Whether an `intervalMs` is
-/// representable depends on the platform's clock, so it is not tested.)
+/// The range rule refuses at `count`, and an interval above the fixed
+/// one-day maximum at `intervalMs`.
 #[test]
 fn refusals_name_their_setting() {
     for (configuration, field) in [
         (json!({"start": i64::MAX, "count": 2}), "count"),
         (json!({"start": i64::MIN, "step": -1, "count": 2}), "count"),
+        (json!({"intervalMs": 86_400_001}), "intervalMs"),
+        (json!({"intervalMs": u64::MAX}), "intervalMs"),
     ] {
         let refusal = declared(with(configuration.clone())).unwrap_err();
         assert_eq!(
@@ -98,6 +100,21 @@ fn refusals_name_their_setting() {
             "{configuration}: {refusal}"
         );
     }
+}
+
+/// The maximum is a published constant, so the same configuration declares
+/// the same way on every platform and at every time.
+#[test]
+fn the_interval_maximum_is_published_and_accepted() {
+    declared(with(json!({"intervalMs": 86_400_000}))).unwrap();
+    let definition = CounterSourceFactory.configuration();
+    let schema =
+        drasi_plugin_sdk::config::json_schema(&definition.published(), Some(&definition.details()));
+    assert_eq!(
+        schema["properties"]["intervalMs"]["maximum"],
+        json!(86_400_000),
+        "{schema}"
+    );
 }
 
 #[test]
@@ -109,8 +126,7 @@ fn the_settings_structs_are_current() -> anyhow::Result<()> {
 }
 
 /// The counter needs no outside input: every offer is accepted, and `next`
-/// returns the next value. The kit's `lifecycle` scenario, which expects a
-/// paused source to refuse an offer, does not apply to a pull source.
+/// returns the next value, also for an offer made while paused or stopped.
 struct Emits;
 
 #[async_trait::async_trait]
@@ -126,7 +142,10 @@ impl drasi_plugin_sdk::testing::SourceProbe for Emits {
 async fn conformance() -> anyhow::Result<()> {
     let suite = drasi_plugin_sdk::testing::SourceConformance::new(&CounterSourceFactory, ID)?;
     let base = with(json!({}));
+    suite.lifecycle(base.clone(), &Emits).await?;
     suite.cancelled_start(base.clone(), &Emits).await?;
+    // `dispose_after_failed_initialize` does not apply: construction validates
+    // the configuration and `initialize` has nothing that can fail.
     suite.erase(base.clone()).await?;
     suite.dispose_matrix(base.clone()).await?;
     suite.configuration_round_trip(&[

@@ -100,13 +100,16 @@ boundaries and the snapshot resource recipe.
 ## Opt-in HTTP completion service
 
 The `drasi_reaction_http::delivery` module provides `HttpDeliveryHandler` and
-`HttpDeliveryEndpoint`. The `drasi.reaction/http-delivery` factory constructs
+the request it sends (`DeliveryRequest`, `DELIVERY_PATH`). The `drasi.reaction/http-delivery` factory constructs
 `HttpDeliveryHandler` as a `DeliveryReactionMode::External` delivery reaction, so the host's shared
 [`DeliveryRunner`](../../docs/reference/pipe-qos.md#opt-in-operation-completion)
 drives it; configuration (URL, secret token, timeouts, message limit, client TLS)
 is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-reaction-fields).
 The ordinary `drasi.reaction/http` never uses it. `HttpDeliveryEndpoint` is a
-reference receiver that an application hosts itself (feature `delivery-receiver`).
+reference receiver that an application hosts itself; it owns a DrasiLib
+`DeliveryRunner`, so it is in its own crate,
+[`drasi-http-delivery-receiver`](../http-delivery-receiver/README.md), not in
+the plugin.
 
 The handler can also be constructed directly: supply a reqwest client, the
 complete endpoint URL, an `EnvelopeCodec` with the allowed schemas, a message limit

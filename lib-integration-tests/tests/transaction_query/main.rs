@@ -52,7 +52,7 @@ async fn plugin_query(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut configuration = serde_json::json!({

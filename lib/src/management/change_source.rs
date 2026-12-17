@@ -43,7 +43,7 @@ use crate::graph::{
 };
 
 /// The kind of the configuration-changes source.
-pub const CONFIGURATION_CHANGES: &str = "drasi.source/configuration-changes";
+pub const CONFIGURATION_CHANGES_KIND: &str = "drasi.source/configuration-changes";
 
 const OUTPUT: &str = "out";
 
@@ -414,7 +414,7 @@ impl Default for ConfigurationChangesSourceFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(CONFIGURATION_CHANGES, "1")
+                implementation: ImplementationIdentity::try_new(CONFIGURATION_CHANGES_KIND, "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,

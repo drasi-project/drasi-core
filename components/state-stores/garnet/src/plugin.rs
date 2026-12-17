@@ -121,12 +121,12 @@ impl GarnetStateStore {
         storage_scope: &StorageScope,
         query_id: &ComponentId,
     ) -> Result<CreatedIndexes, IndexError> {
-        let client = redis::Client::open(self.connection_string.as_str())
-            .map_err(IndexError::connection_failed)?;
+        let client =
+            redis::Client::open(self.connection_string.as_str()).map_err(crate::failure::redis)?;
         let connection = client
             .get_multiplexed_async_connection()
             .await
-            .map_err(IndexError::connection_failed)?;
+            .map_err(crate::failure::redis)?;
         crate::storage_format::ensure_current(&connection).await?;
 
         let session_state = Arc::new(GarnetSessionState::new(connection.clone()));

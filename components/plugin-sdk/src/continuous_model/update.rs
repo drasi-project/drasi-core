@@ -56,14 +56,72 @@ pub fn update_plan(request: &UpdateRequest, in_place: bool) -> Result<ComponentU
 }
 
 /// Refuses a reconstruction directive whose data policy disagrees with the
-/// configured startup: a bootstrap, or an empty start.
+/// configured startup: a bootstrap, or an empty start. A recreation that keeps
+/// the state (`Preserve`), such as a rebuild that carries a new starting state
+/// to its subscribers, is always accepted: it reopens the existing state and
+/// starts nothing afresh.
 pub fn validate_reconstruction(request: &CreateRequest) -> Result<()> {
     if let Some(directive) = &request.update_directive {
         directive.validate()?;
         anyhow::ensure!(
-            directive.plan.data == reconstruction(request).data,
-            "reconstruction must match the configured bootstrap or empty startup"
+            directive.plan.data == ComponentUpdateData::Preserve
+                || directive.plan.data == reconstruction(request).data,
+            "reconstruction must keep the state or match the configured bootstrap or empty startup"
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::UpdateDirective;
+    use drasi_contracts::ComponentId;
+    use serde_json::json;
+
+    fn request(configuration: serde_json::Value, data: ComponentUpdateData) -> CreateRequest {
+        CreateRequest {
+            id: ComponentId::try_new("92178c18-6de1-4403-8db3-9c9940289011").unwrap(),
+            implementation: crate::metadata::implementation("drasi.continuous-model/test"),
+            configuration_version: 1,
+            configuration,
+            scope: None,
+            inputs: Vec::new(),
+            activation_credentials_bound: false,
+            update_directive: Some(UpdateDirective {
+                operation_id: "update-1".into(),
+                plan: ComponentUpdatePlan {
+                    mode: ComponentUpdateMode::Recreate,
+                    data,
+                },
+            }),
+        }
+    }
+
+    #[test]
+    fn a_recreation_that_keeps_the_state_is_accepted() {
+        for configuration in [json!({}), json!({"bootstrap": true})] {
+            validate_reconstruction(&request(configuration, ComponentUpdateData::Preserve))
+                .expect("a Recreate/Preserve directive is accepted");
+        }
+    }
+
+    #[test]
+    fn a_rebuild_that_disagrees_with_the_startup_is_refused() {
+        validate_reconstruction(&request(json!({}), ComponentUpdateData::Reset))
+            .expect("an empty start matches Reset");
+        validate_reconstruction(&request(
+            json!({"bootstrap": true}),
+            ComponentUpdateData::Rebootstrap,
+        ))
+        .expect("a bootstrap matches Rebootstrap");
+        assert!(
+            validate_reconstruction(&request(json!({}), ComponentUpdateData::Rebootstrap)).is_err()
+        );
+        assert!(validate_reconstruction(&request(
+            json!({"bootstrap": true}),
+            ComponentUpdateData::Reset
+        ))
+        .is_err());
+    }
 }

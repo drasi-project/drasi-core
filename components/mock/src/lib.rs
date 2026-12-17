@@ -11,7 +11,7 @@
 //! data schema of its data type. The bootstrap provider emits ten
 //! deterministic `Bootstrap` nodes in the namespace of the source it serves.
 //! The crate's own tests can inject their own changes (see `injection`).
-//! Factories: [`MockSourceFactory`] and [`MockBootstrapFactory`].
+//! Factories: [`MockSourceFactory`] and [`MockBootstrapProviderFactory`].
 //!
 //! The source is volatile: it owns no state, and a new object starts its
 //! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md` in
@@ -40,8 +40,8 @@ mod injection;
 mod tests;
 
 pub use bootstrap::{
-    bootstrap_changes, MockBootstrapFactory, MockBootstrapProvider, BOOTSTRAP_LABEL,
-    MOCK_BOOTSTRAP_EVENT_COUNT, STANDARD_MOCK_BOOTSTRAP,
+    bootstrap_changes, MockBootstrapProvider, MockBootstrapProviderFactory, BOOTSTRAP_LABEL,
+    MOCK_BOOTSTRAP_EVENT_COUNT, MOCK_BOOTSTRAP_PROVIDER_KIND,
 };
 pub use config::{
     DataType, MockSourceConfig, DEFAULT_INTERVAL_MS, DEFAULT_SENSOR_COUNT, MAX_INTERVAL_MS,
@@ -61,11 +61,11 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_MOCK: &str = "drasi.source/mock";
+pub const MOCK_SOURCE_KIND: &str = "drasi.source/mock";
 /// The source's output port.
 pub const OUT_PORT: &str = "out";
 
-/// Creates [`STANDARD_MOCK`] sources.
+/// Creates [`MOCK_SOURCE_KIND`] sources.
 pub struct MockSourceFactory;
 
 /// Returns the plugin definition, for static registration
@@ -79,7 +79,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
         vec![Arc::new(MockSourceFactory)],
-        vec![Arc::new(MockBootstrapFactory)],
+        vec![Arc::new(MockBootstrapProviderFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -111,7 +111,7 @@ impl Factory for MockSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_MOCK, &config::definition())
+        FactoryMetadata::source(MOCK_SOURCE_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 // Only injection uses the control channel.
                 control: cfg!(test),

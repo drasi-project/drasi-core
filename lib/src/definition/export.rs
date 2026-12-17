@@ -1799,7 +1799,7 @@ pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g
         let g::ComponentConstruction::Factory(specification) = &component.construction else {
             continue;
         };
-        if specification.implementation.name.as_ref() != super::compile::BRIDGE_REACTION
+        if specification.implementation.name.as_ref() != super::compile::BRIDGE_REACTION_KIND
             || desired
                 .configuration
                 .origin(id)

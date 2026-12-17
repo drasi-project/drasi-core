@@ -4,7 +4,8 @@
 subscribers. The coordinated kind pairs with a
 [`drasi.source/mysql-transactions` source](../../sources/mysql/CONFIGURATION.md)
 and takes no configuration; the standalone snapshot reads an explicit table
-list once in a repeatable-read transaction, with the source's own settings.
+list once in a repeatable-read transaction, with the connection options it
+shares with the source.
 What the providers do is in the [README](README.md); the checklist they meet
 is the [bootstrap provider standard](../STANDARD.md).
 
@@ -23,12 +24,13 @@ source's activation credentials.
 
 ## Fields
 
-`drasi.bootstrap-provider/mysql-snapshot` takes one flat object: the MySQL source's settings
-(`drasi_mysql_common::capture::definition`, described in the
+`drasi.bootstrap-provider/mysql-snapshot` takes one flat object: the options
+a snapshot shares with the MySQL source
+(`drasi_mysql_common::capture::definition::snapshot_options`, described in the
 [source's settings table](../../sources/mysql/CONFIGURATION.md#settings)) plus
-`labels`. Keys are camelCase and unknown keys are refused. The served source,
-whose element identities and server ID the snapshot uses, and its stream come
-from the source whose `bootstrap` names the provider.
+`labels`. Keys are camelCase, and a key outside the table below is refused at
+that key. The served source, whose element identities the snapshot uses, and
+its stream come from the source whose `bootstrap` names the provider.
 
 The **Change** column says what changing the field means: `state` (the
 starting state no longer applies), `runtime` (the provider is built again),
@@ -52,20 +54,18 @@ starting state no longer applies), `runtime` (the provider is built again),
 | `labels` | array of strings | `[]` | state | Upper bound on the tables read, within `tables`; empty reads all of `tables`. Each query's labels narrow it further |
 | `maxProtocolBytes` | integer | `16777216` | runtime | Largest packet or catalog result accepted, in bytes, at least 256 |
 | `ioTimeoutMs` | integer | `30000` | runtime | Deadline for connection setup and for every read |
-| `serverId` | integer | derived from the served source's ID | runtime | Replica server ID, `1..=4294967295` |
-| `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | state | Must stay `end` for a snapshot |
 
-The remaining source settings (`heartbeatIntervalMs`, `startGtidSet`,
+The source's replication, start, transaction and reconnect settings
+(`serverId`, `heartbeatIntervalMs`, `startFrom`, `startGtidSet`,
 `startBinlogFile`, `startBinlogPosition`, `snapshotLockTimeoutMs`,
 `maxTransactionChanges`, `maxTransactionBytes`, `maxTransactionDurationMs`,
-`reconnectBudgetMs`) are accepted and checked with the source's rules and
-defaults.
+`reconnectBudgetMs`) are refused: a snapshot neither replicates nor starts
+anywhere.
 
-A snapshot without a nonempty `tables`, or with a `startFrom` other than
-`end`, is refused when the graph asks for the provider's description, before
-any connection; the refusal names `tables` or `startFrom`. The source's own
-rules (`host`, `port`, TLS, `tables`, the `start*` fields) are checked the
-same way.
+A snapshot without a nonempty `tables`, or with a source-only setting, is
+refused when the graph asks for the provider's description, before any
+connection; the refusal names `tables` or the setting. The source's own rules
+(`host`, `port`, TLS, `tables`) are checked the same way.
 
 ## Example
 

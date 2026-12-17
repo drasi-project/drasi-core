@@ -265,7 +265,7 @@ fn a_durable_time_merge_keeps_its_buffer_on_its_store() {
     assert_eq!(storage.component, ordered);
     assert_eq!(
         storage.implementation.name.as_ref(),
-        drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE
+        drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE_KIND
     );
     assert_eq!(
         desired.topology.resource_configurations[&storage.state_store].kind_name(),

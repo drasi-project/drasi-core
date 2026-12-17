@@ -260,7 +260,7 @@ impl Harness {
     /// Lets `duration` pass, handling every wakeup that falls within it.
     async fn run(&mut self, duration: Duration) -> Result<Vec<SourceChange>> {
         let end = Instant::now() + duration;
-        let wake = self.simulator.wakeup_source().context("wakeup source")?;
+        let wake = self.simulator.wakeup_source();
         let mut changes = Vec::new();
         let mut rounds = 0;
         while tokio::time::timeout_at(end, wake.wait()).await.is_ok() {

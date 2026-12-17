@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 const PACKAGE: &str = "drasi-continuous-model-view";
-const STANDARD_VIEW: &str = "drasi.continuous-model/view";
+use drasi_continuous_model_view::VIEW_KIND;
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 
 fn load() -> Result<Arc<PluginLibrary>> {
@@ -167,7 +167,7 @@ async fn loaded_view_case() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == STANDARD_VIEW)
+        .find(|factory| factory.metadata().implementation.name.as_ref() == VIEW_KIND)
         .context("view factory missing from the actual library")?;
     let capabilities = &factory.metadata().capabilities;
     let out = PortId::try_new("out")?;

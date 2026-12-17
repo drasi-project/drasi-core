@@ -3,6 +3,7 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{ComponentId, StreamId};
+use drasi_plugin_sdk::testing::BootstrapConformance;
 use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
 const SOURCE_ID: &str = "ca61606a-85bf-514b-83b4-bdf81b539289";
@@ -80,11 +81,7 @@ fn standalone_factory_needs_no_replication_or_progress_and_is_configuration_only
     );
     let provider = PostgresSnapshotFactory.create(&request, &session, None)?;
     assert_eq!(provider.completion(), BootstrapCompletionKind::Quiescent);
-    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
     assert!(provider.recovery_reader().is_none());
-    assert!(provider
-        .validate_subscriber_scope("other", "graph", &request.id)
-        .is_err());
     assert!(
         PostgresSnapshotFactory
             .create(&request, &BootstrapSession::default(), None)
@@ -174,51 +171,57 @@ fn standalone_configuration_is_flat_camel_case_with_published_defaults() -> Resu
 #[test]
 fn the_table_selection_is_state_and_bounds_are_runtime() {
     use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
-    drasi_plugin_sdk::testing::assert_bootstrap_changes(
-        &PostgresSnapshotFactory,
-        &serde_json::json!({"database": "db", "user": "reader", "tables": ["items"]}),
-        &[
-            ("/tables", serde_json::json!(["items", "orders"]), State),
-            ("/maxTables", serde_json::json!(5), Runtime),
-            ("/ioTimeoutMs", serde_json::json!(5), Runtime),
-            ("/maxDurationMs", serde_json::json!(5), Runtime),
-        ],
-    );
+    BootstrapConformance::new(&PostgresSnapshotFactory)
+        .expect("an unpaired factory")
+        .changes(
+            &serde_json::json!({"database": "db", "user": "reader", "tables": ["items"]}),
+            &[
+                ("/tables", serde_json::json!(["items", "orders"]), State),
+                ("/maxTables", serde_json::json!(5), Runtime),
+                ("/ioTimeoutMs", serde_json::json!(5), Runtime),
+                ("/maxDurationMs", serde_json::json!(5), Runtime),
+            ],
+        );
 }
 
 #[test]
-fn describe_names_the_refused_setting() -> Result<()> {
+fn describe_and_create_refuse_alike_naming_the_setting() -> Result<()> {
     let base = serde_json::json!({"database": "db", "user": "reader", "tables": ["items"]});
-    for (key, value, field) in [
-        ("tables", serde_json::json!([]), "tables"),
-        (
-            "tables",
-            serde_json::json!(["items", "public.items"]),
-            "tables[1]",
-        ),
-        (
-            "tableKeys",
-            serde_json::json!([{"table": "orders", "keyColumns": ["id"]}]),
-            "tableKeys[0].table",
-        ),
-        (
-            "maxProtocolBytes",
-            serde_json::json!(63),
-            "maxProtocolBytes",
-        ),
-        ("user", serde_json::json!(""), "user"),
-    ] {
+    let with = |key: &str, value: serde_json::Value| {
         let mut configuration = base.clone();
         configuration[key] = value;
-        let error = PostgresSnapshotFactory
-            .describe(&configuration)
-            .expect_err("refused");
-        assert_eq!(
-            drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error)
-                .and_then(|refusal| refusal.field.as_deref()),
-            Some(field),
-            "{error:#}"
-        );
-    }
+        configuration
+    };
+    BootstrapConformance::new(&PostgresSnapshotFactory)?.refusals(&[
+        (with("tables", serde_json::json!([])), Some("tables")),
+        (
+            with("tables", serde_json::json!(["items", "public.items"])),
+            Some("tables[1]"),
+        ),
+        (
+            with(
+                "tableKeys",
+                serde_json::json!([{"table": "orders", "keyColumns": ["id"]}]),
+            ),
+            Some("tableKeys[0].table"),
+        ),
+        (
+            with("maxProtocolBytes", serde_json::json!(63)),
+            Some("maxProtocolBytes"),
+        ),
+        (with("user", serde_json::json!("")), Some("user")),
+    ])
+}
+
+// `snapshot` and `dropped_stream` need a PostgreSQL server; they run in
+// `tests/container.rs`.
+#[test]
+fn conformance() -> Result<()> {
+    let configuration = request()?.configuration;
+    let suite = BootstrapConformance::new(&PostgresSnapshotFactory)?;
+    suite.declaration(std::slice::from_ref(&configuration))?;
+    suite.relation_keys(&configuration)?;
+    suite.session_requirements(&configuration)?;
+    assert!(PostgresSnapshotFactory.metadata().independent_state);
     Ok(())
 }

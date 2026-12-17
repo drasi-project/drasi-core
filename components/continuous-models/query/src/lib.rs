@@ -51,7 +51,7 @@ use drasi_query_common::{query_builder, query_execution_settings};
 
 /// The query factory's kind. Declared queries (`QueryConfig`) and their graph
 /// resources, including the result catalog, are created under this kind.
-pub const QUERY_INDEXED: &str = "drasi.continuous-model/query";
+pub const QUERY_KIND: &str = "drasi.continuous-model/query";
 
 /// Returns the plugin definition with the default middleware registry,
 /// linked statically or exported by the dynamic library.
@@ -169,7 +169,7 @@ impl Factory for ContinuousQueryFactory {
         Ok(declaration)
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(QUERY_INDEXED, &self.configuration())
+        FactoryMetadata::continuous_model(QUERY_KIND, &self.configuration())
             // A query is a stateful continuous model; it adds its query reads.
             .with_capabilities(Capabilities {
                 continuous_query: true,

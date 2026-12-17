@@ -1224,9 +1224,9 @@ impl Harness {
             })
             .await?;
         let plugin = plugin(if grpc {
-            NETWORK_GRPC_SOURCE
+            drasi_source_grpc::GRPC_KIND
         } else {
-            NETWORK_HTTP_SOURCE
+            drasi_source_http::HTTP_KIND
         })?;
         let factory = plugin
             .factories()
@@ -1234,9 +1234,9 @@ impl Harness {
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
                     == if grpc {
-                        NETWORK_GRPC_SOURCE
+                        drasi_source_grpc::GRPC_KIND
                     } else {
-                        NETWORK_HTTP_SOURCE
+                        drasi_source_http::HTTP_KIND
                     }
             })
             .context("source factory")?

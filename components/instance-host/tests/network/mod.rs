@@ -5,7 +5,7 @@ use super::*;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
-use drasi_bridge_common::{
+use drasi_bridge::{
     BridgeConfig, BridgeEndpointControl, Limits, Namespace, PortableDelivery, Profile,
     TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport,
 };
@@ -429,7 +429,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
     config.providers.insert(
         "persistent".into(),
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE,
+            drasi_state_store_rocksdb::provider::ROCKSDB_KIND,
             1,
         ),
     );
@@ -560,10 +560,17 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         )
         .await?;
         let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
-        let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_reaction_bridge::plugin()?,
-        )?;
-        let specification = plugin.factories()[0]
+        let bridge =
+            drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_bridge::built_in()?)?;
+        let factory = bridge
+            .factories()
+            .iter()
+            .find(|factory| {
+                factory.metadata().implementation.name.as_ref() == drasi_bridge::BRIDGE_REACTION_KIND
+            })
+            .context("the bridge provides its reaction")?
+            .clone();
+        let specification = factory
             .specification(
                 sender.sender_endpoint.clone(),
                 sender.settings(drasi_lib::graph::ComponentRole::Reaction),
@@ -585,7 +592,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                 drasi_lib::graph::ComponentName::try_new("bridge-output")
                     .expect("fixture component name"),
                 specification,
-                plugin.factories()[0].clone(),
+                factory,
             );
         let upstream = ResourceId::try_new("upstream")?;
         let builder = builder

@@ -219,8 +219,8 @@ impl ContinuousQueryModel {
                         ) =>
                 {
                     log::warn!(
-                        "Resetting query '{}' under AutoReset after output replay failed: {error:#}",
-                        self.definition.id
+                        "Resetting query '{}' under AutoReset after output replay failed: {chain_error}",
+                        self.definition.id, chain_error = drasi_contracts::ErrorChain(&error)
                     );
                     crate::graph::BootstrapPreparation::ResetRequired
                 }
@@ -335,8 +335,8 @@ impl ContinuousQueryModel {
                     }
                     Err(error) => {
                         log::warn!(
-                            "Authorized reset of query '{}' encountered corrupt output {sequence}: {error:#}",
-                            self.definition.id,
+                            "Authorized reset of query '{}' encountered corrupt output {sequence}: {chain_error}",
+                            self.definition.id, chain_error = drasi_contracts::ErrorChain(&error)
                         );
                     }
                 }

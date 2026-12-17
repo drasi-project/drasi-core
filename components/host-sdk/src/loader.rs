@@ -378,7 +378,11 @@ pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
             None
         }
         Err(error) => {
-            log::error!("Invalid plugin metadata in {}: {error:#}", path.display());
+            log::error!(
+                "Invalid plugin metadata in {}: {chain_error}",
+                path.display(),
+                chain_error = drasi_contracts::ErrorChain(&error)
+            );
             None
         }
     }

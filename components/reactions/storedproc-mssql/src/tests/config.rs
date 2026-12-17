@@ -7,13 +7,13 @@ use crate::{
         DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_MAX_STREAMS,
         DEFAULT_PROGRESS_TABLE, DEFAULT_SHUTDOWN_TIMEOUT_MS,
     },
-    Encryption, MsSqlStoredProcConfig, MsSqlStoredProcFactory, ProgressTable,
+    Encryption, MsSqlStoredProcReactionConfig, MsSqlStoredProcReactionFactory, ProgressTable,
 };
 use drasi_plugin_sdk::{Factory, PluginComponent};
 
 #[test]
 fn defaults_are_published_and_applied() -> Result<()> {
-    let config = MsSqlStoredProcConfig::parse(config())?;
+    let config = MsSqlStoredProcReactionConfig::parse(config())?;
     assert_eq!(config.port, 1433);
     assert_eq!(config.encryption, Encryption::Required);
     assert!(!config.trust_server_certificate);
@@ -31,8 +31,8 @@ fn defaults_are_published_and_applied() -> Result<()> {
         drasi_plugin_sdk::contracts::PermanentFailurePolicy::Stall
     );
 
-    let details = MsSqlStoredProcFactory.configuration().details();
-    let schema = MsSqlStoredProcFactory.metadata().configuration;
+    let details = MsSqlStoredProcReactionFactory.configuration().details();
+    let schema = MsSqlStoredProcReactionFactory.metadata().configuration;
     details.validate_schema(&schema)?;
     for (field, expected) in [
         ("port", json!(1433)),
@@ -75,8 +75,8 @@ fn configuration_round_trips_through_construction() -> Result<()> {
     full["connectTimeoutMs"] = json!(2000);
     full["shutdownTimeoutMs"] = json!(500);
     full["onPermanentFailure"] = json!("skip");
-    let details = MsSqlStoredProcFactory.configuration().details();
-    let schema = MsSqlStoredProcFactory.metadata().configuration;
+    let details = MsSqlStoredProcReactionFactory.configuration().details();
+    let schema = MsSqlStoredProcReactionFactory.metadata().configuration;
     for configuration in [config(), full] {
         schema.validate(&configuration)?;
         let exposed = reaction(configuration.clone())?.configuration()?;
@@ -97,7 +97,7 @@ fn configuration_round_trips_through_construction() -> Result<()> {
 fn debug_output_redacts_the_password() -> Result<()> {
     let mut configuration = config();
     configuration["password"] = json!("hunter2-secret");
-    let config = MsSqlStoredProcConfig::parse(configuration)?;
+    let config = MsSqlStoredProcReactionConfig::parse(configuration)?;
     let debug = format!("{config:?}");
     assert!(!debug.contains("hunter2-secret"), "{debug}");
     assert!(debug.contains("<redacted>"));
@@ -160,7 +160,7 @@ fn invalid_and_retired_configuration_is_rejected() {
         let mut configuration = config();
         configuration[field] = value.clone();
         assert!(
-            MsSqlStoredProcConfig::parse(configuration).is_err(),
+            MsSqlStoredProcReactionConfig::parse(configuration).is_err(),
             "{field}={value}"
         );
     }
@@ -168,13 +168,13 @@ fn invalid_and_retired_configuration_is_rejected() {
     both["trustServerCertificate"] = json!(true);
     both["tlsCaPem"] = json!(pem);
     assert!(
-        MsSqlStoredProcConfig::parse(both).is_err(),
+        MsSqlStoredProcReactionConfig::parse(both).is_err(),
         "exclusive trust"
     );
     let mut plaintext_trust = config();
     plaintext_trust["encryption"] = json!("disabled");
     plaintext_trust["trustServerCertificate"] = json!(true);
-    assert!(MsSqlStoredProcConfig::parse(plaintext_trust).is_err());
+    assert!(MsSqlStoredProcReactionConfig::parse(plaintext_trust).is_err());
 }
 
 #[test]
@@ -183,11 +183,11 @@ fn at_least_one_template_is_required() {
     none.as_object_mut()
         .expect("object")
         .remove("defaultTemplate");
-    assert!(MsSqlStoredProcConfig::parse(none.clone()).is_err());
+    assert!(MsSqlStoredProcReactionConfig::parse(none.clone()).is_err());
     none["defaultTemplate"] = json!({"added": {"template": "  "}});
-    assert!(MsSqlStoredProcConfig::parse(none.clone()).is_err());
+    assert!(MsSqlStoredProcReactionConfig::parse(none.clone()).is_err());
     none["routes"] = json!({"q": {"updated": {"template": "EXEC dbo.u {{param after.id}}"}}});
-    assert!(MsSqlStoredProcConfig::parse(none).is_ok());
+    assert!(MsSqlStoredProcReactionConfig::parse(none).is_ok());
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn literal_credentials_are_required_without_an_identity_binding() -> Result<()> 
         let mut configuration = config();
         configuration["user"] = json!(user);
         configuration["password"] = json!(password);
-        let parsed = MsSqlStoredProcConfig::parse(configuration.clone())?;
+        let parsed = MsSqlStoredProcReactionConfig::parse(configuration.clone())?;
         assert!(
             parsed.validate_credentials(false).is_err(),
             "{user}/{password}"
@@ -225,7 +225,7 @@ fn routes_must_name_a_bound_output() {
 #[test]
 fn routes_fall_back_per_operation_and_an_empty_template_calls_nothing() -> Result<()> {
     use drasi_reaction_common::OperationType::{Add, Delete, Update};
-    let config = MsSqlStoredProcConfig::parse(json!({
+    let config = MsSqlStoredProcReactionConfig::parse(json!({
         "host": "h", "database": "d", "user": "u", "password": "p",
         "routes": {
             "app.people": {"added": {"template": "EXEC full"}},
@@ -305,11 +305,13 @@ fn the_retired_trusted_ca_pem_is_refused() -> Result<()> {
     let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     let mut retired = config();
     retired["trustedCaPem"] = json!(pem);
-    assert!(MsSqlStoredProcConfig::parse(retired).is_err());
+    assert!(MsSqlStoredProcReactionConfig::parse(retired).is_err());
     let mut current = config();
     current["tlsCaPem"] = json!(pem);
     assert_eq!(
-        MsSqlStoredProcConfig::parse(current)?.tls_ca_pem.as_deref(),
+        MsSqlStoredProcReactionConfig::parse(current)?
+            .tls_ca_pem
+            .as_deref(),
         Some(pem)
     );
     Ok(())

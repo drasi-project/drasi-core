@@ -299,7 +299,7 @@ async fn graph_with_options(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
         })
         .cloned()
         .context("coordinated SQLite source factory")?;
@@ -309,7 +309,7 @@ async fn graph_with_options(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND
         })
         .context("paired SQLite bootstrap factory")?;
     let mut settings = settings(path);
@@ -653,7 +653,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                    == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
             })
             .context("source factory")?;
         let bootstrap = plugins
@@ -662,7 +662,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP
+                    == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND
             })
             .context("bootstrap factory")?;
         let coordinator = factory.create_source_bootstrap(

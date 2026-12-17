@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
     },
     wire::Scope,
     BootstrapInput, BoundedBootstrapCuts, PluginBootstrapInput, PluginComponent,
-    PluginContinuousModel,
+    PluginContinuousModel, PluginWakeups,
 };
 use serde_json::{json, Value};
 use std::{
@@ -955,8 +955,15 @@ impl PluginContinuousModel for TelemetrySimulatorContinuousModel {
         })
     }
 
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        Some(self.wake.clone())
+    fn wakeups(&mut self) -> Option<&mut dyn PluginWakeups> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginWakeups for TelemetrySimulatorContinuousModel {
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
+        self.wake.clone()
     }
 
     async fn on_wakeup(&mut self) -> Result<Vec<OutputEnvelope>> {

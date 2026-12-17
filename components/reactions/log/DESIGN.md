@@ -136,7 +136,7 @@ The live object exports `PluginManagement` and the live update mode is
 | Change | Boundary |
 |---|---|
 | `routes`, `defaultTemplate`, `format`, `includeHeader`, `level`, `target`, `output`, `renderFailurePolicy` | Pause (InPlace) |
-| `outputs` aliases, `onPermanentFailure`, or the incoming bindings (`current.inputs != proposed.inputs`) | Replace (Recreate) |
+| The input labels (`outputs`), `onPermanentFailure`, or the incoming bindings (`current.inputs != proposed.inputs`) | Replace (Recreate) |
 
 Assessment validates the proposed configuration exactly as construction would
 (against the proposed inputs when the request carries them, otherwise templates

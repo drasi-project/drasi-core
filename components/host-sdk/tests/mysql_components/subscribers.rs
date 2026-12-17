@@ -665,7 +665,7 @@ async fn build_at(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_mysql::MYSQL_TRANSACTIONS
+                == drasi_source_mysql::MYSQL_TRANSACTIONS_KIND
         })
         .cloned()
         .context("transaction source")?;
@@ -674,7 +674,7 @@ async fn build_at(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_KIND
         })
         .cloned()
         .context("coordinated bootstrap")?;

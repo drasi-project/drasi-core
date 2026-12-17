@@ -16,9 +16,11 @@ pub use drasi_contracts::component::lifecycle::{
     StopMode, UpdateBoundary,
 };
 pub use drasi_contracts::runtime::pause::{PauseControl, PauseGate, PauseState};
+use drasi_contracts::runtime::workers::spawn_component_worker;
 /// The failure taxonomy a [`LifecycleError`] carries.
 pub use drasi_contracts::FailureKind;
-use tokio::task::JoinSet;
+use futures::stream::{FuturesUnordered, StreamExt as _};
+use tokio::task::JoinHandle;
 
 use crate::Credentials;
 use drasi_contracts::PortId;
@@ -357,6 +359,14 @@ impl ApplyContext {
     }
 }
 
+/// How one activation worker ended.
+enum WorkerEnd {
+    /// The worker finished.
+    Finished,
+    /// The worker failed before Stop began; the failure was reported then.
+    Reported,
+}
+
 /// Owns one activation's workers.
 ///
 /// Each worker that reads, writes or emits on its own takes a [`PauseGate`]
@@ -364,11 +374,18 @@ impl ApplyContext {
 /// work. [`ActivationScope::pause`] returns once every gate has acknowledged,
 /// so nothing is emitted while paused. [`ActivationScope::stop`] cancels the
 /// token, closes the gates and joins the workers within the hook's deadline.
+///
+/// A worker failure is reported once, when it happens: a worker that returns
+/// an error before Stop begins, or panics, fails the component's activation
+/// with a retryable processing failure, and Stop does not report it again.
 pub struct ActivationScope {
     token: CancellationToken,
     pause: PauseControl,
-    workers: JoinSet<anyhow::Result<()>>,
+    workers: FuturesUnordered<JoinHandle<anyhow::Result<WorkerEnd>>>,
     first_error: Option<anyhow::Error>,
+    /// Whether the workers were registered while a Host-facing instance
+    /// observed them, so their panics were reported when they happened.
+    observed: bool,
 }
 
 impl Default for ActivationScope {
@@ -386,14 +403,23 @@ impl std::fmt::Debug for ActivationScope {
     }
 }
 
+impl Drop for ActivationScope {
+    fn drop(&mut self) {
+        for worker in self.workers.iter() {
+            worker.abort();
+        }
+    }
+}
+
 impl ActivationScope {
     /// Creates an activation scope with no workers.
     pub fn new() -> Self {
         Self {
             token: CancellationToken::new(),
             pause: PauseControl::new(),
-            workers: JoinSet::new(),
+            workers: FuturesUnordered::new(),
             first_error: None,
+            observed: false,
         }
     }
 
@@ -408,13 +434,37 @@ impl ActivationScope {
         self.pause.gate()
     }
 
-    /// Spawns a worker on the current runtime. Its error, the first among the
-    /// workers, makes Stop fail.
+    /// Spawns a worker on the current runtime, as
+    /// [`drasi_contracts::runtime::workers::spawn_component_worker`] does: it
+    /// keeps the component's telemetry scope, so its logs are attributed to the
+    /// component, and a panic is reported when it happens.
+    ///
+    /// Call it from the hook that starts the worker, usually `start`. An error
+    /// the worker returns before Stop begins is reported then, as a retryable
+    /// failure of the activation (without a Host, it is logged); Stop does not
+    /// report it again. An error it returns after Stop began is a failure of
+    /// Stop.
     pub fn spawn<F>(&mut self, worker: F)
     where
         F: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
-        self.workers.spawn(worker);
+        let stopping = self.token.clone();
+        let instance = crate::transport::observed_instance();
+        self.observed = instance.is_some();
+        self.workers.push(spawn_component_worker(async move {
+            match worker.await {
+                Ok(()) => Ok(WorkerEnd::Finished),
+                Err(error) if stopping.is_cancelled() => Err(error),
+                Err(error) => {
+                    let reason = format!("activation worker failed: {error:#}");
+                    match instance.as_ref().and_then(std::sync::Weak::upgrade) {
+                        Some(instance) => instance.worker_failed(&reason),
+                        None => log::error!("{reason}"),
+                    }
+                    Ok(WorkerEnd::Reported)
+                }
+            }
+        }));
     }
 
     /// Requests Pause and waits until every gate acknowledges. On expiry
@@ -444,19 +494,24 @@ impl ActivationScope {
     /// Cancels the token, closes the gates and joins every worker; `Abort`
     /// also aborts them. If the deadline passes or the host cancels first,
     /// the remaining workers are kept and the error is retryable, so a
-    /// retried Stop joins them. A worker that failed or panicked makes Stop
-    /// fail terminally once all have been joined; an aborted worker is not
-    /// an error.
+    /// retried Stop joins them.
+    ///
+    /// A failure reported when it happened (an error returned before Stop
+    /// began, or a panic) is logged at debug and does not fail Stop. A worker
+    /// that returns an error while it stops makes Stop fail terminally once
+    /// all have been joined; an aborted worker is not an error.
     pub async fn stop(&mut self, context: &StopContext) -> LifecycleResult {
         self.token.cancel();
         self.pause.close();
         if context.mode() == StopMode::Abort {
-            self.workers.abort_all();
+            for worker in self.workers.iter() {
+                worker.abort();
+            }
         }
         loop {
             let joined = context
                 .scope()
-                .run(async { Ok::<_, LifecycleError>(self.workers.join_next().await) })
+                .run(async { Ok::<_, LifecycleError>(self.workers.next().await) })
                 .await
                 .map_err(|error| match error.kind() {
                     FailureKind::Transient => {
@@ -468,13 +523,21 @@ impl ActivationScope {
                     _ => error,
                 })?;
             let Some(result) = joined else { break };
-            let error = match result {
-                Ok(Ok(())) => continue,
-                Ok(Err(error)) => error,
-                Err(join) if join.is_cancelled() => continue,
-                Err(join) => anyhow::anyhow!("activation worker panicked: {join}"),
-            };
-            self.first_error.get_or_insert(error);
+            match result {
+                Ok(Ok(WorkerEnd::Finished)) => {}
+                Ok(Ok(WorkerEnd::Reported)) => {
+                    log::debug!("an activation worker had already failed");
+                }
+                Ok(Err(error)) => {
+                    self.first_error
+                        .get_or_insert(error.context("activation worker failed while stopping"));
+                }
+                Err(join) if join.is_cancelled() => {}
+                Err(join) if self.observed => {
+                    log::debug!("an activation worker had already panicked: {join}");
+                }
+                Err(join) => log::error!("an activation worker panicked: {join}"),
+            }
         }
         match self.first_error.take() {
             Some(error) => Err(LifecycleError::terminal(error)),
@@ -646,6 +709,67 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), FailureKind::Permanent);
         assert_eq!(activation.workers(), 0);
+        activation
+            .stop(&StopContext::new(scope(None), StopMode::Drain))
+            .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_failure_before_stop_is_reported_when_it_happens_and_stop_succeeds(
+    ) -> anyhow::Result<()> {
+        let instance = std::sync::Arc::new(crate::transport::PanicState::default());
+        let mut activation = ActivationScope::new();
+        {
+            let _observed = instance.observe_workers();
+            activation.spawn(async { anyhow::bail!("lost the connection") });
+            activation.spawn(async { panic!("worker bug") });
+            let token = activation.token();
+            activation.spawn(async move {
+                token.cancelled().await;
+                Ok(())
+            });
+        }
+        let reported =
+            tokio::time::timeout(Duration::from_secs(5), instance.wait_worker_failure()).await?;
+        assert!(
+            reported.contains("lost the connection") || reported.contains("worker bug"),
+            "{reported}"
+        );
+        activation
+            .stop(&StopContext::new(scope(None), StopMode::Drain))
+            .await?;
+        assert_eq!(activation.workers(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_worker_panic_reaches_the_observer_when_it_happens() -> anyhow::Result<()> {
+        let (panicked, mut observed) = tokio::sync::mpsc::unbounded_channel();
+        let mut activation = ActivationScope::new();
+        {
+            let _observer = drasi_contracts::runtime::workers::observe_worker_panics(
+                std::sync::Arc::new(move |message: &str| {
+                    let _ = panicked.send(message.to_owned());
+                }),
+            );
+            activation.spawn(async { panic!("worker bug") });
+        }
+        let message = tokio::time::timeout(Duration::from_secs(5), observed.recv()).await?;
+        assert_eq!(message.as_deref(), Some("worker bug"));
+        activation
+            .stop(&StopContext::new(scope(None), StopMode::Drain))
+            .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_unobserved_failure_before_stop_does_not_fail_stop() -> anyhow::Result<()> {
+        let mut activation = ActivationScope::new();
+        activation.spawn(async { anyhow::bail!("lost the connection") });
+        while !activation.workers.iter().all(JoinHandle::is_finished) {
+            tokio::task::yield_now().await;
+        }
         activation
             .stop(&StopContext::new(scope(None), StopMode::Drain))
             .await?;

@@ -57,10 +57,21 @@ The store lists and erases its owners for DrasiLib's orphan pruning:
 
 ## Credentials
 
-A password in the connection URL is a credential. Supply the whole URL as a
-secret reference (`${secret:…}`) so that the definition never holds it.
-Secrets never enter a configuration's fingerprints, so a change of server made
-only inside the secret is not seen as a change of the store's state.
+`username` and `password` are secret fields: a definition gives them as
+secret or environment references, never as values. `connectionString` names
+only the server and database, and a URL holding a user or password is
+refused. Secrets never enter a configuration's fingerprints, while the URL
+does, so a change of server or database is a change of the store's state and
+a change of credentials only rebuilds the store.
+
+## Failures
+
+A refused, dropped or timed-out connection, or a server that is still
+loading its data or failing over, is `ConnectionFailed`, which the graph
+retries by building the component's bundle, and so its connection, again.
+Failed authentication, a refused command, a reply of an unexpected type and
+data in another storage format are permanent. `src/failure.rs` makes this
+classification for every call.
 
 ## Validation
 

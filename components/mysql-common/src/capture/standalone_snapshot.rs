@@ -34,10 +34,7 @@ struct Shared {
 
 impl Shared {
     async fn join(&self) -> Result<()> {
-        self.join_within(self.timeout).await
-    }
-    async fn join_within(&self, timeout: std::time::Duration) -> Result<()> {
-        self.worker.join_within(timeout).await.map(|_| ())
+        self.worker.join().await.map(|_| ())
     }
 }
 
@@ -214,7 +211,8 @@ impl StandaloneSnapshot {
         self.shared.retry.notify_waiters();
         let _guard = self.lifecycle.lock().await;
         self.shared
-            .join_within(super::session::stop_deadline(self.shared.timeout))
+            .worker
+            .stop_within(super::session::stop_deadline(self.shared.timeout))
             .await?;
         self.shared.active.store(false, Ordering::Release);
         Ok(())

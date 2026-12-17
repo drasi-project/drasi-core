@@ -23,7 +23,7 @@ use drasi_plugin_sdk::{
     wire::Scope,
     wire::UpdateRequest,
     BootstrapInput, BoundedBootstrapCuts, PluginBootstrapInput, PluginComponent,
-    PluginContinuousModel, PluginManagement,
+    PluginContinuousModel, PluginManagement, PluginWakeups,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -33,7 +33,7 @@ use std::{
 use tokio::time::Instant;
 
 use crate::{
-    config::OptimizationConfig,
+    config::OptimizerConfig,
     model::Record,
     output::{self, EmittedRows, OutRow, Output, Rows},
     worker::{self, Events, Job, JobEvent, Wake},
@@ -42,7 +42,7 @@ use crate::{
 /// Classifies a configuration change: a new output stream is a new producer
 /// and `bootstrap` decides what a start loads (Replace); everything else
 /// applies in place at a Pause and re-solves.
-pub(crate) fn plan(current: &OptimizationConfig, proposed: &OptimizationConfig) -> Assessment {
+pub(crate) fn plan(current: &OptimizerConfig, proposed: &OptimizerConfig) -> Assessment {
     let boundary = if current.stream != proposed.stream || current.bootstrap != proposed.bootstrap {
         UpdateBoundary::Replace
     } else {
@@ -59,9 +59,9 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
             && request.current.configuration_version == request.proposed.configuration_version,
         "updates cannot change component identity, implementation or configuration version"
     );
-    let current = OptimizationConfig::parse(request.current.configuration.clone())
+    let current = OptimizerConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = OptimizationConfig::parse(request.proposed.configuration.clone())
+    let proposed = OptimizerConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     Ok(plan(&current, &proposed))
 }
@@ -81,7 +81,7 @@ fn record(element: &Element) -> Record {
 
 pub(crate) struct ContinuousOptimizer {
     descriptor: ComponentDescriptor,
-    config: Arc<OptimizationConfig>,
+    config: Arc<OptimizerConfig>,
     /// The output's construction scope and graph.
     scope: (String, String),
     /// The output's identity, with the incarnation the graph assigned this
@@ -128,7 +128,7 @@ pub(crate) struct ContinuousOptimizer {
 impl ContinuousOptimizer {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: OptimizationConfig,
+        config: OptimizerConfig,
         scope: Option<&Scope>,
     ) -> Result<Self> {
         let scope: (String, String) = (
@@ -172,11 +172,10 @@ impl ContinuousOptimizer {
         })
     }
 
+    /// The namespace of every emitted element: the component ID, which the
+    /// factory declares (`RecordNamespace::ComponentId`).
     fn namespace(&self) -> String {
-        self.config
-            .namespace
-            .clone()
-            .unwrap_or_else(|| self.descriptor.id().to_string())
+        self.descriptor.id().to_string()
     }
 
     fn mark_dirty(&mut self) {
@@ -547,9 +546,9 @@ impl PluginManagement for ContinuousOptimizer {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current = OptimizationConfig::parse(update.request.current.configuration.clone())
+        let current = OptimizerConfig::parse(update.request.current.configuration.clone())
             .map_err(ApplyError::refused)?;
-        let proposed = OptimizationConfig::parse(update.request.proposed.configuration.clone())
+        let proposed = OptimizerConfig::parse(update.request.proposed.configuration.clone())
             .map_err(ApplyError::refused)?;
         update_planning::confirm_update(update, "optimization", current == *self.config, || {
             Ok(plan(&current, &proposed))
@@ -659,8 +658,15 @@ impl PluginContinuousModel for ContinuousOptimizer {
         Ok(Vec::new())
     }
 
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        Some(self.wake.clone())
+    fn wakeups(&mut self) -> Option<&mut dyn PluginWakeups> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginWakeups for ContinuousOptimizer {
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
+        self.wake.clone()
     }
 
     async fn on_wakeup(&mut self) -> Result<Vec<OutputEnvelope>> {

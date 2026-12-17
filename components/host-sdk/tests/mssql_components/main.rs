@@ -311,7 +311,7 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")

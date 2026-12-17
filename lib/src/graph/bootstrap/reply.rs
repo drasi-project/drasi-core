@@ -188,10 +188,16 @@ impl BootstrapReply {
                     self.finished = true;
                     report
                 }
-                None => self.fail(format!("{error:#}")).await,
+                None => {
+                    self.fail(drasi_contracts::ErrorChain(&error).to_string())
+                        .await
+                }
             };
             if let Err(send) = report {
-                log::debug!("Could not report bootstrap session failure: {send:#}");
+                log::debug!(
+                    "Could not report bootstrap session failure: {chain_send}",
+                    chain_send = drasi_contracts::ErrorChain(&send)
+                );
             }
         }
         Err(error)
@@ -241,10 +247,13 @@ impl BootstrapReply {
                         .map(|failure| BootstrapSessionEvent::CatchUpFailed(*failure))
                 })
                 .unwrap_or_else(|| BootstrapSessionEvent::Failed {
-                    reason: failure_reason(format!("{error:#}")),
+                    reason: failure_reason(drasi_contracts::ErrorChain(error).to_string()),
                 });
             if let Err(send) = self.marker(failure).await {
-                log::debug!("Could not report output read failure: {send:#}");
+                log::debug!(
+                    "Could not report output read failure: {chain_send}",
+                    chain_send = drasi_contracts::ErrorChain(&send)
+                );
             }
         }
         self.finished = true;

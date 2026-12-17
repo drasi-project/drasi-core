@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{management::FIELD_BOUNDARIES, MsSqlStoredProcFactory};
+use crate::{management::FIELD_BOUNDARIES, MsSqlStoredProcReactionFactory};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, StopMode, UpdateBoundary},
     testing::{contexts, update_request},
@@ -22,7 +22,7 @@ fn assess(
     proposed_inputs: Vec<InputBinding>,
 ) -> Result<Assessment> {
     let mut request = update_request(
-        &MsSqlStoredProcFactory,
+        &MsSqlStoredProcReactionFactory,
         &ComponentId::try_new(REACTION_ID)?,
         current.clone(),
         proposed.clone(),
@@ -44,7 +44,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
     let current = config();
     // The graph identity names the cursor owner: changing it is unsupported.
     let mut moved = update_request(
-        &MsSqlStoredProcFactory,
+        &MsSqlStoredProcReactionFactory,
         &ComponentId::try_new(REACTION_ID)?,
         current.clone(),
         current.clone(),
@@ -87,7 +87,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
         ),
     ] {
         let mut recreate = drasi_plugin_sdk::testing::create_request(
-            &MsSqlStoredProcFactory,
+            &MsSqlStoredProcReactionFactory,
             &ComponentId::try_new(REACTION_ID)?,
             current.clone(),
         );
@@ -104,7 +104,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
                 data,
             },
         });
-        let created = MsSqlStoredProcFactory.create(
+        let created = MsSqlStoredProcReactionFactory.create(
             &recreate,
             drasi_plugin_sdk::ControlSender::default(),
             drasi_plugin_sdk::ServiceBindings::none(),
@@ -148,7 +148,7 @@ fn every_field_has_a_classified_boundary() -> Result<()> {
         ("shutdownTimeoutMs", json!(500)),
     ];
     // Every published field is covered by the matrix and the table.
-    let published: Vec<String> = MsSqlStoredProcFactory
+    let published: Vec<String> = MsSqlStoredProcReactionFactory
         .metadata()
         .configuration
         .fields
@@ -206,7 +206,7 @@ async fn apply(
     at: UpdateBoundary,
 ) -> Result<(), drasi_plugin_sdk::lifecycle::ApplyError> {
     let mut request = update_request(
-        &MsSqlStoredProcFactory,
+        &MsSqlStoredProcReactionFactory,
         &ComponentId::try_new(REACTION_ID).expect("id"),
         current,
         proposed,

@@ -267,7 +267,7 @@ Policy invalidation/fencing is an additional safety input to the simulator, not 
 | PostgreSQL source and PostgreSQL bootstrap provider | Database schema, validators, command service |
 | Continuous Query and future-time query functions | Telemetry simulator |
 | SSE Reaction and `@drasi/react` package | Placement planner that turns solutions into versioned, explained candidate plans |
-| drasi-core `drasi.continuous-model/optimization` plugin (`good_lp` + `microlp`) | Declarative placement model, worker/region scenarios and capacity-only check, configured in `crates/native/src/plugins.rs` |
+| drasi-core `drasi.continuous-model/optimizer` plugin (`good_lp` + `microlp`) | Declarative placement model, worker/region scenarios and capacity-only check, configured in `crates/native/src/plugins.rs` |
 | Computation graph lifecycle, codecs and timer hooks | Structured explanations, UI views, fixtures, launcher |
 | drasi-core `drasi.continuous-model/policy` plugin (Microsoft Regorus) | Rego bundle, `placement-pairs` query, policy input/output mapping, and simulator enforcement gate |
 
@@ -635,7 +635,7 @@ Stop cancels timers and waits for owned work. Do not launch detached background 
 
 ### 7.2 Placement solver
 
-**Implementation:** the `solver` instance of the drasi-core `drasi.continuous-model/optimization` plugin, with the model below declared in `crates/native/src/plugins.rs`, and the lab's `placement` planner, which validates its solution and emits candidates. It debounces changes for 250 ms (2 s maximum) and solves on a background worker with a two-second limit; outputs carry configuration/plan-version/epoch provenance so the planner discards stale results.
+**Implementation:** the `solver` instance of the drasi-core `drasi.continuous-model/optimizer` plugin, with the model below declared in `crates/native/src/plugins.rs`, and the lab's `placement` planner, which validates its solution and emits candidates. It debounces changes for 250 ms (2 s maximum) and solves on a background worker with a two-second limit; outputs carry configuration/plan-version/epoch provenance so the planner discards stale results.
 
 Use `good_lp` with default features disabled and the `microlp` backend. It is a small mixed-integer allocation problem; the demo recomputes it, rather than claiming an incremental optimization algorithm.
 

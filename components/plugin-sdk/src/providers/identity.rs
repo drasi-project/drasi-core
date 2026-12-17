@@ -325,62 +325,12 @@ pub fn decode_credentials(bytes: &[u8]) -> anyhow::Result<Credentials> {
     Ok(credentials)
 }
 
-/// Why an on-demand credential request failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CredentialErrorKind {
-    /// Outside the component's activation.
-    Closed,
-    /// Too many requests in flight.
-    Busy,
-    /// The identity has no such credentials.
-    NotFound,
-    /// The identity provider refused the request.
-    Denied,
-    /// The request is invalid.
-    Invalid,
-    /// Temporarily unavailable, including a Host deadline.
-    Unavailable,
-    /// Any other failure.
-    Failed,
-}
+pub use drasi_contracts::{CredentialError, CredentialErrorKind};
 
-/// An on-demand credential request failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CredentialError {
-    /// Why it failed.
-    pub kind: CredentialErrorKind,
-    /// A message without credential material.
-    pub message: String,
-}
-
-impl CredentialError {
-    /// Returns whether the request may succeed if retried (busy or unavailable).
-    pub fn is_retryable(&self) -> bool {
-        matches!(
-            self.kind,
-            CredentialErrorKind::Busy | CredentialErrorKind::Unavailable
-        )
-    }
-    /// Returns the [`crate::contracts::FailureKind`] of a component failure this
-    /// credential error causes: a missing, refused or invalid credential is
-    /// an authentication failure; a busy or unavailable provider is transient.
-    pub fn failure_kind(&self) -> Option<crate::contracts::FailureKind> {
-        use crate::contracts::FailureKind;
-        match self.kind {
-            CredentialErrorKind::NotFound
-            | CredentialErrorKind::Denied
-            | CredentialErrorKind::Invalid => Some(FailureKind::Authentication),
-            CredentialErrorKind::Busy | CredentialErrorKind::Unavailable => {
-                Some(FailureKind::Transient)
-            }
-            CredentialErrorKind::Closed | CredentialErrorKind::Failed => None,
-        }
-    }
-    fn invalid(error: anyhow::Error) -> Self {
-        Self {
-            kind: CredentialErrorKind::Invalid,
-            message: format!("{error:#}"),
-        }
+fn invalid_credentials(error: anyhow::Error) -> CredentialError {
+    CredentialError {
+        kind: CredentialErrorKind::Invalid,
+        message: format!("{error:#}"),
     }
 }
 
@@ -405,17 +355,6 @@ impl From<Failure> for CredentialError {
         }
     }
 }
-
-impl fmt::Display for CredentialError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "credential request failed ({:?}): {}",
-            self.kind, self.message
-        )
-    }
-}
-impl std::error::Error for CredentialError {}
 
 checked_table! {
     struct CheckedCredentials(HostCredentials) {
@@ -482,11 +421,11 @@ impl CredentialService {
     ) -> Result<Credentials, CredentialError> {
         let operation = self.begin(&request)?;
         let reply = operation.await?;
-        decode_credentials(&reply).map_err(CredentialError::invalid)
+        decode_credentials(&reply).map_err(invalid_credentials)
     }
 
     fn begin(&self, request: &CredentialRequest) -> Result<OperationFuture, CredentialError> {
-        let bytes = encode_request(request).map_err(CredentialError::invalid)?;
+        let bytes = encode_request(request).map_err(invalid_credentials)?;
         let table = &self.0 .0;
         let mut handle = OperationHandle {
             state: std::ptr::null_mut(),

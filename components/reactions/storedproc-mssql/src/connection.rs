@@ -4,7 +4,7 @@
 //! The connector that opens the reaction's [`TiberiusSession`]s
 //! (`drasi_mssql_common::storedproc::session`) with its settings.
 
-use crate::config::MsSqlStoredProcConfig;
+use crate::config::MsSqlStoredProcReactionConfig;
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mssql_common::storedproc::session::TiberiusSession;
@@ -19,7 +19,7 @@ pub(crate) use drasi_mssql_common::client::Authentication;
 
 /// Builds the Tiberius configuration for the reaction's settings.
 pub(crate) fn tiberius_config(
-    config: &MsSqlStoredProcConfig,
+    config: &MsSqlStoredProcReactionConfig,
     authentication: &Authentication,
 ) -> tiberius::Config {
     config.connection_settings().tiberius_config(authentication)
@@ -35,7 +35,7 @@ pub struct TiberiusConnector {
 
 impl TiberiusConnector {
     pub fn new(
-        config: &MsSqlStoredProcConfig,
+        config: &MsSqlStoredProcReactionConfig,
         authentication: &Authentication,
         owner: String,
     ) -> Result<Self> {

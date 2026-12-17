@@ -25,7 +25,6 @@ mod provider;
 mod tests;
 
 use config::TestIdentityProviderConfig;
-use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     IdentityProvider, IdentityProviderFactory, PluginDefinition, ProviderCreateRequest,
     ProviderFactory, ProviderFactoryMetadata, ResourceRole,
@@ -39,7 +38,7 @@ use std::sync::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The provider's factory kind.
-pub const TEST_IDENTITY: &str = "drasi.identity-provider/test";
+pub const TEST_KIND: &str = "drasi.identity-provider/test";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 /// The default `username` of returned credentials.
@@ -83,19 +82,16 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-/// Creates [`TEST_IDENTITY`] providers.
+/// Creates [`TEST_KIND`] providers.
 pub struct TestIdentityProviderFactory;
 
 impl IdentityProviderFactory for TestIdentityProviderFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::implementation(TEST_IDENTITY),
+            drasi_plugin_sdk::implementation(TEST_KIND),
             ResourceRole::IdentityProvider,
             CONFIGURATION_VERSION,
             &config::definition(),
-        )
-        .with_kind_capabilities(
-            KindCapabilities::new().with_provides(Claim::component(Capability::Identity)),
         )
     }
 

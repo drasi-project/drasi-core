@@ -8,12 +8,12 @@
 //!
 //! | Kind | Role | What it does |
 //! |---|---|---|
-//! | [`TEST_SEQUENCE`] | source | Emits a scripted sequence of row inserts, updates and deletes, a step at a time when a test asks ([`sequence`]) |
-//! | [`TEST_SEQUENCE_BOOTSTRAP`] | bootstrap provider | Serves the rows of its source's last step |
-//! | [`TEST_KEYED_TOTAL`] | continuous model | A durable per-group running total ([`keyed_total`]) |
-//! | [`TEST_MAP_FILTER`] | continuous model | A stateless filter and map ([`map_filter`]) |
-//! | [`TEST_RECORDER`], [`TEST_DELIVERY_RECORDER`] | reaction | Records every change received ([`recorder`]) |
-//! | [`TEST_RESULTS_VIEW`] | reaction | Holds the current results of its inputs, starting from their producers' current contents ([`results_view`]) |
+//! | [`TEST_SEQUENCE_SOURCE_KIND`] | source | Emits a scripted sequence of row inserts, updates and deletes, a step at a time when a test asks ([`sequence`]) |
+//! | [`TEST_SEQUENCE_BOOTSTRAP_PROVIDER_KIND`] | bootstrap provider | Serves the rows of its source's last step |
+//! | [`TEST_KEYED_TOTAL_KIND`] | continuous model | A durable per-group running total ([`keyed_total`]) |
+//! | [`TEST_MAP_FILTER_KIND`] | continuous model | A stateless filter and map ([`map_filter`]) |
+//! | [`TEST_RECORDER_KIND`], [`TEST_DELIVERY_RECORDER_KIND`] | reaction | Records every change received ([`recorder`]) |
+//! | [`TEST_RESULTS_VIEW_KIND`] | reaction | Holds the current results of its inputs, starting from their producers' current contents ([`results_view`]) |
 //!
 //! [`control`] is how a test drives the sources and reads the recorders and
 //! results views;
@@ -47,14 +47,16 @@ use std::sync::Arc;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
 
-pub use keyed_total::{KeyedTotalModelFactory, TEST_KEYED_TOTAL};
-pub use map_filter::{MapFilterModelFactory, TEST_MAP_FILTER};
+pub use keyed_total::{ContinuousKeyedTotalFactory, TEST_KEYED_TOTAL_KIND};
+pub use map_filter::{ContinuousMapFilterFactory, TEST_MAP_FILTER_KIND};
 pub use recorder::{
-    DeliveryRecorderReactionFactory, RecorderReactionFactory, TEST_DELIVERY_RECORDER, TEST_RECORDER,
+    DeliveryRecorderReactionFactory, RecorderReactionFactory, TEST_DELIVERY_RECORDER_KIND,
+    TEST_RECORDER_KIND,
 };
-pub use results_view::{ResultsViewReactionFactory, TEST_RESULTS_VIEW};
+pub use results_view::{ResultsViewReactionFactory, TEST_RESULTS_VIEW_KIND};
 pub use sequence::{
-    SequenceBootstrapFactory, SequenceSourceFactory, TEST_SEQUENCE, TEST_SEQUENCE_BOOTSTRAP,
+    SequenceBootstrapProviderFactory, SequenceSourceFactory, TEST_SEQUENCE_BOOTSTRAP_PROVIDER_KIND,
+    TEST_SEQUENCE_SOURCE_KIND,
 };
 
 /// The plugin identity: the package name.
@@ -72,13 +74,13 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         vec![
             Arc::new(SequenceSourceFactory),
-            Arc::new(KeyedTotalModelFactory),
-            Arc::new(MapFilterModelFactory),
+            Arc::new(ContinuousKeyedTotalFactory),
+            Arc::new(ContinuousMapFilterFactory),
             Arc::new(RecorderReactionFactory),
             Arc::new(DeliveryRecorderReactionFactory),
             Arc::new(ResultsViewReactionFactory),
         ],
-        vec![Arc::new(SequenceBootstrapFactory)],
+        vec![Arc::new(SequenceBootstrapProviderFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

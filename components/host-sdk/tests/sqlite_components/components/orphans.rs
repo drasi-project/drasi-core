@@ -45,12 +45,12 @@ async fn a_plugin_kind_lists_and_erases_external_state_through_the_abi() -> Resu
                 .cloned()
                 .context("SQLite factory")
         };
-        let volatile = factory(drasi_source_sqlite::SQLITE_CHANGES)?;
+        let volatile = factory(drasi_source_sqlite::SQLITE_CHANGES_KIND)?;
         assert!(
             ComponentFactory::owned_state(volatile.as_ref()).is_none(),
             "a volatile kind owns nothing"
         );
-        let journaled = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?;
+        let journaled = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND)?;
         let inventory =
             ComponentFactory::owned_state(journaled.as_ref()).context("journal inventory")?;
         let live = ComponentId::generate();

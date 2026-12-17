@@ -126,7 +126,7 @@ async fn persistent_query_named(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = factory.create_component_with_processing(

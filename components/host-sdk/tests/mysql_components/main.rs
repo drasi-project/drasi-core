@@ -12,6 +12,7 @@ use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     sync::Arc,
@@ -22,6 +23,7 @@ use tokio::sync::mpsc;
 const INSTANCE: &str = "plugin-mysql-family";
 #[path = "../fixtures/mysql/database.rs"]
 mod database;
+mod definition;
 mod identity;
 mod parity;
 #[path = "../fixtures/reaction_inputs.rs"]
@@ -142,13 +144,17 @@ fn source_specification(
     Ok(source)
 }
 
-/// The bootstrap configuration paired with the source `source` on stream
-/// `changes`: the same flat settings plus the source's component ID.
 /// The standalone snapshot's configuration: the shared settings alone. The
 /// served source and stream come from the graph relation (see
 /// [`bootstrap_provider`]); paired providers take no configuration.
 fn bootstrap_configuration(settings: &Value) -> Value {
-    settings.clone()
+    // The snapshot takes only the keys it publishes, and refuses the source's own.
+    let published = drasi_bootstrap_provider_mysql::definition().published();
+    let mut configuration = settings.clone();
+    if let Some(object) = configuration.as_object_mut() {
+        object.retain(|key, _| published.fields.contains_key(key));
+    }
+    configuration
 }
 
 /// A standalone provider as the graph creates it: it serves `source` and its
@@ -343,7 +349,7 @@ fn plugin_query_bootstrapped(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?
         .create_component_with_processing_resource(
@@ -444,7 +450,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_mysql::MYSQL_TRANSACTIONS
+                == drasi_source_mysql::MYSQL_TRANSACTIONS_KIND
         })
         .context("transaction source")?
         .clone();
@@ -453,7 +459,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_KIND
         })
         .context("transaction bootstrap")?;
     let reaction_factory = plugin_libraries[2]
@@ -461,7 +467,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC_KIND
         })
         .context("transaction result reaction")?
         .clone();
@@ -490,16 +496,16 @@ async fn tracked_graph(
             )?))
         })
         .collect::<Result<Vec<_>>>()?;
-    let progress = ResourceHandle::new(
-        ResourcePurpose::Checkpoint,
-        Arc::new(QuerySourceProgressResource(owners[0].clone())),
-    )
-    // The query keeps its checkpoints in RocksDB indexes, so the progress is
-    // durable, as the tracked factory requires.
-    .with_persistence(true);
+    // The queries' RocksDB indexes also keep the source's port view, so the
+    // source's progress is durable, as the tracked factory requires.
+    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(path));
     let mut builder = ComponentBatch::builder();
     for (name, role, handle) in [
-        ("progress", ResourcePurpose::Checkpoint, progress),
+        (
+            "indexes",
+            ResourcePurpose::StateStore,
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, indexes.clone()),
+        ),
         (
             "settings",
             ResourcePurpose::SecretStore,
@@ -521,7 +527,8 @@ async fn tracked_graph(
             })?
             .provide_resource(resource(name), handle)?;
     }
-    let source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
+    let mut source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
+    source.dependencies = BTreeMap::from([("source_progress".into(), vec![resource("indexes")])]);
     let reaction = storedproc::reaction_specification(&reaction_factory, &reaction_settings_value)?;
     builder = storedproc::declare_delivery(
         builder,
@@ -547,7 +554,6 @@ async fn tracked_graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(path));
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in names.into_iter().zip(&owners) {
@@ -852,9 +858,9 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
     }
     let plugin_libraries = libraries(dynamic)?;
     let source_name = if transactions {
-        drasi_source_mysql::MYSQL_UNTRACKED_TRANSACTIONS
+        drasi_source_mysql::MYSQL_UNTRACKED_TRANSACTIONS_KIND
     } else {
-        drasi_source_mysql::MYSQL_CHANGES
+        drasi_source_mysql::MYSQL_CHANGES_KIND
     };
     let source_factory = plugin_libraries[0]
         .factories()
@@ -867,7 +873,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC_KIND
         })
         .context("untracked output reaction")?
         .clone();
@@ -878,11 +884,14 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
     if !transactions {
         settings["tables"] = json!(["items", "tx"]);
     }
-    let limits = source_limits(&settings)?;
     let source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
     let path = tempfile::tempdir()?;
-    let reaction =
-        storedproc::reaction_specification(&reaction_factory, &database.reaction_settings())?;
+    // An untracked source has no committed position to recover a durable
+    // query from, so its queries are volatile, and the procedure reaction
+    // delivers their volatile outputs at least once.
+    let mut reaction_settings = database.reaction_settings();
+    reaction_settings["deliveryGuarantee"] = json!("atLeastOnce");
+    let reaction = storedproc::reaction_specification(&reaction_factory, &reaction_settings)?;
     let mut builder =
         storedproc::declare_delivery(ComponentBatch::builder(), &path.path().join("delivery"))?
             .declare_resource(ResourceSpecification {
@@ -897,29 +906,23 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
                     ResourcePurpose::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                         source: settings,
-                        reaction: database.reaction_settings(),
+                        reaction: reaction_settings,
                     }))),
                 ),
             )?
             .component(name("source"), source, source_factory)
             .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
-        path.path().join("queries"),
-    ));
+    let indexes: Arc<dyn StateStore> = Arc::new(InMemoryStateStore);
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for label in ["left", "right"] {
         let mut definition = query_definition(label);
         definition.query = "MATCH (n) RETURN n.id AS id,n.value AS value".into();
-        let (query, rows) = plugin_query(
-            &definition,
-            indexes.clone(),
-            None,
-            transactions.then_some(limits),
-            None,
-        )?;
+        // A volatile query takes no `sourceTransactions` (they need atomic
+        // publication on a persistent store); the transaction source's own
+        // framing still makes one envelope of each transaction.
+        let (query, rows) = plugin_query(&definition, indexes.clone(), None, None, None)?;
         results.push(rows);
         let (sender, receiver) = mpsc::channel(32);
         outputs.push(receiver);

@@ -317,6 +317,11 @@ pub struct ComponentDescription {
     /// does.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub relayed_starting_state: BTreeMap<PortId, PortId>,
+    /// The node and relation labels the component reads, sent in every
+    /// bootstrap request it makes over its connected inputs so providers
+    /// select only those elements; none asks for everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bootstrap_labels: Option<crate::BootstrapLabels>,
 }
 
 impl Default for ComponentDescription {
@@ -339,7 +344,15 @@ impl ComponentDescription {
             element_identity: None,
             rereads: false,
             relayed_starting_state: BTreeMap::new(),
+            bootstrap_labels: None,
         }
+    }
+
+    /// Declares the labels the component reads, sent in its bootstrap
+    /// requests; none asks for everything.
+    pub fn with_bootstrap_labels(mut self, labels: Option<crate::BootstrapLabels>) -> Self {
+        self.bootstrap_labels = labels;
+        self
     }
 
     /// Declares whether data inputs start from current state or receive live
@@ -780,11 +793,12 @@ pub enum Incompatibility {
         /// What the producer's output provides of the same kind, as text.
         provided: String,
     },
-    /// The input requires exactly-once delivery of the connection, but
-    /// neither the producer's output nor the pipe provides `replay`.
+    /// The input requires exactly-once delivery of the connection, but its
+    /// pipe can drop entries, or neither the producer's output nor the pipe
+    /// provides `replay`.
     #[error(
-        "the input requires `exactlyOnceDelivery` of the connection, but neither the producer's \
-         output nor the pipe provides `replay` [M1.c]"
+        "the input requires `exactlyOnceDelivery` of the connection, but its pipe can drop \
+         entries, or neither the producer's output nor the pipe provides `replay` [M1.c]"
     )]
     ConnectionReplay,
     /// The input requires a transport term of the connection that its pipe

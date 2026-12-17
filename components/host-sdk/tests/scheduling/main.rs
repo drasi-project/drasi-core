@@ -101,7 +101,9 @@ fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == fixture::IMPLEMENTATION)
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == fixture::SCHEDULED_DELAY_KIND
+        })
         .cloned()
         .context("missing real non-query scheduling factory")
 }
@@ -122,7 +124,7 @@ async fn create(
 ) -> Result<PluginComponentProxy> {
     let mut component = factory(loaded)?.create_component_with_processing_resource(
         component_id()?,
-        json!({"delay_ms":1000, "fail_input":fail_input, "fail_due":fail_due}),
+        json!({"delayMs":1000, "failInput":fail_input, "failDue":fail_due}),
         drasi_plugin_sdk::wire::Scope {
             instance_id: GRAPH.into(),
             graph_id: GRAPH.into(),
@@ -601,7 +603,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
     let source = source_id()?;
     let reaction = ComponentId::try_new("77fd3d1b-022b-54ad-a596-b4777ca8597d")?;
     let resource = ResourceId::try_new("processing")?;
-    let mut specification = factory.specification(component.clone(), json!({"delay_ms":1000}))?;
+    let mut specification = factory.specification(component.clone(), json!({"delayMs":1000}))?;
     specification
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);

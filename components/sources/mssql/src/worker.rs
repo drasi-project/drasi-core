@@ -298,8 +298,10 @@ impl Reconnect for Worker {
         &mut self.pause
     }
 
+    /// A transport failure, or a renewal of the activation's credentials
+    /// that may succeed if retried.
     fn is_transient(&self, error: &anyhow::Error) -> bool {
-        is_transient(error)
+        is_transient(error) || crate::credentials::is_retryable_renewal(error)
     }
 
     async fn disconnect(&mut self) {

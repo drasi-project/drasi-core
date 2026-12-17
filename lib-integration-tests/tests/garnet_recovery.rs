@@ -90,7 +90,7 @@ async fn query(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query")?;
     let mut query = factory.create_component_with_processing(
@@ -210,65 +210,100 @@ async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() ->
     result
 }
 
+/// A query on a store that declares no durability, but whose checkpoints
+/// persist: the store provides no `persistence`, so the query keeps
+/// volatile progress, which refuses to adopt the persistent checkpoints
+/// before the query writes anything. A stop after that failed start
+/// succeeds, and the store stays empty.
+async fn rejects_unqualified_store(provider: Arc<dyn StateStore>, graph: &str) -> Result<()> {
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
+        })
+        .context("indexed query")?;
+    let query_id = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?;
+    let output = OutputPartition::Component(query_id.clone());
+    let mut query = factory.create_component_with_processing(
+        query_id.clone(),
+        serde_json::json!({"query":"MATCH (n:Item) RETURN n.name AS name"}),
+        drasi_plugin_sdk::wire::Scope {
+            instance_id: graph.into(),
+            graph_id: graph.into(),
+            generation: 1,
+        },
+        provider.clone(),
+    )?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
+    let error = query
+        .start(&lifecycle_contexts::start())
+        .await
+        .expect_err("unknown storage durability cannot be upgraded");
+    ensure!(
+        format!("{error:#}").contains("volatile progress cannot adopt persistent checkpoints"),
+        "{error:#}"
+    );
+    query.stop(&lifecycle_contexts::stop()).await?;
+    drop(query);
+    let indexes = provider.create_indexes(graph, &query_id).await?;
+    let checkpoint = indexes.checkpoint_store().context("checkpoints")?;
+    ensure!(checkpoint.read_all_checkpoints().await?.is_empty());
+    ensure!(checkpoint.read_output_generation(&output).await?.is_none());
+    ensure!(checkpoint.read_result_sequence(&output).await?.is_none());
+    ensure!(indexes
+        .live_results_writer()
+        .context("live rows")?
+        .read_snapshot(&query_id)
+        .await?
+        .is_empty());
+    ensure!(indexes
+        .outbox_writer()
+        .context("outbox")?
+        .read_from(&output, 0)
+        .await?
+        .is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires a Docker-compatible Redis container runtime"]
 async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
-    let result = async {
-        let provider = Arc::new(GarnetGraphStateStore::new(redis.url(), false));
-        let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_continuous_model_query::plugin()?,
-        )?;
-        let factory = plugin
-            .factories()
-            .iter()
-            .find(|factory| {
-                factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_model_query::QUERY_INDEXED
-            })
-            .context("indexed query")?;
-        let query_id = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?;
-        let output = OutputPartition::Component(query_id.clone());
-        let mut query = factory.create_component_with_processing(
-            query_id.clone(),
-            serde_json::json!({"query":"MATCH (n:Item) RETURN n.name AS name"}),
-            drasi_plugin_sdk::wire::Scope {
-                instance_id: "plugin-garnet-capabilities".into(),
-                graph_id: "plugin-garnet-capabilities".into(),
-                generation: 1,
-            },
-            provider.clone(),
-        )?;
-        query.initialize(&lifecycle_contexts::initialize()).await?;
-        let error = query
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect_err("unknown storage durability cannot be upgraded");
-        ensure!(format!("{error:#}").contains("not guaranteed"), "{error:#}");
-        query.stop(&lifecycle_contexts::stop()).await?;
-        drop(query);
-        let indexes = provider
-            .create_indexes("plugin-garnet-capabilities", &query_id)
-            .await?;
-        let checkpoint = indexes.checkpoint_store().context("Garnet checkpoints")?;
-        ensure!(checkpoint.read_all_checkpoints().await?.is_empty());
-        ensure!(checkpoint.read_output_generation(&output).await?.is_none());
-        ensure!(checkpoint.read_result_sequence(&output).await?.is_none());
-        ensure!(indexes
-            .live_results_writer()
-            .context("Garnet live rows")?
-            .read_snapshot(&query_id)
-            .await?
-            .is_empty());
-        ensure!(indexes
-            .outbox_writer()
-            .context("Garnet outbox")?
-            .read_from(&output, 0)
-            .await?
-            .is_empty());
-        Ok(())
-    }
-    .await;
+    let provider = Arc::new(GarnetGraphStateStore::new(redis.url(), false));
+    let result = rejects_unqualified_store(provider, "plugin-garnet-capabilities").await;
     redis.cleanup().await;
     result
+}
+
+/// A RocksDB store whose durability is unknown, like a Garnet server that
+/// declares none.
+struct Undeclared(drasi_state_store_rocksdb::provider::RocksDbGraphStateStore);
+
+#[async_trait]
+impl StateStore for Undeclared {
+    async fn create_indexes(
+        &self,
+        graph: &str,
+        component: &ComponentId,
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
+    {
+        self.0.create_indexes(graph, component).await
+    }
+    fn durability(&self) -> drasi_core::interface::StorageDurability {
+        drasi_core::interface::StorageDurability::UNKNOWN
+    }
+}
+
+#[tokio::test]
+async fn query_rejects_an_unqualified_store_and_stops_without_touching_it() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let provider = Arc::new(Undeclared(drasi_state_store_rocksdb::testing::provider(
+        directory.path(),
+    )));
+    rejects_unqualified_store(provider, "plugin-unqualified-capabilities").await
 }

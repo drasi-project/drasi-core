@@ -118,6 +118,32 @@ impl std::error::Error for ClassifiedError {
 /// Bounds chain walks so a pathological error cannot loop forever.
 const CHAIN_LIMIT: usize = 64;
 
+/// Renders an error chain as `{error:#}` does, `outer: cause: …`, showing
+/// each message once. A [`ClassifiedError`] or
+/// [`LifecycleError`](crate::component::lifecycle::LifecycleError) shows its
+/// wrapped error's message as its own and keeps that error as its source, so
+/// the plain rendering repeats it; this one skips a cause whose message
+/// equals the one before it.
+pub struct ErrorChain<'a>(pub &'a anyhow::Error);
+
+impl fmt::Display for ErrorChain<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut previous: Option<String> = None;
+        for cause in self.0.chain().take(CHAIN_LIMIT) {
+            let message = cause.to_string();
+            if previous.as_deref() == Some(message.as_str()) {
+                continue;
+            }
+            if previous.is_some() {
+                f.write_str(": ")?;
+            }
+            f.write_str(&message)?;
+            previous = Some(message);
+        }
+        Ok(())
+    }
+}
+
 /// Classifies an error chain; `None` means unclassified, which callers
 /// treat as permanent.
 ///
@@ -158,6 +184,8 @@ pub fn cause_kind(cause: &(dyn std::error::Error + 'static)) -> Option<FailureKi
         Some(failure.class().kind())
     } else if let Some(error) = cause.downcast_ref::<crate::QueryRecoveryError>() {
         error.kind()
+    } else if let Some(error) = cause.downcast_ref::<crate::CredentialError>() {
+        error.failure_kind()
     } else {
         None
     }
@@ -225,6 +253,66 @@ mod tests {
             failure_kind(&anyhow::Error::new(classified)),
             Some(FailureKind::Configuration),
             "the outermost explicit kind wins"
+        );
+    }
+
+    #[test]
+    fn a_credential_error_classifies_as_it_says_through_question_mark() {
+        use crate::{CredentialError, CredentialErrorKind};
+        fn acquire(kind: CredentialErrorKind) -> anyhow::Result<()> {
+            Err(CredentialError {
+                kind,
+                message: "token".into(),
+            })?;
+            Ok(())
+        }
+        for (kind, expected) in [
+            (
+                CredentialErrorKind::Unavailable,
+                Some(FailureKind::Transient),
+            ),
+            (CredentialErrorKind::Busy, Some(FailureKind::Transient)),
+            (
+                CredentialErrorKind::Denied,
+                Some(FailureKind::Authentication),
+            ),
+            (CredentialErrorKind::Failed, None),
+        ] {
+            let error = acquire(kind).unwrap_err().context("connect");
+            assert_eq!(failure_kind(&error), expected, "{kind:?}");
+            assert_eq!(
+                LifecycleError::from(error).kind(),
+                expected.unwrap_or(FailureKind::Permanent),
+                "{kind:?}"
+            );
+        }
+        assert!(
+            LifecycleError::from(acquire(CredentialErrorKind::Unavailable).unwrap_err())
+                .is_retryable()
+        );
+    }
+
+    #[test]
+    fn a_wrapped_failure_renders_each_message_once() {
+        let read = || {
+            anyhow::Error::new(std::io::Error::other("no such file"))
+                .context("cannot read reorders.txt")
+        };
+        let classified =
+            anyhow::Error::new(ClassifiedError::new(FailureKind::Configuration, read()));
+        assert_eq!(
+            ErrorChain(&classified).to_string(),
+            "cannot read reorders.txt: no such file"
+        );
+        let lifecycle = anyhow::Error::new(LifecycleError::from(read())).context("start");
+        assert_eq!(
+            ErrorChain(&lifecycle).to_string(),
+            "start: cannot read reorders.txt: no such file"
+        );
+        assert_eq!(
+            format!("{lifecycle:#}"),
+            "start: cannot read reorders.txt: cannot read reorders.txt: no such file",
+            "the plain rendering repeats the wrapped message"
         );
     }
 

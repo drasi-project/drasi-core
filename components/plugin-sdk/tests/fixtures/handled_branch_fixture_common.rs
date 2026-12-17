@@ -6,7 +6,7 @@ use drasi_contracts::{
     ComponentDescriptor, ComponentRole, ImplementationIdentity, InputEnvelope, OutputEnvelope,
     PortDescriptor, PortDirection, PortId, QueryChangeCodec, StreamId, SystemMetadata,
 };
-use drasi_plugin_sdk::{self as sdk, PluginComponent, PluginContinuousModel};
+use drasi_plugin_sdk::{self as sdk, PluginComponent, PluginContinuations, PluginContinuousModel};
 use std::sync::Arc;
 
 struct Factory;
@@ -126,9 +126,18 @@ impl PluginContinuousModel for ContinuousModel {
         self.input = Some(input);
         Ok(Vec::new())
     }
+
+    fn continuations(&mut self) -> Option<&mut dyn PluginContinuations> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginContinuations for ContinuousModel {
     fn has_pending_emissions(&self) -> bool {
         self.input.is_some()
     }
+
     async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         let input = self
             .input

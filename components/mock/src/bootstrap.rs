@@ -23,7 +23,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 /// The bootstrap provider's factory kind.
-pub const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.bootstrap-provider/mock";
+pub const MOCK_BOOTSTRAP_PROVIDER_KIND: &str = "drasi.bootstrap-provider/mock";
 /// Number of nodes each bootstrap session emits.
 pub const MOCK_BOOTSTRAP_EVENT_COUNT: u64 = 10;
 /// Label of the bootstrap nodes.
@@ -35,12 +35,12 @@ pub(crate) fn definition() -> Schema {
     Schema::new([])
 }
 
-/// Creates [`STANDARD_MOCK_BOOTSTRAP`] providers.
-pub struct MockBootstrapFactory;
+/// Creates [`MOCK_BOOTSTRAP_PROVIDER_KIND`] providers.
+pub struct MockBootstrapProviderFactory;
 
-impl BootstrapFactory for MockBootstrapFactory {
+impl BootstrapFactory for MockBootstrapProviderFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(STANDARD_MOCK_BOOTSTRAP, &definition())
+        BootstrapFactoryMetadata::new(MOCK_BOOTSTRAP_PROVIDER_KIND, &definition())
     }
 
     /// Describes a quiescent, unpaired provider in the namespace of the source
@@ -68,15 +68,11 @@ impl BootstrapFactory for MockBootstrapFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
+        SubscriberScope::of_request(request, "mock bootstrap")?;
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
             MockBootstrapProvider {
                 served: session.served()?.clone(),
                 labels: session.labels.clone(),
-                subscriber_scope: request
-                    .scope
-                    .is_some()
-                    .then(|| SubscriberScope::of_request(request, "mock bootstrap"))
-                    .transpose()?,
             },
         )))
     }
@@ -87,7 +83,6 @@ impl BootstrapFactory for MockBootstrapFactory {
 pub struct MockBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
-    subscriber_scope: Option<SubscriberScope>,
 }
 
 /// Returns the bootstrap changes for `source`, in order.
@@ -117,21 +112,6 @@ pub fn bootstrap_changes(source: &ComponentId) -> Vec<SourceChange> {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for MockBootstrapProvider {
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        drasi_plugin_sdk::validate_subscriber_scope(
-            self.subscriber_scope.as_ref(),
-            instance_id,
-            graph_id,
-            component_id,
-            "mock bootstrap",
-        )
-    }
-
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let selected = self
             .labels

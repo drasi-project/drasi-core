@@ -24,9 +24,9 @@ use super::{values, Compiler, Mode};
 use crate::graph::{self as g, ConfigurationValue};
 
 /// The kind of the bridge source (4.6).
-pub(crate) const BRIDGE_SOURCE: &str = "drasi.source/bridge";
+pub(crate) const BRIDGE_SOURCE_KIND: &str = "drasi.source/bridge";
 /// The kind of the bridge reaction (4.6).
-pub(crate) const BRIDGE_REACTION: &str = "drasi.reaction/bridge";
+pub(crate) const BRIDGE_REACTION_KIND: &str = "drasi.reaction/bridge";
 /// The field of the subscriber a bridge pair is generated for.
 pub(crate) const BRIDGE_FIELD: &str = "inputs";
 
@@ -140,7 +140,7 @@ impl Compiler<'_, '_> {
             self.isolated_references(index);
         }
         if bridges_needed && self.mode == Mode::Compile {
-            for kind in [BRIDGE_SOURCE, BRIDGE_REACTION] {
+            for kind in [BRIDGE_SOURCE_KIND, BRIDGE_REACTION_KIND] {
                 if self.context.factories.get_by_name(kind, None).is_err() {
                     self.issue(
                         &Location::root().key("isolation"),
@@ -395,7 +395,7 @@ impl Compiler<'_, '_> {
         }
         let location = bridge.location.clone();
         let Some(source) = self.bridge_specification(
-            BRIDGE_SOURCE,
+            BRIDGE_SOURCE_KIND,
             bridge.source.clone(),
             source_config,
             &location,
@@ -403,7 +403,7 @@ impl Compiler<'_, '_> {
             return;
         };
         let Some(reaction) = self.bridge_specification(
-            BRIDGE_REACTION,
+            BRIDGE_REACTION_KIND,
             bridge.reaction.clone(),
             reaction_config,
             &location,
@@ -468,7 +468,10 @@ impl Compiler<'_, '_> {
             Err(error) => {
                 self.issue(
                     location,
-                    format!("the `{kind}` bridge of this input is refused: {error:#}"),
+                    format!(
+                        "the `{kind}` bridge of this input is refused: {chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    ),
                 );
                 None
             }

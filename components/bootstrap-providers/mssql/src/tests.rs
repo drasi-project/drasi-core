@@ -6,6 +6,7 @@ use drasi_mssql_common::capture::definition;
 use drasi_plugin_sdk::config::Schema;
 use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::contracts::StreamId;
+use drasi_plugin_sdk::testing::BootstrapConformance;
 use drasi_plugin_sdk::ServedSource;
 
 const SOURCE_ID: &str = "129871df-b1dc-5c0d-aaec-9da46eb3f6b8";
@@ -104,18 +105,14 @@ fn configuration_is_flat_and_shares_the_source_settings() -> Result<()> {
         .collect();
     assert_eq!(secrets, ["password"], "password is the only secret");
     let source = Schema::new(definition::options());
-    for (name, field) in &source.published().fields {
-        if name == "barrierTable" {
-            assert!(!metadata.configuration.fields.contains_key(name));
+    let published = source.published();
+    for (name, field) in &metadata.configuration.fields {
+        if name == "labels" || name == "stopTimeoutMs" {
             continue;
         }
         assert_eq!(
-            metadata
-                .configuration
-                .fields
-                .get(name)
-                .map(|f| (f.value_type, f.secret)),
-            Some((field.value_type, field.secret)),
+            Some(field),
+            published.fields.get(name),
             "{name} is published exactly as the source publishes it"
         );
         assert_eq!(
@@ -158,14 +155,15 @@ fn configuration_is_flat_and_shares_the_source_settings() -> Result<()> {
 #[test]
 fn the_labels_are_state_and_the_stop_timeout_is_runtime() {
     use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
-    drasi_plugin_sdk::testing::assert_bootstrap_changes(
-        &MsSqlSnapshotFactory,
-        &value(),
-        &[
-            ("/labels", serde_json::json!(["Items"]), State),
-            ("/stopTimeoutMs", serde_json::json!(5), Runtime),
-        ],
-    );
+    BootstrapConformance::new(&MsSqlSnapshotFactory)
+        .expect("an unpaired factory")
+        .changes(
+            &value(),
+            &[
+                ("/labels", serde_json::json!(["Items"]), State),
+                ("/stopTimeoutMs", serde_json::json!(5), Runtime),
+            ],
+        );
 }
 
 #[test]
@@ -181,38 +179,76 @@ fn descriptions_agree_with_the_metadata() -> Result<()> {
     assert_eq!(description.namespace, ElementNamespace::ServedSource);
     let provider = MsSqlSnapshotFactory.create(&request(value())?, &served()?, None)?;
     assert_eq!(provider.completion(), description.completion);
-    provider.validate_subscriber_scope("instance", "graph", &request(value())?.id)?;
-    assert!(provider
-        .validate_subscriber_scope("other", "graph", &request(value())?.id)
-        .is_err());
     Ok(())
 }
 
 #[test]
-fn describe_names_the_refused_setting() -> Result<()> {
-    for (key, value, field) in [
-        ("tables", serde_json::json!([]), "tables"),
-        ("stopTimeoutMs", serde_json::json!(0), "stopTimeoutMs"),
-        ("labels", serde_json::json!([1]), "labels"),
-        ("commandTimeoutMs", serde_json::json!(0), "commandTimeoutMs"),
+fn source_only_settings_are_refused_where_they_are_written() -> Result<()> {
+    for (key, setting) in [
+        ("barrierTable", serde_json::json!("dbo.Barrier")),
+        ("startPosition", serde_json::json!("current")),
+        ("pollIntervalMs", serde_json::json!(1000)),
+        ("reconnectBudgetMs", serde_json::json!(0)),
+        ("serverTimeZone", serde_json::json!("UTC")),
     ] {
         let mut configuration = self::value();
-        configuration[key] = value;
+        configuration[key] = setting;
         let error = MsSqlSnapshotFactory
             .describe(&configuration)
-            .expect_err("refused");
+            .expect_err(key);
         assert_eq!(
             drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error)
                 .and_then(|refusal| refusal.field.as_deref()),
-            Some(field),
+            Some(key),
             "{error:#}"
         );
+        assert!(MsSqlSnapshotFactory
+            .create(&request(configuration)?, &served()?, None)
+            .is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn the_read_only_snapshot_declares_independent_state() -> Result<()> {
+    let metadata = MsSqlSnapshotFactory.metadata();
+    assert!(metadata.independent_state);
+    metadata.validate_description(&MsSqlSnapshotFactory.describe(&value())?)?;
+    drasi_plugin_sdk::__host::ExportedPlugin::new(plugin()?)?;
+    Ok(())
+}
+
+#[test]
+fn describe_and_create_refuse_alike_naming_the_setting() -> Result<()> {
+    let with = |key: &str, setting: serde_json::Value| {
+        let mut configuration = value();
+        configuration[key] = setting;
+        configuration
+    };
     let mut no_password = value();
     no_password.as_object_mut().unwrap().remove("password");
-    assert!(
-        MsSqlSnapshotFactory.describe(&no_password).is_err(),
-        "standalone snapshots have no activation credentials"
-    );
-    Ok(())
+    BootstrapConformance::new(&MsSqlSnapshotFactory)?.refusals(&[
+        (with("tables", serde_json::json!([])), Some("tables")),
+        (
+            with("stopTimeoutMs", serde_json::json!(0)),
+            Some("stopTimeoutMs"),
+        ),
+        (with("labels", serde_json::json!([1])), Some("labels")),
+        (
+            with("commandTimeoutMs", serde_json::json!(0)),
+            Some("commandTimeoutMs"),
+        ),
+        // Standalone snapshots have no activation credentials.
+        (no_password, None),
+    ])
+}
+
+// `snapshot` and `dropped_stream` need a SQL Server; they run in
+// `tests/container.rs`.
+#[test]
+fn conformance() -> Result<()> {
+    let suite = BootstrapConformance::new(&MsSqlSnapshotFactory)?;
+    suite.declaration(&[value()])?;
+    suite.relation_keys(&value())?;
+    suite.session_requirements(&value())
 }

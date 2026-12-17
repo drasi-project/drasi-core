@@ -96,7 +96,7 @@ pub(crate) async fn graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_KIND
         })
         .cloned()
         .context("paired SQL Server bootstrap factory")?;

@@ -16,7 +16,7 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 
 | Field | Type | Default | Range / rule | Secret | Update |
 |---|---|---|---|---|---|
-| `outputs` | object | none | Optional aliases for incoming outputs: alias → `{component, port?}`. An unaliased output is named after its producing component. Aliases name outputs in templates. | no | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in template routes and the template context. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | no | Replace |
 | `endpoint` | string | `grpc://localhost:50052` | `grpc://` or `http://` (plaintext), `grpcs://` or `https://` (TLS). Host and optional port only: no path, credentials, query or fragment. | no | Stop |
 | `tlsCaPem` | string | none | PEM CA bundle (≤ 256 KiB), trusted in addition to the bundled Mozilla roots. TLS endpoint only. | no | Stop |
 | `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS. Requires `tlsClientPrivateKeyPem`. TLS endpoint only. | no | Stop |
@@ -56,6 +56,8 @@ The host batching contract allows at most 1024 inputs per batch, so a fixed
 
 ## Examples
 
+The examples show the reaction's `config`. Output names come from the
+reaction's inputs in the graph definition (`as`, or the producer's name).
 Plaintext, defaults:
 
 ```json
@@ -66,7 +68,6 @@ TLS with a private CA, a bearer token and batching:
 
 ```json
 {
-  "outputs": { "rooms": { "component": "<query uuid>", "port": "out" } },
   "endpoint": "grpcs://receiver.internal:443",
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...",
   "secretMetadata": "<secret reference resolving to {\"authorization\": \"Bearer ...\"}>",
@@ -133,7 +134,8 @@ headers additionally carry `secretMetadata`.
 
 ## Templates
 
-`outputTemplates` has `defaultTemplate` and `routes` (alias → template set).
+`outputTemplates` has `defaultTemplate` and `routes` (output name → template
+set; an output's name is its input's label).
 Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
 `PATCH`) and `deleted` (`DELETE`) entries:
 
@@ -182,7 +184,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
 |---|---|
 | `metadata`, `secretMetadata`, `timeoutMs`, `requireConnectedAtStart`, `maxBatchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
 | `endpoint`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `tlsDomainName`, `connectTimeoutMs`, `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`, `maxRequestBytes` | Stop (restart) |
-| `outputs`, `onPermanentFailure`, or the bound inputs | Replace |
+| Input labels (`outputs`), `onPermanentFailure`, or the bound inputs | Replace |
 | No change | Pause (nothing to do) |
 
 The strongest boundary of the changed fields applies. An invalid proposed

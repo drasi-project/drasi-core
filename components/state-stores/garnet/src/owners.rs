@@ -41,7 +41,7 @@ impl Open {
         let partition = scope.component_key(owner);
         *open()
             .lock_checked("Garnet open partitions")
-            .map_err(IndexError::other)?
+            .map_err(crate::failure::permanent)?
             .entry(partition.clone())
             .or_default() += 1;
         Ok(Self { partition })
@@ -50,7 +50,7 @@ impl Open {
     fn is_open(partition: &str) -> Result<bool, IndexError> {
         Ok(open()
             .lock_checked("Garnet open partitions")
-            .map_err(IndexError::other)?
+            .map_err(crate::failure::permanent)?
             .contains_key(partition))
     }
 }
@@ -85,7 +85,7 @@ async fn scan(
             .arg(SCAN_COUNT)
             .query_async(&mut connection)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         keys.extend(
             batch
                 .into_iter()
@@ -130,7 +130,7 @@ pub(crate) async fn erase(
 ) -> Result<(), IndexError> {
     let partition = scope.component_key(owner);
     if Open::is_open(&partition)? {
-        return Err(IndexError::other(std::io::Error::new(
+        return Err(crate::failure::permanent(std::io::Error::new(
             std::io::ErrorKind::ResourceBusy,
             format!("Garnet partition {partition} is open in this process"),
         )));
@@ -146,7 +146,7 @@ pub(crate) async fn erase(
             .arg(batch)
             .query_async::<()>(&mut connection)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
     }
     Ok(())
 }

@@ -27,7 +27,7 @@
 mod component;
 mod config;
 
-use drasi_plugin_sdk::contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::{GraphChangeCodec, OutputProgress};
 use drasi_plugin_sdk::{
     wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,
@@ -37,9 +37,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_ARITHMETIC: &str = "drasi.continuous-model/arithmetic";
+pub const ARITHMETIC_KIND: &str = "drasi.continuous-model/arithmetic";
 
-/// Creates [`STANDARD_ARITHMETIC`] continuous models.
+/// Creates [`ARITHMETIC_KIND`] continuous models.
 pub struct ContinuousArithmeticFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -69,7 +69,7 @@ impl ContinuousArithmeticFactory {
 
 impl Factory for ContinuousArithmeticFactory {
     /// Describes a volatile continuous model: outputs carry a new producer identity
-    /// on every construction.
+    /// on every construction, scoped to the constructing instance and graph.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
@@ -82,10 +82,13 @@ impl Factory for ContinuousArithmeticFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_ARITHMETIC, &config::definition())
+        FactoryMetadata::continuous_model(ARITHMETIC_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 transactional: true,
-                // Outputs carry a producer identity that is new on every construction.
+                // Each output is a record this model computes and numbers:
+                // it carries the model's own producer identity, new on every
+                // construction, and owns its progress boundary.
+                output_progress: Some(OutputProgress::Origin),
                 ..Capabilities::default()
             })
             .with_record_namespace(
@@ -103,6 +106,7 @@ impl Factory for ContinuousArithmeticFactory {
             Component::Transactional(Box::new(component::ContinuousArithmetic::new(
                 self.metadata().descriptor(request.id.clone())?,
                 request.configuration.clone(),
+                request.scope.as_ref(),
             )?))
             .into(),
         )

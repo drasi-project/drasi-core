@@ -32,8 +32,11 @@ use super::{
 /// work observes and the snapshot stream cancels when it is dropped, so a
 /// stale stream never stops a later run. The worker runs in the initiating
 /// telemetry context, and a failed run is logged under the snapshot's name.
-/// Joins wait gracefully, retaining the worker after a timeout. Dropping the
-/// owner cancels the run and aborts a worker that was never joined.
+/// Joins wait gracefully, retaining the worker after a timeout. A provider's
+/// stop uses [`Self::stop`], which returns only a failure of stopping, never
+/// the run's own; [`Self::join`] returns the run's result, for the snapshot
+/// stream. Dropping the owner cancels the run and aborts a worker that was
+/// never joined.
 ///
 /// Work whose cleanup retries against an external system (for example
 /// retiring sessions on a server that stopped answering) waits on
@@ -178,6 +181,41 @@ impl<T: Send + 'static> SnapshotWorker<T> {
         }
     }
 
+    /// Cancels the current run and joins its worker within the configured
+    /// timeout, for a provider's stop. Returns only a failure of stopping:
+    /// a worker still running at the timeout, which stays owned so a later
+    /// stop joins it. The run's own failure or panic was reported when it
+    /// happened (logged here, and returned to the snapshot stream), so stop
+    /// logs it at debug and succeeds.
+    pub async fn stop(&self) -> anyhow::Result<()> {
+        self.stop_within(self.timeout).await
+    }
+
+    /// [`Self::stop`] within `timeout`.
+    pub async fn stop_within(&self, timeout: Duration) -> anyhow::Result<()> {
+        self.cancel();
+        let mut worker = self.worker.write().await;
+        let result = join_owned_worker_gracefully(&mut worker, timeout).await;
+        if worker.is_none() {
+            self.set_run(None);
+        }
+        match result {
+            Ok(WorkerCompletion::Completed(Err(error))) => {
+                log::debug!("{} failure seen again at stop: {error:#}", self.name);
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+            Err(super::WorkerCleanupError::Join(error)) => {
+                log::debug!("{} failure seen again at stop: {error}", self.name);
+                Ok(())
+            }
+            Err(error) => Err(anyhow::Error::new(error).context(format!(
+                "{} is still running at the stop deadline",
+                self.name
+            ))),
+        }
+    }
+
     fn set_run(&self, run: Option<SnapshotRun>) {
         *self.run.lock_recover() = run;
     }
@@ -242,6 +280,38 @@ mod tests {
             .await
             .expect("third run");
         assert!(worker.join().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stop_returns_only_a_failure_of_stopping() {
+        let worker = SnapshotWorker::<()>::new("test snapshot", Duration::from_secs(5));
+        worker
+            .spawn(|_| async { anyhow::bail!("unreadable") })
+            .await
+            .expect("failing run");
+        worker
+            .stop()
+            .await
+            .expect("the run's own failure was reported when it happened");
+        assert!(!worker.is_owned().await);
+
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        worker
+            .spawn(|_| async move {
+                let _ = released.await;
+                Ok(())
+            })
+            .await
+            .expect("run that ignores cancellation");
+        let error = worker
+            .stop_within(Duration::from_millis(10))
+            .await
+            .expect_err("a worker still running at the deadline fails stop");
+        assert!(format!("{error:#}").contains("still running"), "{error:#}");
+        assert!(worker.is_owned().await, "the worker stays owned");
+        let _ = release.send(());
+        worker.stop().await.expect("a later stop joins it");
+        assert!(!worker.is_owned().await);
     }
 
     #[tokio::test]

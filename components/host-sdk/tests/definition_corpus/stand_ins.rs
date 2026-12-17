@@ -61,7 +61,7 @@ const KINDS: &[(&str, ComponentRole, Option<Reads>)] = &[
 
 /// A kind registered at two versions, which a definition must name with
 /// its version.
-const VERSIONED: &str = "corpus-test.source/versioned";
+const VERSIONED_KIND: &str = "corpus-test.source/versioned";
 
 /// The stand-in factories, each at version 1, and the versioned kind at
 /// versions 1 and 2.
@@ -70,7 +70,8 @@ pub fn factories() -> Vec<Arc<dyn ComponentFactory>> {
         .iter()
         .map(|(kind, role, reads)| StandIn::new(kind, "1", *role, *reads))
         .chain(
-            ["1", "2"].map(|version| StandIn::new(VERSIONED, version, ComponentRole::Source, None)),
+            ["1", "2"]
+                .map(|version| StandIn::new(VERSIONED_KIND, version, ComponentRole::Source, None)),
         )
         .map(|factory| Arc::new(factory) as Arc<dyn ComponentFactory>)
         .collect()

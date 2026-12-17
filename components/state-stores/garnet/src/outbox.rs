@@ -124,7 +124,7 @@ impl GarnetOutboxWriter {
         pipe.hdel(data_key, sequences).ignore();
         pipe.query_async::<()>(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         Ok(())
     }
 
@@ -136,7 +136,7 @@ impl GarnetOutboxWriter {
             .arg(-1)
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         Self::parse_sequences(raw)
     }
 
@@ -144,7 +144,7 @@ impl GarnetOutboxWriter {
         raw.into_iter()
             .map(|seq_str| {
                 seq_str.parse().map_err(|e| {
-                    IndexError::other(std::io::Error::other(format!(
+                    crate::failure::permanent(std::io::Error::other(format!(
                         "Invalid sequence in outbox: {e}"
                     )))
                 })
@@ -226,7 +226,7 @@ impl OutboxWriter for GarnetOutboxWriter {
         pipe.hset(&data_key, &seq_str, data).ignore();
         pipe.query_async::<()>(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(())
     }
@@ -251,7 +251,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             .arg("+inf")
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         let mut sequences = Self::parse_sequences(sequences)?;
         sequences.retain(|seq| *seq > after_sequence);
@@ -264,7 +264,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             let data: Option<Vec<u8>> = con
                 .hget::<&str, &str, Option<Vec<u8>>>(&data_key, &seq_str)
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             if let Some(d) = data {
                 entries.push((seq, d));
             }
@@ -301,7 +301,7 @@ impl OutboxWriter for GarnetOutboxWriter {
                     .arg(score)
                     .query_async::<Vec<String>>(&mut con)
                     .await
-                    .map_err(IndexError::other)
+                    .map_err(crate::failure::redis)
             }
         };
         let mut members: BTreeSet<String> =
@@ -316,7 +316,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             .arg(limits.max_records.get())
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         if let Some((_, last)) = candidates.last() {
             members.extend(tied(*last).await?);
         }
@@ -330,7 +330,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             let data: Option<Vec<u8>> = con
                 .hget::<&str, &str, Option<Vec<u8>>>(&data_key, &seq.to_string())
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             let Some(data) = data else {
                 continue;
             };
@@ -358,7 +358,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             .arg("WITHSCORES")
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         match result.first() {
             Some((_, score)) => {
@@ -368,7 +368,7 @@ impl OutboxWriter for GarnetOutboxWriter {
                     .arg(score)
                     .query_async(&mut con)
                     .await
-                    .map_err(IndexError::other)?;
+                    .map_err(crate::failure::redis)?;
                 Ok(Self::parse_sequences(tied)?.into_iter().max())
             }
             None => Ok(None),
@@ -398,7 +398,7 @@ impl OutboxWriter for GarnetOutboxWriter {
             .arg(&data_key)
             .query_async::<()>(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(())
     }

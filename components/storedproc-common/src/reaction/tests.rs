@@ -199,7 +199,7 @@ fn inputs() -> Vec<InputBinding> {
 }
 
 fn request(configuration: Value, credentials_bound: bool) -> CreateRequest {
-    let metadata = StoredProcFactory::<Memory>::new().metadata();
+    let metadata = StoredProcReactionFactory::<Memory>::new().metadata();
     CreateRequest {
         id: ComponentId::try_new(REACTION).expect("component"),
         implementation: metadata.implementation,
@@ -217,7 +217,7 @@ fn request(configuration: Value, credentials_bound: bool) -> CreateRequest {
 }
 
 fn reaction(configuration: Value, credentials_bound: bool) -> Result<StoredProcReaction<Memory>> {
-    StoredProcFactory::<Memory>::new().build(&request(configuration, credentials_bound))
+    StoredProcReactionFactory::<Memory>::new().build(&request(configuration, credentials_bound))
 }
 
 fn erase() -> DisposeContext {
@@ -497,7 +497,7 @@ async fn a_removed_reactions_cursor_rows_are_pruned_through_a_live_one() -> Resu
     removed.stop(&contexts::stop(StopMode::Drain)).await?;
     assert_eq!(rows("pruned"), 1);
 
-    let factory = StoredProcFactory::<Memory>::new();
+    let factory = StoredProcReactionFactory::<Memory>::new();
     let live = ComponentId::generate();
     let mut component = request(configuration("pruned"), false);
     component.id = live.clone();

@@ -23,8 +23,8 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
-    SubscriberScope,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use std::sync::{Arc, Mutex};
 
@@ -102,6 +102,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         request: &CreateRequest,
         _control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        _services: ServiceBindings,
     ) -> Result<CreatedComponent> {
         self.validate_request(request)?;
         let id = request.id.clone();
@@ -168,7 +169,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             )?));
         }
         let labels = labels.cloned();
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let snapshot = match self.mode {
             Mode::Transactions => {
                 PostgresCoordinatedBootstrap::new(source, stream, settings, progress)?
@@ -180,7 +180,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         Ok(Arc::new(
             snapshot
                 .with_labels(labels)
-                .with_scope(scope)
                 .with_activation(activation)
                 .with_shared(self.shared.clone(), self.source_view()),
         ))
@@ -204,7 +203,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "PostgreSQL catch-up requires the actual progress of a subscriber of the source"
         );
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         Ok(Arc::new(PostgresCatchUp::new(
             self.request.id.clone(),
             self.stream()?,
@@ -216,7 +214,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.mode == Mode::Changes,
             self.config.coordinated_snapshot,
             after.clone(),
-            scope,
         )?))
     }
 

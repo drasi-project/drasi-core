@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use drasi_bridge_common::{BRIDGE_REACTION, BRIDGE_SOURCE};
+use drasi_bridge::{BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND};
 use drasi_lib::{
     definition::GraphDefinition,
     graph::{ComponentConstruction, ComponentId, ComponentName, ConfigurationValue},
@@ -331,7 +331,7 @@ impl HostConfig {
                 };
                 (matches!(
                     spec.implementation.name.as_ref(),
-                    BRIDGE_SOURCE | BRIDGE_REACTION
+                    BRIDGE_SOURCE_KIND | BRIDGE_REACTION_KIND
                 ) && desired
                     .configuration
                     .origin(component.descriptor.id())
@@ -372,7 +372,7 @@ impl HostConfig {
             "stop plan does not cover every owned child"
         );
         for (component, spec) in bridge_components {
-            let source = spec.implementation.name.as_ref() == BRIDGE_SOURCE;
+            let source = spec.implementation.name.as_ref() == BRIDGE_SOURCE_KIND;
             let peer_key = if source {
                 "senderInstance"
             } else {

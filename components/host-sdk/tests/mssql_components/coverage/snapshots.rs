@@ -43,7 +43,7 @@ pub(super) async fn least_privilege(dynamic: bool) -> Result<()> {
         .iter()
         .find(|f| {
             f.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT
+                == drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT_KIND
         })
         .context("read-only factory")?;
     for labels in [json!(["ReadOnlyItems"]), json!(["Unmatched"])] {
@@ -133,7 +133,7 @@ pub(super) async fn concurrent_cut_and_cleanup(dynamic: bool) -> Result<()> {
         .iter()
         .find(|f| {
             f.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_KIND
         })
         .context("coordinated factory")?;
     let owner = Arc::new(QuerySourceProgress::new(
@@ -326,9 +326,9 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
     let plugin = plugins(dynamic)?;
     for coordinated in [false, true] {
         let name = if coordinated {
-            drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_BOOTSTRAP
+            drasi_bootstrap_provider_mssql::MSSQL_COORDINATED_KIND
         } else {
-            drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT
+            drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT_KIND
         };
         let factory = plugin[1]
             .bootstrap_factories()
@@ -436,7 +436,7 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
         .iter()
         .find(|f| {
             f.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT
+                == drasi_bootstrap_provider_mssql::MSSQL_SNAPSHOT_KIND
         })
         .context("read-only factory")?;
     let mut settings = db.read_only_settings();

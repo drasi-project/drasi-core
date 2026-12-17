@@ -121,7 +121,7 @@ impl DrasiLib {
                             CONTINUOUS_MODEL,
                             crate::error::OperationSubject::Name(name),
                             "add",
-                            format!("{error:#}"),
+                            drasi_contracts::ErrorChain(&error).to_string(),
                         )
                         .with_cause(error)
                     })

@@ -1,8 +1,9 @@
 # File secret store: configuration
 
 `drasi-secret-store-file` resolves secret references from one JSON file whose
-top-level object maps secret names to string values. The file is read once,
-when the secret store opens, and kept in memory. What it is is in the
+top-level object maps secret names to string values. Values are read per
+request: the file is read when the secret store opens and again at every
+request, and no value is kept between requests. What it is is in the
 [README](README.md).
 
 ## Kinds
@@ -22,15 +23,23 @@ One flat object; unknown keys are refused.
 A secret store's own configuration cannot read a secret; it may use
 environment references (`${env:SECRETS_FILE}`).
 
+The same failures apply when the secret store opens, which fails its
+construction, and at every request, which fails the build of the component
+that holds the reference:
+
 | Failure | Reason |
 |---|---|
-| The file cannot be read | `unavailable` (retryable) |
-| The file is not a JSON object of strings | `invalid` |
+| The file is missing or cannot be read | `unavailable` (retryable) |
+| A read has not finished after 10 seconds | `unavailable` (retryable) |
+| The file is over 4 MiB, or is not a JSON object of strings | `invalid` |
 | A name is not in the file | `notFound` |
 
 Messages name the file and never contain its content or a secret value.
-Changes to the file take effect when the secret store is built again: at the
-next start of its graph, or when its `secretStores` entry changes.
+A value changed in the file takes effect at the next request, so the next
+time a component that references it is built; there is no rebuild of the
+secret store. Replace the file atomically (write a new file and rename it),
+so that no request reads it half-written. A change of `path` builds the
+secret store again.
 
 ## Example
 

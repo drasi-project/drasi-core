@@ -236,8 +236,16 @@ struct Fields<'a> {
     invalid: &'a mut bool,
     status: &'a mut TelemetrySpanStatus,
     message: Option<String>,
+    /// The target of a `log` record bridged into `tracing` (its `log.target`
+    /// field), which is the record's own target.
+    log_target: Option<String>,
     event: bool,
 }
+
+/// The target `tracing` gives every bridged `log` record; the record's own
+/// target is its `log.target` field.
+const LOG_BRIDGE_TARGET: &str = "log";
+
 impl Fields<'_> {
     fn value(&mut self, name: &str, value: TelemetryAttribute) {
         if [
@@ -281,6 +289,12 @@ impl Fields<'_> {
             return;
         }
         *self.remaining -= size;
+        if self.event && name == "log.target" {
+            if let TelemetryAttribute::String(target) = value {
+                self.log_target = Some(target);
+            }
+            return;
+        }
         if self.event && name == "message" {
             self.message = match value {
                 TelemetryAttribute::String(value) => Some(value),
@@ -367,6 +381,7 @@ impl Capture {
                 invalid: &mut invalid,
                 status: &mut status,
                 message: None,
+                log_target: None,
                 event: false,
             });
         }
@@ -451,6 +466,7 @@ impl Capture {
             invalid: &mut invalid,
             status: &mut status,
             message: None,
+            log_target: None,
             event: true,
         };
         event.record(&mut visitor);
@@ -458,6 +474,10 @@ impl Capture {
             .message
             .take()
             .unwrap_or_else(|| event.metadata().name().into());
+        let target = match visitor.log_target.take() {
+            Some(target) if event.metadata().target() == LOG_BRIDGE_TARGET => target,
+            _ => event.metadata().target().to_owned(),
+        };
         drop(visitor);
         if invalid {
             binding.diagnostics().record(TelemetryLoss::Capture);
@@ -499,15 +519,11 @@ impl Capture {
                 }
             }
         }
-        if binding.enabled(
-            event.metadata().target(),
-            level(event.metadata().level()),
-            false,
-        ) {
+        if binding.enabled(&target, level(event.metadata().level()), false) {
             binding.submit_log(&TelemetryLogRecord {
                 time_unix_ns: timestamp,
                 level: level(event.metadata().level()),
-                target: event.metadata().target().into(),
+                target,
                 message,
                 attributes,
                 context: context.trace().cloned(),
@@ -524,11 +540,15 @@ impl Subscriber for Capture {
         }
         let bound = ExecutionScope::current_plugin_telemetry();
         bound.is_some_and(|binding| {
-            binding.enabled(
-                metadata.target(),
-                level(metadata.level()),
-                metadata.is_span(),
-            ) || (metadata.is_event() && binding.config().tracing)
+            // A bridged `log` record's own target is known only from its
+            // fields; `event` filters it by that target.
+            (metadata.is_event() && metadata.target() == LOG_BRIDGE_TARGET)
+                || binding.enabled(
+                    metadata.target(),
+                    level(metadata.level()),
+                    metadata.is_span(),
+                )
+                || (metadata.is_event() && binding.config().tracing)
         })
     }
     fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
@@ -572,6 +592,7 @@ impl Subscriber for Capture {
             invalid: &mut invalid,
             status: &mut status,
             message: None,
+            log_target: None,
             event: false,
         });
         if let Some(entry) = self.0.entries.lock_recover().get_mut(&id.into_u64()) {
@@ -582,6 +603,7 @@ impl Subscriber for Capture {
                 invalid: &mut entry.invalid,
                 status: &mut entry.span.status,
                 message: None,
+                log_target: None,
                 event: false,
             };
             for (key, value) in attributes {
@@ -830,11 +852,22 @@ mod tests {
         config: PluginTelemetryConfig,
         diagnostics: TelemetryDiagnostics,
         spans: Mutex<Vec<CompletedSpan>>,
+        logs: Mutex<Vec<TelemetryLogRecord>>,
         roots: AtomicU64,
     }
     impl PluginTelemetryBackend for Backend {
         fn config(&self) -> &PluginTelemetryConfig {
             &self.config
+        }
+        /// Logs pass when a directive names their target, as a target filter.
+        fn enabled(&self, target: &str, _: TelemetryLogLevel, span: bool) -> bool {
+            if span {
+                return self.config.tracing;
+            }
+            self.config
+                .log_directives
+                .split(',')
+                .any(|directive| directive.split('=').next() == Some(target))
         }
         fn diagnostics(&self) -> &TelemetryDiagnostics {
             &self.diagnostics
@@ -865,7 +898,8 @@ mod tests {
             self.spans.lock().unwrap().push(span.clone());
             TelemetrySubmission::Accepted
         }
-        fn submit_log(&self, _: &TelemetryLogRecord) -> TelemetrySubmission {
+        fn submit_log(&self, record: &TelemetryLogRecord) -> TelemetrySubmission {
+            self.logs.lock().unwrap().push(record.clone());
             TelemetrySubmission::Accepted
         }
         fn sample_root(&self, request: &RootSpanRequest) -> Result<RootSpanDecision> {
@@ -879,6 +913,10 @@ mod tests {
     }
 
     fn setup(open_spans: usize) -> (Arc<Backend>, ExecutionScope) {
+        setup_logging(open_spans, "off")
+    }
+
+    fn setup_logging(open_spans: usize, log_directives: &str) -> (Arc<Backend>, ExecutionScope) {
         let backend = Arc::new(Backend {
             config: PluginTelemetryConfig {
                 scope: TelemetryScope::graph("capture", "graph")
@@ -894,7 +932,7 @@ mod tests {
                 plugin_metrics_required: false,
                 plugin_query_observations_required: false,
                 trace_directives: "trace".into(),
-                log_directives: "off".into(),
+                log_directives: log_directives.into(),
                 metric_exclusions: vec![],
                 sampling: PluginRootSampling::Always,
                 limits: TelemetryLimits {
@@ -904,6 +942,7 @@ mod tests {
             },
             diagnostics: Default::default(),
             spans: Mutex::new(vec![]),
+            logs: Mutex::new(vec![]),
             roots: AtomicU64::new(0),
         });
         let _dispatch = tracing::dispatcher::set_default(dispatch());
@@ -912,6 +951,34 @@ mod tests {
             .with_plugin_telemetry(Some(PluginTelemetry::new(backend.clone())))
             .with_adapter(Some(Arc::new(PluginContextAdapter)));
         (backend, scope)
+    }
+
+    #[test]
+    fn a_bridged_log_record_keeps_its_own_target() {
+        let (backend, scope) = setup_logging(8, "drasi_source_counter=info");
+        scope.in_scope(|| {
+            // How `tracing-log` presents a `log` record of that target.
+            tracing::event!(
+                target: "log",
+                tracing::Level::INFO,
+                { log.target = "drasi_source_counter", log.module_path = "drasi_source_counter" },
+                "counter started"
+            );
+            tracing::event!(
+                target: "log",
+                tracing::Level::INFO,
+                { log.target = "another_crate" },
+                "filtered out"
+            );
+        });
+        let logs = backend.logs.lock().unwrap();
+        assert_eq!(logs.len(), 1, "{logs:?}");
+        assert_eq!(logs[0].target, "drasi_source_counter");
+        assert_eq!(logs[0].message, "counter started");
+        assert!(logs[0]
+            .attributes
+            .iter()
+            .all(|(key, _)| key != "log.target"));
     }
 
     #[test]

@@ -66,7 +66,9 @@ fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == fixture::IMPLEMENTATION)
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == fixture::WORKER_FAILURE_KIND
+        })
         .cloned()
         .context("missing worker-failure factory")
 }
@@ -187,7 +189,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
     let effects = directory.path().join("effects.txt");
     let factory = factory(loaded)?;
     let specification =
-        factory.specification(reaction_id(), json!({"path": effects, "panic_at": 2}))?;
+        factory.specification(reaction_id(), json!({"path": effects, "panicAt": 2}))?;
     let (send, inputs) = mpsc::channel(4);
     let (peers, mut observed_peers) = mpsc::unbounded_channel();
     let upstream = Upstream {

@@ -34,6 +34,7 @@
 mod component;
 pub mod config;
 pub mod coordinator;
+mod credentials;
 mod management;
 mod progress;
 mod worker;
@@ -49,14 +50,15 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use component::{tiberius_connectors, ConnectorFactory, MsSqlSource};
+pub use credentials::CredentialRenewal;
 pub use drasi_mssql_common::capture::CdcSettings;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const MSSQL_CHANGES: &str = "drasi.source/mssql-changes";
+pub const MSSQL_CHANGES_KIND: &str = "drasi.source/mssql-changes";
 
-/// Creates [`MSSQL_CHANGES`] sources.
+/// Creates [`MSSQL_CHANGES_KIND`] sources.
 pub struct MsSqlChangesFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -283,7 +285,7 @@ impl Factory for MsSqlChangesFactory {
         )
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(MSSQL_CHANGES, &config::definition())
+        FactoryMetadata::source(MSSQL_CHANGES_KIND, &config::definition())
             .with_ports(MsSqlSource::ports())
             .with_capabilities(Capabilities {
                 management: true,
@@ -296,6 +298,7 @@ impl Factory for MsSqlChangesFactory {
                     source_progress: true,
                     bootstrap_coordination: true,
                     activation_credentials: true,
+                    credentials: true,
                     ..HostServices::default()
                 },
                 ..Capabilities::default()
@@ -318,12 +321,11 @@ impl Factory for MsSqlChangesFactory {
         let progress = services
             .source_progress
             .context("SQL Server source requires its actual progress owner")?;
-        Ok(Component::Source(Box::new(self.create_source(
-            request,
-            &progress,
-            tiberius_connectors(),
-        )?))
-        .into())
+        let mut source = self.create_source(request, &progress, tiberius_connectors())?;
+        if let Some(credentials) = services.credentials {
+            source = source.with_credential_renewal(Arc::new(credentials));
+        }
+        Ok(Component::Source(Box::new(source)).into())
     }
     fn activation_credentials(&self) -> Option<&dyn ActivationCredentialEndpoint> {
         Some(self)
@@ -391,6 +393,7 @@ mod tests {
         assert!(!metadata.configuration.fields.contains_key("settings"));
         assert!(metadata.capabilities.services.source_progress);
         assert!(metadata.capabilities.services.activation_credentials);
+        assert!(metadata.capabilities.services.credentials);
         assert!(MsSqlChangesFactory.activation_credentials().is_some());
         let details = MsSqlChangesFactory.configuration().details();
         details.validate_schema(&metadata.configuration)?;

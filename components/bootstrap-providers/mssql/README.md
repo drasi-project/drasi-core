@@ -26,8 +26,13 @@ request and connects with the source's current activation credentials
 source erases. The graph refuses the provider on a source that does not
 declare the protocol.
 
-`drasi.bootstrap-provider/mssql-snapshot` takes the source's settings, except `barrierTable`,
-plus `labels` and `stopTimeoutMs`; every field, default and example is in
+`drasi.bootstrap-provider/mssql-snapshot` takes the options a snapshot shares
+with the source (connection, credentials, encryption, timeouts, `tables`,
+`tableKeys` and the `maxRows`/`maxBytes` read bounds), plus `labels` and
+`stopTimeoutMs`, and refuses the source's own settings (`startPosition`,
+`pollIntervalMs`, `reconnectBudgetMs`, `serverTimeZone`, `barrierTable`). It
+declares independent state, as `postgres-snapshot` and `sqlite-snapshot` do.
+Every field, default and example is in
 [CONFIGURATION.md](CONFIGURATION.md). The served source and stream are not
 configured: the graph relation supplies the source whose `bootstrap` input
 the provider is connected to (or the single source a query reads, for a

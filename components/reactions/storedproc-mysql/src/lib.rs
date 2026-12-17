@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! MySQL stored-procedure reaction (`drasi.reaction/mysql-storedproc`, factory
-//! [`MySqlStoredProcFactory`](type@MySqlStoredProcFactory)).
+//! [`MySqlStoredProcReactionFactory`](type@MySqlStoredProcReactionFactory)).
 //!
 //! An external delivery reaction: the host `DeliveryRunner` hands it each
 //! operation. Each operation of an
@@ -36,24 +36,25 @@ mod tests;
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
+use drasi_storedproc_common::{StoredProcReaction, StoredProcReactionFactory};
 use std::sync::Arc;
 
 pub use backend::{endpoint, MySql};
-pub use config::MySqlStoredProcConfig;
+pub use config::MySqlStoredProcReactionConfig;
 pub use drasi_reaction_common::{RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const MYSQL_STOREDPROC: &str = "drasi.reaction/mysql-storedproc";
+pub const MYSQL_STOREDPROC_KIND: &str = "drasi.reaction/mysql-storedproc";
 
-/// The factory type of [`MYSQL_STOREDPROC`].
-pub type MySqlStoredProcFactory = StoredProcFactory<MySql>;
+/// The factory type of [`MYSQL_STOREDPROC_KIND`].
+pub type MySqlStoredProcReactionFactory = StoredProcReactionFactory<MySql>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
-pub const MySqlStoredProcFactory: MySqlStoredProcFactory = StoredProcFactory::new();
+pub const MySqlStoredProcReactionFactory: MySqlStoredProcReactionFactory =
+    StoredProcReactionFactory::new();
 /// The MySQL stored-procedure reaction (`DeliveryReactionMode::External`).
 pub type MySqlStoredProcReaction = StoredProcReaction<MySql>;
 
@@ -67,7 +68,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(MySqlStoredProcFactory)],
+        vec![Arc::new(MySqlStoredProcReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

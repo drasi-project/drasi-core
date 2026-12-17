@@ -21,7 +21,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_contracts::{Capability, Claim, ConfigurationRefusal, KindCapabilities};
-use drasi_core::graph::StateStore;
+use drasi_core::graph::{StateStore, StorageDurability};
 use drasi_plugin_sdk::{
     PluginDefinition, ProviderFactory, ProviderFactoryMetadata, ResourceRole, StateStoreFactory,
     StateStoreRequest,
@@ -32,7 +32,7 @@ use super::{config, RocksDbGraphStateStore};
 use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 
 /// The provider kind.
-pub const ROCKSDB_STATE_STORE: &str = "drasi.state-store/rocksdb";
+pub const ROCKSDB_KIND: &str = "drasi.state-store/rocksdb";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 
@@ -85,7 +85,7 @@ impl RocksDbStateStoreFactory {
 impl StateStoreFactory for RocksDbStateStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::implementation(ROCKSDB_STATE_STORE),
+            drasi_plugin_sdk::implementation(ROCKSDB_KIND),
             ResourceRole::StateStore,
             CONFIGURATION_VERSION,
             &config::definition(),
@@ -97,15 +97,12 @@ impl StateStoreFactory for RocksDbStateStoreFactory {
         config::RocksDbStateStoreConfig::parse(&request.request.configuration).map(|_| ())
     }
 
-    /// A RocksDB store provides both storage services and keeps its data in
-    /// its directory across a process restart: it provides `persistence` (a
-    /// temporary one is removed at shutdown, which DrasiLib knows from the
-    /// store's `temporary`).
-    fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
+    /// A RocksDB store keeps its data in its directory across a process
+    /// restart (a temporary one is removed at shutdown, which DrasiLib knows
+    /// from the store's `temporary`).
+    fn durability(&self, configuration: &Value) -> anyhow::Result<StorageDurability> {
         config::RocksDbStateStoreConfig::parse(configuration)?;
-        Ok(drasi_contracts::state_store_claims(
-            drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
-        ))
+        Ok(StorageDurability::LOCAL_PROCESS_RESTART)
     }
 
     async fn create(&self, request: &StateStoreRequest) -> anyhow::Result<Arc<dyn StateStore>> {
@@ -156,7 +153,7 @@ mod tests {
     fn request(configuration: Value, root: Option<PathBuf>) -> StateStoreRequest {
         StateStoreRequest {
             request: ProviderCreateRequest {
-                implementation: drasi_plugin_sdk::implementation(ROCKSDB_STATE_STORE),
+                implementation: drasi_plugin_sdk::implementation(ROCKSDB_KIND),
                 configuration_version: CONFIGURATION_VERSION,
                 configuration,
                 scope: ProviderScope {
@@ -342,5 +339,35 @@ mod tests {
             .await
             .is_ok());
         Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn conformance() -> anyhow::Result<()> {
+        use drasi_plugin_sdk::testing::{StateStoreCase, StateStoreConformance};
+        let (_, factory) = factory()?;
+        let root = tempfile::tempdir()?;
+        let suite = StateStoreConformance::new(factory.as_ref(), root.path());
+        let base = json!({"path": "data"});
+        suite
+            .declaration(&[
+                StateStoreCase {
+                    configuration: base.clone(),
+                    durability: StorageDurability::LOCAL_PROCESS_RESTART,
+                },
+                StateStoreCase {
+                    configuration: json!({"path": "synced", "syncWrites": true}),
+                    durability: StorageDurability::LOCAL_PROCESS_RESTART,
+                },
+            ])
+            .await?;
+        suite.refusals(&[
+            (json!({"path": "../escape"}), "path"),
+            (json!({"path": " "}), "path"),
+        ])?;
+        suite.location_rules(&base).await?;
+        suite.temporary(&base).await?;
+        suite.bundles(&base).await?;
+        suite.reopen(&base).await?;
+        suite.inventory(&base).await
     }
 }

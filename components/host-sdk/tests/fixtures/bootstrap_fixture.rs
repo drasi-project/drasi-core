@@ -14,7 +14,6 @@ use drasi_plugin_sdk as sdk;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
-    collections::BTreeMap,
     pin::Pin,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -31,97 +30,39 @@ pub struct Factory {
 }
 impl sdk::BootstrapFactory for Factory {
     fn metadata(&self) -> sdk::BootstrapFactoryMetadata {
+        use sdk::config::{Field, Schema, ValueType};
         sdk::BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(
+            source_progress: self.progress,
+            ..sdk::BootstrapFactoryMetadata::new(
                 if self.progress {
                     "fixture.bootstrap-provider/progress"
                 } else {
                     "fixture.bootstrap-provider/plain"
                 },
-                "1",
-            )
-            .expect("constant bootstrap fixture identity"),
-            configuration_version: 1,
-            configuration: sdk::config::PublishedSchema {
-                fields: BTreeMap::from([
-                    (
-                        "testSecret".into(),
-                        sdk::config::PublishedField {
-                            constraint: None,
-                            properties: None,
-                            items: None,
-                            derived: None,
-                            location: false,
-                            change: None,
-                            value_type: sdk::config::ValueType::String,
-                            required: false,
-                            secret: true,
-                        },
+                &Schema::new([
+                    Field::new(
+                        "testSecret",
+                        ValueType::String,
+                        false,
+                        "A secret the fixture resolves.",
+                    )
+                    .secret(),
+                    Field::new(
+                        "durability",
+                        ValueType::Object,
+                        false,
+                        "The fixture's declared durability.",
                     ),
-                    (
-                        "durability".into(),
-                        sdk::config::PublishedField {
-                            constraint: None,
-                            properties: None,
-                            items: None,
-                            derived: None,
-                            location: false,
-                            change: None,
-                            value_type: sdk::config::ValueType::Object,
-                            required: false,
-                            secret: false,
-                        },
-                    ),
-                    (
-                        "mode".into(),
-                        sdk::config::PublishedField {
-                            constraint: None,
-                            properties: None,
-                            items: None,
-                            derived: None,
-                            location: false,
-                            change: None,
-                            value_type: sdk::config::ValueType::String,
-                            required: false,
-                            secret: false,
-                        },
-                    ),
-                    (
-                        "count".into(),
-                        sdk::config::PublishedField {
-                            constraint: None,
-                            properties: None,
-                            items: None,
-                            derived: None,
-                            location: false,
-                            change: None,
-                            value_type: sdk::config::ValueType::Integer,
-                            required: false,
-                            secret: false,
-                        },
-                    ),
-                    (
-                        "cleanupDelayMs".into(),
-                        sdk::config::PublishedField {
-                            constraint: None,
-                            properties: None,
-                            items: None,
-                            derived: None,
-                            location: false,
-                            change: None,
-                            value_type: sdk::config::ValueType::Integer,
-                            required: false,
-                            secret: false,
-                        },
+                    Field::new("mode", ValueType::String, false, "The fixture's behaviour."),
+                    Field::new("count", ValueType::Integer, false, "Records to emit."),
+                    Field::new(
+                        "cleanupDelayMs",
+                        ValueType::Integer,
+                        false,
+                        "Delay of the provider's cleanup.",
                     ),
                 ]),
-                allow_additional: false,
-                conditions: Vec::new(),
-            },
-            source_progress: self.progress,
-            independent_state: false,
-            pairing: None,
-            fingerprint_version: 1,
+            )
         }
     }
     /// A durable provider emitting its own fixture namespace.
@@ -215,9 +156,6 @@ impl Provider {
 }
 #[async_trait]
 impl sdk::DurableBootstrapProvider for Provider {
-    fn validate_subscriber_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
-        Ok(())
-    }
     fn recovery_reader(&self) -> Option<drasi_contracts::SourceProgressView> {
         self.progress.as_ref().map(|progress| {
             let reader = progress.reader();

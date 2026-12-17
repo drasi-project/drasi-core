@@ -718,13 +718,14 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
         "{error:#}"
     );
     resolver.reject_update.store(false, Ordering::Release);
-    for (request, plan) in [
+    for (request, plan, refusal) in [
         (
             "retained",
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Restart,
                 data: ComponentUpdateData::Preserve,
             },
+            "resource owner updates require Recreate with Preserve",
         ),
         (
             "reset",
@@ -732,6 +733,7 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
                 mode: ComponentUpdateMode::Recreate,
                 data: ComponentUpdateData::Reset,
             },
+            "a state change of resource changed discards the data its users keep in it",
         ),
     ] {
         *resolver.update_plan.lock().unwrap() = Some(plan);
@@ -739,12 +741,7 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
             .apply_desired_state(1, request, desired.clone())
             .await
             .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("resource owner updates require Recreate with Preserve"),
-            "{error:#}"
-        );
+        assert!(error.to_string().contains(refusal), "{error:#}");
         assert!(core.configuration_receipt(request).await?.is_none());
     }
     *resolver.update_plan.lock().unwrap() = None;

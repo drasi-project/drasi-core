@@ -144,23 +144,25 @@ impl GraphTelemetry {
                 sequence,
                 required_rows: envelope.changes().operations().len(),
             };
+            // A continuous model that produces its own output attributes the
+            // timing to that output; one that relays keeps its input's.
             if let Some(inherited) = context.handled_output() {
-                if !self
-                    .scope()
-                    .is_some_and(super::TelemetryScope::is_continuous_query)
-                {
-                    anyhow::ensure!(
-                        inherited == &output,
-                        "timing output attribution changed across a continuous model other than a Continuous Query"
-                    );
-                }
+                let own = self.scope().and_then(super::TelemetryScope::component_id)
+                    == Some(identity.query_id());
+                anyhow::ensure!(
+                    own || inherited == &output,
+                    "timing output attribution changed across a continuous model that relays its input's output"
+                );
             }
             Ok(output)
         })();
         match attribution {
             Ok(output) => context.clone().with_handled_output(output),
             Err(error) => {
-                log::warn!("Cannot attribute handled-branch query output: {error:#}");
+                log::warn!(
+                    "Cannot attribute handled-branch query output: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 context
                     .clone()
                     .with_handled_branch(HandledBranchContext::Unavailable(

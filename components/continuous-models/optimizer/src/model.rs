@@ -20,7 +20,7 @@ use std::{
 };
 
 use crate::config::{
-    CompareOp, Condition, OptimizationConfig, Quantity, RelOp, ScenarioDef, Sense, SetDef, Source,
+    CompareOp, Condition, OptimizerConfig, Quantity, RelOp, ScenarioDef, Sense, SetDef, Source,
     TermDef, VariableType, ID_PROPERTY, NAMESPACE_PROPERTY,
 };
 
@@ -169,7 +169,7 @@ pub(crate) struct Sets {
 
 impl Sets {
     pub(crate) fn materialize(
-        config: &OptimizationConfig,
+        config: &OptimizerConfig,
         records: &[Record],
         removal: Option<&Removal<'_>>,
     ) -> Result<Self> {
@@ -490,7 +490,7 @@ struct TermVariables<'a> {
 }
 
 impl LinearModel {
-    pub(crate) fn build(config: &OptimizationConfig, sets: &Sets) -> Result<Built> {
+    pub(crate) fn build(config: &OptimizerConfig, sets: &Sets) -> Result<Built> {
         let max_variables = usize::try_from(config.max_variables).unwrap_or(usize::MAX);
         let max_rows = usize::try_from(config.max_constraints).unwrap_or(usize::MAX);
         let mut model = Self::default();
@@ -1051,7 +1051,7 @@ pub(crate) struct Prepared {
 }
 
 /// Materializes the main sets and their signature.
-pub(crate) fn prepare(config: &OptimizationConfig, records: &[Record]) -> Result<Prepared> {
+pub(crate) fn prepare(config: &OptimizerConfig, records: &[Record]) -> Result<Prepared> {
     let sets = Sets::materialize(config, records, None)?;
     let mut hasher = Fnv::new();
     hasher.write_str(&serde_json::to_string(config)?);
@@ -1092,7 +1092,7 @@ fn failure(error: &anyhow::Error) -> Solved {
 }
 
 /// Builds and solves the main model.
-pub(crate) fn solve_main(config: &OptimizationConfig, prepared: &Prepared) -> MainOutcome {
+pub(crate) fn solve_main(config: &OptimizerConfig, prepared: &Prepared) -> MainOutcome {
     let members = prepared.sets.total();
     let (solved, model) = match LinearModel::build(config, &prepared.sets) {
         Ok(Built::Model(model)) => (
@@ -1137,7 +1137,7 @@ pub(crate) fn scenario_values(
 
 /// Re-solves with every member matching `value` removed from the scenario's sets.
 pub(crate) fn solve_scenario(
-    config: &OptimizationConfig,
+    config: &OptimizerConfig,
     records: &[Record],
     definition: &ScenarioDef,
     key: &Key,

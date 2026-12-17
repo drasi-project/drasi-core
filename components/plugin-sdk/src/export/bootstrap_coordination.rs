@@ -153,6 +153,7 @@ impl SourceLease {
         request: &CreateRequest,
         control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        services: crate::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         let _state = self.owner.active()?;
         let SourceBootstrapProgress::Single(expected) = &self.owner.progress;
@@ -163,7 +164,11 @@ impl SourceLease {
             "live source progress does not match its bootstrap owner"
         );
         self.owner
-            .invoke(|| self.owner.engine.create_source(request, control, live))
+            .invoke(|| {
+                self.owner
+                    .engine
+                    .create_source(request, control, live, services)
+            })
             .map_err(Into::into)
     }
 }
@@ -215,15 +220,6 @@ impl Provider {
 
 #[async_trait]
 impl crate::DurableBootstrapProvider for Provider {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> anyhow::Result<()> {
-        self.active()?;
-        self.inner.validate_subscriber_scope(instance, graph, query)
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()
     }
@@ -551,7 +547,14 @@ unsafe extern "C" fn open(
                     .is_some_and(|actual| actual.same_owner(&reader)),
                 "paired bootstrap did not retain its actual member reader"
             );
-            inner.validate_subscriber_scope(&scope.instance_id, &scope.graph_id, &query)?;
+            // The provider serves the subscriber whose progress it is bound
+            // to, in the coordinator's instance and graph.
+            crate::SubscriberScope::of_subscriber(&owner.request, &reader)?.validate(
+                &scope.instance_id,
+                &scope.graph_id,
+                &query,
+                "paired bootstrap",
+            )?;
             Ok(inner)
         })?;
         let state = Arc::new(ProviderState {
@@ -664,7 +667,12 @@ unsafe extern "C" fn create_bootstrap(
         .map_err(Failure::from)?;
         metadata.validate_request(&request).map_err(Failure::from)?;
         session.validate().map_err(Failure::from)?;
-        super::bootstrap_description(factory.as_ref(), metadata, &request.configuration)
+        let crate::BootstrapFactoryEntry::Paired(paired) = factory else {
+            return Err(Failure::protocol(
+                "bootstrap factory did not declare source pairing",
+            ));
+        };
+        super::bootstrap_description(factory, metadata, &request.configuration)
             .map_err(Failure::from)?;
         if !metadata.source_progress {
             return Err(Failure::protocol(
@@ -683,7 +691,7 @@ unsafe extern "C" fn create_bootstrap(
                 "paired source does not coordinate the provider's declared protocol",
             ));
         }
-        let provider = factory
+        let provider = paired
             .create_with_source_bootstrap(&request, source)
             .map_err(Failure::from)?;
         // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be

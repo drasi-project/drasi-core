@@ -9,6 +9,16 @@ use crate::graph::{
 };
 use tokio::time::Instant;
 
+/// The record of an input that can never be delivered, which the reaction
+/// `outcome` (stalled on or skipped): the failure's chain names each of its
+/// messages once, however many layers repeat it.
+fn undeliverable(id: &ComponentId, outcome: &str, error: &anyhow::Error) -> String {
+    format!(
+        "Reaction {id} {outcome} an input that can never be delivered: {}",
+        drasi_contracts::ErrorChain(error)
+    )
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -455,9 +465,7 @@ impl ReactionBatchState {
             FailureAction::Permanent => {
                 match reaction_delivery::permanent_policy(component.description()) {
                     PermanentFailurePolicy::Stall => {
-                        log::error!(
-                            "Reaction {id} stalled on an input that can never be delivered: {error:#}"
-                        );
+                        log::error!("{}", undeliverable(id, "stalled on", &error));
                         Err(component_error(
                             node,
                             operation,
@@ -466,9 +474,7 @@ impl ReactionBatchState {
                         ))
                     }
                     PermanentFailurePolicy::Skip => {
-                        log::warn!(
-                            "Reaction {id} skipped an input that can never be delivered: {error:#}"
-                        );
+                        log::warn!("{}", undeliverable(id, "skipped", &error));
                         if std::mem::take(&mut self.attempts) > 0 {
                             delivery.recovered();
                         }
@@ -481,8 +487,9 @@ impl ReactionBatchState {
                 self.attempts = self.attempts.saturating_add(1);
                 let delay = reaction_delivery::backoff(self.attempts, retry_after);
                 log::warn!(
-                    "Reaction {id} delivery attempt {} failed; retrying the same input in {delay:?}: {error:#}",
-                    self.attempts
+                    "Reaction {id} delivery attempt {} failed; retrying the same input in {delay:?}: {}",
+                    self.attempts,
+                    drasi_contracts::ErrorChain(&error)
                 );
                 delivery.retrying(component_error(node, operation, error));
                 if *quiesce.borrow() {

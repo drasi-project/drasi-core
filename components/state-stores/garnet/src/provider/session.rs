@@ -45,7 +45,7 @@ impl BundleCleanup for SessionCleanup {
         if failures.is_empty() {
             Ok(())
         } else {
-            Err(IndexError::other(BlockingFailures(failures)))
+            Err(crate::failure::permanent(BlockingFailures(failures)))
         }
     }
 }

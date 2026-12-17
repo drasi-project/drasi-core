@@ -3,13 +3,13 @@
 
 use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope, StateStoreRequest};
-use drasi_state_store_garnet::provider::{plugin, CONFIGURATION_VERSION, GARNET_STATE_STORE};
+use drasi_state_store_garnet::provider::{plugin, CONFIGURATION_VERSION, GARNET_KIND};
 use serde_json::json;
 
 fn request(configuration: serde_json::Value) -> StateStoreRequest {
     StateStoreRequest {
         request: ProviderCreateRequest {
-            implementation: ImplementationIdentity::try_new(GARNET_STATE_STORE, "1")
+            implementation: ImplementationIdentity::try_new(GARNET_KIND, "1")
                 .expect("valid identity"),
             configuration_version: CONFIGURATION_VERSION,
             configuration,

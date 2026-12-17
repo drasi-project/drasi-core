@@ -27,7 +27,9 @@ use drasi_plugin_sdk::contracts::{
     QueryRecoveryIdentity, Record, ResultNodeProjector, StreamId, SystemMetadata,
 };
 use drasi_plugin_sdk::{
-    continuous_model::{ContinuousModelLogic, ContinuousModelOutput, Observations, Rows},
+    continuous_model::{
+        ContinuousModelLogic, ContinuousModelOutput, ContinuousModelUpdates, Observations, Rows,
+    },
     wire::ApplyUpdateRequest,
     wire::UpdateRequest,
     FactoryMetadata, HostProcessingContext,
@@ -311,7 +313,7 @@ impl ContinuousModelLogic for QueryLogic {
             ),
             Ok(None) => Ok(()),
             Err(error) => {
-                log::warn!(
+                drasi_plugin_sdk::log::warn!(
                     "Authorized reset of query '{}' encountered an undecodable output identity: {error:#}",
                     self.definition.id,
                 );
@@ -399,16 +401,18 @@ impl ContinuousModelLogic for QueryLogic {
         )
     }
 
-    fn manages_updates(&self) -> bool {
-        true
+    fn updates(&self) -> Option<&dyn ContinuousModelUpdates<Self::State>> {
+        Some(self)
     }
+}
 
+impl ContinuousModelUpdates<QueryEvaluator> for QueryLogic {
     fn plan_update(
         &self,
-        _state: Option<&Self::State>,
+        _state: Option<&QueryEvaluator>,
         request: &UpdateRequest,
-    ) -> Option<Result<ComponentUpdatePlan>> {
-        Some(update::plan(request, &self.middleware, &self.metadata))
+    ) -> Result<ComponentUpdatePlan> {
+        update::plan(request, &self.middleware, &self.metadata)
     }
 
     fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {

@@ -10,12 +10,10 @@ use async_trait::async_trait;
 use drasi_http_common::http_client;
 use drasi_plugin_sdk::contracts::{
     runtime::workers::{SnapshotRun, SnapshotWorker},
-    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
+    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, GraphChangeCodec,
 };
 use drasi_plugin_sdk::types::models::{Element, SourceChange};
-use drasi_plugin_sdk::{
-    validate_subscriber_scope, QuiescentBootstrapProvider, ServedSource, SubscriberScope,
-};
+use drasi_plugin_sdk::{QuiescentBootstrapProvider, ServedSource};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
@@ -36,7 +34,6 @@ pub struct HttpBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) subscriber_scope: Option<SubscriberScope>,
 }
 
 impl HttpBootstrapProvider {
@@ -60,7 +57,6 @@ impl HttpBootstrapProvider {
             config,
             served,
             labels,
-            subscriber_scope: None,
         })
     }
 }
@@ -114,21 +110,6 @@ impl Drop for Reader {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for HttpBootstrapProvider {
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        validate_subscriber_scope(
-            self.subscriber_scope.as_ref(),
-            instance_id,
-            graph_id,
-            component_id,
-            "HTTP snapshot",
-        )
-    }
-
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         ensure!(
@@ -232,16 +213,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
 
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
-        self.shared.worker.cancel();
-        if let Err(error) = self.shared.worker.join().await {
-            // A worker still owned did not stop in time; one that is gone
-            // failed, and its stream and the worker already reported that.
-            if self.shared.worker.is_owned().await {
-                return Err(error);
-            }
-            log::debug!("HTTP snapshot failure seen again at stop: {error:#}");
-        }
-        Ok(())
+        self.shared.worker.stop().await
     }
 }
 
@@ -265,7 +237,9 @@ mod tests {
         HttpBootstrapProvider::new(
             config,
             ServedSource {
-                source: ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c")?,
+                source: drasi_plugin_sdk::contracts::ComponentId::try_new(
+                    "4a4b64d8-9d8b-5ddd-867d-2f925822946c",
+                )?,
                 stream: StreamId::try_new("items/out")?,
             },
             None,

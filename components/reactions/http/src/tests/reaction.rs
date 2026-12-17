@@ -5,7 +5,7 @@ use super::*;
 use crate::{plugin, HttpDeliveryReactionFactory, HttpReactionFactory};
 use async_trait::async_trait;
 use drasi_network_common::config::{SecretString, TlsMaterial};
-use drasi_plugin_sdk::lifecycle::{ApplyError, FailureKind, StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::{ApplyError, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{
     contexts, create_reaction,
     network::{CertifiedPem, TestCa, Usage},
@@ -127,22 +127,19 @@ async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn pre_cancelled_start_leaves_the_reaction_startable() -> Result<()> {
     let server = Server::start().await?;
-    let mut reaction = reaction(base(&server))?;
-    reaction.initialize(&contexts::initialize()).await?;
-    let error = reaction
-        .start(&mut contexts::cancelled_start())
+    conformance()
+        .cancelled_start(base(&server), &Probe(server.state.clone()))
         .await
-        .err()
-        .context("a pre-cancelled start must fail")?;
-    assert_eq!(error.kind(), FailureKind::Cancelled);
-    assert!(
-        reaction.handle(input(1)?).await.is_err(),
-        "nothing was started"
-    );
-    reaction.start(&mut contexts::start()).await?;
-    reaction.handle(input(1)?).await?;
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_collected_batch_is_delivered() -> Result<()> {
+    let server = Server::start().await?;
+    let batched = json!({"baseUrl": server.url(""), "batchEndpoint": "/batch",
+        "adaptive": {"maxBatchSize": 10}});
+    conformance()
+        .batching(batched, &Probe(server.state.clone()), 3, 1)
+        .await
 }
 
 #[test]
@@ -748,6 +745,8 @@ async fn batch_template_failures_follow_on_permanent_failure() -> Result<()> {
     let mut strict = started(batch_config(&server, json!({"outputTemplates": templates}))).await?;
     assert!(
         strict
+            .batching()
+            .context("batching")?
             .handle_batch(vec![envelope(1, &changes)?])
             .await
             .is_err(),
@@ -760,6 +759,8 @@ async fn batch_template_failures_follow_on_permanent_failure() -> Result<()> {
     ))
     .await?;
     let error = skip
+        .batching()
+        .context("batching")?
         .handle_batch(vec![envelope(2, &changes)?])
         .await
         .unwrap_err();
@@ -786,6 +787,8 @@ async fn batches_split_at_max_request_bytes() -> Result<()> {
     ))
     .await?;
     reaction
+        .batching()
+        .context("batching")?
         .handle_batch(vec![envelope(
             4,
             &[insert("a", "one"), insert("b", "two"), insert("c", "six")],
@@ -826,11 +829,17 @@ async fn batches_split_at_max_batch_size_so_a_retry_sends_the_same_requests() ->
     .await?;
     let changes = [insert("a", "one"), insert("b", "two"), insert("c", "six")];
     let error = reaction
+        .batching()
+        .context("batching")?
         .handle_batch(vec![envelope(4, &changes)?])
         .await
         .unwrap_err();
     assert!(!permanent(&error), "{error:#}");
-    reaction.handle_batch(vec![envelope(4, &changes)?]).await?;
+    reaction
+        .batching()
+        .context("batching")?
+        .handle_batch(vec![envelope(4, &changes)?])
+        .await?;
     let ids: Vec<_> = server
         .state
         .requests()

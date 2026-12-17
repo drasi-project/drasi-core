@@ -7,10 +7,12 @@ cross-process Rust resource interface.
 
 A component that names an isolation group (`isolation: <group>`, spec 4.6)
 runs in the group's **child instance**: this executable in its own local
-process, started and supervised by the parent. The `drasi.source/bridge` and
-`drasi.reaction/bridge` plugins are linked statically
-(`PluginLibrary::from_definition`) and carry the data that crosses an
-isolation boundary. Supervision relationships do not define the data-flow graph.
+process, started and supervised by the parent. The host links DrasiLib's
+built-in [bridge](../bridge/README.md) (`drasi.source/bridge` and
+`drasi.reaction/bridge`, registered from `drasi_bridge::built_in`), which
+carries the data that crosses an isolation boundary; it is internal
+infrastructure, not a plugin from the allowlist. Supervision relationships do
+not define the data-flow graph.
 
 ## Configuration and persistent identity
 
@@ -75,7 +77,7 @@ different things.
 ### Bridge TLS and durable resources
 
 The bridge endpoints take TLS from their own `tls` configuration value (the
-bridge package's `bridgeTls` recipe; a source requires `server` credentials and
+bridge's `bridgeTls` recipe; a source requires `server` credentials and
 a reaction `client` credentials), resolved by the endpoint at Start against the
 process working directory. Absolute paths are recommended. There is no second
 certificate parser or plaintext fallback. For example:
@@ -98,7 +100,7 @@ Durable ingress uses the existing `QosChannel` **`StateStore`** resource in
 `InstanceResources`, which forwards every recipe and retains weak access to the
 resolved QoS journals, so composition shutdown can read a durable ingress
 journal's subscriber progress. Use one resolver per instance/graph. See the
-[bridge contract](../bridge-common/README.md).
+[bridge contract](../bridge/README.md).
 
 ### Isolated components and child instances
 
@@ -136,7 +138,7 @@ control (spec 4.6):
   backoff, doubling to 5 s while it fails to become ready) and receives its
   share again; meanwhile its components are reported failed in the parent's
   status. A volatile generated bridge carries on after either end starts
-  again (see the [bridge contract](../bridge-common/README.md)); what was in
+  again (see the [bridge design](../bridge/DESIGN.md)); what was in
   flight is lost, and the subscribers that start again start from the
   producer's contents as they are then.
 

@@ -116,7 +116,7 @@ impl GarnetElementIndex {
                     }
                 }
             } else {
-                return Err(IndexError::other(std::io::Error::other(
+                return Err(crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 )));
             }
@@ -127,7 +127,7 @@ impl GarnetElementIndex {
         let exists: bool = con
             .sismember(key, &member_bytes)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         if exists {
             return Ok(false);
@@ -135,7 +135,7 @@ impl GarnetElementIndex {
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;
@@ -172,7 +172,7 @@ impl GarnetElementIndex {
                     }
                 }
             } else {
-                return Err(IndexError::other(std::io::Error::other(
+                return Err(crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 )));
             }
@@ -183,7 +183,7 @@ impl GarnetElementIndex {
         let exists: bool = con
             .sismember(key, &member_bytes)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         if !exists {
             return Ok(false);
@@ -191,7 +191,7 @@ impl GarnetElementIndex {
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;
@@ -208,7 +208,7 @@ impl GarnetElementIndex {
         let deltas_result = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -232,7 +232,7 @@ impl GarnetElementIndex {
                     // Merge with Redis
                     let mut con = self.connection.clone();
                     let redis_members: Vec<Vec<u8>> =
-                        con.smembers(key).await.map_err(IndexError::other)?;
+                        con.smembers(key).await.map_err(crate::failure::redis)?;
 
                     let mut seen: HashSet<Vec<u8>> = HashSet::new();
                     let mut result: Vec<Vec<u8>> = Vec::new();
@@ -253,7 +253,8 @@ impl GarnetElementIndex {
             None => {
                 // NotInBuffer — just use Redis
                 let mut con = self.connection.clone();
-                let members: Vec<Vec<u8>> = con.smembers(key).await.map_err(IndexError::other)?;
+                let members: Vec<Vec<u8>> =
+                    con.smembers(key).await.map_err(crate::failure::redis)?;
                 Ok(members)
             }
         }
@@ -271,7 +272,7 @@ impl GarnetElementIndex {
                 bytes,
             )) {
                 Ok(r) => result.push(r),
-                Err(e) => return Err(IndexError::other(e)),
+                Err(e) => return Err(crate::failure::redis(e)),
             }
         }
         Ok(result)
@@ -324,7 +325,7 @@ impl GarnetElementIndex {
                                     let ref_bytes = (&element_reference).to_redis_args();
                                     let ref_bytes_flat =
                                         ref_bytes.into_iter().next().ok_or_else(|| {
-                                            IndexError::other(std::io::Error::other(
+                                            crate::failure::permanent(std::io::Error::other(
                                                 "empty redis args",
                                             ))
                                         })?;
@@ -467,7 +468,7 @@ impl GarnetElementIndex {
         let ref_bytes_flat = ref_bytes
             .into_iter()
             .next()
-            .ok_or_else(|| IndexError::other(std::io::Error::other("empty redis args")))?;
+            .ok_or_else(|| crate::failure::permanent(std::io::Error::other("empty redis args")))?;
 
         let did_remove = self.buffered_srem(&pj_key, ref_bytes_flat).await?;
 
@@ -521,7 +522,7 @@ impl GarnetElementIndex {
             let buffer_result = {
                 let guard = self.session_state.lock()?;
                 let buffer = guard.as_ref().ok_or_else(|| {
-                    IndexError::other(std::io::Error::other(
+                    crate::failure::permanent(std::io::Error::other(
                         "read operation requires an active session",
                     ))
                 })?;
@@ -539,7 +540,7 @@ impl GarnetElementIndex {
                     {
                         Ok(Some(prev)) => Some(BitSet::from_bytes(prev.as_slice())),
                         Ok(None) => None,
-                        Err(e) => return Err(IndexError::other(e)),
+                        Err(e) => return Err(crate::failure::redis(e)),
                     }
                 }
             }
@@ -551,7 +552,7 @@ impl GarnetElementIndex {
         {
             let mut guard = self.session_state.lock()?;
             let buffer = guard.as_mut().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
@@ -562,7 +563,7 @@ impl GarnetElementIndex {
                 .flat_map(|v| v.clone())
                 .collect();
             if element_bytes.is_empty() {
-                return Err(IndexError::other(std::io::Error::other(
+                return Err(crate::failure::permanent(std::io::Error::other(
                     "empty element serialization",
                 )));
             }
@@ -574,7 +575,9 @@ impl GarnetElementIndex {
                     .to_redis_args()
                     .into_iter()
                     .next()
-                    .ok_or_else(|| IndexError::other(std::io::Error::other("empty redis args")))?,
+                    .ok_or_else(|| {
+                        crate::failure::permanent(std::io::Error::other("empty redis args"))
+                    })?,
             );
 
             if let StoredElement::Relation(rel) = &element {
@@ -630,7 +633,7 @@ impl GarnetElementIndex {
         let buffered = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -644,7 +647,7 @@ impl GarnetElementIndex {
                 .clone()
                 .hget::<_, _, Option<Vec<u8>>>(element_key, "slots")
                 .await
-                .map_err(IndexError::other)?,
+                .map_err(crate::failure::redis)?,
         };
         Ok(bytes.map(|bytes| BitSet::from_bytes(&bytes)))
     }
@@ -657,7 +660,7 @@ impl GarnetElementIndex {
         {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -668,7 +671,7 @@ impl GarnetElementIndex {
                             Some(element) => Ok(Some(element)),
                             None => Err(IndexError::CorruptedData),
                         },
-                        Err(e) => Err(IndexError::other(e)),
+                        Err(e) => Err(crate::failure::permanent(e)),
                     };
                 }
                 BufferReadResult::KeyDeleted => return Ok(None),
@@ -700,10 +703,10 @@ impl GarnetElementIndex {
                     Some(element) => element,
                     None => return Err(IndexError::CorruptedData),
                 },
-                Err(e) => return Err(IndexError::other(e)),
+                Err(e) => return Err(crate::failure::permanent(e)),
             },
             Ok(None) => return Ok(None),
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         Ok(Some(stored))
@@ -722,7 +725,7 @@ impl GarnetElementIndex {
             let buffer_result = {
                 let guard = self.session_state.lock()?;
                 let buffer = guard.as_ref().ok_or_else(|| {
-                    IndexError::other(std::io::Error::other(
+                    crate::failure::permanent(std::io::Error::other(
                         "read operation requires an active session",
                     ))
                 })?;
@@ -739,7 +742,7 @@ impl GarnetElementIndex {
                     {
                         Ok(Some(prev)) => Some(BitSet::from_bytes(prev.as_slice())),
                         Ok(None) => None,
-                        Err(e) => return Err(IndexError::other(e)),
+                        Err(e) => return Err(crate::failure::redis(e)),
                     }
                 }
             }
@@ -752,7 +755,7 @@ impl GarnetElementIndex {
         {
             let mut guard = self.session_state.lock()?;
             let buffer = guard.as_mut().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
@@ -791,7 +794,7 @@ impl GarnetElementIndex {
         for member_bytes in members_raw {
             let element_ref = match String::from_utf8(member_bytes) {
                 Ok(s) => s,
-                Err(e) => return Err(IndexError::other(e)),
+                Err(e) => return Err(crate::failure::permanent(e)),
             };
             let element_key = self
                 .key_formatter
@@ -799,7 +802,7 @@ impl GarnetElementIndex {
 
             match self.get_element_internal(&element_key).await? {
                 Some(stored) => {
-                    let element = Element::try_from(stored).map_err(IndexError::other)?;
+                    let element = Element::try_from(stored).map_err(crate::failure::permanent)?;
                     results.push(Arc::new(element));
                 }
                 None => {
@@ -844,7 +847,7 @@ impl ElementIndex for GarnetElementIndex {
                 .arg(128)
                 .query_async(&mut connection)
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             keys.extend(page);
             cursor = next;
             if cursor == 0 {
@@ -854,7 +857,7 @@ impl ElementIndex for GarnetElementIndex {
         {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -869,7 +872,7 @@ impl ElementIndex for GarnetElementIndex {
             {
                 if let Some(element) = self.get_element_internal(&key).await? {
                     rows.push(Arc::new(
-                        Element::try_from(element).map_err(IndexError::other)?,
+                        Element::try_from(element).map_err(crate::failure::permanent)?,
                     ));
                 }
             }
@@ -888,7 +891,7 @@ impl ElementIndex for GarnetElementIndex {
             None => return Ok(None),
         };
 
-        let element = Element::try_from(stored).map_err(IndexError::other)?;
+        let element = Element::try_from(stored).map_err(crate::failure::permanent)?;
         Ok(Some(Arc::new(element)))
     }
 
@@ -898,7 +901,7 @@ impl ElementIndex for GarnetElementIndex {
         element: &Element,
         slot_affinity: &Vec<usize>,
     ) -> Result<(), IndexError> {
-        let stored = StoredElement::try_from(element).map_err(IndexError::other)?;
+        let stored = StoredElement::try_from(element).map_err(crate::failure::permanent)?;
 
         self.set_element_internal(stored, slot_affinity).await?;
 
@@ -934,7 +937,7 @@ impl ElementIndex for GarnetElementIndex {
         // Get element data (checks buffer first via get_element_internal)
         match self.get_element_internal(&element_key).await? {
             Some(stored) => {
-                let element = Element::try_from(stored).map_err(IndexError::other)?;
+                let element = Element::try_from(stored).map_err(crate::failure::permanent)?;
                 Ok(Some(Arc::new(element)))
             }
             None => Ok(None),

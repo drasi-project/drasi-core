@@ -352,7 +352,8 @@ fn a_connection_provides_by_the_connection_law() {
         (&durable, &plain, false, false),
         (&durable, &replaying, true, true),
         (&durable, &lossy, false, false),
-        (&durable_replay, &lossy, true, false),
+        // The producer replays, but the pipe may drop an entry it accepted.
+        (&durable_replay, &lossy, false, false),
         (&durable_replay, &plain, true, false),
         (&volatile, &replaying, false, true),
     ];

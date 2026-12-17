@@ -30,22 +30,11 @@ bytes = "1"
 serde_json = "1"
 
 [dev-dependencies]
-# The live tests (`tests/live_replication.rs`) drive the shared engine through
-# test-only DrasiLib adapters and build graphs from this plugin's factories
-# through the Host SDK.
-drasi-bootstrap-provider-mysql.workspace = true
-drasi-continuous-model-query = { path = "../../continuous-models/query" }
-drasi-core.workspace = true
-drasi-host-sdk.workspace = true
-drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
-drasi-lib = { workspace = true, features = ["test-support"] }
-drasi-mysql-common = { workspace = true, features = ["storedproc"] }
+# The container suite (`tests/conformance.rs`) runs the SDK's conformance kits
+# against a live server.
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-futures = "0.3"
-mysql_common = { version = "0.37", features = ["binlog"] }
 shared-tests = { path = "../../../shared-tests" }
-tempfile = "3"
-tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "time", "macros", "process"] }
+tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "time", "macros"] }
 
 [lints]
 workspace = true

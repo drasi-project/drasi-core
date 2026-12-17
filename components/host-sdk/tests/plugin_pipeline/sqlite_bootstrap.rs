@@ -8,12 +8,12 @@ use drasi_plugin_sdk::wire::Scope;
 use futures::{StreamExt, TryStreamExt};
 use std::collections::BTreeMap;
 
-use drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT;
+use drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND;
 const INSTANCE: &str = "plugin-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
 fn plugin() -> Result<Arc<PluginLibrary>> {
-    let path = plugin_path(SQLITE_SNAPSHOT);
+    let path = plugin_path(SQLITE_SNAPSHOT_KIND);
     anyhow::ensure!(
         path.is_file(),
         "missing {}; run make build-plugin-sqlite-plugins",
@@ -64,7 +64,7 @@ fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<plugins::PluginBootstrapF
     plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == SQLITE_SNAPSHOT)
+        .find(|factory| factory.metadata().implementation.name.as_ref() == SQLITE_SNAPSHOT_KIND)
         .context("missing SQLite file bootstrap factory")
 }
 
@@ -77,9 +77,9 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         "bootstrap must not register a dummy component"
     );
     let expected = BTreeMap::from([
-        (SQLITE_SNAPSHOT.to_owned(), (false, false)),
+        (SQLITE_SNAPSHOT_KIND.to_owned(), (false, false)),
         (
-            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP.to_owned(),
+            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND.to_owned(),
             (true, true),
         ),
     ]);
@@ -104,7 +104,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             .collect::<BTreeMap<_, _>>(),
         expected
     );
-    scan_plugin_metadata(&plugin_path(SQLITE_SNAPSHOT))
+    scan_plugin_metadata(&plugin_path(SQLITE_SNAPSHOT_KIND))
         .context("bootstrap-only metadata discovery")?;
     let mut registry = PluginRegistry::new();
     let kinds = registry.register_plugin(sqlite_library.clone())?;
@@ -144,7 +144,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     );
 
     // SAFETY: the successful load above pins these function pointers for process lifetime.
-    let library = unsafe { libloading::Library::new(plugin_path(SQLITE_SNAPSHOT))? };
+    let library = unsafe { libloading::Library::new(plugin_path(SQLITE_SNAPSHOT_KIND))? };
     let metadata = unsafe { *library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL)? };
     let entry = unsafe { *library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL)? };
     let rejected = unsafe {
@@ -233,7 +233,7 @@ fn source_factories() -> Result<(FactoryRegistry, Arc<dyn ComponentFactory>)> {
     PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
         .register_factories(&mut factories)?;
     let factory = factories
-        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES_KIND, Some("1"))?
         .clone();
     Ok((factories, factory))
 }

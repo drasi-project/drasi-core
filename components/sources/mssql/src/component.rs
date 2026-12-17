@@ -6,6 +6,10 @@
 
 use crate::{
     config::MsSqlSourceConfig,
+    credentials::{
+        provider_authentication, renew_at_ms, ActivationAuthentication, ActivationIdentity,
+        CredentialRenewal, RenewingConnector,
+    },
     management,
     progress::CommittedProgress,
     worker::{Output, Shared, Worker},
@@ -65,11 +69,27 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 struct ReaderState {
     shared: Arc<Shared>,
     connectors: ConnectorFactory,
-    authentication: Mutex<Option<Authentication>>,
+    authentication: ActivationAuthentication,
+    /// The running activation's identity, when it renews its credentials.
+    identity: Mutex<Option<Arc<ActivationIdentity>>>,
     identity_bound: bool,
 }
 
 impl ReaderState {
+    /// The authentication a new connection uses: the running activation's
+    /// credentials, renewed first through its identity when they are due,
+    /// else [`Self::authentication`].
+    async fn connection_authentication(&self, settings: &CdcSettings) -> Result<Authentication> {
+        let identity = self
+            .identity
+            .lock_checked("SQL Server activation identity")?
+            .clone();
+        match identity {
+            Some(identity) => Ok(identity.current(settings).await?.0),
+            None => self.authentication(settings),
+        }
+    }
+
     fn authentication(&self, settings: &CdcSettings) -> Result<Authentication> {
         if let Some(authentication) = self
             .authentication
@@ -107,6 +127,9 @@ pub struct MsSqlSource {
     pause: PauseControl,
     worker: Option<JoinHandle<Result<()>>>,
     cleanup_required: bool,
+    /// The bound identity's on-demand credentials, which renew an
+    /// identity-bound activation's credentials when it reconnects.
+    renewal: Option<Arc<dyn CredentialRenewal>>,
 }
 
 impl MsSqlSource {
@@ -144,7 +167,8 @@ impl MsSqlSource {
                 sequence: Default::default(),
             }),
             connectors,
-            authentication: Mutex::new(None),
+            authentication: Arc::new(Mutex::new(None)),
+            identity: Mutex::new(None),
             identity_bound,
         });
         let positions = Arc::new(InputPositionPolicy::new(
@@ -165,7 +189,17 @@ impl MsSqlSource {
             pause: PauseControl::new(),
             worker: None,
             cleanup_required: false,
+            renewal: None,
         })
+    }
+
+    /// Renews the credentials of an identity-bound activation through
+    /// `renewal`, the bound identity's on-demand credentials, before each
+    /// reconnection (`crate::credentials`).
+    #[must_use]
+    pub fn with_credential_renewal(mut self, renewal: Arc<dyn CredentialRenewal>) -> Self {
+        self.renewal = Some(renewal);
+        self
     }
 
     fn settings(&self) -> Result<CdcSettings> {
@@ -174,14 +208,18 @@ impl MsSqlSource {
 
     /// The credentials the source's current activation connects with, for
     /// its paired bootstrap providers: the activation identity's when one is
-    /// bound (never falling back to literals), else the literal credentials.
+    /// bound (never falling back to literals), renewed first when they are
+    /// due, else the literal credentials.
     pub(crate) fn credential_source(
         &self,
     ) -> drasi_mssql_common::capture::provider::CredentialSource {
         let state = self.state.clone();
         Arc::new(move || {
-            let settings = state.shared.settings()?;
-            state.authentication(&settings)
+            let state = state.clone();
+            Box::pin(async move {
+                let settings = state.shared.settings()?;
+                state.connection_authentication(&settings).await
+            })
         })
     }
 
@@ -206,31 +244,7 @@ impl MsSqlSource {
                     self.state.identity_bound,
                     "SQL Server activation credentials were not bound by the host"
                 );
-                credentials.validate()?;
-                match credentials {
-                    Credentials::UsernamePassword { username, password } => {
-                        ensure!(
-                            !username.is_empty() && !password.is_empty(),
-                            "the identity provider returned an empty SQL login or password"
-                        );
-                        Ok(Authentication::Sql {
-                            user: username,
-                            password: password.into(),
-                        })
-                    }
-                    Credentials::Token { token, .. } => {
-                        ensure!(
-                            !token.is_empty(),
-                            "the identity provider returned an empty access token"
-                        );
-                        Ok(Authentication::AccessToken {
-                            token: token.into(),
-                        })
-                    }
-                    Credentials::Certificate { .. } => anyhow::bail!(
-                        "SQL Server components do not support certificate credentials"
-                    ),
-                }
+                provider_authentication(credentials)
             }
             None => {
                 ensure!(
@@ -248,6 +262,7 @@ impl MsSqlSource {
         &mut self,
         settings: CdcSettings,
         authentication: &Authentication,
+        identity: Option<Arc<ActivationIdentity>>,
     ) -> Result<Worker> {
         let snapshot = self.progress.wait_ready().await?;
         let progress = self.progress.subscribe()?;
@@ -258,8 +273,16 @@ impl MsSqlSource {
             .shared
             .sequence
             .fetch_max(reading.sequence, Ordering::AcqRel);
-        let connector = (self.state.connectors)(&settings, authentication);
+        let mut connector = (self.state.connectors)(&settings, authentication);
         let mut session = connector.connect().await?;
+        if let Some(identity) = identity {
+            connector = Arc::new(RenewingConnector::new(
+                settings.clone(),
+                self.state.connectors.clone(),
+                identity,
+                connector,
+            ));
+        }
         let poller =
             Poller::open(session.as_mut(), &settings, self.descriptor.id().as_str()).await?;
         // The source resumes at the owner's committed cursor. An owner without
@@ -312,7 +335,16 @@ impl MsSqlSource {
             .into());
         }
         let settings = self.settings()?;
-        let authentication = self.authentication(&settings, ctx.take_credentials())?;
+        let credentials = ctx.take_credentials();
+        let identity = match (&self.renewal, &credentials) {
+            (Some(renewal), Some(credentials)) => Some(Arc::new(ActivationIdentity::new(
+                renewal.clone(),
+                self.state.authentication.clone(),
+                renew_at_ms(credentials),
+            ))),
+            _ => None,
+        };
+        let authentication = self.authentication(&settings, credentials)?;
         settings
             .connection()
             .warn_about_transport("SQL Server source");
@@ -321,7 +353,7 @@ impl MsSqlSource {
         self.cleanup_required = true;
         let opened = ctx
             .scope()
-            .run(self.open(settings.clone(), &authentication))
+            .run(self.open(settings.clone(), &authentication, identity.clone()))
             .await;
         let mut worker = opened.map_err(lifecycle_error)?;
         *self
@@ -329,6 +361,11 @@ impl MsSqlSource {
             .authentication
             .lock_checked("SQL Server credential")
             .map_err(anyhow::Error::from)? = Some(authentication);
+        *self
+            .state
+            .identity
+            .lock_checked("SQL Server activation identity")
+            .map_err(anyhow::Error::from)? = identity;
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
         self.pause.resume();
@@ -396,6 +433,13 @@ impl MsSqlSource {
         }
         self.receiver = None;
         self.cleanup_required = false;
+        // The on-demand service closes with the activation; later
+        // connections reuse its last credentials.
+        *self
+            .state
+            .identity
+            .lock_checked("SQL Server activation identity")
+            .map_err(anyhow::Error::from)? = None;
         Ok(())
     }
 
@@ -627,7 +671,7 @@ impl SourceSchemaReader for SchemaReader {
             .upgrade()
             .context("SQL Server schema reader belongs to a retired source")?;
         let settings = state.shared.settings()?;
-        let authentication = state.authentication(&settings)?;
+        let authentication = state.connection_authentication(&settings).await?;
         let connector = (state.connectors)(&settings, &authentication);
         drop(state);
         let timeout = settings

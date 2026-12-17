@@ -28,8 +28,8 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
-    SubscriberScope,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use drasi_sqlite_common::capture::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
 use std::{
@@ -155,7 +155,6 @@ impl Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQLite bootstrap requires the actual progress of a subscriber of the source"
         );
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let session = Arc::new(self.snapshot.session());
         {
             let mut sessions = self.sessions.lock_checked("SQLite subscriber sessions")?;
@@ -169,7 +168,6 @@ impl Coordinator {
             progress,
             after,
             retired: self.retired.clone(),
-            scope,
             source: self.current_source.clone(),
         }))
     }
@@ -232,6 +230,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         request: &CreateRequest,
         control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        _services: ServiceBindings,
     ) -> Result<CreatedComponent> {
         let source = self.source(request, control, live)?;
         Ok(Component::Source(Box::new(source)).into())
@@ -286,7 +285,6 @@ struct Provider {
     /// catch-up instead of a snapshot.
     after: Option<SourceCatchUp>,
     retired: Retired,
-    scope: SubscriberScope,
     source: Arc<Mutex<Weak<OwnedSemaphorePermit>>>,
 }
 
@@ -312,16 +310,6 @@ impl Provider {
 impl DurableBootstrapProvider for Provider {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
-    }
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.ensure_active()?;
-        self.scope
-            .validate(instance, graph, query, "SQLite paired bootstrap")
     }
     async fn prepare(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
         self.ensure_active()?;

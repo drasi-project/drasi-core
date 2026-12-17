@@ -23,8 +23,11 @@ Every field and default is in [CONFIGURATION.md](CONFIGURATION.md).
 
 - **Standalone** it is a volatile continuous model: it keeps only its batch
   count in memory, numbers its outputs under a volatile producer identity that
-  is new for every construction, and needs the complete numeric value on every
-  update. It has no bootstrap input and serves no snapshot.
+  is new for every construction and names the constructing instance and
+  graph, and needs the complete numeric value on every update. Its outputs
+  own their progress boundary (`Origin`), so a subscriber resumes from the
+  model's position ([DESIGN.md](DESIGN.md)). It has no bootstrap input and
+  serves no snapshot.
 - **As a transaction step** (`Capabilities::transactional`) it keeps its
   batch count, last value and the previous image of each element in the
   step's transaction state, so an update merges with the element's previous

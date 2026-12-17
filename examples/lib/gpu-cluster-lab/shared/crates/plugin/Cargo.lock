@@ -290,7 +290,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "log",
  "ordered-float",
  "serde",
  "serde_json",
@@ -477,8 +476,6 @@ name = "drasi-middleware-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
- "drasi-contracts",
- "drasi-core-types",
  "drasi-middleware",
  "drasi-plugin-sdk",
  "serde_json",

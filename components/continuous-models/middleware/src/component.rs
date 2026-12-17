@@ -177,6 +177,9 @@ impl PluginComponent for ContinuousMiddleware {
     }
     drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        if self.running {
+            return Err(anyhow::anyhow!("Continuous Middleware already started").into());
+        }
         if self.failed.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!(
                 "Continuous Middleware must be reconstructed after failed or cancelled processing"

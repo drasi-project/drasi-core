@@ -227,8 +227,8 @@ impl GeometryConfig {
             .as_object()
             .context("invalid geometry configuration: expected an object")?
             .clone();
-        for field in continuous_model::configuration_fields() {
-            fields.remove(field.name());
+        for field in continuous_model::OPTION_FIELDS {
+            fields.remove(field);
         }
         let config: Self = serde_json::from_value(serde_json::Value::Object(fields))
             .context("invalid geometry configuration")?;
@@ -542,12 +542,11 @@ pub(crate) fn definition() -> Schema {
         })),
     ]
     .into_iter()
-    .chain(continuous_model::configuration_fields().map(|field| {
-        // An in-place update may raise output retention.
-        if field.name() == "outboxCapacity" {
-            field.change(ChangeClass::Live)
-        } else {
-            field
-        }
-    })))
+    // An in-place update may raise output retention.
+    .chain(continuous_model::configuration_fields(
+        continuous_model::OutputRetention {
+            live: true,
+            ..Default::default()
+        },
+    )))
 }

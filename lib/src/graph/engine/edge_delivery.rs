@@ -111,6 +111,8 @@ pub(super) struct EdgeDelivery {
     relayed: AtomicBool,
     /// Whether the edge skipped a change since it was last switched off.
     skipped_off: AtomicBool,
+    /// Removed from the graph: nothing more is handled through it.
+    retired: AtomicBool,
     switched_off: tokio::sync::Notify,
     state: Mutex<State>,
 }
@@ -132,6 +134,7 @@ impl EdgeDelivery {
             routed: AtomicBool::new(false),
             relayed: AtomicBool::new(false),
             skipped_off: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
             switched_off: tokio::sync::Notify::new(),
             state: Mutex::new(State::default()),
         }
@@ -145,14 +148,13 @@ impl EdgeDelivery {
         self.on.load(Ordering::Acquire)
     }
 
-    /// Whether the edge skipped a change since it was last switched off.
-    pub(super) fn skipped_while_off(&self) -> bool {
-        self.skipped_off.load(Ordering::Acquire)
-    }
-
-    fn switch(&self, on: bool) {
+    /// Switch the edge; switching it back on returns whether it skipped a
+    /// change while it was off. Skips record under the same lock, so the
+    /// answer covers every change the producer skipped before the switch.
+    fn switch(&self, on: bool) -> bool {
         let mut state = self.state();
         let was = self.on.swap(on, Ordering::AcqRel);
+        let mut skipped = false;
         if was && !on {
             self.skipped_off.store(false, Ordering::Release);
             state.awaiting = false;
@@ -164,11 +166,13 @@ impl EdgeDelivery {
             }
             self.switched_off.notify_waiters();
         } else if !was && on {
+            skipped = self.skipped_off.load(Ordering::Acquire);
             state.resumed = state.skipped.is_some();
             if std::mem::take(&mut state.await_on_resume) && state.resumed {
                 state.awaiting = true;
             }
         }
+        skipped
     }
 
     /// Before the edge is switched back on: wait for the producer's re-read
@@ -311,6 +315,28 @@ impl EdgeDelivery {
         }
     }
 
+    /// Completes once the subscriber will not handle more of this edge's
+    /// changes: the edge is off, so the subscriber is stopped or failed, or
+    /// it was removed. A producer that confirms its output only once the
+    /// subscriber has handled it stops waiting then, as it never waits for a
+    /// stopped subscriber.
+    pub(super) async fn released(&self) {
+        loop {
+            let notified = self.switched_off.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if !self.is_on() || self.retired.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+        self.switched_off.notify_waiters();
+    }
+
     /// Route a relay's output edge by the producer whose changes it carries.
     pub(super) fn bind_route(&self, route: Option<Route>) {
         let mut state = self.state();
@@ -376,15 +402,22 @@ impl EdgeDelivery {
             }
         }
         let Some((policy, position)) = self.locate(policy, envelope) else {
-            return if on {
-                Admission::Send {
+            if on {
+                return Admission::Send {
                     marker: None,
                     start: false,
-                }
-            } else {
-                self.skipped_off.store(true, Ordering::Release);
-                Admission::Skip
-            };
+                };
+            }
+            // Under the lock a switch takes, as below.
+            let _state = self.state();
+            if self.is_on() {
+                return Admission::Send {
+                    marker: None,
+                    start: false,
+                };
+            }
+            self.skipped_off.store(true, Ordering::Release);
+            return Admission::Skip;
         };
         let policy = &policy;
         let position = position.as_ref();
@@ -441,7 +474,10 @@ impl EdgeDelivery {
             // binding after a reset, start a new history on this edge; the
             // subscriber's own input progress still checks them.
             Err(error) => {
-                log::warn!("edge repeat filter restarts after an unordered position: {error:#}");
+                log::warn!(
+                    "edge repeat filter restarts after an unordered position: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 *state = State {
                     subscriber: state.subscriber.take(),
                     forward: std::mem::take(&mut state.forward),
@@ -658,7 +694,7 @@ impl Switches {
         subscriber: &ComponentId,
         delivery: Arc<EdgeDelivery>,
     ) {
-        delivery.switch(!self.off.contains(subscriber));
+        let _ = delivery.switch(!self.off.contains(subscriber));
         self.edges.insert(edge, (subscriber.clone(), delivery));
     }
 
@@ -689,6 +725,7 @@ impl Switches {
     /// replacement.
     fn retire(&mut self, edge: usize, producer: &ComponentId) {
         if let Some((subscriber, delivery)) = self.edges.remove(&edge) {
+            delivery.retire();
             let key = (subscriber, producer.clone());
             match delivery.skipped() {
                 Some(skipped) => {
@@ -737,16 +774,6 @@ impl Switches {
         self.off.contains(subscriber)
     }
 
-    /// Whether a switched-off subscriber's edges skipped a change while it
-    /// was off.
-    pub(super) fn missed_changes(&self, subscriber: &ComponentId) -> bool {
-        self.is_off(subscriber)
-            && self
-                .edges
-                .values()
-                .any(|(owner, delivery)| owner == subscriber && delivery.skipped_while_off())
-    }
-
     /// Keep `subscriber`'s edges on through its stops until released.
     pub(super) fn hold(&mut self, subscriber: ComponentId) {
         self.held.insert(subscriber);
@@ -763,21 +790,25 @@ impl Switches {
         if !on && self.held.contains(subscriber) {
             return false;
         }
-        self.set(subscriber, on);
+        let _ = self.set(subscriber, on);
         true
     }
 
-    pub(super) fn set(&mut self, subscriber: &ComponentId, on: bool) {
+    /// Switch `subscriber`'s edges; switching them on returns whether any
+    /// skipped a change while it was off.
+    pub(super) fn set(&mut self, subscriber: &ComponentId, on: bool) -> bool {
         if on {
             self.off.remove(subscriber);
         } else {
             self.off.insert(subscriber.clone());
         }
+        let mut skipped = false;
         for (owner, delivery) in self.edges.values() {
             if owner == subscriber {
-                delivery.switch(on);
+                skipped |= delivery.switch(on);
             }
         }
+        skipped
     }
 }
 
@@ -808,12 +839,6 @@ impl super::Graph {
     /// Whether a subscriber is stopped or failed, as the graph announced it.
     pub(super) fn subscriber_is_off(&self, subscriber: &ComponentId) -> bool {
         self.edge_switches().is_off(subscriber)
-    }
-
-    /// Whether a stopped subscriber's edges skipped a change while it was
-    /// stopped.
-    pub(super) fn subscriber_missed_changes(&self, subscriber: &ComponentId) -> bool {
-        self.edge_switches().missed_changes(subscriber)
     }
 
     /// Switch a subscriber's incoming volatile edges. Only the graph's start,
@@ -882,11 +907,15 @@ impl super::Graph {
     /// of a producer that re-reads its live stream, and that does not catch
     /// up from that producer's history, waits on those edges for the re-read
     /// and pins the producer's port view.
+    ///
+    /// Returns whether its edges skipped a change while it was stopped, as
+    /// of the moment they are switched on: a producer may skip a change up
+    /// to that moment, so an earlier answer could miss it.
     pub(super) fn start_subscriber(
         &self,
         subscriber: &ComponentId,
         progress: Option<Arc<QuerySourceProgress>>,
-    ) -> super::GraphResult<()> {
+    ) -> super::GraphResult<bool> {
         for (index, edge) in &self.edges {
             if &edge.definition.to.component == subscriber
                 || &edge.definition.from.component == subscriber
@@ -940,6 +969,7 @@ impl super::Graph {
         }
         type Waiting = Vec<(Arc<EdgeDelivery>, Option<Bytes>)>;
         let mut rereads: BTreeMap<ComponentId, (Waiting, Waiting)> = BTreeMap::new();
+        let missed;
         {
             let mut switches = self.edge_switches();
             switches.bind_progress(subscriber, progress);
@@ -959,7 +989,7 @@ impl super::Graph {
                     delivery.await_reread_on_resume();
                 }
             }
-            switches.set(subscriber, true);
+            missed = switches.set(subscriber, true);
             for (edge, delivery) in &incoming {
                 if !waiting.contains(edge) {
                     continue;
@@ -983,7 +1013,8 @@ impl super::Graph {
                 None => edges.iter().for_each(|(edge, _)| edge.abandon_reread()),
             }
         }
-        self.refresh_port_views()
+        self.refresh_port_views()?;
+        Ok(missed)
     }
 
     /// The edges from `origin` into the stateless relay `relay`, directly or

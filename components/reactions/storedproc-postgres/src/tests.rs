@@ -80,7 +80,7 @@ fn inputs() -> Vec<InputBinding> {
 }
 
 fn request(configuration: Value) -> CreateRequest {
-    let metadata = PostgresStoredProcFactory.metadata();
+    let metadata = PostgresStoredProcReactionFactory.metadata();
     CreateRequest {
         id: ComponentId::try_new(REACTION_ID).unwrap(),
         implementation: metadata.implementation,
@@ -98,7 +98,7 @@ fn request(configuration: Value) -> CreateRequest {
 }
 
 fn reaction(configuration: Value) -> Result<PostgresStoredProcReaction> {
-    PostgresStoredProcFactory.build(&request(configuration))
+    PostgresStoredProcReactionFactory.build(&request(configuration))
 }
 
 fn update(current: Value, proposed: Value) -> UpdateRequest {
@@ -124,7 +124,7 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
     let _ = exported.metadata();
     #[cfg(feature = "dynamic-plugin")]
     drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
-    let factory = PostgresStoredProcFactory;
+    let factory = PostgresStoredProcReactionFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Reaction);
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
@@ -176,8 +176,8 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
 
 #[test]
 fn configuration_round_trips_with_published_defaults() -> Result<()> {
-    let metadata = PostgresStoredProcFactory.metadata();
-    let details = PostgresStoredProcFactory.configuration().details();
+    let metadata = PostgresStoredProcReactionFactory.metadata();
+    let details = PostgresStoredProcReactionFactory.configuration().details();
     for configuration in [config(), full_config()] {
         let exposed = reaction(configuration.clone())?.configuration()?;
         assert!(
@@ -195,14 +195,14 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
     assert_eq!(exposed["deliveryGuarantee"], "exactlyOnce");
     let opted = reaction(with(config(), "deliveryGuarantee", json!("atLeastOnce")))?;
     assert_eq!(opted.configuration()?["deliveryGuarantee"], "atLeastOnce");
-    assert!(PostgresStoredProcConfig::parse(with(
+    assert!(PostgresStoredProcReactionConfig::parse(with(
         config(),
         "deliveryGuarantee",
         json!("at_least_once")
     ))
     .is_err());
     // Debug output never reveals the password.
-    let parsed = PostgresStoredProcConfig::parse(config())?;
+    let parsed = PostgresStoredProcReactionConfig::parse(config())?;
     assert!(!format!("{parsed:?}").contains("secret"));
     Ok(())
 }
@@ -413,10 +413,10 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
     }
     let mut unscoped = request(config());
     unscoped.scope = None;
-    assert!(PostgresStoredProcFactory.build(&unscoped).is_err());
+    assert!(PostgresStoredProcReactionFactory.build(&unscoped).is_err());
     let mut unbound = request(config());
     unbound.inputs.clear();
-    assert!(PostgresStoredProcFactory.build(&unbound).is_err());
+    assert!(PostgresStoredProcReactionFactory.build(&unbound).is_err());
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
     let mut other = request(config());
     other.scope.as_mut().unwrap().graph_id = "another-graph".into();
     assert_ne!(
-        PostgresStoredProcFactory.build(&other)?.owner(),
+        PostgresStoredProcReactionFactory.build(&other)?.owner(),
         reaction.owner()
     );
     Ok(())
@@ -434,7 +434,7 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
 
 #[test]
 fn routes_resolve_alias_then_last_segment_then_default() -> Result<()> {
-    let config = PostgresStoredProcConfig::parse(json!({
+    let config = PostgresStoredProcReactionConfig::parse(json!({
         "database": "d", "user": "u",
         "routes": {
             "app.people": {"added": {"template": "CALL full()"}},
@@ -489,7 +489,7 @@ fn only_a_preserving_recreate_reconstructs() {
             },
         });
         assert_eq!(
-            PostgresStoredProcFactory.build(&recreate).is_ok(),
+            PostgresStoredProcReactionFactory.build(&recreate).is_ok(),
             accepted,
             "{data:?}"
         );
@@ -637,10 +637,14 @@ fn assess_matrix_classifies_every_field() {
     }
     // TLS client identity fields are restart fields too (checked through the
     // planner, since a valid identity needs real key material).
-    let base = PostgresStoredProcConfig::parse(full_config()).unwrap();
+    let base = PostgresStoredProcReactionConfig::parse(full_config()).unwrap();
     for change in [
-        |c: &mut PostgresStoredProcConfig| c.tls_client_certificate_pem = Some("cert".into()),
-        |c: &mut PostgresStoredProcConfig| c.tls_client_private_key_pem = Some("key".into()),
+        |c: &mut PostgresStoredProcReactionConfig| {
+            c.tls_client_certificate_pem = Some("cert".into())
+        },
+        |c: &mut PostgresStoredProcReactionConfig| {
+            c.tls_client_private_key_pem = Some("key".into())
+        },
     ] {
         let mut proposed = base.clone();
         change(&mut proposed);

@@ -33,11 +33,12 @@ line.
 | [`postgres`](postgres) | `drasi.source/postgres-transactions`, `postgres-changes` | A change-capture source: subscriber progress, a worker with `PauseControl`, `StopSignal` and `reconnect_loop`, paired bootstrap coordination with catch-up, owned external state erased on `Erase` and listed for orphan pruning, activation credentials |
 | [`sqlite`](sqlite) | `drasi.source/sqlite-*` | The reference pairing of a source and its bootstrap provider (`drasi-bootstrap-provider-sqlite`), a journal that re-reads for returning subscribers (`rereads`, `SourceRereadCheck`), a stopped-history limit |
 | [`otel`](otel) | `drasi.source/otel` | Durable component state (`component_state`) committed with admitted input |
-| [`bridge`](bridge) | `drasi.source/bridge` | Records that keep the namespace they arrive with (`RecordNamespace::FromInput`), an output snapshot as starting state |
 | [`mock`](../mock) | `drasi.source/mock` | The minimal pull source: no workers, Pause without a gate, numbering above the sequence floor |
 
 The gRPC, MySQL, SQL Server and counter sources follow the same rules; they
-are cited below where they are the clearest example.
+are cited below where they are the clearest example. The bridge source
+(`drasi.source/bridge`) is DrasiLib's internal infrastructure, not a plugin,
+and this standard does not govern it ([its design](../bridge/DESIGN.md)).
 
 ## Crate and packaging
 
@@ -51,8 +52,10 @@ are cited below where they are the clearest example.
   and `name`, the package name without `drasi-` (`name = "source-http"`);
   `rust-version.workspace = true` and `[lints] workspace = true`. The only
   Drasi dependencies are `drasi-plugin-sdk` and the shared `*-common` crates
-  (`make check-plugin-dependencies`); `drasi-plugin-sdk` with feature
-  `test-support` is a dev-dependency. See
+  (`make check-plugin-dependencies`). No source depends on `drasi-lib`,
+  not even as a dev-dependency. Its dev-dependencies are `drasi-plugin-sdk`
+  with feature `test-support`, `shared-tests` for container suites, and test
+  plugins such as `drasi-identity-provider-test-fixture` (`mssql`). See
   [`http/Cargo.toml`](http/Cargo.toml). `cargo run -p xtask -- list-plugins`
   shows that the build discovers the crate.
 - **Crate root.** `lib.rs` starts with `//!` documentation (what the source
@@ -68,8 +71,10 @@ are cited below where they are the clearest example.
   Small unit-test sets stay inline in `#[cfg(test)] mod tests { … }`; larger
   ones go in `tests.rs`, `tests/<topic>.rs` or `<module>/tests.rs`; container
   suites go in the crate's `tests/`.
-- **Names.** The kind constant is `pub const` (`NETWORK_HTTP_SOURCE`,
-  `POSTGRES_CHANGES`); `PLUGIN_ID` is `env!("CARGO_PKG_NAME")`. The factory
+- **Names.** The kind constant is `pub const <NAME>_KIND`, `<NAME>` being
+  the kind's name in upper snake case (`HTTP_KIND`, `POSTGRES_CHANGES_KIND`;
+  a crate with two kinds of the same name in different roles adds the role,
+  `MOCK_SOURCE_KIND`); `PLUGIN_ID` is `env!("CARGO_PKG_NAME")`. The factory
   is named after the kind (`HttpSourceFactory`, `PostgresChangesFactory`),
   the component `<Name>Source` (`HttpSource`, `MySqlSource`), its
   configuration `<Name>SourceConfig` (`PostgresSourceConfig`), and the
@@ -128,7 +133,7 @@ constructed or first used, so test each one you declare.
 | Host services | `HostAdmission`, `HostSourceProgress` (`reader()` gives a `contracts::SourceProgressView`), `ComponentStateService`, `CredentialService` |
 | Failures | `contracts::SourceFailure`, `contracts::is_transport_failure`, `contracts::failure_kind`, `lifecycle::ApplyError` |
 | Updates | `update_planning::{BoundaryPlanner, configurations, confirm_update, ensure_plan_boundary, instance_boundary, InstanceBoundary}`, `lifecycle::{Assessment, UpdateBoundary}` |
-| Tests | `testing::{SourceConformance, SourceProbe, Offer, KindDeclarations, claim_sets, change_class, create_source, create_request, contexts, exported_metadata, network}` (feature `test-support`) |
+| Tests | `testing::{SourceConformance, SourceProbe, Offer, TestHost, OptionalService, TestSourceProgress, TestAdmission, host_source_progress, PairedBootstrapConformance, KindDeclarations, claim_sets, change_class, create_source, create_request, contexts, exported_metadata, network}` (feature `test-support`) |
 
 Import each item by its one path: Host services and authoring traits from
 the crate root, shared messages from `drasi_plugin_sdk::contracts`, graph
@@ -172,7 +177,7 @@ its chain, and `permanent` otherwise.
 |---|---|---|---|
 | `plugin()` / metadata | Build the definition from constants and the schema. | Validates the identity, ports, schema, kind lists and declared implementations when the library is defined and loaded. | I/O, workers, clock, environment reads. |
 | `declare` | Parse the configuration with the parser `create` uses, apply every rule the schema cannot express, refuse with a `ConfigurationRefusal` that names the setting, and return the instance's claims and relations (see [Claims](#claims-relations-and-fingerprints)). | Has checked the configuration against the published schema. Passes secret values as placeholders at `DeclareRequest::unresolved` and the claims of bound resources in `bound`. Fills the fingerprints from the change marks. | I/O, construction, reading a secret's value. |
-| `create` | Parse and validate the configuration, build the descriptor (`self.metadata().descriptor(request.id.clone())?`), keep the bound services from `ServiceBindings`, and return `CreatedComponent`. | Binds only services the factory declares. A source whose bootstrap coordinator is bound is built by `PluginSourceBootstrapCoordinator::create_source`, not by `create`. | I/O, workers, listeners, clock-dependent results. |
+| `create` | Parse and validate the configuration, build the descriptor (`self.metadata().descriptor(request.id.clone())?`), keep the bound services from `ServiceBindings`, and return `CreatedComponent`. | Binds only services the factory declares. A source whose bootstrap coordinator is bound is built by `PluginSourceBootstrapCoordinator::create_source`, with the same `ServiceBindings`, not by `create`. | I/O, workers, listeners, clock-dependent results. |
 | `initialize` | Check instance prerequisites that need no external connection and that `declare` cannot check from configuration alone (the SQLite source refuses a database path whose directory is missing). Most sources have nothing to do (`passive_lifecycle!(initialize)` or `Ok(())` with a doc comment saying why). | Calls it once per object. A failure or cancellation retires the object: only `dispose(InitializationFailure, Preserve)` follows. | Connect, bind, spawn, wait for the graph. |
 | `start` | Refuse a Start while an activation is running or awaiting Stop. Take the output incarnation (`ctx.output_incarnation(&PortId::output())`) and number above `ctx.output_sequence_floors()` (see [Output](#output)). Take activation credentials with `ctx.take_credentials()`. Open connections, wait for progress readiness, bind listeners and spawn workers, all inside `ctx.scope().run(...)` so cancellation and the deadline bound every await. Keep a "cleanup required" guard from the first side effect until a successful Stop (`PostgresSource::start_activation`): after a failed or cancelled Start, Stop leaves nothing running and the object starts again. | Calls Stop after a failed or cancelled Start before it retries or disposes. Holds a fresh source's live delivery until its first bootstrap boundary (`ctx.fresh_start()`). | Use a configuration timeout as the overall Start budget; persist credentials; return before every worker the activation needs is registered. |
 | `pause` | Gate every independent worker and admission path, wait until each acknowledges, and return; or return `lifecycle::unsupported(...)`. A source with no worker, whose output the graph pulls through `next`, succeeds and says so in `DESIGN.md` (`MockSource::pause`). Pause of a source that is not running succeeds. | Stops calling `next` and lets the call in flight settle. On a failed or cancelled Pause, treats the source as running. | Return success while a worker still reads, admits or emits; leave the source half-paused after expiry or cancellation. |
@@ -188,7 +193,7 @@ Declare `Capabilities::erases_owned_state` when the kind's components can own
 state outside the Host that an erasing Dispose removes: the PostgreSQL
 sources for managed replication slots, the SQL Server source for its
 optional barrier markers. A kind that never owns such state declares nothing
-and still completes `Erase` as a no-op (the mock, MySQL and bridge sources).
+and still completes `Erase` as a no-op (the mock and MySQL sources).
 A kind whose owned state is named after the component's ID may also offer
 it to orphan pruning: declare `owned_state_inventory` (it requires
 `erases_owned_state`) and implement `Factory::owned_state_inventory`. Its
@@ -211,7 +216,7 @@ lifetime, such as a replication stream, a poll loop or a listener.
   reports a worker panic to the graph when it happens: the component fails
   with a retryable processing failure. `spawn_component_worker` does the
   same without the slot check, for a source that keeps its handles in its
-  own activation state (`BridgeSource::start`). A worker spawned with plain
+  own activation state. A worker spawned with plain
   `tokio::spawn` is seen only when joined, and logs without the component.
   Short blocking calls that the hook awaits at once may use
   `tokio::task::spawn_blocking` (the SQLite source's journal reads).
@@ -245,7 +250,7 @@ lifetime, such as a replication stream, a poll loop or a listener.
   the request is withdrawn and the workers keep running; `resume` calls
   `self.pause.resume()`. A request handler that admits work without being
   a worker watches `PauseControl::requests()` and refuses new work while a
-  Pause is requested (HTTP `503` with `Retry-After`, a bridge `Busy`); the
+  Pause is requested (HTTP `503` with `Retry-After`); the
   shared listener ingress in `drasi-network-common` does this for the HTTP,
   gRPC and OTel sources. Liveness traffic continues while paused (standby
   feedback in `postgres/src/worker.rs`).
@@ -258,10 +263,12 @@ lifetime, such as a replication stream, a poll loop or a listener.
   reconnection; `Reconnect::report` only reports status, never logs. An
   unbounded retry loop (an accept loop after accept errors) paces itself
   with `reconnect::Pacing` (`network-common/src/server.rs`).
-- **Do not use `ActivationScope::stop`** (`drasi_plugin_sdk::lifecycle`)
-  as a source's Stop result: it returns a worker's earlier failure or panic
-  as a terminal Stop failure, which this standard forbids. Its `gate` and
-  `pause` are usable; no source uses it.
+- **`ActivationScope`** (`drasi_plugin_sdk::lifecycle`) follows the same
+  rules for the workers it spawns: `spawn` keeps the component's telemetry
+  scope and reports a panic, or an error a worker returns before Stop
+  begins, when it happens, and `stop` logs those at debug and succeeds,
+  failing only for an error returned while stopping or a worker still
+  running at the deadline. No source uses it.
 
 ## Output
 
@@ -275,7 +282,7 @@ lifetime, such as a replication stream, a poll loop or a listener.
   key)`, where `source_id` is the namespace the port declares: the
   component's ID for `RecordNamespace::ComponentId` (every database source,
   HTTP, OTel, counter, mock), or the namespace each record arrives with for
-  `RecordNamespace::FromInput` (gRPC, bridge). Declare it on every output
+  `RecordNamespace::FromInput` (gRPC). Declare it on every output
   with `FactoryMetadata::with_record_namespace`; a definition fills an
   `x-drasi-ref: namespace` position only from that declaration. Keys are
   stable for the same upstream row or object, so an update and a delete
@@ -291,8 +298,8 @@ lifetime, such as a replication stream, a poll loop or a listener.
   A source that marks its outputs with a producer identity takes the
   incarnation the graph assigned (`ctx.output_incarnation(&port)`) and never
   chooses one; a new numbering within one object uses the following
-  incarnations of the reserved block, at most `INCARNATION_BLOCK` of them
-  (`BridgeSource::start`). The shared ingress takes the incarnation for the
+  incarnations of the reserved block, at most `INCARNATION_BLOCK` of them.
+  The shared ingress takes the incarnation for the
   network sources (`SourceRuntime::assign_incarnation`).
 - **Trace context.** Set `OutputEnvelope::execution_context` from the
   incoming request (`ExecutionContext::from_w3c_headers`) or, inside a
@@ -305,8 +312,7 @@ lifetime, such as a replication stream, a poll loop or a listener.
 - **Starting state.** A source that can give a new subscriber its current
   contents lists the port in `Capabilities::output_snapshots`, returns a
   `SnapshotProvider` from `output_readers` (fixed at construction; no I/O to
-  obtain it), and claims `startingState` on that output (`CurrentContents`
-  in `bridge/src/component.rs`).
+  obtain it), and claims `startingState` on that output.
 
 ## Host services
 
@@ -315,17 +321,17 @@ Declare each Host service the source uses once, in
 bound service together in `ServiceBindings`. Only contradictory
 declarations are refused: `source_admission` together with
 `source_progress`, `bootstrap_coordination` without `source_progress`,
-`bootstrap_coordination` together with `component_state` or `credentials`,
+`bootstrap_coordination` together with `component_state`,
 and admission on a source with more than one output.
 
 | Service | Field in `ServiceBindings` | Use |
 |---|---|---|
 | `source_admission` | `admission: Option<HostAdmission>` | The source hands client input to the graph through the Host's QoS channel, with producer sessions, sequences and receipts (`admit`, `admit_wait`, `register_producer`, `admission_receipt`). With a bound channel the graph does not call `next`, and a durable channel gives the output a durable identity. Report a fatal listener or worker failure once with `HostAdmission::report_failure`. The shared ingress (`drasi_network_common::ingress::source_capabilities`) declares it for HTTP, gRPC and OTel. |
 | `source_progress` | `source_progress: Option<HostSourceProgress>` | The source resumes from its subscribers' committed progress (see [Progress](#progress-history-and-catch-up)). `reader()` gives the `SourceProgressView` the source keeps and returns from `PluginSource::recovery_reader`. |
-| `bootstrap_coordination` | — | The Host creates the source's coordinator from `Factory::bootstrap_coordination` for paired bootstrap providers; requires `source_progress`, and cannot be combined with `component_state` or `credentials`. |
+| `bootstrap_coordination` | — | The Host creates the source's coordinator from `Factory::bootstrap_coordination` for paired bootstrap providers; requires `source_progress`, and cannot be combined with `component_state`. The coordinator's `create_source` receives the other bound services in `ServiceBindings`, as `Factory::create` would. |
 | `component_state` | `state: Option<ComponentStateService>` | Resume or deduplication state that is not a replay position: seen IDs, TTL schedules, poll times. `get`, `keys`, and an atomic `commit` within the bounds of `drasi_contracts::component::state`. With durable admission, commit it with the input it describes (`HostAdmission::admit_with_state`, `admit_wait_with_state`) so state and input never diverge after a crash; without admission it lives in the state store the component names with `stateStore`. Restore it at Start. Stop and restart keep it; the Host erases it on an erasing disposal (`otel/src/engine.rs`). |
 | `activation_credentials` | — (in `StartContext` and `DisposeContext`) | Credentials from a bound identity resource at each Start and each erasing Dispose. Implement `Factory::activation_credentials`, whose `activation_credential_context` names the endpoint from configuration alone (`ActivationCredentialContext::new(host, port)`), and accept a configuration without literal credentials. Take them with `ctx.take_credentials()`; never persist them or copy them into configuration. |
-| `credentials` | `credentials: Option<CredentialService>` | Credentials on request, with a bounded context, during an activation. |
+| `credentials` | `credentials: Option<CredentialService>` | Credentials on request, with a bounded context, during an activation: how a long-running source renews expiring activation credentials. Ask again before a token's `expires_at_ms`, and for credentials of unknown expiry at each new connection, with the endpoint properties of the activation request (`hostname`, `port`). A retryable `CredentialError` (busy, unavailable) is a transient failure of the connection, and the others fail as authentication failures. `mssql/src/credentials.rs` (`ActivationIdentity`, `RenewingConnector`) shows the renewal, shared with the source's paired providers. A coordinated source receives the service through `PluginSourceBootstrapCoordinator::create_source`. |
 
 Replay positions belong in committed source progress, never in component
 state. A service the configuration does not need may be left unbound; a
@@ -519,7 +525,7 @@ These rules apply to every component that applies changes to a live object.
   `management: true` with the live boundaries in `update_modes`
   (`ComponentUpdateMode::InPlace` for Pause, `Restart` for Stop; `Recreate`
   is always possible and is not listed). Without live updates, declare
-  neither (the bridge source).
+  neither.
 - `assess` is pure and has no side effects. It classifies every changed
   field by the weakest safe boundary and returns the strongest among the
   changed fields: `UpdateBoundary::Pause` for values read per request or per
@@ -589,27 +595,72 @@ These rules apply to every component.
 
 ## Tests
 
-- **Conformance kit.** Every source runs `drasi_plugin_sdk::testing::
-  SourceConformance` (feature `test-support`) on both Tokio flavours
-  (`#[tokio::test(flavor = "current_thread")]` and `flavor =
-  "multi_thread"`). The kit constructs through `Factory::create` with no
-  Host service bound and no graph scope (`CreateRequest::scope` is unset),
-  so it runs only the scenarios a source can serve; run every scenario that
-  applies:
+### Conformance kit
+
+Every source runs `drasi_plugin_sdk::testing::SourceConformance` (feature
+`test-support`) on both Tokio flavours (`#[tokio::test(flavor =
+"current_thread")]` and `flavor = "multi_thread"`).
+
+- **Construction.** `SourceConformance::new(&factory, id)` runs against a
+  linked factory; `with_target(target, id)` runs against any
+  `ConformanceTarget`, such as a loaded library. `with_host(TestHost)`
+  binds the Host services from a `TestHost` the test configured, `host()`
+  returns it, and `id()` returns the source's component ID.
+- **Host services.** The kit constructs as a Host does: in a graph scope
+  (`testing::host::scope()`: instance `conformance-instance`, graph
+  `conformance-graph`, generation 1), with exactly the Host services the
+  factory declares bound to test doubles (`testing::TestHost`), and through
+  the source's bootstrap coordinator when it declares coordination. The
+  doubles serve the services' own tables:
+  - Source progress comes from a `SourceProgressView`. By default it is the
+    source's own `TestSourceProgress::port_view`, which is ready, admitting,
+    recovered, bootstrap-complete and persistent.
+    `TestHost::with_progress(view)` binds a view the test keeps, and
+    `testing::host_source_progress(view)` gives the `HostSourceProgress`
+    itself.
+  - Admission is a `TestAdmission` that records what it admits
+    (`admitted()`, `failures()`). Its component state is shared with the
+    `TestComponentState` (`TestHost::component_state()`).
+  - On-demand and activation credentials are `TestHost::with_credentials`,
+    by default `UsernamePassword` `conformance`/`conformance-secret`
+    (`TestHost::credentials()`). To test a renewal against an identity
+    provider, bind `testing::identity_credential_service(provider)` as
+    `ServiceBindings::credentials` (`mssql/src/component/tests/credentials.rs`,
+    with the test identity provider).
+  - The coordinator is stopped after the source is disposed.
+
+  `TestHost::without(OptionalService::…)` leaves unbound a service a
+  definition may omit: admission without an admission journal, component
+  state, credentials, or coordination without a paired provider.
+- **Construction checks.** Every construction checks the following:
+  - `activation_credentials()` and `bootstrap_coordination()` are present
+    exactly when declared, and `activation_credential_context` names the
+    endpoint from the configuration alone.
+  - The source returns exactly the declared handlers: the control
+    handler, management, the input-binding handler and the reread check.
+  - With bound progress, `recovery_reader` returns that progress, and
+    without it, none.
+  - `configuration()` passes the published schema.
+- **Scenarios.** Run every scenario that applies. Where one cannot apply,
+  the test says why in one comment (`counter/src/tests.rs`: an
+  `initialize` that cannot fail).
 
   | Scenario | Checks | Needs |
   |---|---|---|
   | `change_matrix(&base, &cases)` | the change class the fingerprints give each field (`None` expects a refusal) | only `declare`: every source |
-  | `configuration_round_trip(&[...])` | `configuration()` equals the constructed configuration with defaults, round-trips through `create`, published keys are camelCase, defaults agree | construction without a bound service or graph scope |
-  | `dispose_matrix(config)` | every `DisposeReason` with `Preserve`, and `Removal` with `Erase` | a Start that succeeds |
+  | `configuration_round_trip(&[...])` | `configuration()` equals the constructed configuration with defaults, round-trips through `create`, published keys are camelCase, defaults agree; the factory publishes configuration details | construction |
+  | `dispose_matrix(config)` | every `DisposeReason` with each intent the Host requests (`DISPOSE_MATRIX`: `Preserve` for all, `Erase` for `Removal` and `Replacement`) | a Start that succeeds |
   | `erase(config)` | an erasing disposal succeeds twice | a Start that succeeds |
   | `dispose_after_failed_initialize(bad)` | a failed Initialize is classified and the object disposes | a configuration whose Initialize fails |
-  | `lifecycle(config, &probe)` | Stop before Start, Start, a repeated Start refused, an accepted offer reaches `next`, Pause refuses offers or is `unsupported`, Drain and Abort, restart, dispose | a `SourceProbe` that offers one event through the source's external interface and sees it refused while paused or stopped |
+  | `lifecycle(config, &probe)` | Stop before Start, Start, a repeated Start refused, an accepted offer reaches the output, Pause (or `unsupported`), Drain and Abort, restart, dispose. An offer while paused or stopped is refused, or reaches the output after Resume or the restart (a change feed written while the source is paused, a pull source); with admission bound it is refused and nothing is admitted within `SETTLE` (300 ms) | a `SourceProbe` that offers one event through the source's external interface |
   | `cancelled_start(config, &probe)` | a pre-cancelled Start reports `Cancelled`, leaves nothing running, and the object starts after Stop | a probe |
-  | `apply(current, proposed, &probe)` | an update applied at its assessed boundary on a running source, the exposed configuration, an offer afterwards | `management`, a probe, a linked factory |
+  | `apply(current, proposed, &probe)` | an update applied at its assessed boundary on a running source, the exposed configuration, an offer afterwards; refused when the source exports no management, the update is unsupported or its boundary is `Replace` | `management`, a probe, a linked factory |
+
+  The output is `next` when no admission is bound, and the bound
+  `TestAdmission` otherwise. Each step is bounded by `STEP_TIMEOUT` (10 s).
 
   ```rust
-  use drasi_plugin_sdk::testing::{Offer, SourceConformance, SourceProbe};
+  use drasi_plugin_sdk::testing::{Offer, SourceConformance, SourceProbe, TestHost};
 
   struct Probe; // offers one event through the source's external interface
   #[async_trait::async_trait]
@@ -618,7 +669,8 @@ These rules apply to every component.
   }
 
   async fn conformance() -> anyhow::Result<()> {
-      let suite = SourceConformance::new(&MySourceFactory, "<component uuid>")?;
+      let suite = SourceConformance::new(&MySourceFactory, "<component uuid>")?
+          .with_host(TestHost::default());
       suite.lifecycle(config.clone(), &Probe).await?;
       suite.cancelled_start(config.clone(), &Probe).await?;
       suite.erase(config.clone()).await?;
@@ -629,27 +681,73 @@ These rules apply to every component.
   }
   ```
 
-  The HTTP (`http/src/tests.rs`), SQLite REST (`sqlite/src/tests.rs`
-  `conformance`) and mock (`mock/src/tests.rs` `conformance`) sources run
-  the whole kit. A source whose `create` needs a bound Host service or its
-  graph scope (PostgreSQL, the bridge source), or whose upstream accepts
-  writes while the source is paused (a database's change feed), runs the
-  scenarios it can (at least `change_matrix`) and covers the rest in its own
-  component tests, which construct the source with a test progress view
-  (`postgres/src/component/tests.rs`, `mssql/src/component/tests.rs`), and
-  in its container suite. A pull source with no external interface (the
-  counter) uses a probe that accepts every offer and runs every scenario but
-  `lifecycle`, whose paused-offer check does not apply to it
-  (`counter/src/tests.rs`).
-- **Loaded library.** The kit also drives a built dynamic library through
-  the Host SDK (`drasi_host_sdk::plugins::conformance::LoadedTarget`,
-  feature `test-support`), with the same probe:
-  `SourceConformance::with_target(LoadedTarget::load(path, kind)?, id)?`.
-  The Host SDK's `tests/plugin_conformance.rs` and `tests/mock_source.rs`
-  hold these runs; a source whose linked scenarios run should run them
-  loaded too. A loaded run acknowledges a repeated, completed transition (a
-  second Start) instead of refusing it, so a Host retry after a lost reply
-  is safe; `apply` needs the linked factory.
+- **Paired bootstrap providers.** A source that coordinates a paired kind
+  runs `PairedBootstrapConformance` in its own crate, with the paired
+  factory rebuilt from its `*-common` protocol
+  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`); see
+  the [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
+  `declaration` and `coordinator_rules` need no external system; `session`
+  and `handover` need the source's data.
+- **Examples.**
+  - The SQLite source is the reference (`sqlite/src/tests.rs`
+    `journal_conformance`). Its journal factory runs the kit with its
+    progress view bound and without coordination. Its coordinated mode runs
+    the paired kit, whose `handover` starts the source the coordinator
+    builds after a subscriber's coordinated snapshot.
+  - The SQL Server source runs every scenario and the paired kit against
+    the in-memory CDC database, through the production factory with
+    in-memory connectors (`mssql/src/component/tests/conformance.rs`).
+  - The PostgreSQL and MySQL sources run `change_matrix`,
+    `configuration_round_trip` and the paired `declaration` and
+    `coordinator_rules` in their unit tests. Their container suites
+    (`tests/conformance.rs`) run the rest, and the paired `session` and
+    `handover`, against a live server.
+  - A pull source with no external interface (the counter) uses a probe
+    that accepts every offer.
+
+### Loaded library
+
+The kit also drives a built dynamic library through the Host SDK
+(`drasi_host_sdk::plugins::conformance::LoadedTarget`, feature
+`test-support`), with the same probe:
+`SourceConformance::with_target(LoadedTarget::load(path, kind)?, id)?`.
+The Host SDK's `tests/plugin_conformance.rs` and `tests/mock_source.rs` hold
+these runs; a source whose linked scenarios run should run them loaded too.
+A loaded run acknowledges a repeated, completed transition (a second Start)
+instead of refusing it, so a Host retry after a lost reply is safe. The
+loaded target binds no Host service, so a source that needs one runs linked;
+`apply` needs the linked factory.
+
+### Tests the source writes itself
+
+The kit checks none of these rules from the body of this standard; cover
+each that applies with the crate's own tests:
+
+1. A source not bound to admission gates its workers while paused
+   ([Workers](#workers-pausing-and-reconnecting)). The graph calls no `next`
+   while paused, so the kit cannot observe it.
+2. `declare` and `create` do no I/O.
+3. Reconnection stays within `reconnectBudgetMs`, and a zero budget reports
+   the failure (`mssql/src/component/tests.rs`).
+4. `Drain` finishes the unit in flight.
+5. Stop on expiry is retryable and keeps ownership of the worker.
+6. Stop does not report an earlier failure or reported panic again.
+7. Numbering continues above `output_sequence_floors` (the kit passes no
+   floors; `counter/src/component/tests.rs`).
+8. Element keys are stable per upstream item.
+9. `execution_context` carries the trace context.
+10. History beyond the view is bounded while `history_unheld`, and the loss
+    is recorded.
+11. Catch-up through `open_catch_up`, or `rereads` with a
+    `SourceRereadCheck`.
+12. `replay_retention` is returned only where replayable history is
+    retained.
+13. Credentials are never persisted.
+14. `Erase` removes only owned external state.
+15. Logs use the levels in [Errors](#errors-retries-and-observability).
+
+### Declarations, definition and behaviour
+
 - **Declarations.** Test the kind lists, each variant's claims and
   relations, and the refusals naming their settings through
   `checked_declaration` (`testing::KindDeclarations`: `declare`, `refusal`,
@@ -660,9 +758,11 @@ These rules apply to every component.
   tests with `--features dynamic-plugin` too.
 - **Behaviour.** Cover the external system for real in a container suite
   (`#[ignore]`, discovered by `.github/workflows/test-integration.yml`; the
-  PostgreSQL `tests/live_transactions`, the MySQL `tests/live_replication`),
-  the security boundaries (authentication, exposure refusals, TLS), each
-  live update, and a crash and restart matrix wherever recovery is claimed.
+  PostgreSQL and MySQL `tests/conformance.rs`), the security boundaries
+  (authentication, exposure refusals, TLS), each live update, and a crash
+  and restart matrix wherever recovery is claimed. A source crate depends
+  on no DrasiLib crate, even for tests: suites that build DrasiLib graphs
+  from the plugin live with the Host SDK (`components/host-sdk/tests`).
 
 ## Documentation
 
@@ -699,7 +799,7 @@ These rules apply to every component crate.
 - [ ] Drasi dependencies are `drasi-plugin-sdk` and `*-common` crates only; the same system's source and bootstrap provider share mapping and element IDs through a `*-common` crate.
 - [ ] Crate root has `//!` docs, `#![warn(unreachable_pub)]` and the no-panic lint block.
 - [ ] Files `lib.rs`, `config.rs`, `component.rs` (plus optional `worker.rs`, `coordinator.rs`, `management.rs`); no `mod.rs`, no `#[path]`.
-- [ ] Names: `<Kind>Factory` or `<Name>SourceFactory`, `<Name>Source`, `<Name>SourceConfig`, `definition()`, `PLUGIN_ID`, `pub const` kind.
+- [ ] Names: `<Kind>Factory` or `<Name>SourceFactory`, `<Name>Source`, `<Name>SourceConfig`, `definition()`, `PLUGIN_ID`, `pub const <NAME>_KIND`.
 - [ ] `plugin()` is configuration-only; `export_plugin!(plugin())` only under `dynamic-plugin`.
 - [ ] SDK items imported by their one path; no `__host` in production code.
 
@@ -721,7 +821,7 @@ These rules apply to every component crate.
 - [ ] `pause` gates every worker and admission path through `PauseControl`, or returns `unsupported`; a pull-only source succeeds and documents why; expiry or cancellation leaves it running; Pause of a source that is not running succeeds; liveness traffic continues.
 - [ ] `resume` reopens exactly what Pause closed, at the position Pause held.
 - [ ] `next` returns `None` only when exhausted and reports a worker failure once, classified.
-- [ ] `stop` drains or aborts by mode within the deadline, returns retryable with ownership kept on expiry, releases the activation's credentials, succeeds before Start and when stopped, and never reports an earlier failure or reported panic (no `ActivationScope::stop` result).
+- [ ] `stop` drains or aborts by mode within the deadline, returns retryable with ownership kept on expiry, releases the activation's credentials, succeeds before Start and when stopped, and never reports an earlier failure or reported panic.
 - [ ] `dispose` implements both intents; `Erase` removes only owned external state, idempotently, within the context's deadline, with `ctx.credentials()` when declared.
 - [ ] `erases_owned_state` declared exactly when the kind can own external state; `owned_state_inventory` only with it, listing no live owner's state and erasing as Dispose does.
 
@@ -768,11 +868,13 @@ These rules apply to every component crate.
 
 **Tests**
 
-- [ ] `SourceConformance` scenarios that apply (at least `change_matrix`), on both Tokio flavours; the rest covered by component and container tests.
+- [ ] `SourceConformance` scenarios that apply (`lifecycle`, `cancelled_start`, `dispose_matrix`, `erase`, `configuration_round_trip`, `change_matrix`, and `dispose_after_failed_initialize` and `apply` where they apply), with the declared Host services bound, on both Tokio flavours; a scenario that cannot apply says why in one comment; scenarios whose Start needs an external system run in the container suite.
+- [ ] `PairedBootstrapConformance` for every paired kind the source coordinates.
+- [ ] Own tests for each rule the kit does not check ([Tests the source writes itself](#tests-the-source-writes-itself)).
 - [ ] Where the kit's linked scenarios run, the same scenarios run against the loaded library (should).
 - [ ] Declaration tests: lists reached, claims per variant, refusals named, secrets outside fingerprints.
 - [ ] `plugin()` accepted; exported metadata checked under `dynamic-plugin`.
-- [ ] Container suite for the real system, security boundaries, live updates and recovery.
+- [ ] Container suite for the real system, security boundaries, live updates and recovery; no DrasiLib dependency, even for tests.
 
 **Documentation**
 

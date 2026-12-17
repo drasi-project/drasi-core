@@ -203,7 +203,7 @@ async fn builder(
     .with_provider_instance(
         "persistent",
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE,
+            drasi_state_store_rocksdb::provider::ROCKSDB_KIND,
             1,
         ),
     )
@@ -544,7 +544,7 @@ async fn configured_non_atomic_query() -> Result<()> {
                 .implementation
                 .name
                 .as_ref(),
-            drasi_continuous_model_query::QUERY_INDEXED,
+            drasi_continuous_model_query::QUERY_KIND,
         );
         emit(&sender, 5, 1).await?;
         total(&core, 5.0).await?;

@@ -309,7 +309,10 @@ impl Compiler<'_, '_> {
         match factory.specification_from_config(id.clone(), values::collapse_object(configuration))
         {
             Err(error) => {
-                let message = format!("{error:#}");
+                let message = format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 let at = setting_location(&location.key("config"), &authored, &message);
                 self.issue(&at, message);
                 None
@@ -367,7 +370,10 @@ impl Compiler<'_, '_> {
         else {
             return true;
         };
-        let message = format!("{error:#}");
+        let message = format!(
+            "{chain_error}",
+            chain_error = drasi_contracts::ErrorChain(&error)
+        );
         let authored = self.members[index].entry.config.clone().unwrap_or_default();
         let at = setting_location(&location, &authored, &message);
         let named: Vec<&str> = resolved

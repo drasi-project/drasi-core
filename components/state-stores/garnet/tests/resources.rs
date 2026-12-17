@@ -18,7 +18,7 @@ use bytes::Bytes;
 use drasi_core::{
     graph::{IndexBundle, StateStore, StorageOwner, StoreInventory},
     interface::{
-        CheckpointKey, IndexBackendPlugin, OutboxWriter, OutputPartition, RowMutation,
+        CheckpointKey, IndexBackendPlugin, IndexError, OutboxWriter, OutputPartition, RowMutation,
         SessionGuard, StorageScope,
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
@@ -989,5 +989,35 @@ async fn a_cancelled_bundle_refuses_new_work_and_shuts_down() {
         .await
         .expect("reopened");
     assert_committed_output(&reopened, &OutputPartition::Component(query_id()), Some(1)).await;
+    redis.cleanup().await;
+}
+
+/// A database whose keys record another storage format is refused, as a
+/// permanent failure, before any of its keys is read as this format.
+#[tokio::test]
+#[ignore = "requires Docker through the existing Redis fixture"]
+async fn a_database_of_another_storage_format_is_refused() {
+    let redis = setup_redis().await;
+    let mut admin = redis::Client::open(redis.url())
+        .expect("client")
+        .get_multiplexed_async_connection()
+        .await
+        .expect("admin connection");
+    redis::cmd("SET")
+        .arg("drasi:storage-identity-format")
+        .arg(999)
+        .query_async::<()>(&mut admin)
+        .await
+        .expect("record another format");
+    let provider = GarnetGraphStateStore::new(redis.url(), false);
+    let error = provider
+        .create_indexes("format", &query_id())
+        .await
+        .err()
+        .expect("another format is refused");
+    assert!(
+        matches!(error, IndexError::Other(_)),
+        "another format is permanent: {error}"
+    );
     redis.cleanup().await;
 }

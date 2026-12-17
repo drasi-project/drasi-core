@@ -3,6 +3,7 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, StreamId};
+use drasi_plugin_sdk::testing::BootstrapConformance;
 use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
 #[test]
@@ -69,7 +70,6 @@ fn standalone_snapshot_serves_its_relation_source() -> Result<()> {
     );
     let provider = MySqlSnapshotFactory.create(&request, &session, None)?;
     assert_eq!(provider.completion(), description.completion);
-    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
     assert!(MySqlSnapshotFactory
         .create(&request, &BootstrapSession::default(), None)
         .is_err());
@@ -79,32 +79,41 @@ fn standalone_snapshot_serves_its_relation_source() -> Result<()> {
 #[test]
 fn the_labels_are_state() {
     use drasi_plugin_sdk::contracts::FingerprintChange::State;
-    drasi_plugin_sdk::testing::assert_bootstrap_changes(
-        &MySqlSnapshotFactory,
-        &serde_json::json!({"database": "app", "user": "drasi", "tables": ["items"]}),
-        &[("/labels", serde_json::json!(["items"]), State)],
-    );
+    BootstrapConformance::new(&MySqlSnapshotFactory)
+        .expect("an unpaired factory")
+        .changes(
+            &serde_json::json!({"database": "app", "user": "drasi", "tables": ["items"]}),
+            &[("/labels", serde_json::json!(["items"]), State)],
+        );
 }
 
 #[test]
-fn describe_names_the_refused_setting() -> Result<()> {
-    for (key, value, field) in [
-        ("tables", serde_json::json!([]), "tables"),
-        ("startFrom", serde_json::json!("beginning"), "startFrom"),
-        ("port", serde_json::json!(0), "port"),
-        ("labels", serde_json::json!([1]), "labels"),
-    ] {
+fn describe_and_create_refuse_alike_naming_the_setting() -> Result<()> {
+    let with = |key: &str, value: serde_json::Value| -> Result<serde_json::Value> {
         let mut configuration = request()?.configuration;
         configuration[key] = value;
-        let error = MySqlSnapshotFactory
-            .describe(&configuration)
-            .expect_err("refused");
-        assert_eq!(
-            drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error)
-                .and_then(|refusal| refusal.field.as_deref()),
-            Some(field),
-            "{error:#}"
-        );
-    }
-    Ok(())
+        Ok(configuration)
+    };
+    BootstrapConformance::new(&MySqlSnapshotFactory)?.refusals(&[
+        (with("tables", serde_json::json!([]))?, Some("tables")),
+        // A source-only setting is refused where it is written.
+        (
+            with("startFrom", serde_json::json!("end"))?,
+            Some("startFrom"),
+        ),
+        (with("serverId", serde_json::json!(7))?, Some("serverId")),
+        (with("port", serde_json::json!(0))?, Some("port")),
+        (with("labels", serde_json::json!([1]))?, Some("labels")),
+    ])
+}
+
+// `snapshot` and `dropped_stream` need a MySQL server; they run in
+// `tests/container.rs`.
+#[test]
+fn conformance() -> Result<()> {
+    let configuration = request()?.configuration;
+    let suite = BootstrapConformance::new(&MySqlSnapshotFactory)?;
+    suite.declaration(std::slice::from_ref(&configuration))?;
+    suite.relation_keys(&configuration)?;
+    suite.session_requirements(&configuration)
 }

@@ -50,7 +50,7 @@ impl ElementArchiveIndex for GarnetElementIndex {
         let deltas_result = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -77,7 +77,7 @@ impl ElementArchiveIndex for GarnetElementIndex {
                     .arg(1)
                     .query_async(&mut con)
                     .await
-                    .map_err(IndexError::other)?;
+                    .map_err(crate::failure::redis)?;
 
                 match result.first() {
                     None => Ok(None),
@@ -90,7 +90,7 @@ impl ElementArchiveIndex for GarnetElementIndex {
                 let all_redis: Vec<(Vec<u8>, f64)> = con
                     .zrangebyscore_withscores::<&str, u64, u64, Vec<(Vec<u8>, f64)>>(&key, 0, time)
                     .await
-                    .map_err(IndexError::other)?;
+                    .map_err(crate::failure::redis)?;
 
                 let mut candidates: Vec<(Vec<u8>, f64)> = if deltas.full_replace {
                     deltas
@@ -164,13 +164,13 @@ impl ElementArchiveIndex for GarnetElementIndex {
                 to,
             )
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         // Extract buffer deltas in a sync block so guard is dropped before stream creation
         let candidates = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -232,11 +232,11 @@ impl ElementArchiveIndex for GarnetElementIndex {
                     Some(element) => elements.push(
                         Element::try_from(element)
                             .map(Arc::new)
-                            .map_err(IndexError::other),
+                            .map_err(crate::failure::permanent),
                     ),
                     None => elements.push(Err(IndexError::CorruptedData)),
                 },
-                Err(e) => elements.push(Err(IndexError::other(e))),
+                Err(e) => elements.push(Err(crate::failure::permanent(e))),
             }
         }
 
@@ -257,11 +257,11 @@ impl GarnetElementIndex {
                 Some(element) => element,
                 None => return Err(IndexError::CorruptedData),
             },
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::permanent(e)),
         };
         Element::try_from(stored_element)
             .map(|element| Some(Arc::new(element)))
-            .map_err(IndexError::other)
+            .map_err(crate::failure::permanent)
     }
 
     /// Stores an archived version of an element.
@@ -279,14 +279,14 @@ impl GarnetElementIndex {
             .get_stored_archive_key(&metadata.reference);
         let element_bytes: Vec<u8> = element.iter().flat_map(|v| v.clone()).collect();
         if element_bytes.is_empty() {
-            return Err(IndexError::other(std::io::Error::other(
+            return Err(crate::failure::permanent(std::io::Error::other(
                 "empty element serialization",
             )));
         }
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;

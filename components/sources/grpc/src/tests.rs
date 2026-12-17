@@ -122,6 +122,8 @@ impl SourceProbe for Probe {
     }
 }
 
+// The kit's `dispose_after_failed_initialize` does not apply: `initialize`
+// does nothing, and the listener is bound at Start.
 fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&GrpcSourceFactory, ID).expect("conformance")
 }

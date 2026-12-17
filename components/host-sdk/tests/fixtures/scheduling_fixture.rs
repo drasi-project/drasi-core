@@ -20,7 +20,7 @@ use drasi_core_types::{
 };
 use drasi_plugin_sdk as sdk;
 
-pub const IMPLEMENTATION: &str = "fixture.continuous-model/scheduled-delay";
+pub const SCHEDULED_DELAY_KIND: &str = "fixture.continuous-model/scheduled-delay";
 pub const COMPLETED: &str = "delay/completed";
 pub const PRODUCER: &str = "delay/producer";
 const EMISSION: &str = "delay/emission";
@@ -70,14 +70,14 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
+            implementation: ImplementationIdentity::try_new(SCHEDULED_DELAY_KIND, "1")
                 .expect("fixture identity"),
             role: ComponentRole::ContinuousModel,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([
-                ("delay_ms", sdk::config::ValueType::Integer, true),
-                ("fail_input", sdk::config::ValueType::Boolean, false),
-                ("fail_due", sdk::config::ValueType::Boolean, false),
+                ("delayMs", sdk::config::ValueType::Integer, true),
+                ("failInput", sdk::config::ValueType::Boolean, false),
+                ("failDue", sdk::config::ValueType::Boolean, false),
             ]),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
                 .into_iter()
@@ -123,17 +123,17 @@ impl sdk::Factory for Factory {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             scope: request.scope.clone().context("missing processing scope")?,
-            delay_ms: request.configuration["delay_ms"]
+            delay_ms: request.configuration["delayMs"]
                 .as_u64()
                 .context("invalid delay")?,
             fail_input: request
                 .configuration
-                .get("fail_input")
+                .get("failInput")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
             fail_due: request
                 .configuration
-                .get("fail_due")
+                .get("failDue")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
             codec: Arc::new(sdk::wire::codec(&[GraphChangeCodec::schema()])?),
@@ -298,14 +298,6 @@ impl sdk::PluginComponent for Delay {
 
 #[async_trait]
 impl sdk::PluginContinuousModel for Delay {
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        Some(self.scheduling.wakeup_source())
-    }
-
-    fn has_pending_emissions(&self) -> bool {
-        self.replay
-    }
-
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let codec = self.codec.clone();
         let delay = self.delay_ms;
@@ -363,6 +355,61 @@ impl sdk::PluginContinuousModel for Delay {
             })
             .await?;
         Ok(Vec::new())
+    }
+
+    fn durable_output(&mut self) -> Option<&mut dyn sdk::PluginDurableOutput> {
+        Some(self)
+    }
+
+    fn continuations(&mut self) -> Option<&mut dyn sdk::PluginContinuations> {
+        Some(self)
+    }
+
+    fn wakeups(&mut self) -> Option<&mut dyn sdk::PluginWakeups> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl sdk::PluginContinuations for Delay {
+    fn has_pending_emissions(&self) -> bool {
+        self.replay
+    }
+
+    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
+        if !self.replay {
+            return Ok(Vec::new());
+        }
+        let emission: u64 = self
+            .processing
+            .run(|context| async move {
+                let emission = number(&context, EMISSION)
+                    .await?
+                    .checked_add(1)
+                    .context("delay emission sequence exhausted")?;
+                context.stage_checkpoint(EMISSION, emission, None).await?;
+                Ok(emission)
+            })
+            .await?;
+        let output = self
+            .pending
+            .as_ref()
+            .context("missing delay replay")?
+            .reemit(emission)?;
+        self.pending = Some(output.clone());
+        self.replay = false;
+        Ok(vec![OutputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("out")?,
+            envelope: output,
+        }])
+    }
+}
+
+#[async_trait]
+impl sdk::PluginWakeups for Delay {
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
+        self.scheduling.wakeup_source()
     }
 
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
@@ -427,38 +474,6 @@ impl sdk::PluginContinuousModel for Delay {
             })
             .into_iter()
             .collect())
-    }
-
-    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        if !self.replay {
-            return Ok(Vec::new());
-        }
-        let emission: u64 = self
-            .processing
-            .run(|context| async move {
-                let emission = number(&context, EMISSION)
-                    .await?
-                    .checked_add(1)
-                    .context("delay emission sequence exhausted")?;
-                context.stage_checkpoint(EMISSION, emission, None).await?;
-                Ok(emission)
-            })
-            .await?;
-        let output = self
-            .pending
-            .as_ref()
-            .context("missing delay replay")?
-            .reemit(emission)?;
-        self.pending = Some(output.clone());
-        self.replay = false;
-        Ok(vec![OutputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("out")?,
-            envelope: output,
-        }])
-    }
-    fn durable_output(&mut self) -> Option<&mut dyn sdk::PluginDurableOutput> {
-        Some(self)
     }
 }
 

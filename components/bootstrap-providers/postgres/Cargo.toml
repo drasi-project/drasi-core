@@ -36,6 +36,8 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+shared-tests = { path = "../../../shared-tests" }
+tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

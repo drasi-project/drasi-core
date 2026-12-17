@@ -1337,6 +1337,8 @@ dependencies = [
  "drasi-mssql-common",
  "drasi-plugin-sdk",
  "serde_json",
+ "shared-tests",
+ "tokio",
 ]
 
 [[package]]
@@ -1349,6 +1351,8 @@ dependencies = [
  "drasi-mysql-common",
  "drasi-plugin-sdk",
  "serde_json",
+ "shared-tests",
+ "tokio",
 ]
 
 [[package]]
@@ -1364,6 +1368,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "shared-tests",
  "tokio",
  "uuid",
 ]
@@ -1387,7 +1392,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bridge-common"
+name = "drasi-bridge"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1400,8 +1405,6 @@ dependencies = [
  "drasi-host-sdk",
  "drasi-lib",
  "drasi-plugin-sdk",
- "drasi-reaction-bridge",
- "drasi-source-bridge",
  "drasi-state-store-rocksdb",
  "futures",
  "rmp-serde",
@@ -1442,6 +1445,7 @@ dependencies = [
  "drasi-plugin-sdk",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1509,7 +1513,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "log",
  "ordered-float",
  "serde",
  "serde_json",
@@ -1693,6 +1696,7 @@ dependencies = [
  "drasi-bootstrap-provider-mysql",
  "drasi-bootstrap-provider-postgres",
  "drasi-bootstrap-provider-sqlite",
+ "drasi-bridge",
  "drasi-config-store-redb",
  "drasi-continuous-model-arithmetic",
  "drasi-continuous-model-geometry",
@@ -1710,11 +1714,12 @@ dependencies = [
  "drasi-lib",
  "drasi-middleware",
  "drasi-mock",
+ "drasi-mysql-common",
  "drasi-network-common",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
+ "drasi-postgres-common",
  "drasi-query-common",
- "drasi-reaction-bridge",
  "drasi-reaction-capture",
  "drasi-reaction-grpc",
  "drasi-reaction-http",
@@ -1725,7 +1730,6 @@ dependencies = [
  "drasi-reaction-storedproc-mysql",
  "drasi-reaction-storedproc-postgres",
  "drasi-secret-store-file",
- "drasi-source-bridge",
  "drasi-source-counter",
  "drasi-source-grpc",
  "drasi-source-http",
@@ -1745,6 +1749,7 @@ dependencies = [
  "libloading",
  "log",
  "metrics",
+ "mysql_common",
  "oci-client",
  "opentelemetry",
  "opentelemetry_sdk",
@@ -1765,6 +1770,7 @@ dependencies = [
  "shared-tests",
  "tempfile",
  "tokio",
+ "tokio-postgres",
  "tokio-stream",
  "tokio-util",
  "toml",
@@ -1802,6 +1808,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-http-delivery-receiver"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "drasi-core",
+ "drasi-http-common",
+ "drasi-lib",
+ "drasi-network-common",
+ "drasi-reaction-http",
+ "drasi-state-store-rocksdb",
+ "log",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "drasi-identity-provider-test-fixture"
 version = "0.11.3"
 dependencies = [
@@ -1818,7 +1844,7 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "drasi-bridge-common",
+ "drasi-bridge",
  "drasi-config-store-redb",
  "drasi-contracts",
  "drasi-core",
@@ -1826,8 +1852,6 @@ dependencies = [
  "drasi-lib",
  "drasi-middleware",
  "drasi-plugin-sdk",
- "drasi-reaction-bridge",
- "drasi-source-bridge",
  "drasi-state-store-rocksdb",
  "libc",
  "serde",
@@ -1922,8 +1946,6 @@ name = "drasi-middleware-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
- "drasi-contracts",
- "drasi-core-types",
  "drasi-middleware",
  "drasi-plugin-sdk",
  "serde_json",
@@ -2152,18 +2174,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-reaction-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-bridge-common",
- "drasi-plugin-sdk",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "drasi-reaction-capture"
 version = "0.11.3"
 dependencies = [
@@ -2216,7 +2226,6 @@ dependencies = [
  "axum",
  "bytes",
  "drasi-http-common",
- "drasi-lib",
  "drasi-network-common",
  "drasi-plugin-sdk",
  "drasi-reaction-common",
@@ -2226,7 +2235,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
- "tokio-util",
  "utoipa",
 ]
 
@@ -2348,19 +2356,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-source-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-bridge-common",
- "drasi-plugin-sdk",
- "futures",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "drasi-source-counter"
 version = "0.11.3"
 dependencies = [
@@ -2424,6 +2419,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "drasi-identity-provider-test-fixture",
  "drasi-mssql-common",
  "drasi-plugin-sdk",
  "log",
@@ -2438,19 +2434,10 @@ dependencies = [
  "anyhow",
  "async-trait",
  "bytes",
- "drasi-bootstrap-provider-mysql",
- "drasi-continuous-model-query",
- "drasi-core",
- "drasi-host-sdk",
- "drasi-lib",
  "drasi-mysql-common",
  "drasi-plugin-sdk",
- "drasi-state-store-rocksdb",
- "futures",
- "mysql_common",
  "serde_json",
  "shared-tests",
- "tempfile",
  "tokio",
 ]
 
@@ -2489,22 +2476,13 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-bootstrap-provider-postgres",
- "drasi-continuous-model-query",
- "drasi-core",
- "drasi-host-sdk",
- "drasi-lib",
  "drasi-plugin-sdk",
  "drasi-postgres-common",
- "drasi-reaction-storedproc-postgres",
- "drasi-state-store-rocksdb",
  "futures",
  "log",
- "rustls",
  "serde",
  "serde_json",
  "shared-tests",
- "tempfile",
  "tokio",
  "tokio-postgres",
  "uuid",

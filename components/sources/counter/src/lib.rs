@@ -39,9 +39,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_COUNTER: &str = "drasi.source/counter";
+pub const COUNTER_KIND: &str = "drasi.source/counter";
 
-/// Creates [`STANDARD_COUNTER`] sources.
+/// Creates [`COUNTER_KIND`] sources.
 pub struct CounterSourceFactory;
 
 /// Returns the plugin definition, for static registration or the dynamic
@@ -86,7 +86,7 @@ impl Factory for CounterSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_COUNTER, &config::definition())
+        FactoryMetadata::source(COUNTER_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 control: true,
                 management: true,

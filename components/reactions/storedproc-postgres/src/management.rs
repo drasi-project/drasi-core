@@ -16,7 +16,7 @@
 //!   move every stream's cursor. Remove the component (Erase) and add a new
 //!   one instead.
 
-use crate::{backend::Postgres, config::PostgresStoredProcConfig};
+use crate::{backend::Postgres, config::PostgresStoredProcReactionConfig};
 use anyhow::Result;
 use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{
@@ -31,8 +31,8 @@ use drasi_plugin_sdk::{
 /// and the timeouts.
 pub(crate) fn fields(
     planner: &mut BoundaryPlanner,
-    c: &PostgresStoredProcConfig,
-    p: &PostgresStoredProcConfig,
+    c: &PostgresStoredProcReactionConfig,
+    p: &PostgresStoredProcReactionConfig,
 ) {
     use UpdateBoundary::*;
     planner.field("user", c.user != p.user, Stop);
@@ -56,8 +56,8 @@ pub(crate) fn fields(
 
 /// Classifies every field of `current` against `proposed`.
 pub fn plan(
-    current: &PostgresStoredProcConfig,
-    proposed: &PostgresStoredProcConfig,
+    current: &PostgresStoredProcReactionConfig,
+    proposed: &PostgresStoredProcReactionConfig,
     inputs_changed: bool,
 ) -> Assessment {
     drasi_storedproc_common::reaction::plan::<Postgres>(current, proposed, inputs_changed)

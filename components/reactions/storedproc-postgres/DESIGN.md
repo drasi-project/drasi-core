@@ -43,9 +43,9 @@ the task that drives it. It runs no other worker and opens no listener.
 
 | Piece | Location | Responsibility |
 |---|---|---|
-| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcFactory` and `PostgresStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction`: metadata, published configuration details, declare (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcReactionFactory` and `PostgresStoredProcReaction` are the shared `StoredProcReactionFactory` and `StoredProcReaction`: metadata, published configuration details, declare (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
 | `Postgres` | `src/backend.rs` | What PostgreSQL contributes to the shared reaction: configuration, login, connector, `$n` parameters |
-| `PostgresStoredProcConfig` | `src/config.rs` | Fields, defaults, validation and routing |
+| `PostgresStoredProcReactionConfig` | `src/config.rs` | Fields, defaults, validation and routing |
 | `PgConnector` | `src/connection.rs` | One connection attempt (TLS, timeouts) producing a `PgSession` |
 | Planning | `src/management.rs` | Field-by-field update classification |
 | `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/storedproc/session.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
@@ -312,7 +312,7 @@ its mark allows:
 |---|---|---|
 | Pause (in place) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` | read per delivery or per connection; a new `commandTimeoutMs` closes the idle connection so the next operation reconnects with it |
 | Stop (restart) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` | login and transport |
-| Replace (recreate, preserve) | `outputs`, the incoming edges, `onPermanentFailure` | output aliases are bound at construction (no live object takes them); the policy is declared in the description the graph checks (`runtime`); the cursor owner is unchanged, so receipts remain valid |
+| Replace (recreate, preserve) | The input labels (`outputs`), the incoming edges, `onPermanentFailure` | output aliases are bound at construction (no live object takes them); the policy is declared in the description the graph checks (`runtime`); the cursor owner is unchanged, so receipts remain valid |
 | State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` | the guarantee decides which receipts exist; the others locate the destination cursor. The reaction is built again as a new one is: it cannot rebuild its receipts, so the new object starts with the cursor its new location holds, and an unfinished batch at the old location is never resumed. To move a reaction with work in flight, remove it (Erase) and add a new one. |
 
 Apply re-assesses, refuses a stale current configuration or a weaker boundary,

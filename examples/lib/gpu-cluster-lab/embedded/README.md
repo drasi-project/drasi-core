@@ -255,8 +255,8 @@ environment.
 | `capacity-evidence` | `drasi.continuous-model/query` | `placement-gpus` | `CapacityEvidence`: all capacities as one list. |
 | `policy-evidence` | `drasi.continuous-model/query` | `policy` | `PolicyEvidence`: all policy decisions as one list. |
 | `placement-context` | `drasi.continuous-model/query` | `tables`, `capacity-evidence`, `policy-evidence` | `PlacementContext`: the two stamps with both evidence lists. |
-| `solver` | `drasi.continuous-model/optimization` | `tables`, `policy`, `placement-gpus`, `placement-candidates`, `placement-context` | `PlacementAssignment`, `PlacementStatus` (with the whole solution and its `provenance`) and `PlacementScenario`. |
-| `capacity-check` | `drasi.continuous-model/optimization` | `tables`, `placement-gpus`, `placement-candidates` | `CapacityStatus`: whether capacity alone could place every replica. |
+| `solver` | `drasi.continuous-model/optimizer` | `tables`, `policy`, `placement-gpus`, `placement-candidates`, `placement-context` | `PlacementAssignment`, `PlacementStatus` (with the whole solution and its `provenance`) and `PlacementScenario`. |
+| `capacity-check` | `drasi.continuous-model/optimizer` | `tables`, `placement-gpus`, `placement-candidates` | `CapacityStatus`: whether capacity alone could place every replica. |
 | `placement-proposal` | `drasi.continuous-model/query` | `solver` | `PlacementProposal`: the solver's answer as one row. |
 | `plan-view`, `decision-moves`, `fleet-demand`, `policy-rules`, `data-profiles` | `drasi.continuous-model/query` | `tables` | `PlanView`, `DecisionMoves`, `FleetDemand`, `PolicyRules`, `DataProfiles`: lists and totals the UI queries join. |
 | nine `ui-` queries | `drasi.continuous-model/query` | see [The UI queries](#the-ui-queries) | The rows the UI shows. |

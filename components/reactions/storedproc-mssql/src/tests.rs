@@ -63,7 +63,7 @@ pub(crate) fn reaction_with(
     credentials_bound: bool,
 ) -> Result<crate::MsSqlStoredProcReaction> {
     let mut request = drasi_plugin_sdk::testing::create_request(
-        &crate::MsSqlStoredProcFactory,
+        &crate::MsSqlStoredProcReactionFactory,
         &ComponentId::try_new(REACTION_ID)?,
         configuration,
     );
@@ -74,7 +74,7 @@ pub(crate) fn reaction_with(
         generation: 1,
     });
     request.activation_credentials_bound = credentials_bound;
-    crate::MsSqlStoredProcFactory.build(&request)
+    crate::MsSqlStoredProcReactionFactory.build(&request)
 }
 
 fn metadata(id: &str) -> ElementMetadata {

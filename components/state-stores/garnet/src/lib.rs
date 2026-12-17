@@ -61,6 +61,7 @@ pub mod checkpoint;
 /// The element index: elements, inbound and outbound relations and
 /// partial-join indexes.
 pub mod element_index;
+mod failure;
 /// The future queue of time-scheduled re-evaluations.
 pub mod future_queue;
 pub mod live_results;
@@ -103,7 +104,7 @@ impl ClearByPattern for MultiplexedConnection {
 
             let result = match cmd.query_async::<Vec<redis::Value>>(&mut con).await {
                 Ok(v) => v,
-                Err(e) => return Err(IndexError::other(e)),
+                Err(e) => return Err(crate::failure::redis(e)),
             };
 
             if result.len() < 2 {
@@ -128,7 +129,7 @@ impl ClearByPattern for MultiplexedConnection {
                         if let Ok(k) = String::from_utf8(d.to_vec()) {
                             match con2.del::<&str, ()>(remove_surrounding_quotes(&k)).await {
                                 Ok(_) => (),
-                                Err(e) => return Err(IndexError::other(e)),
+                                Err(e) => return Err(crate::failure::redis(e)),
                             }
                         }
                     }

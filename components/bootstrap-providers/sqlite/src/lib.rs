@@ -47,22 +47,22 @@ mod tests;
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
-    PluginBootstrapProvider, PluginDefinition, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryEntry,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, ElementNamespace,
+    HostSourceProgress, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
 use std::sync::Arc;
 
 pub use config::{definition, SqliteBootstrapConfig};
-pub use coordinated::{coordinated_factory, SQLITE_COORDINATED_BOOTSTRAP};
+pub use coordinated::{coordinated_factory, SQLITE_COORDINATED_KIND};
 pub use snapshot::SqliteSnapshot;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the read-only file snapshot.
-pub const SQLITE_SNAPSHOT: &str = "drasi.bootstrap-provider/sqlite-snapshot";
+pub const SQLITE_SNAPSHOT_KIND: &str = "drasi.bootstrap-provider/sqlite-snapshot";
 
-/// Creates [`SQLITE_SNAPSHOT`] providers.
+/// Creates [`SQLITE_SNAPSHOT_KIND`] providers.
 pub struct SqliteSnapshotFactory;
 
 /// Returns the plugin definition with every provider factory of this crate,
@@ -77,8 +77,8 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
         vec![
-            Arc::new(SqliteSnapshotFactory),
-            Arc::new(coordinated_factory()),
+            BootstrapFactoryEntry::from(Arc::new(SqliteSnapshotFactory)),
+            coordinated_factory().into(),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -91,7 +91,7 @@ impl BootstrapFactory for SqliteSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, &definition())
+            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT_KIND, &definition())
         }
     }
 
@@ -121,12 +121,10 @@ impl BootstrapFactory for SqliteSnapshotFactory {
             "file bootstrap does not bind persistent source progress"
         );
         let config = parse(&request.configuration)?;
-        let scope = SubscriberScope::of_request(request, "SQLite file bootstrap")?;
+        SubscriberScope::of_request(request, "SQLite file bootstrap")?;
         let served = session.served()?;
-        let mut provider =
-            SqliteSnapshot::new(served.source.clone(), served.stream.clone(), config)?
-                .with_labels(session.labels.clone());
-        provider.subscriber_scope = Some(scope);
+        let provider = SqliteSnapshot::new(served.source.clone(), served.stream.clone(), config)?
+            .with_labels(session.labels.clone());
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

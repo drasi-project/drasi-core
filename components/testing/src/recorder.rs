@@ -41,9 +41,9 @@ use serde::{Deserialize, Serialize};
 use crate::control::{self, Operation, Received, Recording};
 
 /// The recorder's factory kind.
-pub const TEST_RECORDER: &str = "drasi.reaction/test-recorder";
+pub const TEST_RECORDER_KIND: &str = "drasi.reaction/test-recorder";
 /// The delivery recorder's factory kind.
-pub const TEST_DELIVERY_RECORDER: &str = "drasi.reaction/test-delivery-recorder";
+pub const TEST_DELIVERY_RECORDER_KIND: &str = "drasi.reaction/test-delivery-recorder";
 
 pub(crate) fn definition() -> Schema {
     use ValueType::*;
@@ -57,7 +57,7 @@ pub(crate) fn definition() -> Schema {
 /// The recorders' configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RecorderConfig {
+pub struct RecorderReactionConfig {
     /// Free text.
     #[serde(default)]
     pub note: String,
@@ -69,7 +69,7 @@ pub struct RecorderConfig {
     pub on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl RecorderConfig {
+impl RecorderReactionConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
         ConfigurationRefusal::ensure(
@@ -85,7 +85,8 @@ impl RecorderConfig {
 }
 
 fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    let (current, proposed) = update_planning::configurations(request, RecorderConfig::parse)?;
+    let (current, proposed) =
+        update_planning::configurations(request, RecorderReactionConfig::parse)?;
     let mut planner = BoundaryPlanner::default();
     planner.field("note", current.note != proposed.note, UpdateBoundary::Pause);
     planner.field(
@@ -121,7 +122,7 @@ pub fn read_journal(path: &std::path::Path) -> Result<Vec<Received>> {
 /// What both recorders share.
 struct Recorder {
     descriptor: ComponentDescriptor,
-    config: RecorderConfig,
+    config: RecorderReactionConfig,
     recording: Arc<Recording>,
     object: u64,
     running: bool,
@@ -129,7 +130,7 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(descriptor: ComponentDescriptor, config: RecorderConfig) -> Result<Self> {
+    fn new(descriptor: ComponentDescriptor, config: RecorderReactionConfig) -> Result<Self> {
         let recording = control::recording(descriptor.id().as_str())?;
         let object = recording.object()?;
         Ok(Self {
@@ -243,9 +244,9 @@ impl Recorder {
     }
 
     fn apply(&mut self, ctx: &ApplyContext, update: &ApplyUpdateRequest) -> Result<(), ApplyError> {
-        let current = RecorderConfig::parse(&update.request.current.configuration)
+        let current = RecorderReactionConfig::parse(&update.request.current.configuration)
             .map_err(ApplyError::refused)?;
-        let proposed = RecorderConfig::parse(&update.request.proposed.configuration)
+        let proposed = RecorderReactionConfig::parse(&update.request.proposed.configuration)
             .map_err(ApplyError::refused)?;
         update_planning::confirm_update(update, "recorder", current == self.config, || {
             assess(&update.request).map_err(ApplyError::refused)
@@ -381,13 +382,13 @@ impl DeliveryHandler for DeliveryRecorder {
     }
 }
 
-/// Creates [`TEST_RECORDER`] reactions.
+/// Creates [`TEST_RECORDER_KIND`] reactions.
 pub struct RecorderReactionFactory;
 
 impl Factory for RecorderReactionFactory {
     /// Inputs are not keyed on producer identity.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
-        let config = RecorderConfig::parse(&request.request.configuration)?;
+        let config = RecorderReactionConfig::parse(&request.request.configuration)?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
 
@@ -396,8 +397,12 @@ impl Factory for RecorderReactionFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::reaction(TEST_RECORDER, &definition(), ReactionCompletion::Handled)
-            .with_capabilities(capabilities(HostServices::default()))
+        FactoryMetadata::reaction(
+            TEST_RECORDER_KIND,
+            &definition(),
+            ReactionCompletion::Handled,
+        )
+        .with_capabilities(capabilities(HostServices::default()))
     }
 
     fn create(
@@ -408,19 +413,19 @@ impl Factory for RecorderReactionFactory {
     ) -> Result<CreatedComponent> {
         Ok(Component::Reaction(Box::new(HandledRecorder(Recorder::new(
             self.metadata().descriptor(request.id.clone())?,
-            RecorderConfig::parse(&request.configuration)?,
+            RecorderReactionConfig::parse(&request.configuration)?,
         )?)))
         .into())
     }
 }
 
-/// Creates [`TEST_DELIVERY_RECORDER`] reactions.
+/// Creates [`TEST_DELIVERY_RECORDER_KIND`] reactions.
 pub struct DeliveryRecorderReactionFactory;
 
 impl Factory for DeliveryRecorderReactionFactory {
     /// Exactly-once inputs keyed on durable producer identity.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
-        let config = RecorderConfig::parse(&request.request.configuration)?;
+        let config = RecorderReactionConfig::parse(&request.request.configuration)?;
         Ok(request.delivery_reaction(DeliveryGuarantee::ExactlyOnce, config.on_permanent_failure))
     }
 
@@ -430,7 +435,7 @@ impl Factory for DeliveryRecorderReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            TEST_DELIVERY_RECORDER,
+            TEST_DELIVERY_RECORDER_KIND,
             &definition(),
             ReactionCompletion::Handled,
         )
@@ -455,7 +460,7 @@ impl Factory for DeliveryRecorderReactionFactory {
         Ok(
             Component::DeliveryReaction(Box::new(DeliveryRecorder(Recorder::new(
                 self.metadata().descriptor(request.id.clone())?,
-                RecorderConfig::parse(&request.configuration)?,
+                RecorderReactionConfig::parse(&request.configuration)?,
             )?)))
             .into(),
         )

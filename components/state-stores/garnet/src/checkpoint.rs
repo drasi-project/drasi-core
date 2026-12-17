@@ -76,7 +76,7 @@ impl GarnetCheckpointStore {
         Ok(format!(
             "ss:{{{}}}:seq:{}",
             self.scope.storage_key(),
-            key.storage_key().map_err(IndexError::other)?
+            key.storage_key().map_err(crate::failure::permanent)?
         ))
     }
 
@@ -84,7 +84,7 @@ impl GarnetCheckpointStore {
         Ok(format!(
             "ss:{{{}}}:pos:{}",
             self.scope.storage_key(),
-            key.storage_key().map_err(IndexError::other)?
+            key.storage_key().map_err(crate::failure::permanent)?
         ))
     }
 
@@ -126,12 +126,12 @@ impl CheckpointStore for GarnetCheckpointStore {
             let mut con = self.connection.clone();
             con.get::<&str, Option<String>>(&sources_key)
                 .await
-                .map_err(IndexError::other)?
+                .map_err(crate::failure::redis)?
         };
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "stage_checkpoint requires an active session",
             ))
         })?;
@@ -153,13 +153,13 @@ impl CheckpointStore for GarnetCheckpointStore {
         // Update sources list
         let current_list = match buffer.string_get(&sources_key) {
             BufferReadResult::Found(bytes) => {
-                Some(String::from_utf8(bytes).map_err(IndexError::other)?)
+                Some(String::from_utf8(bytes).map_err(crate::failure::permanent)?)
             }
             BufferReadResult::KeyDeleted => None,
             BufferReadResult::NotInBuffer => redis_list,
         };
         let mut source_ids: Vec<CheckpointKey> = match current_list {
-            Some(ref s) => serde_json::from_str(s).map_err(IndexError::other)?,
+            Some(ref s) => serde_json::from_str(s).map_err(crate::failure::permanent)?,
             None => Vec::new(),
         };
 
@@ -168,7 +168,7 @@ impl CheckpointStore for GarnetCheckpointStore {
             source_ids.push(source_id.clone());
         }
 
-        let serialized = serde_json::to_string(&source_ids).map_err(IndexError::other)?;
+        let serialized = serde_json::to_string(&source_ids).map_err(crate::failure::permanent)?;
         buffer.string_set(sources_key, serialized.into_bytes());
 
         Ok(())
@@ -196,15 +196,15 @@ impl CheckpointStore for GarnetCheckpointStore {
 
         let sequence = match seq_val {
             BufferReadResult::Found(bytes) => {
-                let s = String::from_utf8(bytes).map_err(IndexError::other)?;
-                Some(s.parse::<u64>().map_err(IndexError::other)?)
+                let s = String::from_utf8(bytes).map_err(crate::failure::permanent)?;
+                Some(s.parse::<u64>().map_err(crate::failure::permanent)?)
             }
             BufferReadResult::KeyDeleted => return Ok(None),
             BufferReadResult::NotInBuffer => {
                 let mut con = self.connection.clone();
                 con.get::<String, Option<u64>>(seq_key)
                     .await
-                    .map_err(IndexError::other)?
+                    .map_err(crate::failure::redis)?
             }
         };
 
@@ -221,7 +221,7 @@ impl CheckpointStore for GarnetCheckpointStore {
                 match con.get::<String, Option<Vec<u8>>>(pos_key).await {
                     Ok(Some(v)) => Some(Bytes::from(v)),
                     Ok(None) => None,
-                    Err(e) => return Err(IndexError::other(e)),
+                    Err(e) => return Err(crate::failure::redis(e)),
                 }
             }
         };
@@ -248,16 +248,16 @@ impl CheckpointStore for GarnetCheckpointStore {
 
         let source_ids: Vec<CheckpointKey> = match sources_from_buffer {
             BufferReadResult::Found(bytes) => {
-                let s = String::from_utf8(bytes).map_err(IndexError::other)?;
-                serde_json::from_str(&s).map_err(IndexError::other)?
+                let s = String::from_utf8(bytes).map_err(crate::failure::permanent)?;
+                serde_json::from_str(&s).map_err(crate::failure::permanent)?
             }
             BufferReadResult::KeyDeleted => Vec::new(),
             BufferReadResult::NotInBuffer => {
                 let mut con = self.connection.clone();
                 match con.get::<String, Option<String>>(sources_key).await {
-                    Ok(Some(s)) => serde_json::from_str(&s).map_err(IndexError::other)?,
+                    Ok(Some(s)) => serde_json::from_str(&s).map_err(crate::failure::permanent)?,
                     Ok(None) => Vec::new(),
-                    Err(e) => return Err(IndexError::other(e)),
+                    Err(e) => return Err(crate::failure::redis(e)),
                 }
             }
         };
@@ -282,21 +282,21 @@ impl CheckpointStore for GarnetCheckpointStore {
             let pos_key = self.pos_key(source_id)?;
             con.del::<&str, ()>(&seq_key)
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             con.del::<&str, ()>(&pos_key)
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
         }
 
         let sources_key = self.sources_key();
         con.del::<&str, ()>(&sources_key)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         let config_hash_key = self.config_hash_key();
         con.del::<&str, ()>(&config_hash_key)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(())
     }
@@ -317,7 +317,7 @@ impl CheckpointStore for GarnetCheckpointStore {
                 buffer.del(self.config_hash_key());
             })?
             .ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "stage_clear_checkpoints requires an active session",
                 ))
             })?;
@@ -329,7 +329,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         con.set::<&str, String, ()>(&key, hash.to_string())
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         Ok(())
     }
 
@@ -338,7 +338,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         match con.get::<String, Option<u64>>(key).await {
             Ok(v) => Ok(v),
-            Err(e) => Err(IndexError::other(e)),
+            Err(e) => Err(crate::failure::redis(e)),
         }
     }
 
@@ -352,7 +352,7 @@ impl CheckpointStore for GarnetCheckpointStore {
             buffer.string_set(key, sequence.to_string().into_bytes());
         })? {
             Some(()) => Ok(()),
-            None => Err(IndexError::other(std::io::Error::other(
+            None => Err(crate::failure::permanent(std::io::Error::other(
                 "stage_result_sequence requires an active session",
             ))),
         }
@@ -367,7 +367,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         con.set::<&str, String, ()>(&key, sequence.to_string())
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         Ok(())
     }
 
@@ -379,7 +379,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         match con.get::<String, Option<u64>>(key).await {
             Ok(v) => Ok(v),
-            Err(e) => Err(IndexError::other(e)),
+            Err(e) => Err(crate::failure::redis(e)),
         }
     }
 
@@ -392,7 +392,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         con.set::<&str, String, ()>(&key, generation.to_string())
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         Ok(())
     }
 
@@ -404,7 +404,7 @@ impl CheckpointStore for GarnetCheckpointStore {
         let mut con = self.connection.clone();
         match con.get::<String, Option<u64>>(key).await {
             Ok(v) => Ok(v),
-            Err(e) => Err(IndexError::other(e)),
+            Err(e) => Err(crate::failure::redis(e)),
         }
     }
 }

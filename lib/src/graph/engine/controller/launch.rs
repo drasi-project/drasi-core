@@ -157,13 +157,12 @@ impl Operations {
             graph.peers.reset_ready(&slot.id, slot.generation)?;
         }
         // Whether the connections kept everything sent through the last
-        // stop (they stayed on, or skipped nothing), read before the start
-        // switches them on.
-        let inputs_kept =
-            operation == Operation::Start && !graph.subscriber_missed_changes(&slot.id);
+        // stop (they stayed on, or skipped nothing), as of the moment the
+        // start switches them on.
+        let mut inputs_kept = false;
         if operation == Operation::Start {
             let contract = slot.recovery_contract()?;
-            graph.start_subscriber(
+            inputs_kept = !graph.start_subscriber(
                 &slot.id,
                 contract
                     .committed_progress

@@ -30,11 +30,14 @@ struct State {
     open_calls: AtomicUsize,
     fail_open: AtomicBool,
     foreign_open_reader: AtomicBool,
-    invalid_open_scope: AtomicBool,
     source_lifecycle: Arc<SourceLifecycle>,
     opened_labels: Mutex<Option<sdk::BootstrapLabels>>,
     catch_up: AtomicBool,
     caught_up_after: Mutex<Option<drasi_contracts::SourceCatchUp>>,
+    /// The factory declares on-demand credentials.
+    declares_credentials: AtomicBool,
+    /// The on-demand credentials the coordinator's source was built with.
+    credentials: Mutex<Option<sdk::CredentialService>>,
 }
 
 fn named_component_id(value: &str) -> ComponentId {
@@ -151,6 +154,7 @@ impl sdk::Factory for SourceFactory {
         metadata.capabilities.services = sdk::HostServices {
             source_progress: true,
             bootstrap_coordination: true,
+            credentials: self.state.declares_credentials.load(Ordering::SeqCst),
             ..Default::default()
         };
         metadata
@@ -256,7 +260,9 @@ impl sdk::PluginSourceBootstrapCoordinator for State {
         request: &CreateRequest,
         _: sdk::ControlSender,
         live: sdk::SourceBootstrapLiveProgress,
+        services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
+        *self.credentials.lock().unwrap() = services.credentials;
         let sdk::SourceBootstrapLiveProgress::Single(view) = &live;
         *self.live.lock().unwrap() = Some(sdk::SourceBootstrapLiveProgress::Single(view.clone()));
         Ok(sdk::Component::Source(Box::new(LiveSource {
@@ -281,11 +287,7 @@ impl sdk::PluginSourceBootstrapCoordinator for State {
                 query.clone(),
             )?));
         }
-        Ok(Arc::new(Provider(
-            progress,
-            self.provider_stop.clone(),
-            self.invalid_open_scope.swap(false, Ordering::SeqCst),
-        )))
+        Ok(Arc::new(Provider(progress, self.provider_stop.clone())))
     }
     fn catches_up(&self) -> bool {
         self.catch_up.load(Ordering::SeqCst)
@@ -313,14 +315,10 @@ impl sdk::PluginSourceBootstrapCoordinator for State {
     }
 }
 
-struct Provider(SourceProgressView, Arc<ProviderStop>, bool);
+struct Provider(SourceProgressView, Arc<ProviderStop>);
 
 #[async_trait]
 impl sdk::DurableBootstrapProvider for Provider {
-    fn validate_subscriber_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.2, "provider scope mismatch");
-        Ok(())
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.0.clone())
     }
@@ -362,51 +360,6 @@ impl sdk::DurableBootstrapProvider for Provider {
     }
 }
 
-struct PairedFactory;
-impl sdk::BootstrapFactory for PairedFactory {
-    fn metadata(&self) -> sdk::BootstrapFactoryMetadata {
-        sdk::BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test.bootstrap-provider/paired", "1")
-                .unwrap(),
-            configuration_version: 1,
-            configuration: sdk::config::PublishedSchema::default(),
-            source_progress: true,
-            independent_state: false,
-            pairing: Some(protocol()),
-            fingerprint_version: 1,
-        }
-    }
-    fn describe(&self, _: &serde_json::Value) -> anyhow::Result<sdk::BootstrapOutputDescription> {
-        Ok(sdk::BootstrapOutputDescription {
-            completion: sdk::BootstrapCompletionKind::Durable,
-            pairing: Some(protocol()),
-            namespace: sdk::ElementNamespace::ServedSource,
-            identity: None,
-        })
-    }
-    fn create(
-        &self,
-        _: &CreateRequest,
-        _: &sdk::BootstrapSession,
-        _: Option<sdk::HostSourceProgress>,
-    ) -> anyhow::Result<sdk::PluginBootstrapProvider> {
-        anyhow::bail!("unpaired fixture")
-    }
-    fn create_with_source_bootstrap(
-        &self,
-        _: &CreateRequest,
-        source: sdk::SourceBootstrapPairing,
-    ) -> anyhow::Result<sdk::PairedBootstrapProvider> {
-        anyhow::ensure!(
-            source.metadata().source
-                == ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?
-                && source.metadata().protocol == protocol(),
-            "wrong source"
-        );
-        source.open()
-    }
-}
-
 fn source_definition(state: Arc<State>) -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
         "test/source-library",
@@ -421,7 +374,10 @@ fn paired_definition() -> anyhow::Result<sdk::PluginDefinition> {
         "test/paired-library",
         "1",
         Vec::new(),
-        vec![Arc::new(PairedFactory)],
+        vec![sdk::PairedBootstrapFactory::new(
+            "test.bootstrap-provider/paired",
+            protocol(),
+        )],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -1182,11 +1138,7 @@ async fn rejected_replacement_matrix(shared: bool) -> anyhow::Result<()> {
     let old = open()?;
     old.prepare().await?;
     old.stop().await?;
-    for failure in [
-        &state.fail_open,
-        &state.foreign_open_reader,
-        &state.invalid_open_scope,
-    ] {
+    for failure in [&state.fail_open, &state.foreign_open_reader] {
         failure.store(true, Ordering::SeqCst);
         assert!(open().is_err());
         // Rejected construction/validation must not retire the old stopped lease.
@@ -1397,5 +1349,84 @@ async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
     second.shutdown().await?;
     coordinator.shutdown().await?;
     readers_active(&state, false);
+    Ok(())
+}
+
+/// A coordinated source that declares on-demand credentials receives the
+/// graph's bound identity through its coordinator: the service answers with
+/// the identity provider's credentials while the source runs, and closes
+/// when it stops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinated_source_receives_its_bound_on_demand_credentials() -> anyhow::Result<()> {
+    let state = Arc::new(State::default());
+    state.declares_credentials.store(true, Ordering::SeqCst);
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let factory = &source.factories()[0];
+    let query = owner("query");
+    let source_id = ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?;
+    let coordinator = factory.create_source_bootstrap(
+        source_id.clone(),
+        json!({}),
+        scope(0),
+        progress(&query),
+        None,
+    )?;
+    let identity = PluginLibrary::from_definition(drasi_identity_provider_test_fixture::plugin()?)?;
+    let provider = &identity.provider_factories()[0];
+    let provider = provider
+        .create(sdk::ProviderCreateRequest {
+            implementation: provider.metadata().implementation.clone(),
+            configuration_version: provider.metadata().configuration_version,
+            configuration: json!({"credentials": "token", "echoProperties": true}),
+            scope: sdk::ProviderScope {
+                instance: "instance".into(),
+                graph: None,
+                resource: "identity".into(),
+            },
+        })
+        .await?;
+    let mut live = factory.create_component_with_services(
+        source_id,
+        json!({}),
+        Some(scope(1)),
+        crate::plugins::PluginServices {
+            identity: Some(Arc::new(crate::plugins::IdentityResource::new(
+                provider,
+                Default::default(),
+            )?)),
+            ..crate::plugins::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                progress(&query),
+            )
+        },
+        Vec::new(),
+    )?;
+    let service = state
+        .credentials
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the coordinator receives the bound on-demand credentials");
+    live.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
+        .await?;
+    live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+        .await?;
+    let sdk::Credentials::Token { token, .. } = service
+        .request(sdk::CredentialRequest::new().with("scope", "read"))
+        .await?
+    else {
+        anyhow::bail!("the test identity answers with a token");
+    };
+    let echoed: serde_json::Value = serde_json::from_str(&token)?;
+    assert_eq!(echoed["properties"], json!({"scope": "read"}), "{echoed}");
+    live.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
+    let error = service
+        .request(sdk::CredentialRequest::new())
+        .await
+        .expect_err("the window closes when the source stops");
+    assert_eq!(error.kind, sdk::CredentialErrorKind::Closed, "{error}");
+    drop(live);
+    coordinator.shutdown().await?;
     Ok(())
 }

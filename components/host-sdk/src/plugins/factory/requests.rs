@@ -199,9 +199,8 @@ impl PluginComponentFactory {
         anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
         if supported == 1 {
             anyhow::ensure!(
-                self.metadata.role == ComponentRole::ContinuousModel
-                    && self.metadata.is_continuous_query(),
-                "query instrumentation requires a Continuous Query"
+                self.metadata.role == ComponentRole::ContinuousModel,
+                "query instrumentation requires a continuous model"
             );
             self.query_telemetry = Some(table);
         }

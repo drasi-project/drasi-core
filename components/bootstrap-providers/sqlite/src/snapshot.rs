@@ -14,7 +14,7 @@ use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_plugin_sdk::types::models::SourceChange;
-use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::QuiescentBootstrapProvider;
 use drasi_sqlite_common::{read_table, read_table_schemas};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
 use std::{ops::ControlFlow, sync::Arc};
@@ -32,7 +32,6 @@ pub struct SqliteSnapshot {
     config: SqliteBootstrapConfig,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(super) subscriber_scope: Option<SubscriberScope>,
 }
 
 /// What the provider and its snapshot stream share: the owned reader, whose
@@ -61,7 +60,6 @@ impl SqliteSnapshot {
             stream,
             config,
             labels: None,
-            subscriber_scope: None,
             shared: Arc::new(Shared {
                 worker: SnapshotWorker::new("SQLite file snapshot", timeout),
                 lifecycle: tokio::sync::Mutex::new(()),
@@ -102,21 +100,6 @@ impl Drop for Reader {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for SqliteSnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        validate_subscriber_scope(
-            self.subscriber_scope.as_ref(),
-            instance_id,
-            graph_id,
-            component_id,
-            "SQLite file snapshot",
-        )
-    }
-
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
@@ -178,18 +161,7 @@ impl QuiescentBootstrapProvider for SqliteSnapshot {
 
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
-        self.shared.worker.cancel();
-        if let Err(error) = self.shared.worker.join().await {
-            // A worker still owned did not stop in time; one that is gone
-            // failed, and its stream and the worker already reported that.
-            if self.shared.worker.is_owned().await {
-                return Err(error);
-            }
-            drasi_plugin_sdk::log::debug!(
-                "SQLite file snapshot failure seen again at stop: {error:#}"
-            );
-        }
-        Ok(())
+        self.shared.worker.stop().await
     }
 }
 

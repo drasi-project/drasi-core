@@ -65,7 +65,7 @@ fn class(error: &anyhow::Error) -> Option<DeliveryFailureClass> {
 #[test]
 fn metadata_declares_delivery_tracking_without_host_batching() -> Result<()> {
     let metadata = GrpcDeliveryReactionFactory.metadata();
-    assert_eq!(metadata.implementation.name.as_ref(), NETWORK_GRPC_DELIVERY);
+    assert_eq!(metadata.implementation.name.as_ref(), GRPC_DELIVERY_KIND);
     assert_eq!(
         metadata.capabilities.services.delivery_reaction,
         Some(DeliveryReactionMode::External)

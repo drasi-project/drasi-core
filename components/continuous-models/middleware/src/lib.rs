@@ -27,7 +27,7 @@ mod stateful;
 #[cfg(test)]
 mod tests;
 
-pub use stateful::{StatefulContinuousMiddlewareFactory, STANDARD_STATEFUL_MIDDLEWARE};
+pub use stateful::{StatefulContinuousMiddlewareFactory, STATEFUL_MIDDLEWARE_KIND};
 
 use drasi_plugin_sdk::contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
@@ -39,7 +39,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the stateless Continuous Middleware.
-pub const STANDARD_MIDDLEWARE: &str = "drasi.continuous-model/middleware";
+pub const MIDDLEWARE_KIND: &str = "drasi.continuous-model/middleware";
 
 /// The current state a continuous model's `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
@@ -103,7 +103,7 @@ impl Factory for ContinuousMiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_MIDDLEWARE, &config::definition())
+        FactoryMetadata::continuous_model(MIDDLEWARE_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),

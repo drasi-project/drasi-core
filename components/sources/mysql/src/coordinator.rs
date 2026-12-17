@@ -33,8 +33,8 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
-    SubscriberScope,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use std::sync::{Arc, RwLock};
 
@@ -143,6 +143,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         request: &CreateRequest,
         _control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        _services: ServiceBindings,
     ) -> Result<CreatedComponent> {
         self.validate_request(request)?;
         let id = request.id.clone();
@@ -185,10 +186,8 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let inner = MySqlSnapshot::new(source, stream, engine, progress)?;
         Ok(Arc::new(Provider {
-            scope,
             inner: inner
                 .with_labels(labels.cloned())
                 .with_activation(self.activation.clone()),
@@ -216,10 +215,9 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let inner = MySqlCatchUp::new(source, stream, engine, progress, after.clone())?
             .with_activation(self.activation.clone());
-        Ok(Arc::new(CatchUpProvider { scope, inner }))
+        Ok(Arc::new(CatchUpProvider { inner }))
     }
 
     /// Providers own their snapshot workers and are stopped individually.
@@ -230,21 +228,11 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 
 /// A query's coordinated MySQL snapshot.
 struct Provider {
-    scope: SubscriberScope,
     inner: MySqlSnapshot,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "MySQL bootstrap")
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()
     }
@@ -272,21 +260,11 @@ impl DurableBootstrapProvider for Provider {
 
 /// A returning query's catch-up from the binlog.
 struct CatchUpProvider {
-    scope: SubscriberScope,
     inner: MySqlCatchUp,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for CatchUpProvider {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "MySQL catch-up")
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()
     }

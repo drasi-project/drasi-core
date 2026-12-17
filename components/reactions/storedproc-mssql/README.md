@@ -21,7 +21,6 @@ effect exactly once when the procedure does not commit on its own.
   "database": "orders",
   "user": "drasi_reaction",
   "password": {"secretRef": "orders-reaction-password"},
-  "outputs": {"orders": {"component": "bc769198-8a46-426c-acb5-435b084520d0", "port": "out"}},
   "defaultTemplate": {
     "added":   {"template": "EXEC dbo.UpsertOrder {{param after.id}}, {{param (json after)}}"},
     "updated": {"template": "EXEC dbo.UpsertOrder {{param after.id}}, {{param (json after)}}"},

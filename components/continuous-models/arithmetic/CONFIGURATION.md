@@ -49,7 +49,7 @@ continuousModels:
 
 | Kind | Provides | May provide | Requires | Record namespace | Other |
 |---|---|---|---|---|---|
-| `drasi.continuous-model/arithmetic` | volatile output identity | none | none | from its input | transaction participant (`transactional`) |
+| `drasi.continuous-model/arithmetic` | volatile output identity | none | none | from its input | its outputs own their progress boundary (`Origin`); transaction participant (`transactional`) |
 
 As a step of a host transaction it stores `batches`, `last_value` and previous
 element images in that step's transaction namespace; the host commits state

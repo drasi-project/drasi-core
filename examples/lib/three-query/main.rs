@@ -50,8 +50,8 @@ use drasi_core::models::{
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, DrasiLib, Query};
-use drasi_reaction_log::STANDARD_LOG;
-use drasi_source_http::NETWORK_HTTP_SOURCE;
+use drasi_reaction_log::LOG_KIND;
+use drasi_source_http::HTTP_KIND;
 use serde_json::json;
 use tokio::sync::RwLock;
 
@@ -134,9 +134,7 @@ async fn main() -> Result<()> {
     // throughput for high-volume scenarios.
 
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let http_factory = factories
-        .get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?
-        .clone();
+    let http_factory = factories.get_by_name(HTTP_KIND, Some("1"))?.clone();
     let http_source = http_factory.specification_from_config(
         source_id.clone(),
         json!({
@@ -240,7 +238,7 @@ async fn run(
     // use Handlebars syntax; `output.alias` names the query that produced
     // each result.
 
-    let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
+    let log_factory = factories.get_by_name(LOG_KIND, Some("1"))?.clone();
     let logger = log_factory.specification_from_config(
         logger_id,
         json!({

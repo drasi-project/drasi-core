@@ -37,7 +37,8 @@ impl ControlHandler for BootstrapControl {
 
 impl PluginComponentProxy {
     /// Bind graph bootstrap: a continuous model with connected bootstrap inputs
-    /// reads its snapshot from them. A query's bootstrap resource is its
+    /// reads its snapshot from them, restricted to the labels its declaration
+    /// names (`ComponentDescription::bootstrap_labels`). A query's bootstrap resource is its
     /// component-wide seed and replaces them; without either it keeps a
     /// directly bound provider, or none.
     pub(super) fn bind_graph_bootstrap(&mut self) -> anyhow::Result<()> {
@@ -55,13 +56,9 @@ impl PluginComponentProxy {
                     .construction_scope
                     .as_ref()
                     .context("graph bootstrap requires the actual component construction scope")?;
-                // A query asks every producer for only the labels it reads.
-                let labels = self
-                    .query_construction
-                    .as_ref()
-                    .map(|binding| binding.construction.bootstrap_labels())
-                    .transpose()?
-                    .flatten();
+                // A continuous model that declares the labels it reads asks
+                // every producer for only those.
+                let labels = self.description.bootstrap_labels.clone();
                 PipeBootstrapProvider::new_with_labels(
                     scope.graph_id.clone(),
                     ports.clone(),

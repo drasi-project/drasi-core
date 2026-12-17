@@ -1896,8 +1896,10 @@ mod tests {
             ("drasi-host-sdk", "storedproc_crash"),
             ("drasi-host-sdk", "postgres_http_bootstrap"),
             ("drasi-host-sdk", "paired_crash"),
-            ("drasi-source-postgres", "live_transactions"),
-            ("drasi-source-mysql", "live_replication"),
+            ("drasi-host-sdk", "postgres_components"),
+            ("drasi-host-sdk", "mysql_replication"),
+            ("drasi-source-postgres", "conformance"),
+            ("drasi-source-mysql", "conformance"),
             ("lib-integration-tests", "garnet_recovery"),
         ] {
             assert!(

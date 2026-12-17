@@ -35,7 +35,7 @@ mod change_source;
 pub(crate) mod creation;
 pub(crate) use change_source::ConfigurationJournal;
 pub use change_source::{
-    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES,
+    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES_KIND,
 };
 #[cfg(feature = "test-support")]
 pub mod intents;
@@ -370,9 +370,13 @@ pub trait ManagementResourceResolver: Send + Sync {
     ///
     /// This is the provider owner's pure configuration assessment, not permission
     /// from its subscribers. Both topologies include the provider's prerequisites.
-    /// Currently only `Recreate` with `Preserve` is supported: reconciliation
-    /// retires old users and ownership before constructing the accepted target.
-    /// Borrowed providers cannot be updated through this contract. The separate
+    /// A resolver plans an entry built from a provider factory from the change
+    /// of its fingerprints ([`crate::graph::resource_update_plan`]). DrasiLib
+    /// accepts only `Recreate` with `Preserve`: reconciliation retires old users
+    /// and ownership before constructing the accepted target, and the users
+    /// keep their state. A plan that does not preserve data (a state change of
+    /// a store) is refused, so it needs the `retire` directive. Borrowed
+    /// providers cannot be updated through this contract. The separate
     /// `validate_transition` recovery-domain policy still applies.
     ///
     /// # Errors

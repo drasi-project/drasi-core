@@ -496,6 +496,17 @@ fn failures_carry_the_shared_lifecycle_classification() {
         typed.kind,
         Some(drasi_contracts::FailureKind::ResetRequired)
     );
+    // A lifecycle error shows its wrapped message as its own: the failure
+    // that crosses the ABI says it once.
+    let wrapped = anyhow::Error::new(
+        drasi_contracts::component::lifecycle::LifecycleError::terminal(
+            anyhow::anyhow!("no such file").context("cannot read reorders.txt"),
+        ),
+    );
+    assert_eq!(
+        Failure::from(wrapped).message,
+        "cannot read reorders.txt: no such file"
+    );
     let unclassified = Failure::from(anyhow::anyhow!("invalid configuration"));
     assert!(!unclassified.retryable);
     assert_eq!(unclassified.kind, None);

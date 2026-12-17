@@ -179,7 +179,7 @@ pub async fn rocksdb_provider_instance(
     .with_provider_instance(
         "indexes",
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE,
+            drasi_state_store_rocksdb::provider::ROCKSDB_KIND,
             drasi_state_store_rocksdb::provider::CONFIGURATION_VERSION,
         ),
     )

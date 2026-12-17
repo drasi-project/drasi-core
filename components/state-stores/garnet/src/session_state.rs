@@ -522,7 +522,7 @@ impl GarnetSessionState {
         let mut guard = self
             .inner
             .lock_checked("Garnet session state")
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::permanent)?;
 
         if guard.depth > 0 {
             guard.depth += 1;
@@ -555,18 +555,18 @@ impl GarnetSessionState {
             let mut guard = self
                 .inner
                 .lock_checked("Garnet session state")
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::permanent)?;
 
             match guard.depth {
                 0 => {
-                    return Err(IndexError::other(SessionStateError(
+                    return Err(crate::failure::permanent(SessionStateError(
                         "commit() called with no active session".to_string(),
                     )));
                 }
                 1 => {
                     // Real commit — depth 1 → 0
                     let buf = guard.buffer.take().ok_or_else(|| {
-                        IndexError::other(SessionStateError(
+                        crate::failure::permanent(SessionStateError(
                             "commit() at depth 1 but no buffer present — invariant violated"
                                 .to_string(),
                         ))
@@ -592,7 +592,7 @@ impl GarnetSessionState {
         pipeline
             .query_async::<()>(&mut con)
             .await
-            .map_err(IndexError::other)
+            .map_err(crate::failure::redis)
     }
 
     /// Roll back the session-scoped transaction.
@@ -606,7 +606,7 @@ impl GarnetSessionState {
         let mut guard = self
             .inner
             .lock_checked("Garnet session state")
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::permanent)?;
 
         if guard.depth == 0 {
             return Ok(());
@@ -627,7 +627,7 @@ impl GarnetSessionState {
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, SessionInner>, IndexError> {
         self.inner
             .lock_checked("Garnet session state")
-            .map_err(IndexError::other)
+            .map_err(crate::failure::permanent)
     }
 
     /// Runs `f` against the active session buffer.
@@ -652,7 +652,7 @@ impl GarnetSessionState {
         f: impl FnOnce(&mut WriteBuffer) -> R,
     ) -> Result<R, IndexError> {
         self.with_active_buffer(f)?.ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "operation requires an active session",
             ))
         })
@@ -713,7 +713,7 @@ impl SessionControl for GarnetSessionControl {
 }
 
 #[derive(Debug)]
-struct SessionStateError(String);
+pub(crate) struct SessionStateError(String);
 
 impl std::fmt::Display for SessionStateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

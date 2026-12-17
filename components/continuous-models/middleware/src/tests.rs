@@ -5,10 +5,7 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{Capability, Claim, FingerprintChange, IdentityGrade};
-use drasi_plugin_sdk::testing::{
-    assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks, claim_sets,
-    KindDeclarations,
-};
+use drasi_plugin_sdk::testing::{claim_sets, ContinuousModelConformance, KindDeclarations};
 use serde_json::{json, Value};
 
 fn base() -> Value {
@@ -60,11 +57,24 @@ fn stateless_middleware_relays_its_inputs_starting_state_unless_it_maps_events()
 }
 
 #[test]
-fn stateful_middleware_declares_the_claims_of_its_storage_profile() {
-    let factory = StatefulContinuousMiddlewareFactory;
-    let declarations = KindDeclarations::new(&factory);
-    assert_stateful_continuous_model_claims(&declarations, &base());
-    assert_stateful_continuous_model_marks(&declarations, &base(), false);
+fn stateful_middleware_declares_the_stateful_runtime() -> anyhow::Result<()> {
+    let suite = ContinuousModelConformance::new(
+        &StatefulContinuousMiddlewareFactory,
+        "2f0c8d1e-5a4b-4c3d-9e2f-1a0b9c8d7e6f",
+        Vec::new(),
+    )?;
+    suite.stateful_declaration(&base(), false)?;
+    let mut streamed = base();
+    streamed["stream"] = json!("other/out");
+    let mut undeclared = base();
+    undeclared["pipeline"] = json!(["missing"]);
+    suite.change_matrix(
+        &base(),
+        &[
+            (streamed, Some(FingerprintChange::None)),
+            (undeclared, None),
+        ],
+    )
 }
 
 #[test]

@@ -3,8 +3,8 @@
 
 //! File secret store (`drasi.secret-store/file`, factory
 //! [`FileSecretStoreFactory`]): a JSON object mapping secret names to string
-//! values, read once when the secret store opens and kept in memory. See
-//! `README.md` in this crate.
+//! values, read again at every request, so a changed value is used the next
+//! time a component is built. See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -26,7 +26,6 @@ mod store;
 mod tests;
 
 use config::FileSecretStoreConfig;
-use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     PluginDefinition, ProviderCreateRequest, ProviderFactory, ProviderFactoryMetadata,
     ResourceRole, SecretStore, SecretStoreFactory,
@@ -37,7 +36,7 @@ use store::FileSecretStore;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The secret store's kind.
-pub const FILE_SECRET_STORE: &str = "drasi.secret-store/file";
+pub const FILE_KIND: &str = "drasi.secret-store/file";
 /// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 
@@ -60,19 +59,16 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-/// Creates [`FILE_SECRET_STORE`] secret stores.
+/// Creates [`FILE_KIND`] secret stores.
 pub struct FileSecretStoreFactory;
 
 impl SecretStoreFactory for FileSecretStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::implementation(FILE_SECRET_STORE),
+            drasi_plugin_sdk::implementation(FILE_KIND),
             ResourceRole::SecretStore,
             CONFIGURATION_VERSION,
             &config::definition(),
-        )
-        .with_kind_capabilities(
-            KindCapabilities::new().with_provides(Claim::component(Capability::Secrets)),
         )
     }
 

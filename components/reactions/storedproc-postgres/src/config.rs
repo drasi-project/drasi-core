@@ -112,7 +112,7 @@ fn is_false(value: &bool) -> bool {
 /// The PostgreSQL stored-procedure reaction configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PostgresStoredProcConfig {
+pub struct PostgresStoredProcReactionConfig {
     /// PostgreSQL host name or address. TLS verifies the certificate against this name.
     #[serde(default = "default_host")]
     pub host: String,
@@ -143,7 +143,9 @@ pub struct PostgresStoredProcConfig {
     /// PEM key (PKCS#8, PKCS#1 or SEC1) for `tlsClientCertificatePem`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
-    /// Optional aliases for the incoming outputs.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default)]
     pub outputs: OutputAliases,
     /// Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches
@@ -194,7 +196,7 @@ fn command_schema() -> Value {
     })
 }
 
-impl PostgresStoredProcConfig {
+impl PostgresStoredProcReactionConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::contracts::ConfigurationConstraint as Constraint;
@@ -209,7 +211,7 @@ impl PostgresStoredProcConfig {
             Field::new("password", String, false, "Password of user. Replaced for one activation by host activation credentials.").secret().default_description("Empty."),
             settings::ssl_mode_option(),
             Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. An unaliased output is named after its producing component. The alias selects the route and appears in the template context.").default(json!({})).constraint(Constraint::output_aliases()),
+            Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in routes and the template context.").default(json!({})).constraint(Constraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches the full alias or its last dotted segment.").default(json!({})).try_constraint(Constraint::input_label_keys(command_schema())),
             Field::new("defaultTemplate", Object, false, "Commands used when no route supplies the operation: {added?, updated?, deleted?: {template}}.").try_constraint(Constraint::try_new(command_schema())),
             Field::new("progressTable", String, false, "Destination cursor table, as table (in schema public) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Shared by several subscribers; each owns only its rows. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),

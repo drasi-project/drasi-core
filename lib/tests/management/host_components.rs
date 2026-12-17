@@ -53,7 +53,7 @@ async fn instance() -> anyhow::Result<DrasiLib> {
     Ok(core)
 }
 
-const VIEWER: &str = "test.reaction/viewer";
+const VIEWER_KIND: &str = "test.reaction/viewer";
 
 /// A reaction like Drasi Server's live view: it reads query results and
 /// binds its own inputs, so a change of its inputs recreates it (CW-94).
@@ -65,7 +65,7 @@ impl Viewer {
     fn new() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(VIEWER, "1").expect("viewer"),
+                implementation: ImplementationIdentity::try_new(VIEWER_KIND, "1").expect("viewer"),
                 role: ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
@@ -197,7 +197,7 @@ fn view(name: &str, inputs: &[&str]) -> (String, ComponentEntry) {
     (
         name.to_owned(),
         ComponentEntry {
-            kind: VIEWER.into(),
+            kind: VIEWER_KIND.into(),
             inputs: inputs
                 .iter()
                 .map(|input| InputEntry::Name((*input).into()))
@@ -775,7 +775,7 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         [format!("secretStores.{SECRETS}")]
     );
     assert!(!refused(format!(
-        "{FIRST}reactions:\n  reader:\n    kind: {VIEWER}\n    inputs: [late]\n    config: {{token: \"${{secret:{SECRETS}/token}}\"}}\n"
+        "{FIRST}reactions:\n  reader:\n    kind: {VIEWER_KIND}\n    inputs: [late]\n    config: {{token: \"${{secret:{SECRETS}/token}}\"}}\n"
     ))
     .await
     .is_empty());

@@ -372,6 +372,42 @@ async fn failed_input_is_retried_without_restart() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn pre_cancelled_start_leaves_the_reaction_startable() -> Result<()> {
+    let receiver = Receiver::start("127.0.0.1:0", None).await?;
+    conformance()
+        .cancelled_start(base(&receiver.endpoint()), &Probe(receiver.state.clone()))
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_collected_batch_is_delivered_in_one_request() -> Result<()> {
+    let receiver = Receiver::start("127.0.0.1:0", None).await?;
+    for batched in [
+        json!({"maxBatchSize": 10}),
+        json!({"adaptive": {"minBatchSize": 5, "maxBatchSize": 10}}),
+    ] {
+        conformance()
+            .batching(
+                with(base(&receiver.endpoint()), batched),
+                &Probe(receiver.state.clone()),
+                3,
+                receiver.state.delivered.load(Ordering::SeqCst) + 1,
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_erasing_dispose_owns_nothing_and_succeeds_twice() -> Result<()> {
+    let receiver = Receiver::start("127.0.0.1:0", None).await?;
+    conformance().erase(base(&receiver.endpoint())).await
+}
+
+// Not run: `dispose_after_failed_initialize` (Initialize checks nothing and
+// cannot fail).
+
+#[tokio::test(flavor = "current_thread")]
 async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     conformance()
@@ -953,7 +989,7 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
 async fn batching_policy_follows_in_place_updates() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     let mut reaction = started(base(&receiver.endpoint())).await?;
-    assert!(reaction.batching()?.is_none());
+    assert!(reaction.batching().context("batching")?.policy()?.is_none());
     let current = base(&receiver.endpoint());
     let proposed = with(current.clone(), json!({"maxBatchSize": 2000}));
     let mut request = update_request(
@@ -980,9 +1016,17 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     reaction.resume(&contexts::resume()).await?;
-    let batching = reaction.batching()?.context("batching")?;
+    let batching = reaction
+        .batching()
+        .context("batching")?
+        .policy()?
+        .context("batching policy")?;
     assert_eq!((batching.max_inputs, batching.max_operations), (1024, 2000));
-    reaction.handle_batch(vec![input(1)?, input(2)?]).await?;
+    reaction
+        .batching()
+        .context("batching")?
+        .handle_batch(vec![input(1)?, input(2)?])
+        .await?;
     assert_eq!(
         receiver.state.calls(),
         1,

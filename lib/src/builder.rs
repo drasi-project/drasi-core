@@ -1008,7 +1008,11 @@ impl DrasiLibBuilder {
         .map_err(
             |error| match error.downcast::<crate::definition::DefinitionError>() {
                 Ok(error) => definition_error(error),
-                Err(error) => DrasiError::invalid_config(format!("{error:#}")).with_cause(error),
+                Err(error) => DrasiError::invalid_config(format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                ))
+                .with_cause(error),
             },
         )?;
         drop(definition);
@@ -1029,7 +1033,10 @@ impl DrasiLibBuilder {
             });
         if let Err(error) = started {
             if let Err(cleanup) = opened.session.close().await {
-                log::warn!("configuration session did not close: {cleanup:#}");
+                log::warn!(
+                    "configuration session did not close: {chain_cleanup}",
+                    chain_cleanup = drasi_contracts::ErrorChain(&cleanup)
+                );
             }
             return Err(error);
         }
@@ -1232,7 +1239,10 @@ async fn close_session(
 ) -> DrasiError {
     if let Some(session) = &management.session {
         if let Err(cleanup) = session.close().await {
-            log::warn!("configuration session did not close: {cleanup:#}");
+            log::warn!(
+                "configuration session did not close: {chain_cleanup}",
+                chain_cleanup = drasi_contracts::ErrorChain(&cleanup)
+            );
         }
     }
     error

@@ -11,7 +11,7 @@
 //! parameter-only: every value is bound as `@P1…@Pn`.
 //!
 //! TDS encryption is `required` by default. Factory:
-//! [`MsSqlStoredProcFactory`](type@MsSqlStoredProcFactory). See `DESIGN.md`
+//! [`MsSqlStoredProcReactionFactory`](type@MsSqlStoredProcReactionFactory). See `DESIGN.md`
 //! and `CONFIGURATION.md` in this crate. The reaction has not yet been
 //! qualified against a live SQL Server.
 #![warn(unreachable_pub)]
@@ -36,11 +36,11 @@ pub mod management;
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
+use drasi_storedproc_common::{StoredProcReaction, StoredProcReactionFactory};
 use std::sync::Arc;
 
 pub use backend::MsSql;
-pub use config::{Encryption, MsSqlStoredProcConfig, ProgressTable};
+pub use config::{Encryption, MsSqlStoredProcReactionConfig, ProgressTable};
 pub use drasi_mssql_common::client::Authentication;
 pub use drasi_mssql_common::storedproc::session::create_table_sql;
 pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
@@ -49,13 +49,14 @@ pub use drasi_storedproc_common::{owner, RenderError};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const MSSQL_STOREDPROC: &str = "drasi.reaction/mssql-storedproc";
+pub const MSSQL_STOREDPROC_KIND: &str = "drasi.reaction/mssql-storedproc";
 
-/// The factory type of [`MSSQL_STOREDPROC`].
-pub type MsSqlStoredProcFactory = StoredProcFactory<MsSql>;
+/// The factory type of [`MSSQL_STOREDPROC_KIND`].
+pub type MsSqlStoredProcReactionFactory = StoredProcReactionFactory<MsSql>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
-pub const MsSqlStoredProcFactory: MsSqlStoredProcFactory = StoredProcFactory::new();
+pub const MsSqlStoredProcReactionFactory: MsSqlStoredProcReactionFactory =
+    StoredProcReactionFactory::new();
 /// The SQL Server stored-procedure reaction
 /// (`DeliveryReactionMode::External`).
 pub type MsSqlStoredProcReaction = StoredProcReaction<MsSql>;
@@ -70,7 +71,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(MsSqlStoredProcFactory)],
+        vec![Arc::new(MsSqlStoredProcReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

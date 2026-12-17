@@ -29,7 +29,7 @@ Choose the implementation by where the model's state lives.
 
 | Implementation | Use when | Component | Plugins |
 |---|---|---|---|
-| Volatile | The state is in memory and is rebuilt, or not needed, after a restart | your own type implementing `PluginComponent` + `PluginContinuousModel`, returned as `Component::ContinuousModel` | `middleware` (`drasi.continuous-model/middleware`), `policy`, `optimizer` (`drasi.continuous-model/optimization`) |
+| Volatile | The state is in memory and is rebuilt, or not needed, after a restart | your own type implementing `PluginComponent` + `PluginContinuousModel`, returned as `Component::ContinuousModel` | `middleware` (`drasi.continuous-model/middleware`), `policy`, `optimizer` (`drasi.continuous-model/optimizer`) |
 | Stateful | The state and the output must survive a restart, or the model must replay, rebuild or recover | `continuous_model::StatefulContinuousModel<L>` over your `ContinuousModelLogic`, returned as `Component::ContinuousModel` | `query`, `view`, `geometry`, `middleware` (`drasi.continuous-model/stateful-middleware`) |
 | Transactional | The model is a step inside its input's host transaction | your own type implementing `TransactionalComponent` (which extends `PluginContinuousModel`), returned as `Component::Transactional` | `arithmetic` |
 
@@ -58,7 +58,8 @@ profile.
   `regorus` for the policy, `good_lp` for the optimizer), and two models that
   share code share a `*-common` crate (`drasi-middleware-common` for the
   middleware and view pipeline).
-- `lib.rs` holds the crate documentation, the kind constant, the factory, a
+- `lib.rs` holds the crate documentation, the kind constant (`<NAME>_KIND`,
+  the kind's name in upper snake case: `POLICY_KIND`), the factory, a
   `pub fn plugin() -> anyhow::Result<PluginDefinition>` that builds the
   definition with `PluginDefinition::new` and
   `GraphChangeCodec::schema()`, and the export,
@@ -94,7 +95,7 @@ except `create`, and even `create` performs no I/O.
 | `configuration()` | yes | the same `config::Schema` the metadata publishes (`config::definition()`); `PluginDefinition::new` refuses a difference and an undescribed field |
 | `declare(&DeclareRequest)` | yes | the instance's `InstanceDeclaration` ([Declaration](#declaration)) |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | yes | `CreatedComponent` from `Component::ContinuousModel(Box::new(…))` or `Component::Transactional(Box::new(…))` |
-| `supports_query_instrumentation()` | no (`false`) | `true` only for a model that implements evaluator and phase instrumentation; the Host accepts it only from a factory that sets `continuous_query` (`query/src/lib.rs`) |
+| `supports_query_instrumentation()` | no (`false`) | `true` only for a model that implements evaluator and phase instrumentation. The Host accepts it from any continuous model and refuses it from another role ("query instrumentation requires a continuous model"); a model that is not a Continuous Query declares it the same way (`query/src/lib.rs`) |
 | `owned_state_inventory()` | no (`None`) | present exactly when `Capabilities::owned_state_inventory` is declared; no continuous model here owns external state keyed by component ID |
 
 `create` builds the component's descriptor with
@@ -113,31 +114,30 @@ when the object is constructed. The fields a continuous model uses:
 
 | Field | Declare it when | Implemented by |
 |---|---|---|
-| `output_progress` | `Some(Origin)` when the outputs own their progress boundary (a model that stamps its own producer identity); left `None`, the graph treats a continuous model's outputs as `Relay` | `middleware`, `policy`, `optimizer`; the stateful runtime |
+| `output_progress` | `Some(Origin)` when the outputs own their progress boundary: a model that stamps its own producer identity, so that a subscriber keys on the model and resumes from the model's position; left `None`, the graph treats a continuous model's outputs as `Relay`, which passes its input's identity and progress through | `arithmetic` (`DESIGN.md` gives the reasoning), `middleware`, `policy`, `optimizer`; the stateful runtime |
 | `output_snapshots`, `output_follows`, `output_replays`, `output_queries` | the object registers that reader for the port ([Output state and reads](#output-state-and-reads)) | `PluginComponent::output_readers` |
 | `output_projections` | the output's current state is its input's state, transformed on read | `OutputReaders::with_projection` (`middleware`) |
-| `record_namespaces` | always, through `FactoryMetadata::with_record_namespace`, unless the namespace is a setting ([Ports, envelopes and namespaces](#ports-envelopes-and-namespaces)) | the records the model emits |
+| `record_namespaces` | always, through `FactoryMetadata::with_record_namespace` ([Ports, envelopes and namespaces](#ports-envelopes-and-namespaces)) | the records the model emits |
 | `quiescent_bootstrap`, `bounded_bootstrap`, `durable_bootstrap`, `bootstrap_optional` | the model initializes from a bootstrap input ([Bootstrap](#bootstrap)) | `PluginContinuousModel::bootstrap_input` |
 | `indexed_processing`, `volatile_processing`, `non_atomic_publication`, `committed_input_progress`, `durable_output`, `continuations`, `startup_continuation`, `wakeups`, `input_binding_updates`, `erases_owned_state` | set together by `continuous_model::capabilities(manages_updates)` for a stateful model | the stateful runtime |
-| `continuations`, `startup_continuation` | the model may return part of its output and continue before admitting input | `has_pending_emissions`, `continue_transform` (`policy`) |
-| `wakeups` | the model asks to be woken for work outside its inputs | `wakeup_source`, `on_wakeup` (`optimizer`) |
+| `continuations`, `startup_continuation` | the model may return part of its output and continue before admitting input | `PluginContinuousModel::continuations`, a `PluginContinuations` (`has_pending_emissions`, `continue_transform`; `policy`) |
+| `wakeups` | the model asks to be woken for work outside its inputs | `PluginContinuousModel::wakeups`, a `PluginWakeups` (`wakeup_source`, `on_wakeup`; `optimizer`) |
 | `input_binding_updates` | the model needs the graph's current incoming bindings | `PluginComponent::input_bindings` (`middleware`) |
 | `binds_inputs` | the model needs the bindings at construction (`CreateRequest::inputs`); the graph then rebuilds it when they change | no plugin here declares it |
 | `management`, `update_modes` | the live object takes some changes in place ([Management](#management)) | `PluginComponent::management` |
 | `erases_owned_state` | the model's `Dispose` erases state it owns that outlives the object ([Lifecycle](#lifecycle)) | `dispose` |
 | `transactional` | the model is a transaction step ([Transactional continuous models](#transactional-continuous-models)) | `TransactionalComponent` |
-| `continuous_query` | the model is a Continuous Query: its descriptor carries the flag, and the Host gives it the query authoring, bootstrap labels and query telemetry it reserves for that flag | `query/src/lib.rs` |
-| `query_observations`, `query_recovery_views` | the model publishes the canonical row and outbox observations, and the recovery views, of its one `output_queries` port; the Host serves them only for a Continuous Query | `query/src/lib.rs` |
+| `continuous_query` | the model is a Continuous Query: its descriptor carries the flag, and the Host gives it `QueryConfig` authoring and inspection (the `ContinuousQueryFactory` face), and warns about, or under `requirePluginQueryObservations` refuses, a missing query observation. Query telemetry and bootstrap labels need no flag ([Bootstrap](#bootstrap), [Errors and observability](#errors-and-observability)) | `query/src/lib.rs` |
+| `query_observations`, `query_recovery_views` | the model publishes the canonical row and outbox observations, and the recovery views, of its one `output_queries` port. The SDK refuses `query_observations` without exactly one `output_queries` port on a continuous model, and `query_recovery_views` without `query_observations`; the Host binds the query observation backend for any continuous model | `query/src/lib.rs` |
 | `port_formats`, `primary_ports` | a port offers a non-default schema, or the model has several ports of one direction | no plugin here declares them |
 
 The handlers `bootstrap_input`, `durable_output`, `input_bindings`,
-`management` and `wakeup_source` are present exactly when declared, and the
-SDK refuses a mismatch when it constructs the object; it also refuses
-pending emissions without `continuations`. `continue_transform` and
-`on_wakeup` are plain trait methods whose defaults fail, and the non-durable
-`delivery_completed` defaults to success, so the SDK cannot refuse a model
-that declares `continuations` or `wakeups` and forgets the hook: test every
-declared capability.
+`management`, `continuations` and `wakeups` are present exactly when
+declared, and the SDK refuses a handler that differs from its declaration
+when it constructs the object, in either direction. The one hook with a
+default outside a handler is the non-durable `delivery_completed`, which
+succeeds: a model without durable output retains nothing the notification
+could trim.
 
 ## Configuration
 
@@ -201,13 +201,15 @@ state changes without a configuration change.
 A stateful model's schema includes the six options of
 `continuous_model::configuration_fields()`: `bootstrap`, `volatile` and
 `publication` (derived), `recovery` and `resetConfiguration` (`runtime`), and
-`outboxCapacity` (`runtime`). Chain them after the model's own fields
+`outboxCapacity`, whose published default and change mark the model gives as
+a `continuous_model::OutputRetention` (`default`, `live`; the `Default` is one
+output, `runtime`). Chain them after the model's own fields
 (`view/src/config.rs`, `definition`). A model that raises output retention in
-place re-marks `outboxCapacity` `live` (`geometry/src/config.rs`,
-`definition`); a model with a different retention default also replaces that
-field's description with its own default (the query keeps 1000 outputs).
+place passes `live: true` (`geometry/src/config.rs`, `definition`), and one
+with a different retention default passes it (the query keeps 1000 outputs,
+`query/src/config.rs`).
 Parse the model's own settings after removing the shared names
-(`view/src/config.rs`, `ViewConfig::parse`): the runtime parses those
+(`continuous_model::OPTION_FIELDS`; `view/src/config.rs`, `ViewConfig::parse`): the runtime parses those
 (`continuous_model::Options::checked`).
 
 ## Declaration
@@ -276,23 +278,26 @@ identity without declaring it. No continuous model here keys its inputs.
 - Declare each output's record namespace with
   `FactoryMetadata::with_record_namespace`, after `with_capabilities`:
   `RecordNamespace::ComponentId` when the model creates records in its own
-  namespace (`geometry`), `OutputDataset` when they carry the output dataset
-  (`query`), `FromInput` when they keep the namespace they arrived with
-  (`arithmetic`, `middleware`, `view`, `policy`). A model whose namespace is
-  a setting declares none, and a definition cannot then name it (`optimizer`,
-  `namespace`).
+  namespace (`geometry`, `optimizer`), `OutputDataset` when they carry the
+  output dataset (`query`), `FromInput` when they keep the namespace they
+  arrived with (`arithmetic`, `middleware`, `view`, `policy`). The namespace
+  is never a setting: a definition names a model's records by what the
+  factory declares.
 - Decode and encode graph changes with `GraphChangeCodec`. Derive an output
   from its input with `GraphChangeCodec::derive_changes`, which keeps the
   input's annotations, source-transaction context included
   (`arithmetic/src/component.rs`); a stateful logic projects with
   `continuous_model::derive_output`, which returns `None` for an empty batch.
-- A model that stamps its outputs builds its producer identity with
-  `GraphProducerIdentity::volatile(instance, graph, component, stream,
-  ctx.output_incarnation(&PortId::output())?)` at its first start, keeps it
-  and its sequence across later starts of the same object, and annotates each
-  output with `GraphProducerProgress::annotate(&mut envelope, &identity,
-  sequence)` (`middleware/src/component.rs`). It never chooses an
-  incarnation. Sequences increase by one per output and fail on overflow
+- A model that stamps its outputs declares `output_progress: Origin` and
+  builds its producer identity with `GraphProducerIdentity::volatile(instance,
+  graph, component, stream, ctx.output_incarnation(&PortId::output())?)` at
+  its first start, the instance and graph taken from the request's
+  `CreateRequest::scope`, so the same component in two graphs has two
+  identities. It keeps the identity and its sequence across later starts of
+  the same object, and annotates each output with
+  `GraphProducerProgress::annotate(&mut envelope, &identity, sequence)`
+  (`arithmetic/src/component.rs`, `middleware/src/component.rs`). It never
+  chooses an incarnation. Sequences increase by one per output and fail on overflow
   (`checked_add`).
 - `transform` refuses an envelope on an unknown port and a control envelope
   it does not implement (`SourceChange::Future` without scheduling) with an
@@ -343,13 +348,15 @@ declares nothing (`policy`, `optimizer`).
   (`middleware/src/component.rs`, `ProcessingGuard`). A model holds no state
   outside its future that a dropped (cancelled) `transform` could leave
   inconsistent.
-- With `continuations`, the graph calls `continue_transform` while
+- With `continuations`, return a `PluginContinuations` from
+  `continuations`; the graph calls its `continue_transform` while
   `has_pending_emissions` is true, before admitting new input;
   `startup_continuation` adds one call after each start, so output held while
   stopped is emitted at once (`policy/src/component.rs`). Return an empty batch
   when nothing remains.
-- With `wakeups`, return a `WakeupSource` from `wakeup_source` and do the work
-  in `on_wakeup` (`optimizer/src/component.rs`). A stateful model schedules
+- With `wakeups`, return a `PluginWakeups` from `wakeups`: its
+  `wakeup_source` returns the `WakeupSource` and `on_wakeup` does the work
+  (`optimizer/src/component.rs`). A stateful model schedules
   through `ContinuousModelLogic::next_due`/`due` instead.
 - `PluginContinuousModel::delivery_completed` is the graph's
   all-branches-accepted callback for a model without durable output. A model
@@ -381,11 +388,12 @@ The factory:
    `update_modes: vec![ComponentUpdateMode::InPlace]`, `geometry/src/lib.rs`);
 2. publishes `continuous_model::kind_capabilities()` and declares with
    `continuous_model::declare`;
-3. includes `continuous_model::configuration_fields()` in its schema
+3. includes `continuous_model::configuration_fields(retention)` in its schema
    ([shared options](#the-stateful-runtimes-shared-options));
 4. in `create`, calls `continuous_model::validate_reconstruction(request)`,
-   which refuses a reconstruction directive whose data treatment disagrees with
-   the configured startup, and builds
+   which accepts a recreation that keeps the state (`Preserve`) and refuses a
+   reconstruction directive whose data treatment disagrees with the
+   configured startup, and builds
    `StatefulContinuousModel::new(request, descriptor, processing, logic, settings)`.
 
 `continuous_model::Settings` carries what the runtime needs from the logic:
@@ -416,7 +424,7 @@ logic's state commits atomically with the output and the input progress.
 | `committed`, `decorate`, `verify`, `verify_owner` | no | annotations on outputs and checks of stored outputs (`query`) |
 | `row_mutations`, `restore_row`, `difference`, `rebuild_supported` | no | storage keys and the rebuild difference; the defaults key graph-element rows by identity and merge patches |
 | `readers` | no | readers beyond snapshot, follow and replay, added once at construction (`query` adds its `QueryView` with `OutputReaders::with_query`) |
-| `manages_updates`, `plan_update`, `apply_update` | no | in-place updates ([Management](#management)); `manages_updates` agrees with the `manages_updates` given to `capabilities` |
+| `updates` | no | the in-place updates handler, a `ContinuousModelUpdates` (`plan_update`, `apply_update`; [Management](#management)), present exactly when the factory passes `true` to `capabilities` |
 
 ### Host state
 
@@ -522,10 +530,18 @@ output reads until the model completes. Declare at most one profile.
   bound edges before activation, and calls `reset_bootstrap` only while
   initializing, and only when `reset_allowed` is true or the processing state
   is on a store that does not survive a restart.
-- **Labels:** a Continuous Query asks each producer for only the labels its
-  declared inputs read. The Host derives those labels for a factory that sets
-  `continuous_query` and none other, so another continuous model receives
-  each producer's complete state.
+- **Labels:** a model that reads only some labels declares them in
+  `declare`, and the Host sends them in every bootstrap request the model
+  makes, so each provider serves only the matching elements:
+  `declaration.relations =
+  declaration.relations.with_bootstrap_labels(Some(BootstrapLabels::new(nodes,
+  relations)?))` (`ComponentDescription::with_bootstrap_labels`;
+  `host-sdk/src/plugins/tests/bootstrap_labels.rs`, `LabelledModelFactory`).
+  Any continuous model may declare them; none (the default) asks for each
+  producer's complete state. A Continuous Query declares the labels its
+  query text and inputs name, and none when its middleware or input
+  pipelines can rename or derive labels or it matches an unlabelled node or
+  relation.
 
 ## Durable output
 
@@ -620,23 +636,91 @@ A transaction step runs inside its input's host transaction. The Host's
   error when the model failed and needs action, warn when degraded, info for
   a lifecycle transition, debug for a fact already reported.
 - The stateful runtime records processing observations (`Observations`,
-  passed to `evaluate` and `due`); a Continuous Query also publishes its
-  canonical row and outbox counts (`query_observations`) and evaluator
-  instrumentation (`supports_query_instrumentation`), which the Host accepts
-  only from a factory that sets `continuous_query`.
+  passed to `evaluate` and `due`). Any continuous model may also publish
+  canonical row and outbox counts for its one `output_queries` port
+  (`Capabilities::query_observations`) and evaluator instrumentation
+  (`Factory::supports_query_instrumentation` returning `true`), and the Host
+  accepts both without `continuous_query`; the query declares both
+  (`query/src/lib.rs`). Only a Continuous Query is warned about, or refused
+  under `requirePluginQueryObservations`, when its observations are missing.
+  A model that re-attributes handled-branch timing to its own output may do
+  so when that output's producer is the model; a relay keeps the attribution
+  it inherited.
 
 ## Tests
 
-The SDK has no conformance kit for continuous models, so each crate tests its
-own model. Use `drasi-plugin-sdk` with the `test-support` feature as a
-dev-dependency. Each crate covers:
+Use `drasi-plugin-sdk` with the `test-support` feature as a dev-dependency.
+
+**Conformance kit.** Every continuous model runs
+`drasi_plugin_sdk::testing::ContinuousModelConformance` on both Tokio
+flavours.
+
+- `ContinuousModelConformance::new(&factory, id, inputs)` takes the linked
+  factory, the model's component ID and the graph's bindings of its inputs
+  (`Vec<InputBinding>`, often empty). `id()` returns the ID as a
+  `ComponentId`. The kit has no `with_host`: it always uses
+  `TestHost::default()`, which binds exactly the services the factory
+  declares (component state and credentials, with the default credentials).
+  It binds no output snapshot reads and no indexed processing.
+- The kit constructs through the factory as a Host does, in the graph scope
+  `testing::host::scope()`: instance `conformance-instance`
+  (`host::INSTANCE`), graph `conformance-graph` (`host::GRAPH`), generation
+  1. Each constructed object gets a fresh output incarnation
+  (`contexts::incarnations()`) and the same one at every start of that
+  object.
+- At each construction the kit checks that `configuration()` passes the
+  schema, that the model returns exactly the declared handlers
+  (management, input bindings, control, bootstrap input, durable output,
+  continuations, wakeups) and that it is `Component::Transactional`
+  exactly when `transactional` is declared.
+- Every scenario except `stateful_declaration` refuses a factory that
+  declares `indexed_processing`, with "a stateful continuous model runs over
+  the Host's indexed processing: drive its lifecycle through the Host SDK
+  and check its factory with stateful_declaration".
+- A `ModelProbe` builds the inputs (`input(sequence)`: one change numbered
+  `sequence` on the input port, successive sequences describing successive
+  changes the model accepts) and may check the outputs of each
+  (`check_outputs(sequence, &outputs)`), after the kit has checked that each
+  is on a declared output port.
+
+| Scenario | Checks | For |
+|---|---|---|
+| `lifecycle(config, &probe)` | Stop before Start, Start, a repeated Start refused, transforms on declared output ports, Pause (or `unsupported`) and Resume, Drain, a restart that keeps the model's producer identity and continues its sequence, Abort, dispose | volatile and transactional models |
+| `cancelled_start(config, &probe)` | a pre-cancelled Start reports `Cancelled` or, when it awaits nothing, succeeds; after Stop the model starts and transforms | volatile and transactional models |
+| `unknown_port(config, &probe)` | `transform` refuses an envelope on an undeclared port (the kit then stops the model) | volatile and transactional models |
+| `dispose_matrix(config)`, `erase(config)`, `dispose_after_failed_initialize(bad)` | every `DisposeReason` with each intent the Host requests; an erase twice; a failed Initialize that disposes | volatile and transactional models |
+| `configuration_round_trip(&[...])`, `change_matrix(&base, &cases)` | `configuration()` round-trips with the published defaults and camelCase keys (each top-level setting compared with its published default, so a nested default the model exposes must be written out in the case); the change class of each case, `None` for a configuration the factory refuses | volatile and transactional models (`change_matrix` for every model) |
+| `apply(current, proposed, &probe)` | an update applied at its assessed boundary, the exposed configuration, a transform afterwards; it fails with "model must export management" without management, "update must be supported" when `assess` gives no plan, and "Replace is not a retained-object update" for a replacement | a model with management |
+| `transactional(config, &probe)` | the transaction schemas are the port schemas; a fresh object continuing the same transaction state gives what one object gives, so no state is on the object; `transform_in_transaction` refuses while started on its own. `testing::TestTransaction` keeps one transaction in memory: `new(&step)`, the step's `context()`, `value(key)`, `element(&reference)`, and `close()`, after which every request fails as closed | a transactional model |
+| `stateful_declaration(&base, live_retention)` | `continuous_model::capabilities` and `kind_capabilities`, the six shared options with the three derived, the claims and change marks of `assert_stateful_continuous_model_claims`/`marks`, and construction refused without indexed processing. `live_retention` is `true` when `outboxCapacity` is `live` (a growth applies in place) and `false` when a change of it rebuilds | a stateful model |
+
+A stateful model's lifecycle, recovery and output belong to the stateful
+runtime over the Host's indexed processing, which the kit does not imitate:
+its lifecycle runs through the Host SDK suites (below). The arithmetic model
+is the reference (`arithmetic/src/component.rs` `conformance`); the policy
+and optimizer also run `apply` (`policy/src/component/tests.rs`,
+`optimizer/src/component/tests.rs`), and the query runs
+`stateful_declaration` and `change_matrix` (`query/src/tests.rs`,
+`the_query_declares_the_stateful_runtime`).
+
+No kit checks the rules below; each crate's own tests cover the ones that
+apply to it:
+
+- **Readers.** obtaining a reader performs no I/O and takes no processing
+  slot, and a read reports a typed result
+  ([Output state and reads](#output-state-and-reads)).
+- **Continuations and wakeups.** the behaviour, not only the handler's
+  presence: a model with continuations returns its output in parts and
+  admits no input until `has_pending_emissions` is false (`policy`,
+  `drain` in `policy/src/component/tests.rs`); a model with wakeups emits
+  from `on_wakeup` and its wakeup source reports pending work
+  (`optimizer/src/component/tests.rs`, `settle`).
+- **Source transactions.** a source transaction stays in one emission.
 
 - **Declarations.** `testing::KindDeclarations::new(&factory)` checks the
   kind lists; `declare`, `claim_sets` and `refusal` check each variant's
   claims and each refusal's setting (`arithmetic/src/component.rs`,
-  `the_model_declares_only_a_volatile_output_and_every_setting_is_state`). A
-  stateful model also runs `assert_stateful_continuous_model_claims` and
-  `assert_stateful_continuous_model_marks` (`query/src/tests.rs`).
+  `the_model_declares_only_a_volatile_output_and_every_setting_is_state`).
 - **Change marks.** `KindDeclarations::change` for every field of its own
   (`query/src/tests.rs`, `each_query_setting_moves_the_fingerprint_its_meaning_requires`).
 - **Configuration.** `config::ensure_camel_case`, unknown keys refused, every
@@ -650,14 +734,17 @@ dev-dependency. Each crate covers:
 - **Processing.** multi-change and fan-out envelopes, output sequencing and
   producer identity, source-transaction context, and refusal of an unknown
   port or an unsupported control envelope.
+- **Recovery behind the model.** a subscriber that restarts resumes on the
+  boundary the model declares, and receives each change once: a DrasiLib
+  instance with the model between a durable source and a subscriber behind a
+  durable `qos` pipe (`host-sdk/tests/arithmetic_recovery.rs`; a plugin crate never depends on DrasiLib, so a graph-level test lives in the Host SDK suites).
 - **Failure atomicity.** a failed `transform` leaves no partial state, and the
   model either recovers or latches until reconstruction
   (`middleware/src/component/tests.rs`,
   `a_failed_step_latches_until_the_component_is_reconstructed`).
-- **Lifecycle.** start, pause gating of its own work, stop with `Drain` and
-  `Abort`, restart of the same object keeping its identity, and every
-  `DisposeReason` with `Preserve` and `Erase`, with the lifecycle contexts
-  of `drasi_plugin_sdk::testing` (`policy/src/component/tests.rs`).
+- **Lifecycle** beyond the kit: pause gating of the model's own work
+  (wakeups, workers), with the lifecycle contexts of
+  `drasi_plugin_sdk::testing` (`policy/src/component/tests.rs`).
 - **Bootstrap** for the declared profile, including completion gating of
   output reads; for the bounded profile also a restart that loads a different
   state, a covered live input, and a graph in which the model starts after
@@ -701,10 +788,10 @@ Packaging and layout
 
 Factory and capabilities
 
-- [ ] `metadata()` starts from `FactoryMetadata::continuous_model` and publishes `with_capabilities`, `with_record_namespace` (unless the namespace is a setting) and `with_kind_capabilities`.
+- [ ] `metadata()` starts from `FactoryMetadata::continuous_model` and publishes `with_capabilities`, `with_record_namespace` and `with_kind_capabilities`; no setting chooses the record namespace.
 - [ ] `configuration()` returns the schema the metadata publishes.
 - [ ] Every declared capability is implemented, and every implemented reader, handler and hook is declared; `continuations` and `wakeups` are tested.
-- [ ] `output_progress` is `Origin` when the model stamps its own producer identity.
+- [ ] `output_progress` is `Origin` when the model stamps its own producer identity, and that identity is built from the request's scope.
 - [ ] `erases_owned_state` is declared only when `Dispose` erases state the model owns that outlives the object.
 - [ ] No bootstrap port is declared.
 
@@ -715,7 +802,7 @@ Configuration
 - [ ] Closed value sets and nested shapes, including supported middleware kinds, are in the schema, and construction validates against the same declaration.
 - [ ] Settings the graph fills are `derived`; secrets are `Field::secret()` and never printed.
 - [ ] Every field carries the change mark its meaning requires; a `live` field belongs to a model with management and is applied in place or refused by `assess`.
-- [ ] A stateful model includes `continuous_model::configuration_fields()` and parses its own settings without them.
+- [ ] A stateful model includes `continuous_model::configuration_fields(retention)` and parses its own settings without `OPTION_FIELDS`.
 - [ ] `PluginComponent::configuration()` returns what the object runs with.
 
 Declaration
@@ -747,6 +834,7 @@ Output, bootstrap and delivery
 - [ ] Each read port is registered in `output_readers` and listed in the matching capability; readers do no I/O and report typed results.
 - [ ] The snapshot is hidden until initialization completes.
 - [ ] The declared bootstrap profile is implemented as this standard describes, with `bootstrap_status` reporting the configuration.
+- [ ] A model that reads only some labels declares them with `ComponentDescription::with_bootstrap_labels`; one that cannot bound them declares none.
 - [ ] A bounded model with a configured bootstrap starts empty on every activation, installs its cuts before its output is readable, and skips covered envelopes.
 - [ ] Durable output, when implemented by hand, confirms in `delivery_completed`, replays in `resume_delivery` and refuses input while output is unconfirmed.
 
@@ -762,5 +850,6 @@ Errors and observability
 
 Tests and documentation
 
-- [ ] Tests cover declarations, change marks, configuration, references, processing, failure atomicity, lifecycle, the bootstrap profile, management and the loaded library.
+- [ ] A volatile or transactional model runs `ContinuousModelConformance` (`lifecycle`, `cancelled_start`, `unknown_port`, `dispose_matrix`, `erase`, `configuration_round_trip`, `change_matrix`, and `apply`, `transactional` and `dispose_after_failed_initialize` where they apply) on both Tokio flavours; a stateful model runs `stateful_declaration` and `change_matrix`.
+- [ ] Tests also cover declarations, references, processing, failure atomicity, pause gating of the model's own work, the bootstrap profile, management and the loaded library.
 - [ ] `README.md`, `CONFIGURATION.md` and crate documentation exist and match the code.

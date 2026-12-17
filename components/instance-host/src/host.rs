@@ -19,7 +19,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use drasi_bridge_common::{BridgeConfig, BridgeEndpointControl, IngressCut};
+use drasi_bridge::{BridgeConfig, BridgeEndpointControl, IngressCut};
 use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::{
     graph::{
@@ -765,7 +765,7 @@ pub(crate) async fn provider_resources(
     if config
         .providers
         .values()
-        .any(|selector| selector.kind == drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE)
+        .any(|selector| selector.kind == drasi_state_store_rocksdb::provider::ROCKSDB_KIND)
     {
         let budget = drasi_state_store_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
             config.runtime.index_memory_bytes,
@@ -827,13 +827,8 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
             .push(loaded.metadata().plugin.id.to_string());
         plugins.register_plugin(loaded)?;
     }
-    // The bridge endpoints are statically linked plugins.
-    for plugin in [
-        drasi_source_bridge::plugin()?,
-        drasi_reaction_bridge::plugin()?,
-    ] {
-        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
-    }
+    // The bridge is built in: it carries what crosses an isolation boundary.
+    plugins.register_plugin(PluginLibrary::from_definition(drasi_bridge::built_in()?)?)?;
     let factories = plugins.factory_registry()?;
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(drasi_middleware::map::MapFactory::new()));
@@ -1123,12 +1118,12 @@ fn bridge_config(
                 .and_then(|producer| producer.streams.get(&from.port))
         })
         .collect();
-    let role = if spec.implementation.name.as_ref() == drasi_bridge_common::BRIDGE_SOURCE {
+    let role = if spec.implementation.name.as_ref() == drasi_bridge::BRIDGE_SOURCE_KIND {
         ComponentRole::Source
     } else {
         ComponentRole::Reaction
     };
-    drasi_bridge_common::definition::endpoint_config(
+    drasi_bridge::definition::endpoint_config(
         serde_json::Value::Object(object),
         role,
         spec.dependencies
@@ -1178,14 +1173,14 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                 .configuration
                 .origin(component.descriptor.id())
                 .is_some();
-            if generated && implementation == drasi_bridge_common::BRIDGE_REACTION {
+            if generated && implementation == drasi_bridge::BRIDGE_REACTION_KIND {
                 into_children.push(component.descriptor.id().clone());
             }
             // The generated bridges of isolated components need no cut:
             // their children stop first.
             if !matches!(
                 implementation,
-                drasi_bridge_common::BRIDGE_SOURCE | drasi_bridge_common::BRIDGE_REACTION
+                drasi_bridge::BRIDGE_SOURCE_KIND | drasi_bridge::BRIDGE_REACTION_KIND
             ) || desired
                 .configuration
                 .origin(component.descriptor.id())
@@ -1195,7 +1190,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             }
             let config = bridge_config(component, spec, &desired)?;
             let id = component.descriptor.id().to_string();
-            if implementation == drasi_bridge_common::BRIDGE_SOURCE {
+            if implementation == drasi_bridge::BRIDGE_SOURCE_KIND {
                 let journal = match spec.dependencies.get("admission") {
                     Some(journals) => {
                         ensure!(

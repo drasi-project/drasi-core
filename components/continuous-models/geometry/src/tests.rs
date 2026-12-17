@@ -11,6 +11,7 @@
 use super::*;
 use crate::{component::GeometryLogic, state::State};
 use anyhow::{Context, Result};
+use drasi_plugin_sdk::continuous_model::ContinuousModelUpdates;
 use drasi_plugin_sdk::contracts::PortId;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentId, ComponentUpdateData, InputEnvelope, StreamId,
@@ -959,7 +960,7 @@ async fn patches_without_a_retained_image_fail_only_for_relevant_elements() -> R
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     let metadata = ContinuousGeometryFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, STANDARD_GEOMETRY);
+    assert_eq!(&*metadata.implementation.name, GEOMETRY_KIND);
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
     Ok(())
 }
@@ -1200,8 +1201,7 @@ async fn in_place_update_respects_retained_state() -> Result<()> {
     let tight = with(move_a_wall(), json!({"limits": {"maxOutputs": 1}}));
     let plan = h
         .logic
-        .plan_update(Some(&h.state), &request(move_a_wall(), tight)?)
-        .context("geometry plans updates")??;
+        .plan_update(Some(&h.state), &request(move_a_wall(), tight)?)?;
     assert_eq!(UpdateBoundary::from(plan.mode), UpdateBoundary::Replace);
 
     let proposed = with(
@@ -1209,10 +1209,7 @@ async fn in_place_update_respects_retained_state() -> Result<()> {
         json!({"limits": {"maxOutputs": 2}, "invalidGeometry": "skip"}),
     );
     let request = request(move_a_wall(), proposed)?;
-    let plan = h
-        .logic
-        .plan_update(Some(&h.state), &request)
-        .context("geometry plans updates")??;
+    let plan = h.logic.plan_update(Some(&h.state), &request)?;
     assert_eq!(UpdateBoundary::from(plan.mode), UpdateBoundary::Pause);
     let update = ApplyUpdateRequest {
         operation_id: "op".into(),
@@ -1236,15 +1233,29 @@ async fn in_place_update_respects_retained_state() -> Result<()> {
 #[test]
 fn the_geometry_declares_the_claims_of_its_storage_profile_and_its_change_classes() {
     use drasi_plugin_sdk::contracts::FingerprintChange;
-    use drasi_plugin_sdk::testing::{
-        assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks,
-        KindDeclarations,
-    };
+    use drasi_plugin_sdk::testing::{ContinuousModelConformance, KindDeclarations};
     let factory = ContinuousGeometryFactory;
     let declarations = KindDeclarations::new(&factory);
-    assert_stateful_continuous_model_claims(&declarations, &move_a_wall());
+    let suite = ContinuousModelConformance::new(
+        &factory,
+        "6a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        Vec::new(),
+    )
+    .expect("the kit");
     // An in-place update may raise output retention.
-    assert_stateful_continuous_model_marks(&declarations, &move_a_wall(), true);
+    suite
+        .stateful_declaration(&move_a_wall(), true)
+        .expect("the geometry's factory declares the stateful runtime");
+    let mut streamed = move_a_wall();
+    streamed["stream"] = json!("other/out");
+    let mut unbounded = move_a_wall();
+    unbounded["epsilon"] = json!(-1.0);
+    suite
+        .change_matrix(
+            &move_a_wall(),
+            &[(streamed, Some(FingerprintChange::None)), (unbounded, None)],
+        )
+        .expect("the change classes");
     let bound: &[(&str, bool)] = &[("processing", true)];
     for (setting, value, expected) in [
         ("epsilon", json!(0.5), FingerprintChange::State),

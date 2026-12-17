@@ -53,6 +53,33 @@ test-group = "definition-corpus-port-9000"
 filter = "binary(definition_corpus) & test(every_variant_there_and_back_gpu_cluster_lab)"
 slow-timeout = { period = "60s", terminate-after = 10 }
 
+# Nextest counts each test as one thread, but some tests run several DrasiLib
+# runtimes with storage threads, and their bounds are wall-clock budgets: a
+# 20 s watchdog per crash-child phase, DrasiLib's 5 s stop budget, the
+# reconciliation harness's 15 s settle and 30 s convergence waits. With a
+# full parallel run on top (load average 45 to 95 on 10 cores) these tests,
+# about 2 s to 25 s alone, failed only on those budgets, never on the data
+# they check. Each reserves the threads it runs, so the scheduler does not
+# oversubscribe the machine under it.
+#
+# The SIGKILL recovery tests run a chain of child processes (oracle, crash,
+# restore, for each runtime and boundary), each a DrasiLib with a 2-worker
+# runtime and RocksDB background threads.
+[[profile.default.overrides]]
+filter = "binary(input_crash_recovery) & test(/_survives_sigkill$/)"
+threads-required = 4
+
+# A coordinated SQLite source with five durable and memory subscribers on a
+# 2-worker runtime, stopped, restarted and removed under live writes; and a
+# retirement that stops and removes a whole RocksDB recovery domain.
+[[profile.default.overrides]]
+filter = "binary(sqlite_components) & test(sqlite_subscribers_are_independent_multi_thread)"
+threads-required = 4
+
+[[profile.default.overrides]]
+filter = "binary(definition_corpus) & test(retire_removes_a_protected_domain)"
+threads-required = 2
+
 [profile.ci]
 # CI does not retry tests: a test that fails intermittently is a bug to fix,
 # not a pass. Add a retry override only with its symptom and a backlog entry.

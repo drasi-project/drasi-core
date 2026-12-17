@@ -122,25 +122,25 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
     drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     let factories: [(&str, &dyn Factory, MySqlOutput, bool); 4] = [
         (
-            MYSQL_CHANGES,
+            MYSQL_CHANGES_KIND,
             &MySqlChangesFactory,
             MySqlOutput::Changes,
             false,
         ),
         (
-            MYSQL_UNTRACKED_TRANSACTIONS,
+            MYSQL_UNTRACKED_TRANSACTIONS_KIND,
             &MySqlUntrackedTransactionsFactory,
             MySqlOutput::Transactions,
             false,
         ),
         (
-            MYSQL_TRANSACTIONS,
+            MYSQL_TRANSACTIONS_KIND,
             &MySqlTransactionsFactory,
             MySqlOutput::Transactions,
             true,
         ),
         (
-            MYSQL_POSITIONAL_CHANGES,
+            MYSQL_POSITIONAL_CHANGES_KIND,
             &MySqlPositionalChangesFactory,
             MySqlOutput::Changes,
             false,
@@ -396,4 +396,3 @@ async fn lifecycle_without_a_server_multi_thread() -> Result<()> {
 }
 
 mod declaration;
-mod definition;

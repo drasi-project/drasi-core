@@ -111,7 +111,7 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
 
         pipe.query_async::<()>(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(())
     }
@@ -128,12 +128,12 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
             .arg(&live_key)
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         let mut entries = Vec::with_capacity(result.len());
         for (field, value) in result {
             let sig: u64 = field.parse().map_err(|e| {
-                IndexError::other(std::io::Error::other(format!(
+                crate::failure::permanent(std::io::Error::other(format!(
                     "Invalid row_signature in live results: {e}"
                 )))
             })?;
@@ -157,12 +157,12 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
             .arg(&live_key)
             .query_async(&mut con)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         let mut signatures = fields
             .into_iter()
             .map(|field| {
                 field.parse::<u64>().map_err(|e| {
-                    IndexError::other(std::io::Error::other(format!(
+                    crate::failure::permanent(std::io::Error::other(format!(
                         "Invalid row_signature in live results: {e}"
                     )))
                 })
@@ -176,7 +176,7 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
             let data: Option<Vec<u8>> = con
                 .hget::<&str, &str, Option<Vec<u8>>>(&live_key, &signature.to_string())
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             let Some(data) = data else {
                 continue;
             };
@@ -203,7 +203,7 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
 
         con.del::<&str, ()>(&live_key)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(())
     }
@@ -215,7 +215,7 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
         let count: usize = con
             .hlen::<&str, usize>(&live_key)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
 
         Ok(count)
     }

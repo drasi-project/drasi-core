@@ -351,6 +351,21 @@ struct Tasks {
     recorder: Option<tokio::task::JoinHandle<()>>,
 }
 
+impl Tasks {
+    /// Aborts both tasks and waits until each has ended: a task polled on
+    /// another thread finishes that step, and its open stores are dropped,
+    /// before this returns.
+    async fn end(mut self) {
+        for task in [self.run.take(), self.recorder.take()]
+            .into_iter()
+            .flatten()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
 impl Drop for Tasks {
     fn drop(&mut self) {
         for task in [self.run.take(), self.recorder.take()]
@@ -418,10 +433,13 @@ impl Pruner {
         let records = self.records.clone();
         tasks.run = Some(tokio::spawn(async move {
             if let Err(error) = prune(&context, &status, &records).await {
-                log::warn!("Orphan pruning stopped: {error:#}");
+                log::warn!(
+                    "Orphan pruning stopped: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 status.send_modify(|status| {
                     status.phase = PruningPhase::Failed {
-                        error: format!("{error:#}"),
+                        error: drasi_contracts::ErrorChain(&error).to_string(),
                     }
                 });
             }
@@ -433,11 +451,15 @@ impl Pruner {
         }
     }
 
-    /// Stops the background tasks; the next start resumes.
-    pub(crate) fn halt(&self) {
-        if let Ok(mut tasks) = self.tasks.lock_checked("orphan pruning tasks") {
-            *tasks = Tasks::default();
-        }
+    /// Stops the background tasks and waits until they have ended, so no
+    /// pruning or owner-record work touches a store once this returns; the
+    /// next start resumes.
+    pub(crate) async fn halt(&self) {
+        let tasks = match self.tasks.lock_checked("orphan pruning tasks") {
+            Ok(mut tasks) => std::mem::take(&mut *tasks),
+            Err(_) => return,
+        };
+        tasks.end().await;
     }
 }
 
@@ -534,7 +556,10 @@ async fn persistent_stores(
                 {
                     Ok(handle) => (handle, true),
                     Err(error) => {
-                        log::warn!("Store {id} could not be opened to prune it: {error:#}");
+                        log::warn!(
+                            "Store {id} could not be opened to prune it: {chain_error}",
+                            chain_error = drasi_contracts::ErrorChain(&error)
+                        );
                         continue;
                     }
                 }
@@ -563,7 +588,11 @@ async fn close_stores(stores: &[Store]) {
     for store in stores {
         if let Some(handle) = &store.constructed {
             if let Err(error) = handle.shutdown().await {
-                log::warn!("Store {} did not close after pruning: {error:#}", store.id);
+                log::warn!(
+                    "Store {} did not close after pruning: {chain_error}",
+                    store.id,
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
             }
         }
     }
@@ -809,7 +838,7 @@ async fn run(
                 listings.insert(
                     store.id.clone(),
                     StoreListing::Unavailable {
-                        error: format!("{error:#}"),
+                        error: drasi_contracts::ErrorChain(&error).to_string(),
                     },
                 );
             }
@@ -893,8 +922,9 @@ async fn run(
             Ok(entries) => entries,
             Err(error) => {
                 log::warn!(
-                    "Component {} could not list its kind's external state: {error:#}",
-                    reach.reach.component_id
+                    "Component {} could not list its kind's external state: {}",
+                    reach.reach.component_id,
+                    drasi_contracts::ErrorChain(&error)
                 );
                 continue;
             }
@@ -994,7 +1024,7 @@ async fn run(
                         },
                     },
                     Err(error) => OrphanOutcome::Failed {
-                        error: format!("{error:#}"),
+                        error: drasi_contracts::ErrorChain(&error).to_string(),
                     },
                 };
                 (Some(entry.owner), outcome)
@@ -1012,7 +1042,7 @@ async fn run(
                             OrphanOutcome::Pruned
                         }
                         Err(error) => OrphanOutcome::Failed {
-                            error: format!("{error:#}"),
+                            error: drasi_contracts::ErrorChain(&error).to_string(),
                         },
                     },
                     None => OrphanOutcome::Failed {
@@ -1113,7 +1143,10 @@ async fn record_changes(context: PruningContext, records: Arc<Mutex<()>>) {
         }
         .await;
         if let Err(error) = result {
-            log::debug!("Owner records were not updated for this change: {error:#}");
+            log::debug!(
+                "Owner records were not updated for this change: {chain_error}",
+                chain_error = drasi_contracts::ErrorChain(&error)
+            );
         }
         if desired.changed().await.is_err() {
             return;

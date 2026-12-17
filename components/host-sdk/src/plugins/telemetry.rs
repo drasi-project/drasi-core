@@ -178,8 +178,15 @@ impl PluginTelemetryBinding {
             })
             .collect();
         let backend = parent.for_plugin(&kind)?;
-        let is_query = inspect_query && backend.config().scope.is_continuous_query();
-        if is_query && (query.is_none() || extension.is_none()) {
+        // Any continuous model may produce query observations; a Continuous
+        // Query is expected to, so only its missing observations are reported.
+        let observed = inspect_query
+            && backend.config().scope.role()
+                == Some(drasi_lib::graph::ComponentRole::ContinuousModel);
+        if observed
+            && backend.config().scope.is_continuous_query()
+            && (query.is_none() || extension.is_none())
+        {
             if backend.config().plugin_query_observations_required {
                 return Err(TelemetryError::Unsupported("required query observations").into());
             }
@@ -188,7 +195,7 @@ impl PluginTelemetryBinding {
                 log::warn!("Query observations unavailable for {kind}; the plugin telemetry table and a host query backend are required");
             }
         }
-        let query = query.filter(|_| is_query && backend.supports_query_observations());
+        let query = query.filter(|_| observed && backend.supports_query_observations());
         let Some(extension) = extension else {
             if backend.config().plugin_metrics_required {
                 return Err(TelemetryError::Unsupported("required metric callbacks").into());

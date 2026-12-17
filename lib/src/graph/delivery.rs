@@ -617,7 +617,10 @@ impl DeliveryRunner {
                 // has recorded the skip with any destination progress, so the
                 // ledger advances past it like a completed operation.
                 if self.mode == DeliveryMode::External && settled_skip(&source) {
-                    log::warn!("delivery operation {id} skipped: {source:#}");
+                    log::warn!(
+                        "delivery operation {id} skipped: {}",
+                        drasi_contracts::ErrorChain(&source)
+                    );
                     skipped = Some(match skipped {
                         Some((count, first)) => (count + 1, first),
                         None => (1, source),

@@ -50,8 +50,11 @@ pub use component::compatibility::*;
 pub use component::configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
 pub use component::configuration_refusal::{ConfigurationRefusal, RefusesSetting};
 pub use component::configuration_value::ConfigurationValue;
+pub use component::credential_error::{CredentialError, CredentialErrorKind};
 pub use component::description::*;
-pub use component::failure_kind::{cause_kind, failure_kind, ClassifiedError, FailureKind};
+pub use component::failure_kind::{
+    cause_kind, failure_kind, ClassifiedError, ErrorChain, FailureKind,
+};
 pub use component::fingerprint::*;
 pub use component::identity::*;
 pub use component::kind::*;

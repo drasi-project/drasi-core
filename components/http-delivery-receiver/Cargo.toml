@@ -1,0 +1,33 @@
+[package]
+rust-version.workspace = true
+name = "drasi-http-delivery-receiver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Reference receiver of the HTTP delivery reaction's confirmation protocol, hosted by an application beside a DrasiLib delivery runner"
+readme = "README.md"
+
+[dependencies]
+drasi-lib = { workspace = true }
+drasi-network-common = { workspace = true }
+drasi-reaction-http = { workspace = true }
+anyhow = "1"
+axum = "0.8"
+log = "0.4"
+serde_json = { version = "1", features = ["raw_value"] }
+tokio = { version = "1", features = ["sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+
+[dev-dependencies]
+drasi-core = { workspace = true }
+drasi-http-common = { workspace = true, features = ["client"] }
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
+async-trait = "0.1"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["net", "rt", "rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

@@ -138,12 +138,10 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
             Field::new("httpVersion", String, false, "http1 (HTTP/1.1 only), http2 (HTTP/2 only: ALPN over TLS, prior knowledge over http://) or auto (HTTP/2 when the server offers it through ALPN).").default(json!(HttpVersion::default())).allowed(HttpVersion::VALUES.map(|version| json!(version))).change(runtime),
         ]
         .into_iter()
-        // The shared TLS options carry no change class of their own.
-        .chain(
-            ClientTls::fields("The default roots are the bundled Mozilla roots.", true)
-                .into_iter()
-                .map(|field| field.change(runtime)),
-        ),
+        .chain(ClientTls::fields(
+            "The default roots are the bundled Mozilla roots.",
+            true,
+        )),
     )
 }
 

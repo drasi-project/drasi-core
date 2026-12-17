@@ -240,21 +240,21 @@ fn compile<B: StoredProcBackend>(config: &B::Config) -> Result<Commands> {
 }
 
 /// The factory of a stored-procedure reaction.
-pub struct StoredProcFactory<B>(PhantomData<fn() -> B>);
+pub struct StoredProcReactionFactory<B>(PhantomData<fn() -> B>);
 
-impl<B> StoredProcFactory<B> {
+impl<B> StoredProcReactionFactory<B> {
     pub const fn new() -> Self {
         Self(PhantomData)
     }
 }
 
-impl<B> Default for StoredProcFactory<B> {
+impl<B> Default for StoredProcReactionFactory<B> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<B: StoredProcBackend> StoredProcFactory<B> {
+impl<B: StoredProcBackend> StoredProcReactionFactory<B> {
     /// Constructs the reaction for a creation request without I/O.
     pub fn build(&self, request: &CreateRequest) -> Result<StoredProcReaction<B>> {
         update::ensure_preserving_reconstruction(
@@ -299,7 +299,7 @@ pub fn kind_capabilities() -> drasi_contracts::KindCapabilities {
         .with_may_provide(Claim::component(Capability::ExactlyOnceDelivery))
 }
 
-impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
+impl<B: StoredProcBackend> Factory for StoredProcReactionFactory<B> {
     /// Declares the reaction ([`kind_capabilities`]) after the rules
     /// `create` applies: the configuration as parsed with the identity
     /// binding, and every route naming an incoming output.
@@ -373,7 +373,9 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     }
 }
 
-impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint for StoredProcFactory<B> {
+impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint
+    for StoredProcReactionFactory<B>
+{
     /// The configured endpoint; pure configuration inspection.
     fn activation_credential_context(
         &self,
@@ -581,7 +583,7 @@ fn graph_of<B: StoredProcBackend>(request: &CreateRequest) -> Result<&str> {
 /// login, for the rows of each removed reaction DrasiLib names
 /// (`query.candidates`), and lists those that kept rows.
 #[async_trait]
-impl<B: StoredProcBackend> drasi_plugin_sdk::OwnedStateInventory for StoredProcFactory<B> {
+impl<B: StoredProcBackend> drasi_plugin_sdk::OwnedStateInventory for StoredProcReactionFactory<B> {
     async fn list(
         &self,
         component: &CreateRequest,

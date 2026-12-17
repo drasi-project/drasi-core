@@ -524,7 +524,7 @@ mod tests {
             )?;
         assert_eq!(
             specification.implementation.name.as_ref(),
-            drasi_continuous_model_query::QUERY_INDEXED
+            drasi_continuous_model_query::QUERY_KIND
         );
         specification
             .dependencies
@@ -587,7 +587,7 @@ mod tests {
         let first = plugin.query_factory()?;
         assert_eq!(
             first.descriptor().implementation.name.as_ref(),
-            drasi_continuous_model_query::QUERY_INDEXED
+            drasi_continuous_model_query::QUERY_KIND
         );
         assert!(Arc::ptr_eq(&first, &plugin.query_factory()?));
         let mut registry = crate::PluginRegistry::new();

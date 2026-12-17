@@ -77,8 +77,15 @@ impl IdentityResource {
         for (key, value) in &self.context {
             request.properties.insert(key.clone(), value.clone());
         }
-        let payload = encode_request(&request)
-            .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}")))?;
+        let payload = encode_request(&request).map_err(|error| {
+            Failure::new(
+                abi::status::INVALID_ARGUMENT,
+                format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                ),
+            )
+        })?;
         let reply = self.provider.request(&payload).await?;
         decode_credentials(&reply)
             .map_err(|error| Failure::undecodable("invalid provider credentials", &error))
@@ -218,7 +225,15 @@ unsafe extern "C" fn request(
         let request = drasi_plugin_sdk::__host::identity::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::identity::MAX_REQUEST_BYTES)?
         })
-        .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}")))?;
+        .map_err(|error| {
+            Failure::new(
+                abi::status::INVALID_ARGUMENT,
+                format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                ),
+            )
+        })?;
         let (runtime, cancelled) = {
             let fence = state.fence.lock_recover();
             match (&fence.runtime, fence.active) {

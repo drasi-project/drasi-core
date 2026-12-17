@@ -351,7 +351,11 @@ impl DrasiError {
     /// An invalid configuration whose reason is an internal error (its whole
     /// context chain); the error stays the cause.
     pub(crate) fn invalid_config_cause(cause: anyhow::Error) -> Self {
-        Self::invalid_config(format!("{cause:#}")).with_cause(cause)
+        Self::invalid_config(format!(
+            "{chain_cause}",
+            chain_cause = drasi_contracts::ErrorChain(&cause)
+        ))
+        .with_cause(cause)
     }
 
     /// Returns a [`Self::InvalidState`] with this message.
@@ -426,7 +430,7 @@ impl From<anyhow::Error> for RetainedError {
 
 impl std::fmt::Display for RetainedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
+        write!(f, "{}", drasi_contracts::ErrorChain(&self.0))
     }
 }
 
@@ -445,6 +449,20 @@ pub use drasi_contracts::OperationFailures;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A retained failure names each message of its chain once, however
+    /// many layers repeat it.
+    #[test]
+    fn a_retained_error_does_not_repeat_its_causes() {
+        let error = anyhow::anyhow!("error 3: No such file or directory (os error 2)")
+            .context("error 3: No such file or directory (os error 2)")
+            .context("permanent delivery failure")
+            .context("permanent delivery failure");
+        assert_eq!(
+            RetainedError::from(error).to_string(),
+            "permanent delivery failure: error 3: No such file or directory (os error 2)"
+        );
+    }
 
     #[test]
     fn test_component_not_found_display() {

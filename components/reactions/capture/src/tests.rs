@@ -6,11 +6,10 @@
 mod declaration;
 
 use crate::CaptureReactionFactory;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::contracts::{
     FingerprintChange, GraphChangeCodec, InputEnvelope, PortId, StreamId,
 };
-use drasi_plugin_sdk::lifecycle::{FailureKind, StopMode};
 use drasi_plugin_sdk::testing::{
     contexts, create_reaction, ReactionConformance, ReactionProbe, STEP_TIMEOUT,
 };
@@ -142,6 +141,23 @@ both_flavors!(lifecycle, async {
     conformance().lifecycle(probe.configuration(), &probe).await
 });
 
+both_flavors!(cancelled_start, async {
+    let probe = Probe::new()?;
+    conformance()
+        .cancelled_start(probe.configuration(), &probe)
+        .await
+});
+
+both_flavors!(erase, async {
+    let probe = Probe::new()?;
+    conformance().erase(probe.configuration()).await
+});
+
+// Not run: `batching` and `apply` (the kind declares neither
+// `reaction_batching` nor management),
+// `retry_after_failure` (the probe cannot make the file fail) and
+// `dispose_after_failed_initialize` (Initialize checks nothing and cannot fail).
+
 both_flavors!(dispose_matrix, async {
     let probe = Probe::new()?;
     conformance().dispose_matrix(probe.configuration()).await
@@ -176,8 +192,9 @@ fn every_change_rebuilds_the_reaction() -> Result<()> {
     )
 }
 
+/// The kit's `cancelled_start` cannot see the file system.
 #[tokio::test]
-async fn a_pre_cancelled_start_opens_nothing_and_the_reaction_starts_afterwards() -> Result<()> {
+async fn a_pre_cancelled_start_opens_no_file() -> Result<()> {
     let probe = Probe::new()?;
     let mut reaction = create_reaction(
         &CaptureReactionFactory,
@@ -185,16 +202,10 @@ async fn a_pre_cancelled_start_opens_nothing_and_the_reaction_starts_afterwards(
         probe.configuration(),
         &[],
     )?;
-    let error = reaction
+    assert!(reaction
         .start(&mut contexts::cancelled_start())
         .await
-        .err()
-        .context("a cancelled start must fail")?;
-    assert_eq!(error.kind(), FailureKind::Cancelled);
+        .is_err());
     assert!(!probe.directory.path().join("capture.jsonl").exists());
-    reaction.start(&mut contexts::start()).await?;
-    reaction.handle(probe.input(1)?).await?;
-    probe.expect_delivered(&probe.configuration(), 1).await?;
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

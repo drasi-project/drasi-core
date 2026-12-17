@@ -19,7 +19,7 @@ async fn semantics() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_model_query::QUERY_INDEXED
+                    == drasi_continuous_model_query::QUERY_KIND
             })
             .context("indexed factory")?;
         for persistent in [false, true] {

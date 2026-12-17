@@ -5,7 +5,10 @@
 
 use drasi_plugin_sdk::contracts::{ConfigurationRefusal, StreamId};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+
+/// Upper bound on `intervalMs` (one day), a fixed limit so that `declare`
+/// and `create` never read the clock.
+pub(crate) const MAX_INTERVAL_MS: u64 = 86_400_000;
 
 fn count_default() -> u64 {
     10
@@ -26,7 +29,7 @@ pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("count", Integer, false, "Number of events; zero produces no events. The complete start/step range must fit signed 64-bit integers.").default(count_default()).minimum(0).maximum(u64::MAX),
         Field::new("start", Integer, false, "First counter value.").default(0).minimum(i64::MIN).maximum(i64::MAX as u64),
         Field::new("step", Integer, false, "Signed increment for each event.").default(step_default()).minimum(i64::MIN).maximum(i64::MAX as u64),
-        Field::new("intervalMs", Integer, false, "Delay between events in milliseconds; zero emits without a timer. Must be representable by the system clock.").default(0).minimum(0).change(Live),
+        Field::new("intervalMs", Integer, false, "Delay between events in milliseconds, at most one day (86400000); zero emits without a timer.").default(0).minimum(0).maximum(MAX_INTERVAL_MS).change(Live),
         Field::new("paused", Boolean, false, "Start paused until the component receives a resume command.").default(false).change(Runtime),
     ])
 }
@@ -61,11 +64,9 @@ impl CounterSourceConfig {
             "the counter range from start by step overflows i64",
         )?;
         ConfigurationRefusal::ensure(
-            std::time::Instant::now()
-                .checked_add(Duration::from_millis(configuration.interval_ms))
-                .is_some(),
+            configuration.interval_ms <= MAX_INTERVAL_MS,
             "intervalMs",
-            "counter interval is not representable",
+            format!("counter intervalMs must be at most {MAX_INTERVAL_MS}"),
         )?;
         Ok(configuration)
     }

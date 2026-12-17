@@ -35,7 +35,7 @@ pub(crate) fn partition_of(key: &str) -> Option<&str> {
 }
 
 fn incompatible() -> IndexError {
-    IndexError::other(std::io::Error::new(
+    crate::failure::permanent(std::io::Error::new(
         std::io::ErrorKind::InvalidData,
         "unsupported Garnet identity storage format; use an empty database or matching binaries",
     ))
@@ -46,7 +46,7 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
     let version: Option<u32> = connection
         .get(FORMAT_KEY)
         .await
-        .map_err(IndexError::other)?;
+        .map_err(crate::failure::redis)?;
     if let Some(version) = version {
         return if version == FORMAT_VERSION {
             Ok(())
@@ -62,12 +62,12 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
             .arg(256)
             .query_async(&mut connection)
             .await
-            .map_err(IndexError::other)?;
+            .map_err(crate::failure::redis)?;
         if keys.iter().any(|key| partition_of(key).is_some()) {
             let version: Option<u32> = connection
                 .get(FORMAT_KEY)
                 .await
-                .map_err(IndexError::other)?;
+                .map_err(crate::failure::redis)?;
             return if version == Some(FORMAT_VERSION) {
                 Ok(())
             } else {
@@ -82,11 +82,11 @@ pub(crate) async fn ensure_current(connection: &MultiplexedConnection) -> Result
     let _: bool = connection
         .set_nx(FORMAT_KEY, FORMAT_VERSION)
         .await
-        .map_err(IndexError::other)?;
+        .map_err(crate::failure::redis)?;
     let version: u32 = connection
         .get(FORMAT_KEY)
         .await
-        .map_err(IndexError::other)?;
+        .map_err(crate::failure::redis)?;
     if version != FORMAT_VERSION {
         return Err(incompatible());
     }

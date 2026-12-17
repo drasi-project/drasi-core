@@ -27,8 +27,9 @@ use crate::{
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
     wire::UpdateRequest,
-    BootstrapInput, HostProcessing, PluginBootstrapInput, PluginComponent, PluginContinuousModel,
-    PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings, PluginManagement,
+    BootstrapInput, HostProcessing, PluginBootstrapInput, PluginComponent, PluginContinuations,
+    PluginContinuousModel, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
+    PluginManagement, PluginWakeups,
 };
 
 /// A continuous model whose output is the state it maintains. `L` decides how
@@ -141,10 +142,11 @@ impl<L: ContinuousModelLogic> StatefulContinuousModel<L> {
             "an update requires completed activation and a paused processing boundary"
         );
         let state = self.engine.opened().ok();
-        let plan = self
+        let updates = self
             .logic
-            .plan_update(state.as_deref(), &request.request)
-            .ok_or_else(|| anyhow::anyhow!("this continuous model does not accept updates"))??;
+            .updates()
+            .ok_or_else(|| anyhow::anyhow!("this continuous model does not accept updates"))?;
+        let plan = updates.plan_update(state.as_deref(), &request.request)?;
         anyhow::ensure!(
             request.request.current.id == *self.descriptor.id()
                 && request.request.current.configuration == self.configuration
@@ -153,7 +155,7 @@ impl<L: ContinuousModelLogic> StatefulContinuousModel<L> {
                 && request.plan.data == ComponentUpdateData::Preserve,
             "retained update does not match the approved configuration and plan"
         );
-        let capacity = self.logic.apply_update(request)?;
+        let capacity = updates.apply_update(request)?;
         self.output.increase_retention(capacity)?;
         self.engine.set_retention(capacity);
         self.configuration = request.request.proposed.configuration.clone();
@@ -256,7 +258,7 @@ impl<L: ContinuousModelLogic> StatefulContinuousModel<L> {
 #[async_trait]
 impl<L: ContinuousModelLogic> PluginComponent for StatefulContinuousModel<L> {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
-        if self.logic.manages_updates() {
+        if self.logic.updates().is_some() {
             Some(self)
         } else {
             None
@@ -319,8 +321,10 @@ impl<L: ContinuousModelLogic> PluginComponent for StatefulContinuousModel<L> {
 impl<L: ContinuousModelLogic> PluginManagement for StatefulContinuousModel<L> {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         let state = self.engine.opened().ok();
-        match self.logic.plan_update(state.as_deref(), request) {
-            Some(plan) => plan.map(Assessment::from),
+        match self.logic.updates() {
+            Some(updates) => updates
+                .plan_update(state.as_deref(), request)
+                .map(Assessment::from),
             None => anyhow::bail!("this continuous model does not accept updates"),
         }
     }
@@ -335,7 +339,7 @@ impl<L: ContinuousModelLogic> PluginManagement for StatefulContinuousModel<L> {
 }
 
 #[async_trait]
-impl<L: ContinuousModelLogic> PluginContinuousModel for StatefulContinuousModel<L> {
+impl<L: ContinuousModelLogic> PluginContinuations for StatefulContinuousModel<L> {
     fn has_pending_emissions(&self) -> bool {
         self.draining_futures || self.engine.has_pending_emissions()
     }
@@ -377,7 +381,10 @@ impl<L: ContinuousModelLogic> PluginContinuousModel for StatefulContinuousModel<
             })
             .collect())
     }
+}
 
+#[async_trait]
+impl<L: ContinuousModelLogic> PluginContinuousModel for StatefulContinuousModel<L> {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let observations = self.observations.clone();
         observations
@@ -421,8 +428,27 @@ impl<L: ContinuousModelLogic> PluginContinuousModel for StatefulContinuousModel<
             .await
     }
 
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        Some(self.schedule.wakeup_source())
+    fn continuations(&mut self) -> Option<&mut dyn PluginContinuations> {
+        Some(self)
+    }
+
+    fn wakeups(&mut self) -> Option<&mut dyn PluginWakeups> {
+        Some(self)
+    }
+
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        Some(BootstrapInput::Durable(self))
+    }
+
+    fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl<L: ContinuousModelLogic> PluginWakeups for StatefulContinuousModel<L> {
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
+        self.schedule.wakeup_source()
     }
 
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
@@ -469,14 +495,6 @@ impl<L: ContinuousModelLogic> PluginContinuousModel for StatefulContinuousModel<
             .into_iter()
             .map(|output| output.with_execution_context(self.processing_context.clone()))
             .collect())
-    }
-
-    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
-        Some(BootstrapInput::Durable(self))
-    }
-
-    fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
-        Some(self)
     }
 }
 

@@ -40,7 +40,7 @@ pub(crate) fn indexed_query_factory() -> Arc<PluginComponentFactory> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .expect("indexed query factory")
@@ -143,7 +143,7 @@ impl Source for Idle {
     }
 }
 
-fn idle() -> anyhow::Result<Idle> {
+pub(super) fn idle() -> anyhow::Result<impl Source> {
     Ok(Idle {
         descriptor: ComponentDescriptor::try_new(
             ComponentId::try_new(SOURCE)?,
@@ -157,14 +157,14 @@ fn idle() -> anyhow::Result<Idle> {
     })
 }
 
-fn endpoint(component: &str, port: &str) -> Endpoint {
+pub(super) fn endpoint(component: &str, port: &str) -> Endpoint {
     Endpoint::new(
         ComponentId::try_new(component).unwrap(),
         PortId::try_new(port).unwrap(),
     )
 }
 
-fn name(value: &str) -> anyhow::Result<ComponentName> {
+pub(super) fn name(value: &str) -> anyhow::Result<ComponentName> {
     Ok(ComponentName::try_new(value)?)
 }
 

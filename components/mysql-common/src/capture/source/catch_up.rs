@@ -156,19 +156,6 @@ impl MySqlCatchUp {
         self
     }
 
-    pub fn validate_subscriber_scope(
-        &self,
-        _instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph_id && self.progress.component_id() == component_id,
-            "MySQL catch-up belongs to another graph or query"
-        );
-        Ok(())
-    }
-
     pub fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }

@@ -201,8 +201,8 @@ describe('architecture inventory and contracts', () => {
     expect(node('simulator').implementation).toContain('gpu-lab.continuous-model/telemetry-simulator');
     expect(kind('tables')).toBe('drasi.continuous-model/stateful-middleware');
     expect(kind('policy')).toBe('drasi.continuous-model/policy');
-    expect(kind('solver')).toBe('drasi.continuous-model/optimization');
-    expect(kind('capacity-check')).toBe('drasi.continuous-model/optimization');
+    expect(kind('solver')).toBe('drasi.continuous-model/optimizer');
+    expect(kind('capacity-check')).toBe('drasi.continuous-model/optimizer');
     expect(kind('plan-proposals')).toBe('drasi.reaction/http');
     for (const module of entry('policy').matchAll(/- name: (\S+\.rego)/g)) expect(node('policy').detail).toContain(module[1]);
     const published = entry('postgres').split('      tableKeys:')[0].split('      tables:\n')[1].match(/[a-z_]+/g);

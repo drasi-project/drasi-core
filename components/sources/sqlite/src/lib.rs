@@ -63,19 +63,19 @@ pub use drasi_sqlite_common::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the volatile graph-change source.
-pub const SQLITE_CHANGES: &str = "drasi.source/sqlite-changes";
+pub const SQLITE_CHANGES_KIND: &str = "drasi.source/sqlite-changes";
 /// Factory kind of the volatile source-transaction source.
-pub const SQLITE_TRANSACTIONS: &str = "drasi.source/sqlite-transactions";
+pub const SQLITE_TRANSACTIONS_KIND: &str = "drasi.source/sqlite-transactions";
 /// Factory kind of the journal (replay) source.
-pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.source/sqlite-replay-transactions";
+pub const SQLITE_REPLAY_TRANSACTIONS_KIND: &str = "drasi.source/sqlite-replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
-/// Creates [`SQLITE_CHANGES`] sources.
+/// Creates [`SQLITE_CHANGES_KIND`] sources.
 pub struct SqliteChangesFactory;
-/// Creates [`SQLITE_TRANSACTIONS`] sources.
+/// Creates [`SQLITE_TRANSACTIONS_KIND`] sources.
 pub struct SqliteTransactionsFactory;
-/// Creates [`SQLITE_REPLAY_TRANSACTIONS`] sources.
+/// Creates [`SQLITE_REPLAY_TRANSACTIONS_KIND`] sources.
 pub struct SqliteReplayTransactionsFactory;
 
 /// Returns the factory of `mode`.
@@ -104,9 +104,9 @@ pub fn plugin() -> Result<PluginDefinition> {
 
 fn implementation(mode: Mode) -> &'static str {
     match mode {
-        Mode::Changes => SQLITE_CHANGES,
-        Mode::Transactions => SQLITE_TRANSACTIONS,
-        Mode::Replay => SQLITE_REPLAY_TRANSACTIONS,
+        Mode::Changes => SQLITE_CHANGES_KIND,
+        Mode::Transactions => SQLITE_TRANSACTIONS_KIND,
+        Mode::Replay => SQLITE_REPLAY_TRANSACTIONS_KIND,
     }
 }
 

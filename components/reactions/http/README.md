@@ -29,7 +29,9 @@ cargo build -p drasi-reaction-http --features dynamic-plugin
 
 Minimal configuration: `{"url": "https://hooks.example/drasi"}`.
 
-The `delivery` module also provides `HttpDeliveryEndpoint`, a reference
-receiver for the confirmation protocol. It owns a host `DeliveryRunner` and is
-therefore behind the `delivery-receiver` feature, which depends on `drasi-lib`;
-the plugin itself never needs that feature.
+The `delivery` module publishes the confirmation protocol's request
+(`DeliveryRequest`, `DELIVERY_PATH`, `DELIVERY_VERSION`). Its reference
+receiver, `HttpDeliveryEndpoint`, owns a DrasiLib `DeliveryRunner`, so it
+lives in its own crate,
+[`drasi-http-delivery-receiver`](../../http-delivery-receiver/README.md),
+which an application hosts itself. The plugin does not depend on DrasiLib.

@@ -17,7 +17,7 @@ use drasi_mysql_common::{
 use drasi_plugin_sdk::contracts::{
     delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy,
 };
-use drasi_reaction_storedproc_mysql::MySqlStoredProcConfig;
+use drasi_reaction_storedproc_mysql::MySqlStoredProcReactionConfig;
 use drasi_storedproc_common::{
     conformance::{run_protocol_table, Backend, Probe, ReplyDropper, STREAM_A},
     driver::{Delivery, Outcome},
@@ -40,7 +40,7 @@ struct Database {
 }
 
 fn endpoint(port: u16) -> Result<Endpoint> {
-    let config = MySqlStoredProcConfig::parse(json!({
+    let config = MySqlStoredProcReactionConfig::parse(json!({
         "host": "127.0.0.1", "port": port, "database": "test", "user": "root",
         "password": MYSQL_PASSWORD, "sslMode": "disable",
         "defaultTemplate": {"added": {"template": "CALL x({{param after.id}})"}}

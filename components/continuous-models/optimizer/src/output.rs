@@ -21,7 +21,7 @@ use std::{
 };
 
 use crate::{
-    config::{OptimizationConfig, VariableType},
+    config::{OptimizerConfig, VariableType},
     model::{clean_float, Key, MainOutcome, Properties, ScenarioOutcome, Status},
 };
 
@@ -62,7 +62,7 @@ fn objectives(values: &[(String, f64)]) -> Value {
 }
 
 /// Solution rows of an optimal outcome; none otherwise.
-pub(crate) fn solution_rows(config: &OptimizationConfig, outcome: &MainOutcome) -> Rows {
+pub(crate) fn solution_rows(config: &OptimizerConfig, outcome: &MainOutcome) -> Rows {
     let mut rows = Rows::new();
     let (Status::Optimal, Some(model)) = (outcome.solved.status, &outcome.model) else {
         return rows;
@@ -128,7 +128,7 @@ pub(crate) fn solution_rows(config: &OptimizationConfig, outcome: &MainOutcome) 
 
 /// The status row of `outcome`, whose solution rows are `solution`.
 pub(crate) fn status_row(
-    config: &OptimizationConfig,
+    config: &OptimizerConfig,
     outcome: &MainOutcome,
     solution: &Rows,
 ) -> (String, OutRow) {
@@ -185,7 +185,7 @@ pub(crate) fn status_row(
 }
 
 pub(crate) fn scenario_rows(
-    config: &OptimizationConfig,
+    config: &OptimizerConfig,
     outcomes: &[ScenarioOutcome],
     signature: Option<&str>,
     provenance: &Value,

@@ -276,7 +276,7 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
     factory.create_component_with_processing(

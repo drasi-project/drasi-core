@@ -94,7 +94,7 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")
@@ -127,7 +127,7 @@ async fn source(
     configuration: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<PluginComponentProxy> {
-    let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?
+    let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND)?
         .create_component_with_services(
             id(SOURCE_ID),
             configuration,
@@ -419,7 +419,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
                         .context("configuration object")?
                         .remove(journal);
                 }
-                let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS)?
+                let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS_KIND)?
                     .create_component(id(SOURCE_ID), settings)?;
                 second.initialize(&hooks::initialize()).await?;
                 second

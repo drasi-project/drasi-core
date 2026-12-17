@@ -36,6 +36,14 @@ struct Faulty {
     hang_erase: AtomicBool,
     erase_entered: tokio::sync::Notify,
     fail_erases: AtomicUsize,
+    /// Opening the owner record blocks its thread for a while, as a
+    /// synchronous store open does, after telling `record_entered`.
+    stall_record: AtomicBool,
+    record_entered: tokio::sync::Notify,
+    /// Set by the test once shutdown has returned; any store opened after
+    /// it sets `opened_after_close`.
+    closed: AtomicBool,
+    opened_after_close: AtomicBool,
 }
 
 impl Faulty {
@@ -47,6 +55,10 @@ impl Faulty {
             hang_erase: AtomicBool::new(false),
             erase_entered: tokio::sync::Notify::new(),
             fail_erases: AtomicUsize::new(0),
+            stall_record: AtomicBool::new(false),
+            record_entered: tokio::sync::Notify::new(),
+            closed: AtomicBool::new(false),
+            opened_after_close: AtomicBool::new(false),
         })
     }
 }
@@ -58,6 +70,15 @@ impl StateStore for Faulty {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<IndexBundle, IndexError> {
+        if *component_id == record_owner("pruned").unwrap()
+            && self.stall_record.swap(false, Ordering::SeqCst)
+        {
+            self.record_entered.notify_one();
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        if self.closed.load(Ordering::SeqCst) {
+            self.opened_after_close.store(true, Ordering::SeqCst);
+        }
         self.inner.create_indexes(graph_id, component_id).await
     }
 
@@ -487,6 +508,31 @@ async fn owners_added_while_running_are_recorded_and_deleted_ones_leave_the_reco
     .expect("a deleted owner leaves the record once its erasure completed");
     assert!(record().await.owners.contains_key(&kept));
     core.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_waits_for_the_owner_record_task_and_no_store_opens_after_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Faulty::new(directory.path());
+    let (core, _handles) = start(&store, &definition(&["app", "kept"]), &["app", "kept"]).await;
+    let app = id_of(&core, "app");
+    // The removal makes the owner-record task open the record, which then
+    // blocks its thread while shutdown begins.
+    store.stall_record.store(true, Ordering::SeqCst);
+    let entered = store.record_entered.notified();
+    core.remove_component(&app, super::super::ComponentRemoval::default())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), entered)
+        .await
+        .expect("the owner-record task opens the record");
+    core.shutdown().await.unwrap();
+    store.closed.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(
+        !store.opened_after_close.load(Ordering::SeqCst),
+        "a store was opened after shutdown returned"
+    );
 }
 
 /// A kind keeping external state in a map shared with the test.

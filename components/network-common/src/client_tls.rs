@@ -31,7 +31,7 @@
 use crate::config::SecretString;
 use crate::config::MAX_PEM_BYTES;
 use anyhow::{Context, Result};
-use drasi_contracts::{ConfigurationRefusal, RefusesSetting};
+use drasi_contracts::{ChangeClass, ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::{config::Field, config::ValueType};
 use rustls::{
     client::{
@@ -95,7 +95,8 @@ impl TlsMode {
 
     /// The published `sslMode` option, whose default is
     /// [`Self::default_for_host`]; `detail` (may be empty) is appended to
-    /// the shared description.
+    /// the shared description. It is bound when a connection opens
+    /// (`runtime`).
     pub fn option(detail: &str) -> Field {
         let description = "disable: plaintext. prefer: TLS when the server offers it, \
              plaintext otherwise. require: TLS, refused when the server does not offer it. A \
@@ -114,6 +115,7 @@ impl TlsMode {
                 [Self::Disable, Self::Prefer, Self::Require]
                     .map(|mode| serde_json::Value::from(mode.to_string())),
             )
+            .change(ChangeClass::Runtime)
     }
 }
 
@@ -152,7 +154,8 @@ impl ServerVerification {
     /// The configuration key.
     pub const KEY: &'static str = "tlsVerify";
 
-    /// The published `tlsVerify` option (default `full`).
+    /// The published `tlsVerify` option (default `full`), bound when a
+    /// connection opens (`runtime`).
     pub fn option() -> Field {
         Field::new(
             Self::KEY,
@@ -163,6 +166,7 @@ impl ServerVerification {
         )
         .default("full")
         .allowed(["full", "chain", "none"].map(serde_json::Value::from))
+        .change(ChangeClass::Runtime)
     }
 }
 
@@ -290,9 +294,10 @@ impl ClientTls {
         client_config(verification, self.ca_certificates()?, self.identity()?)
     }
 
-    /// The published declarations of the three fields. `condition` (empty,
-    /// or a sentence such as "Requires sslMode require.") is appended to each
-    /// description. Without `mutual`, only [`CA_PEM`] is declared.
+    /// The published declarations of the three fields, each bound when a
+    /// connection opens (`runtime`). `condition` (empty, or a sentence such
+    /// as "Requires sslMode require.") is appended to each description.
+    /// Without `mutual`, only [`CA_PEM`] is declared.
     pub fn fields(condition: &str, mutual: bool) -> Vec<Field> {
         let describe = |text: &str| {
             if condition.is_empty() {
@@ -309,17 +314,21 @@ impl ClientTls {
                 "PEM CA certificates trusted in addition to the default roots when verifying \
                  the server certificate (at most 256 KiB).",
             ),
-        )];
+        )
+        .change(ChangeClass::Runtime)];
         if mutual {
-            fields.push(Field::new(
-                CLIENT_CERTIFICATE_PEM,
-                ValueType::String,
-                false,
-                &describe(&format!(
-                    "PEM client certificate chain presented for mutual TLS (at most 256 KiB). \
+            fields.push(
+                Field::new(
+                    CLIENT_CERTIFICATE_PEM,
+                    ValueType::String,
+                    false,
+                    &describe(&format!(
+                        "PEM client certificate chain presented for mutual TLS (at most 256 KiB). \
                      Requires {CLIENT_PRIVATE_KEY_PEM}."
-                )),
-            ));
+                    )),
+                )
+                .change(ChangeClass::Runtime),
+            );
             fields.push(
                 Field::new(
                     CLIENT_PRIVATE_KEY_PEM,
@@ -329,7 +338,8 @@ impl ClientTls {
                         "PEM private key (PKCS#8, PKCS#1 or SEC1) of {CLIENT_CERTIFICATE_PEM}."
                     )),
                 )
-                .secret(),
+                .secret()
+                .change(ChangeClass::Runtime),
             );
         }
         fields
@@ -694,6 +704,20 @@ mod tests {
         assert!(ClientTls::new(None, Some(&ca), Some(&other_key))
             .validate()
             .is_err());
+    }
+
+    #[test]
+    fn the_shared_options_are_runtime_where_they_are_declared() {
+        let published = drasi_plugin_sdk::config::Schema::new(
+            ClientTls::fields("", true)
+                .into_iter()
+                .chain([TlsMode::option(""), ServerVerification::option()]),
+        )
+        .published();
+        assert_eq!(published.fields.len(), 5);
+        for (name, field) in &published.fields {
+            assert_eq!(field.change, Some(ChangeClass::Runtime), "{name}");
+        }
     }
 
     #[test]

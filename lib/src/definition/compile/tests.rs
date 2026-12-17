@@ -511,7 +511,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     passthrough.namespace = Some(RecordNamespace::FromInput);
     // The bridge endpoints isolated components connect through (4.6).
     let mut bridge_source = Fixture::new(
-        super::isolation::BRIDGE_SOURCE,
+        super::isolation::BRIDGE_SOURCE_KIND,
         "1",
         Source,
         vec![data("out", Output)],
@@ -520,7 +520,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     bridge_source.descriptor.configuration.allow_additional = true;
     bridge_source.namespace = Some(RecordNamespace::FromInput);
     let mut bridge_reaction = Fixture::new(
-        super::isolation::BRIDGE_REACTION,
+        super::isolation::BRIDGE_REACTION_KIND,
         "1",
         Reaction,
         vec![data("in", Input)],
@@ -849,12 +849,28 @@ pub(crate) fn providers() -> ProviderRegistry {
                 drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence),
             ),
         },
-        // A store that may persist does, whatever its configuration.
+        // A store that may persist does, whatever its configuration; it
+        // refuses one location by its own rule.
         declare: (!volatile && section == StateStore).then(|| {
-            crate::definition::ProviderDeclare::new(|_| {
+            crate::definition::ProviderDeclare::new(|configuration| {
+                drasi_contracts::ConfigurationRefusal::ensure(
+                    configuration.get("path") != Some(&json!("/refused")),
+                    "path",
+                    "names a location this store cannot use",
+                )?;
                 Ok(drasi_contracts::state_store_claims(
                     drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART,
                 ))
+            })
+        }),
+        // A secret store refuses one path by its own rule.
+        validate: (section == SecretStore).then(|| {
+            crate::definition::ProviderValidate::new(|configuration| {
+                drasi_contracts::ConfigurationRefusal::ensure(
+                    configuration.get("path") != Some(&json!("/refused")),
+                    "path",
+                    "names a file this secret store cannot read",
+                )
             })
         }),
     };

@@ -58,12 +58,14 @@ The graph refuses one that cannot reach it when its edge binds
 the server's binlog expiry decides how long it can stay away and still catch
 up.
 
-The `snapshot` factory takes the MySQL source's shared settings plus
-`labels`; every field and default is in [CONFIGURATION.md](CONFIGURATION.md).
-The served source (whose element identities and server id it uses) and its
-stream come from the graph relation, not from configuration. It takes no
-`sourceProgress`, requires an explicit `tables` allowlist and `startFrom: end`,
-and performs no global read lock, binlog
+The `snapshot` factory takes the options a snapshot shares with the MySQL
+source (connection, credentials, TLS, `tables`, `tableKeys` and the protocol
+limits) plus `labels`, and refuses the source's replication, start,
+transaction and reconnect settings; every field and default is in
+[CONFIGURATION.md](CONFIGURATION.md). The served source (whose element
+identities it uses) and its stream come from the graph relation, not from
+configuration. It takes no `sourceProgress`, requires an explicit `tables`
+allowlist, and performs no global read lock, binlog
 query or replication registration. It reuses the same owned connection, bounded
 binary cursor, key/value decoding and server-observed cleanup as coordinated
 loading. It returns no source watermark or durable handover record. This

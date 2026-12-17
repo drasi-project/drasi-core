@@ -25,8 +25,9 @@ factory.
   success status.
 - **HTTP delivery reaction**: deliver whole input batches to an endpoint that
   speaks Drasi's confirmation protocol (for example the reference
-  `HttpDeliveryEndpoint`), so that operation completion is tracked by the host
-  `DeliveryRunner` and only an exact confirmation advances progress.
+  `HttpDeliveryEndpoint` in `drasi-http-delivery-receiver`), so that
+  operation completion is tracked by the host `DeliveryRunner` and only an
+  exact confirmation advances progress.
 
 Neither component owns external state, runs a worker or opens a listener.
 
@@ -59,8 +60,8 @@ Neither component owns external state, runs a worker or opens a listener.
 | `Renderer` | `src/render.rs` | Compiles every template once at construction and checks helper names |
 | Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), one delivery attempt, classification, capped body reads |
 | `HttpDeliveryReaction`, `HttpDeliveryReactionConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
-| `HttpDeliveryHandler` | `src/delivery.rs` | Confirmation protocol client |
-| `HttpDeliveryEndpoint` | `src/delivery/receiver.rs` | Reference receiver (feature `delivery-receiver`, depends on `drasi-lib`) |
+| `HttpDeliveryHandler`, `DeliveryRequest` | `src/delivery.rs` | Confirmation protocol client and its request |
+| `HttpDeliveryEndpoint` | `drasi-http-delivery-receiver` (`components/http-delivery-receiver`) | Reference receiver an application hosts beside a DrasiLib `DeliveryRunner`; a separate crate, so the plugin does not depend on DrasiLib |
 | Per-input outcome, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
 
 ## Input decoding and change projection
@@ -288,7 +289,7 @@ HTTP reaction:
 - **Stop (Restart):** `url`, `baseUrl`, `batchEndpoint` (so enabling or
   disabling `adaptive` restarts), TLS fields, `connectTimeoutMs`,
   `poolIdleTimeoutMs`, `poolMaxIdlePerHost`.
-- **Replace (Recreate):** `outputs`, or changed input bindings.
+- **Replace (Recreate):** the input labels (`outputs`), or changed input bindings.
 
 Delivery reaction: Pause for `token`, `timeoutMs`, `maxMessageBytes`; Stop for
 `url`, TLS fields and `connectTimeoutMs`.

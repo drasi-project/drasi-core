@@ -48,9 +48,9 @@ pub use config::LogReactionConfig;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.reaction/log`.
-pub const STANDARD_LOG: &str = "drasi.reaction/log";
+pub const LOG_KIND: &str = "drasi.reaction/log";
 
-/// Creates [`STANDARD_LOG`] reactions.
+/// Creates [`LOG_KIND`] reactions.
 pub struct LogReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -93,7 +93,7 @@ impl Factory for LogReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            STANDARD_LOG,
+            LOG_KIND,
             &LogReactionConfig::definition(),
             ReactionCompletion::Handled,
         )

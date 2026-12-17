@@ -806,7 +806,8 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
 
 /// The allow-list of a reaction's current-output readers holds no state, so
 /// a change of what it allows, as when the reaction's inputs change,
-/// recreates it; an entry that holds state is refused.
+/// recreates it; an entry that is not built from a provider and holds state
+/// is refused.
 #[test]
 fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
     let resolver = host_resources()?;
@@ -829,11 +830,8 @@ fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
     desired.resources.push(store.clone());
     desired.resource_configurations.insert(
         store.id.clone(),
-        ResourceEntry::StateStore {
-            provider: ProviderReference::Instance("main".into()),
-            implementation: None,
-            configuration_version: None,
-            temporary: false,
+        ResourceEntry::MemoryStateStore {
+            enable_archive: false,
         },
     );
     assert!(resolver.plan_update(&store.id, &desired, &desired).is_err());

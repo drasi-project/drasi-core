@@ -85,7 +85,7 @@ async fn get_graph_with_components() {
     // whose node carries its query text.
     assert!(snapshot.nodes.iter().any(|n| {
         n.role == Some(ComponentRole::ContinuousModel)
-            && n.kind.as_deref() == Some(crate::graph::TEST_QUERY)
+            && n.kind.as_deref() == Some(crate::graph::TEST_QUERY_KIND)
             && n.metadata.contains_key("query")
     }));
 
@@ -138,7 +138,7 @@ async fn get_dependents_source_with_query() {
     assert_eq!(dependents[0].role, Some(ComponentRole::ContinuousModel));
     assert_eq!(
         dependents[0].kind.as_deref(),
-        Some(crate::graph::TEST_QUERY)
+        Some(crate::graph::TEST_QUERY_KIND)
     );
     assert!(dependents[0].metadata.contains_key("query"));
 }

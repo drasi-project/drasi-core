@@ -5,7 +5,7 @@
 //!
 //! `handle` records every input in the configured file before it returns, so
 //! the reaction's `Handled` completion is honest. For the input whose sequence is
-//! `panic_at`, `handle` also tells its owned worker to panic and returns
+//! `panicAt`, `handle` also tells its owned worker to panic and returns
 //! without waiting: the panic happens while no operation of the component is
 //! in flight, exactly like a failing listener or replication task of an idle
 //! production reaction. After recording an input the reaction notifies its upstream
@@ -26,7 +26,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-pub const IMPLEMENTATION: &str = "fixture.reaction/worker-failure";
+pub const WORKER_FAILURE_KIND: &str = "fixture.reaction/worker-failure";
 
 pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
@@ -73,13 +73,13 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
+            implementation: ImplementationIdentity::try_new(WORKER_FAILURE_KIND, "1")
                 .expect("fixture identity"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema::from_fields([
                 ("path", sdk::config::ValueType::String, true),
-                ("panic_at", sdk::config::ValueType::Integer, true),
+                ("panicAt", sdk::config::ValueType::Integer, true),
             ]),
             ports: vec![PortDescriptor::new(
                 PortId::try_new("in").expect("fixture port"),
@@ -108,9 +108,9 @@ impl sdk::Factory for Factory {
                 .as_str()
                 .context("worker fixture requires a path")?,
         );
-        let panic_at = configuration["panic_at"]
+        let panic_at = configuration["panicAt"]
             .as_u64()
-            .context("worker fixture requires panic_at")?;
+            .context("worker fixture requires panicAt")?;
         Ok(sdk::CreatedComponent {
             component: sdk::Component::Reaction(Box::new(WorkerReaction {
                 descriptor: sdk::Factory::metadata(self).descriptor(request.id.clone())?,

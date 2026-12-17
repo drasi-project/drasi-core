@@ -11,8 +11,8 @@
 //!   and its markers are the ones the source erases.
 //! - `drasi.bootstrap-provider/mssql-snapshot` ([`MsSqlSnapshotFactory`]) is a read-only
 //!   snapshot in the namespace of the
-//!   source it is connected to, with the same flat settings as the source
-//!   (no `barrierTable`) plus `labels` and `stopTimeoutMs`.
+//!   source it is connected to, with the options a snapshot shares with the
+//!   source plus `labels` and `stopTimeoutMs`.
 //!
 //! Every provider reads only the tables whose label a query declares. See
 //! `README.md` in this crate.
@@ -34,9 +34,10 @@ use anyhow::{ensure, Result};
 use drasi_mssql_common::capture::{coordination, provider::SnapshotProvider};
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
-    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryEntry,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, ElementNamespace,
+    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
+    SubscriberScope,
 };
 use std::sync::Arc;
 
@@ -51,20 +52,25 @@ pub use snapshot::MsSqlSnapshot;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the provider paired with a `drasi.source/mssql-changes` source.
-pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/mssql-coordinated";
+pub const MSSQL_COORDINATED_KIND: &str = "drasi.bootstrap-provider/mssql-coordinated";
 /// Factory kind of the read-only snapshot.
-pub const MSSQL_SNAPSHOT: &str = "drasi.bootstrap-provider/mssql-snapshot";
-/// Creates [`MSSQL_SNAPSHOT`] providers.
+pub const MSSQL_SNAPSHOT_KIND: &str = "drasi.bootstrap-provider/mssql-snapshot";
+/// Creates [`MSSQL_SNAPSHOT_KIND`] providers.
 pub struct MsSqlSnapshotFactory;
 
+/// A read-only snapshot initializes neither the source nor the subscriber,
+/// so its output is also an independent read.
 fn snapshot_metadata() -> BootstrapFactoryMetadata {
-    BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, &definition())
+    BootstrapFactoryMetadata {
+        independent_state: true,
+        ..BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT_KIND, &definition())
+    }
 }
 
-/// Returns the [`MSSQL_COORDINATED_BOOTSTRAP`] factory, paired with a
+/// Returns the [`MSSQL_COORDINATED_KIND`] factory, paired with a
 /// `drasi.source/mssql-changes` source that owns a `barrierTable`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(MSSQL_COORDINATED_BOOTSTRAP, coordination::protocol())
+    PairedBootstrapFactory::new(MSSQL_COORDINATED_KIND, coordination::protocol())
 }
 
 /// Returns the plugin definition with every provider factory of this crate,
@@ -79,8 +85,8 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
         vec![
-            Arc::new(coordinated_factory()),
-            Arc::new(MsSqlSnapshotFactory),
+            BootstrapFactoryEntry::from(coordinated_factory()),
+            Arc::new(MsSqlSnapshotFactory).into(),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -91,7 +97,6 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
         snapshot_metadata()
     }
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
-        self.metadata().configuration.validate(configuration)?;
         MsSqlBootstrapConfig::from_value(configuration)?;
         Ok(BootstrapOutputDescription {
             completion: BootstrapCompletionKind::Quiescent,
@@ -110,9 +115,6 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
             progress.is_none(),
             "standalone SQL Server snapshots do not own CDC progress"
         );
-        self.metadata()
-            .configuration
-            .validate(&request.configuration)?;
         let config = MsSqlBootstrapConfig::from_value(&request.configuration)?;
         let served = session.served()?;
         let inner = SnapshotProvider::read_only(
@@ -123,11 +125,9 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
         )?
         .with_labels(session.labels.clone())
         .with_stop_timeout_ms(config.stop_timeout_ms);
+        SubscriberScope::of_request(request, "SQL Server snapshot")?;
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
-            MsSqlSnapshot::new(
-                inner,
-                SubscriberScope::of_request(request, "SQL Server snapshot")?,
-            ),
+            MsSqlSnapshot::new(inner),
         )))
     }
 }

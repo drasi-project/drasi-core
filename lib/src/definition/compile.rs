@@ -71,14 +71,14 @@ pub(crate) mod tests;
 mod values;
 
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
-pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
+pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND};
 pub(super) use normal::{input_entry, secret_reference};
 use predictable::placeholder_id;
 pub(crate) use values::CONFIGURATION_RESOURCE;
 pub(super) use values::{for_check, CheckedValues, ResolvedReference};
 
 /// The kinds DrasiLib generates itself; a definition never names one.
-pub(super) const INTERNAL_KINDS: [&str; 1] = [g::LIB_QUERY_SCHEDULED_SOURCE];
+pub(super) const INTERNAL_KINDS: [&str; 1] = [g::QUERY_SCHEDULED_KIND];
 
 /// What is wrong with `kind` written in the section of `role`: it is not
 /// written `<publisher>.<role>/<name>`, or it names another role.

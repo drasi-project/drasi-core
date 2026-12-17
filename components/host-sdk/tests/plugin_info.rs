@@ -20,7 +20,7 @@ fn definition() -> Result<PluginDefinition> {
         "1.2.3",
         vec![Arc::new(drasi_source_http::HttpSourceFactory)],
         vec![Arc::new(
-            drasi_bootstrap_provider_http::HttpBootstrapFactory,
+            drasi_bootstrap_provider_http::HttpBootstrapProviderFactory,
         )],
         vec![GraphChangeCodec::schema()],
     )?
@@ -31,7 +31,7 @@ fn definition() -> Result<PluginDefinition> {
             .with_icon("https://example.com/http.svg"),
     )?
     .with_factory_presentation(
-        drasi_source_http::NETWORK_HTTP_SOURCE,
+        drasi_source_http::HTTP_KIND,
         Presentation::new().with_display_name("HTTP source"),
     )
 }
@@ -55,7 +55,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(kinds, registry.kinds());
     let source = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_source_http::NETWORK_HTTP_SOURCE)
+        .find(|kind| kind.kind == drasi_source_http::HTTP_KIND)
         .expect("component kind listed");
     assert_eq!(source.role, Role::Source);
     assert_eq!(source.display_name.as_deref(), Some("HTTP source"));
@@ -63,7 +63,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
     let bootstrap = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP)
+        .find(|kind| kind.kind == drasi_bootstrap_provider_http::HTTP_KIND)
         .expect("bootstrap kind listed");
     assert_eq!(bootstrap.role, Role::BootstrapProvider);
     assert_eq!(bootstrap.config_version, "1");

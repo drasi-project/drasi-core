@@ -22,7 +22,7 @@ fn session() -> Result<BootstrapSession> {
 }
 
 fn create(request: &CreateRequest) -> Result<PluginBootstrapProvider> {
-    HttpBootstrapFactory.create(request, &session()?, None)
+    HttpBootstrapProviderFactory.create(request, &session()?, None)
 }
 
 fn configuration() -> Value {
@@ -39,7 +39,7 @@ fn request() -> Result<CreateRequest> {
         activation_credentials_bound: false,
         update_directive: None,
         id: ComponentId::try_new("00edb855-e19a-5466-8575-631427e5d10d")?,
-        implementation: HttpBootstrapFactory.metadata().implementation,
+        implementation: HttpBootstrapProviderFactory.metadata().implementation,
         configuration_version: 1,
         configuration: configuration(),
         scope: Some(Scope {
@@ -64,17 +64,6 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
         BootstrapCompletionKind::Quiescent,
         "the provider has its declared completion"
     );
-    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
-    assert!(provider
-        .validate_subscriber_scope("different", "graph", &request.id)
-        .is_err());
-    assert!(provider
-        .validate_subscriber_scope(
-            "instance",
-            "graph",
-            &ComponentId::try_new("023b840b-e18b-5133-912e-33de6190a3ca")?
-        )
-        .is_err());
     request.scope = None;
     assert!(create(&request).is_err());
     Ok(())
@@ -82,21 +71,22 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
 
 #[test]
 fn namespace_comes_from_the_graph_relation_not_configuration() -> Result<()> {
-    let description = HttpBootstrapFactory.describe(&configuration())?;
+    let description = HttpBootstrapProviderFactory.describe(&configuration())?;
     assert_eq!(description.namespace, ElementNamespace::ServedSource);
     assert_eq!(description.pairing, None);
-    HttpBootstrapFactory
+    HttpBootstrapProviderFactory
         .metadata()
         .validate_description(&description)?;
     let mut retired = configuration();
     retired["source"] = json!(SOURCE_ID);
     retired["stream"] = json!("events/out");
     assert!(
-        HttpBootstrapFactory.describe(&retired).is_err(),
+        HttpBootstrapProviderFactory.describe(&retired).is_err(),
         "a configured source namespace is refused"
     );
     let request = request()?;
-    let unserved = HttpBootstrapFactory.create(&request, &BootstrapSession::default(), None);
+    let unserved =
+        HttpBootstrapProviderFactory.create(&request, &BootstrapSession::default(), None);
     assert!(
         unserved.is_err(),
         "a provider without a served source from its relation is refused"
@@ -200,7 +190,7 @@ fn nested_typos_and_invalid_limits_are_rejected_before_io() -> Result<()> {
         }
         assert!(create(&request).is_err(), "{field}");
         assert!(
-            HttpBootstrapFactory
+            HttpBootstrapProviderFactory
                 .describe(&request.configuration)
                 .is_err(),
             "{field} is refused when the graph asks for the description"
@@ -246,7 +236,7 @@ fn published_defaults_are_the_parsed_defaults() -> Result<()> {
     let definition = definition();
     definition.validate()?;
     let schema = definition.published();
-    assert!(HttpBootstrapFactory
+    assert!(HttpBootstrapProviderFactory
         .metadata()
         .configuration
         .fields
@@ -264,7 +254,7 @@ fn published_defaults_are_the_parsed_defaults() -> Result<()> {
 
 #[test]
 fn client_settings_are_validated_and_environment_secret_names_are_refused() -> Result<()> {
-    let schema = HttpBootstrapFactory.metadata().configuration;
+    let schema = HttpBootstrapProviderFactory.metadata().configuration;
     let mut valid = configuration();
     valid["maxRedirects"] = json!(3);
     valid["httpVersion"] = json!("auto");
@@ -296,40 +286,41 @@ fn client_settings_are_validated_and_environment_secret_names_are_refused() -> R
 #[test]
 fn what_is_read_is_state_and_how_it_is_read_is_runtime() {
     use drasi_plugin_sdk::contracts::FingerprintChange::{None, Runtime, State};
-    use drasi_plugin_sdk::testing::{assert_bootstrap_changes, bootstrap_fingerprints};
+    use drasi_plugin_sdk::testing::{bootstrap_fingerprints, BootstrapConformance};
     let endpoint = "/settings/endpoints/0";
-    assert_bootstrap_changes(
-        &HttpBootstrapFactory,
-        &configuration(),
-        &[
-            (
-                &format!("{endpoint}/url"),
-                json!("https://example.invalid/other"),
-                State,
-            ),
-            (&format!("{endpoint}/method"), json!("POST"), State),
-            (
-                &format!("{endpoint}/auth"),
-                json!({"type": "basic", "username": "reader"}),
-                Runtime,
-            ),
-            ("/nodeLabels", json!(["Item"]), State),
-            ("/settings/timeoutMs", json!(5), Runtime),
-            ("/settings/maxRetries", json!(0), Runtime),
-            ("/settings/maxPages", json!(5), Runtime),
-            ("/relationLabels", json!(["PLACED"]), State),
-            ("/tlsCaPem", json!("pem"), Runtime),
-            ("/maxDurationMs", json!(5), Runtime),
-            ("/httpVersion", json!("http1"), Runtime),
-            ("/outputCapacity", json!(5), Runtime),
-        ],
-    );
+    BootstrapConformance::new(&HttpBootstrapProviderFactory)
+        .expect("an unpaired factory")
+        .changes(
+            &configuration(),
+            &[
+                (
+                    &format!("{endpoint}/url"),
+                    json!("https://example.invalid/other"),
+                    State,
+                ),
+                (&format!("{endpoint}/method"), json!("POST"), State),
+                (
+                    &format!("{endpoint}/auth"),
+                    json!({"type": "basic", "username": "reader"}),
+                    Runtime,
+                ),
+                ("/nodeLabels", json!(["Item"]), State),
+                ("/settings/timeoutMs", json!(5), Runtime),
+                ("/settings/maxRetries", json!(0), Runtime),
+                ("/settings/maxPages", json!(5), Runtime),
+                ("/relationLabels", json!(["PLACED"]), State),
+                ("/tlsCaPem", json!("pem"), Runtime),
+                ("/maxDurationMs", json!(5), Runtime),
+                ("/httpVersion", json!("http1"), Runtime),
+                ("/outputCapacity", json!(5), Runtime),
+            ],
+        );
     // A secret never moves a fingerprint.
     let with_token = |token: &str| {
         let mut configuration = configuration();
         configuration["settings"]["endpoints"][0]["auth"] =
             json!({"type": "bearer", "token": token});
-        bootstrap_fingerprints(&HttpBootstrapFactory, &configuration, &[])
+        bootstrap_fingerprints(&HttpBootstrapProviderFactory, &configuration, &[])
     };
     assert_eq!(
         with_token("${secret:a}").change_from(&with_token("${secret:b}")),
@@ -356,7 +347,7 @@ fn describe_names_the_refused_setting() -> Result<()> {
             .and_then(Value::as_object_mut)
             .expect("an object")
             .insert(key.into(), value);
-        let error = HttpBootstrapFactory
+        let error = HttpBootstrapProviderFactory
             .describe(&configuration)
             .expect_err("refused");
         let refusal = drasi_plugin_sdk::contracts::ConfigurationRefusal::of(&error);
@@ -367,4 +358,73 @@ fn describe_names_the_refused_setting() -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Serves `items` as one JSON array on a loopback port for the life of the
+/// test runtime, and returns a configuration that reads it.
+async fn served(items: Value) -> Result<Value> {
+    let app = axum::Router::new().route(
+        "/items",
+        axum::routing::get(move || {
+            let items = items.clone();
+            async move { axum::Json(items) }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?; // DevSkim: ignore DS137138
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut configuration = configuration();
+    configuration["settings"]["endpoints"][0]["url"] =
+        json!(format!("http://127.0.0.1:{port}/items")); // DevSkim: ignore DS137138
+    configuration["settings"]["maxRetries"] = json!(0);
+    Ok(configuration)
+}
+
+async fn conformance() -> Result<()> {
+    use drasi_plugin_sdk::testing::{BootstrapConformance, SnapshotExpectation};
+    let configuration = served(json!([{"id": 1}, {"id": 2}, {"id": 3}])).await?;
+    let suite = BootstrapConformance::new(&HttpBootstrapProviderFactory)?;
+    let mut bounded = configuration.clone();
+    bounded["nodeLabels"] = json!(["Item"]);
+    suite.declaration(&[configuration.clone(), bounded])?;
+    let mut pages = configuration.clone();
+    pages["settings"]["maxPages"] = json!(0);
+    let mut capacity = configuration.clone();
+    capacity["outputCapacity"] = json!(0);
+    suite.refusals(&[
+        (pages, Some("settings.maxPages")),
+        (capacity, Some("outputCapacity")),
+    ])?;
+    suite.relation_keys(&configuration)?;
+    suite.session_requirements(&configuration)?;
+    suite
+        .snapshot(
+            configuration.clone(),
+            &[
+                SnapshotExpectation {
+                    labels: None,
+                    records: 3,
+                },
+                SnapshotExpectation {
+                    labels: Some(BootstrapLabels::new(["Item"], [""; 0])?),
+                    records: 3,
+                },
+                SnapshotExpectation {
+                    labels: Some(BootstrapLabels::new(["Absent"], [""; 0])?),
+                    records: 0,
+                },
+            ],
+        )
+        .await?;
+    suite.dropped_stream(configuration, 3).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn conformance_current_thread() -> Result<()> {
+    conformance().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conformance_multi_thread() -> Result<()> {
+    conformance().await
 }

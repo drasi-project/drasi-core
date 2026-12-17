@@ -8,7 +8,7 @@ query. It is an **external delivery reaction** of the host `DeliveryRunner`
 procedure effect and its receipt commit in one MySQL transaction.
 
 The factory, lifecycle, management, erase and delivery are the shared
-stored-procedure reaction (`drasi-storedproc-common`'s `StoredProcFactory` and
+stored-procedure reaction (`drasi-storedproc-common`'s `StoredProcReactionFactory` and
 `StoredProcReaction`, [README](../../storedproc-common/README.md)), as are the
 cursor protocol, its failure rules and the atomic skip. This crate supplies
 the `MySql` backend (`src/backend.rs`: configuration in `src/config.rs`, the

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::config::{TestIdentityProviderConfig, FAILURE_REASONS};
-use drasi_plugin_sdk::contracts::ConfigurationRefusal;
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, KindCapabilities};
 use drasi_plugin_sdk::testing::{identity_conformance, ProviderUnderTest};
 use drasi_plugin_sdk::{CredentialRequest, Credentials, ProviderError, ProviderErrorReason};
 use serde_json::{json, Value};
@@ -11,15 +11,14 @@ use serde_json::{json, Value};
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_credential_kind_passes_identity_conformance() -> anyhow::Result<()> {
     let request = CredentialRequest::new().with("hostname", "db.test");
-    let password =
-        identity_conformance(plugin()?, TEST_IDENTITY, json!({}), request.clone()).await?;
+    let password = identity_conformance(plugin()?, TEST_KIND, json!({}), request.clone()).await?;
     assert_eq!(
         password.try_into_auth_pair()?,
         (TEST_USERNAME.into(), TEST_PASSWORD.into())
     );
     let token = identity_conformance(
         plugin()?,
-        TEST_IDENTITY,
+        TEST_KIND,
         json!({"credentials": "token", "username": "svc"}),
         request.clone(),
     )
@@ -30,7 +29,7 @@ async fn every_credential_kind_passes_identity_conformance() -> anyhow::Result<(
     );
     let certificate = identity_conformance(
         plugin()?,
-        TEST_IDENTITY,
+        TEST_KIND,
         json!({"credentials": "certificate"}),
         request,
     )
@@ -53,13 +52,13 @@ fn every_provider_provides_identity() -> anyhow::Result<()> {
     let metadata = definition
         .provider_metadata()
         .iter()
-        .find(|metadata| metadata.implementation.name.as_ref() == TEST_IDENTITY)
+        .find(|metadata| metadata.implementation.name.as_ref() == TEST_KIND)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("the plugin publishes the test identity provider"))?;
     assert_eq!(metadata.role, ResourceRole::IdentityProvider);
     assert_eq!(
         metadata.kind_capabilities,
-        KindCapabilities::new().with_provides(Claim::component(Capability::Identity))
+        KindCapabilities::identity_provider()
     );
     metadata
         .kind_capabilities
@@ -116,7 +115,7 @@ fn published_defaults_are_the_parsers() -> anyhow::Result<()> {
 async fn echo_returns_the_context_and_call_number() -> anyhow::Result<()> {
     let echo = ProviderUnderTest::create(
         plugin()?,
-        TEST_IDENTITY,
+        TEST_KIND,
         json!({"credentials": "token", "echoProperties": true}),
     )?;
     echo.open().await?;
@@ -140,11 +139,8 @@ async fn echo_returns_the_context_and_call_number() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn configured_failures_keep_their_reason() -> anyhow::Result<()> {
     for reason in FAILURE_REASONS {
-        let failing = ProviderUnderTest::create(
-            plugin()?,
-            TEST_IDENTITY,
-            json!({"failWith": reason.as_str()}),
-        )?;
+        let failing =
+            ProviderUnderTest::create(plugin()?, TEST_KIND, json!({"failWith": reason.as_str()}))?;
         failing.open().await?;
         let failure = failing
             .credentials(&CredentialRequest::new())
@@ -174,7 +170,7 @@ fn unsupported_configurations_are_refused() -> anyhow::Result<()> {
         json!({"unknown": true}),
     ] {
         assert!(
-            ProviderUnderTest::create(plugin()?, TEST_IDENTITY, configuration.clone()).is_err(),
+            ProviderUnderTest::create(plugin()?, TEST_KIND, configuration.clone()).is_err(),
             "{configuration}"
         );
     }

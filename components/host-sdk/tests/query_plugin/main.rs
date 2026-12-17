@@ -92,7 +92,7 @@ async fn run_query() -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("query factory missing from loaded plugin")?;
     let configuration = json!({
@@ -177,7 +177,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -234,7 +234,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -321,7 +321,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -393,7 +393,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -466,7 +466,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -546,7 +546,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
@@ -754,7 +754,7 @@ async fn graph_query(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("missing query factory")?
         .clone();

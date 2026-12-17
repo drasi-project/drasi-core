@@ -29,12 +29,12 @@
     )
 )]
 use anyhow::{Context, Result};
-use drasi_contracts::{
+use drasi_middleware::stateless::{stateless_middleware_factories, StatelessMiddleware};
+use drasi_plugin_sdk::contracts::{
     data::validate_identifier, ComponentName, ConfigurationConstraint, ConfigurationRefusal,
     RefusesSetting,
 };
-use drasi_core_types::models::{Element, SourceChange, SourceMiddlewareConfig};
-use drasi_middleware::stateless::{stateless_middleware_factories, StatelessMiddleware};
+use drasi_plugin_sdk::types::models::{Element, SourceChange, SourceMiddlewareConfig};
 use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
@@ -144,7 +144,7 @@ impl Pipeline {
     /// declarations are checked against the same constraint the factory
     /// publishes, so construction accepts exactly what binding accepts. A
     /// refusal names the declaration (`middleware[i]`) or step
-    /// (`pipeline[i]`) it refuses ([`drasi_contracts::ConfigurationRefusal`]).
+    /// (`pipeline[i]`) it refuses ([`drasi_plugin_sdk::contracts::ConfigurationRefusal`]).
     pub fn new(
         mode: Mode,
         middleware: &[SourceMiddlewareConfig],

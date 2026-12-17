@@ -458,7 +458,7 @@ async fn every_kind_of_continuous_model_shares_one_collection() {
         .get_continuous_model_info_by_name(&name("q1"))
         .await
         .unwrap();
-    assert_eq!(query.kind.as_deref(), Some(crate::graph::TEST_QUERY));
+    assert_eq!(query.kind.as_deref(), Some(crate::graph::TEST_QUERY_KIND));
     let model = core
         .get_continuous_model_info_by_id(handle.id())
         .await

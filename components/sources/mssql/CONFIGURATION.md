@@ -99,6 +99,11 @@ tables and INSERT/DELETE on `barrierTable`.
   `https://database.windows.net/`), which Azure SQL requires for managed
   identities. The literal `user`/`password` are then ignored; a bound source
   never falls back to them. The identity provider sees `host` and `port`.
+  The source renews the credentials through the same identity before each
+  later connection of the activation (a reconnection, a paired snapshot or
+  catch-up), unless the token in use has a known expiry more than five
+  minutes away (see [DESIGN.md](DESIGN.md)). The identity provider sees
+  `hostname` and `port`, as at Start.
 - Azure SQL gateway redirects are followed once.
 - Windows integrated authentication is not supported.
 

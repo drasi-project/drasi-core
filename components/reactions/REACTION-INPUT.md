@@ -67,7 +67,7 @@ like this:
 * The port comes from the graph's declared edge. A reaction never infers it from a
   stream name and never chooses a component's first port; an alias without a
   `port` selects the only incoming output of its component.
-* A component may be a source, a continuous model or a query. An input whose stream
+* A component may be a source or a continuous model (a query is one). An input whose stream
   is not a declared incoming edge fails. When an incoming edge or stream changes
   the graph reconstructs the reaction with the new bindings; it never keeps serving
   stale ones.
@@ -147,7 +147,6 @@ element is a no-op.
 | `drasi.reaction/sse` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
 | `drasi.reaction/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
 | `drasi.reaction/postgres-storedproc`, `drasi.reaction/mysql-storedproc`, `drasi.reaction/mssql-storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | Delivery reaction (`External`): each operation commits with its destination cursor row |
-| `drasi.reaction/bridge` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
 PostgreSQL and MySQL live qualification against the new shapes is pending final
 qualification. SQL Server is compile- and unit-tested only; its live

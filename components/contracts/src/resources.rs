@@ -24,7 +24,7 @@ pub use providers::{ProviderReference, ProviderSelector};
 pub use qos::{QosChannelSettings, QosRecovery, QosRetention, SharedQos, DEFAULT_MAX_ENTRY_BYTES};
 pub use services::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, SourceTimeMergeStorage,
-    SOURCE_TIME_MERGE_STORAGE,
+    SOURCE_TIME_MERGE_STORAGE_KIND,
 };
 
 fn is_false(value: &bool) -> bool {

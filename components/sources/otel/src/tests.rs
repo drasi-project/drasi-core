@@ -156,6 +156,8 @@ impl SourceProbe for HttpProbe {
     }
 }
 
+// The kit's `dispose_after_failed_initialize` does not apply: `initialize`
+// does nothing, and the listeners are bound at Start.
 fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&OtelSourceFactory, ID).expect("conformance")
 }
@@ -206,7 +208,7 @@ fn kinds(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     let metadata = OtelSourceFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, NETWORK_OTEL_SOURCE);
+    assert_eq!(&*metadata.implementation.name, OTEL_KIND);
     assert!(metadata.capabilities.management);
     assert!(
         !metadata.capabilities.erases_owned_state,

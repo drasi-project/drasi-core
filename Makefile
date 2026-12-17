@@ -10,7 +10,7 @@ RUSTFLAGS := -Dwarnings
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
        build-telemetry-fixtures test-plugin-telemetry test-query-observability \
-       test-network-plugins test-mysql-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
+       test-network-plugins test-mysql-plugins test-postgres-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
        test-mssql-plugins check-code-names check-publish-cycles \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
@@ -38,7 +38,8 @@ help:
 	@echo "  observability-demo-smoke  - Verify demo traces/metrics/logs and clean up automatically"
 	@echo "  observability-demo-suite-smoke - Verify all three scenarios and the signal-policy matrix"
 	@echo "  test-network-plugins      - Build network plugins and run wire/loopback tests"
-	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman delivery-reaction tests"
+	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman delivery-reaction and replication tests"
+	@echo "  test-postgres-plugins     - Build PostgreSQL plugins and run the Podman source, bootstrap and reaction tests"
 	@echo "  test-mssql-plugins        - Run SQL Server tests with an explicitly configured isolated fixture"
 	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure reactions (Podman)"
 	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
@@ -75,6 +76,9 @@ PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
 MYSQL_PACKAGES := drasi-source-mysql \
                         drasi-bootstrap-provider-mysql \
                         drasi-reaction-storedproc-mysql
+POSTGRES_PACKAGES := drasi-source-postgres \
+                        drasi-bootstrap-provider-postgres \
+                        drasi-reaction-storedproc-postgres
 MSSQL_PACKAGES := drasi-source-mssql \
                         drasi-bootstrap-provider-mssql \
                         drasi-reaction-storedproc-mssql
@@ -215,6 +219,11 @@ test-network-plugins: build-test-plugins
 test-mysql-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mysql_replication -- --include-ignored --test-threads=1
+
+test-postgres-plugins: build-test-plugins
+	$(NEXTEST) $(foreach package,$(POSTGRES_PACKAGES),-p $(package)) --lib
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test postgres_components -- --include-ignored --test-threads=1
 
 test-storedproc-crash: build-test-plugins
 	cargo test --locked --profile test-host-base -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1

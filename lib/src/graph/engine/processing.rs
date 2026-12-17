@@ -522,7 +522,7 @@ pub(super) async fn run_node(
                         routing.positions,
                         routing.view,
                         routing.stamps,
-                    )) => result?,
+                    )) => drop(result?),
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
                 crate::observability::ComponentObservations::current_or_disabled()
@@ -530,10 +530,22 @@ pub(super) async fn run_node(
             } else {
                 let fanned = mark_relay_fanout(node, &emissions)?;
                 let forwarded = fanned.as_deref().unwrap_or(&emissions);
-                tokio::select! {
+                let handling = tokio::select! {
                     biased;
                     result = forward_emissions(node, sequences, forwarded, outputs, budget, None, routing.positions, routing.view, routing.stamps) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
+                };
+                // A continuous model's replay sends an unconfirmed output
+                // again after a restart. An exactly-once reaction behind a
+                // volatile pipe keeps nothing the graph can replay, so the
+                // output is confirmed only once that reaction has handled
+                // it; a stop abandons the wait like a blocked send.
+                if !handling.is_empty() {
+                    tokio::select! {
+                        biased;
+                        () = handled(&handling) => {}
+                        _ = sends_released(quiesce, released_sends) => return Ok(()),
+                    }
                 }
             }
             if let NodeObject::ContinuousModel(model) = component {

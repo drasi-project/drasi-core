@@ -26,7 +26,7 @@ destination cursor owner.
 | `tlsCaPem` | string | none | PEM, ≤ 256 KiB; requires `require`; trusted in addition to the system roots | no | Stop |
 | `tlsClientCertificatePem` | string | none | PEM, ≤ 256 KiB; requires `tlsClientPrivateKeyPem` | no | Stop |
 | `tlsClientPrivateKeyPem` | string | none | PEM (PKCS#8, PKCS#1 or SEC1), ≤ 256 KiB; requires `tlsClientCertificatePem` | **yes** | Stop |
-| `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in routes and the template context. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?: {template}}`; each key must match an output alias or its last dotted segment | no | Pause |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?: {template}}` | no | Pause |
 | `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `public`) or `schema.table`, lowercase identifiers (`[a-z_][a-z0-9_]*`; schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | State |
@@ -46,6 +46,8 @@ output alias are rejected.
 
 ## Examples
 
+The examples show the reaction's `config`. Output names come from the
+reaction's inputs in the graph definition (`as`, or the producer's name).
 In the examples, `password` is omitted: supply it as a secret reference in
 the component specification (a literal is refused for a secret field).
 
@@ -71,7 +73,6 @@ stream limit:
 {
   "host": "pg.example", "database": "app", "user": "drasi_reaction",
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...",
-  "outputs": {"people": {"component": "6439b52f-06c0-5e90-8905-d736f18e34ee"}},
   "routes": {
     "people": {
       "added":   {"template": "CALL app.person_added({{param after}})"},
@@ -257,7 +258,7 @@ to delivery-reaction factories (DESIGN.md, Known limitations).
 |---|---|
 | Pause (in place, after a completed pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
 | Stop (restart) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` |
-| Replace (recreate, cursor preserved) | `outputs`, incoming edges, `onPermanentFailure` (declared in the description) |
+| Replace (recreate, cursor preserved) | Input labels (`outputs`), incoming edges, `onPermanentFailure` (declared in the description) |
 | State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable`: they decide or locate the destination cursor; the reaction is built as a new one is. With work in flight, remove the component with Erase and add a new one instead |
 
 ## Lifecycle and removal

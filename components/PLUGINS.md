@@ -7,6 +7,9 @@ and load one plugin.
 
 Components are organized by role, with one family and role per crate.
 The multi-role `drasi-mock` plugin lives in `components/mock`.
+The bridge source and reaction (`components/bridge`, `drasi-bridge`) are not
+plugins: they are DrasiLib's internal infrastructure, which hosts link
+statically, and no plugin library provides their kinds.
 Build and load only the components your solution
 uses; there is no bundle. Each plugin depends on `drasi-plugin-sdk` alone;
 `make check-plugin-dependencies` checks every plugin library independently,

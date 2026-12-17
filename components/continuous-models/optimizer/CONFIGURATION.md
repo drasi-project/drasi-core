@@ -11,7 +11,7 @@ volatile output. What it does and the rows it publishes are in the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.continuous-model/optimization` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/optimizer` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -30,7 +30,6 @@ Changing `stream` or `bootstrap` needs a replacement.
 | `constraints` | array | `[]` | Linear constraints, below |
 | `objectives` | array | `[]` | Lexicographic objectives. Empty solves for feasibility only |
 | `scenarios` | array | `[]` | What-if analyses, below |
-| `namespace` | string | the component ID | Namespace of the emitted elements |
 | `debounceMs` | integer | `100` | Quiet period after the last input change before a solve starts, at least 0 |
 | `maxDelayMs` | integer | `1000` | Longest a pending change waits for a solve under continuous input; at least `debounceMs` |
 | `timeLimitMs` | integer | `2000` | Solver budget shared by every objective phase of one solve, at least 1. Exhausting it reports status `limit` |
@@ -93,7 +92,7 @@ sources:
   cluster: {kind: drasi.source/sqlite-changes, config: {path: data/cluster.db, tables: [Pair, Workload]}}
 continuousModels:
   placement:
-    kind: drasi.continuous-model/optimization
+    kind: drasi.continuous-model/optimizer
     inputs: [cluster]
     config:
       sets:
@@ -119,7 +118,7 @@ continuousModels:
 
 | Kind | Provides | May provide | Requires | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.continuous-model/optimization` | volatile output identity; `startingState` on `out` | none | none | none declared (the `namespace` setting) | in place (`live` fields); wakeups for background solves |
+| `drasi.continuous-model/optimizer` | volatile output identity; `startingState` on `out` | none | none | the component's ID | in place (`live` fields); wakeups for background solves |
 
 The output is volatile and owns no durable state. `out` serves a snapshot of
 the current rows. With the derived `bootstrap` setting the component loads its

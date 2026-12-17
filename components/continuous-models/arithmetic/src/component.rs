@@ -27,12 +27,22 @@ pub(super) struct ContinuousArithmetic {
     running: bool,
 }
 impl ContinuousArithmetic {
+    /// `scope` is the request's construction scope: the output's identity
+    /// names the instance and graph that construct it.
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
+        scope: Option<&drasi_plugin_sdk::wire::Scope>,
     ) -> anyhow::Result<Self> {
         let configuration = ArithmeticConfig::parse(configuration)?;
-        let scope: (String, String) = ("volatile".into(), "volatile".into());
+        let scope = (
+            scope
+                .map_or("volatile", |scope| scope.instance_id.as_str())
+                .to_owned(),
+            scope
+                .map_or("volatile", |scope| scope.graph_id.as_str())
+                .to_owned(),
+        );
         Ok(Self {
             descriptor,
             configuration,
@@ -259,6 +269,7 @@ mod tests {
         ContinuousArithmetic::new(
             descriptor,
             serde_json::json!({"stream": "out/arithmetic", "add": 1, "multiply": 2}),
+            None,
         )
         .unwrap()
     }
@@ -385,5 +396,116 @@ mod tests {
                 Some(field)
             );
         }
+    }
+
+    struct Probe;
+
+    /// The same component in two graphs numbers two outputs: its identity
+    /// names the instance and graph of the request, not a fixed scope.
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_same_component_in_two_graphs_has_two_identities() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        use drasi_plugin_sdk::testing::contexts;
+        let incarnations = contexts::incarnations();
+        let mut identities = Vec::new();
+        for graph in ["first-graph", "second-graph"] {
+            let request = drasi_plugin_sdk::wire::Scope {
+                instance_id: "instance".into(),
+                graph_id: graph.into(),
+                generation: 1,
+            };
+            let mut model = ContinuousArithmetic::new(
+                subject().descriptor.clone(),
+                serde_json::json!({"stream": "out/arithmetic"}),
+                Some(&request),
+            )?;
+            model
+                .start(
+                    &mut StartContext::new(contexts::scope("start"), None)
+                        .with_output_incarnations(incarnations.clone()),
+                )
+                .await?;
+            let outputs = model
+                .transform(drasi_plugin_sdk::testing::ModelProbe::input(&Probe, 1)?)
+                .await?;
+            let progress = GraphProducerProgress::from_envelope(&outputs[0].envelope)?
+                .context("the output carries the model's identity")?;
+            assert_eq!(progress.identity().graph_id(), graph);
+            identities.push(progress.identity().clone());
+        }
+        assert_ne!(identities[0], identities[1]);
+        Ok(())
+    }
+
+    impl drasi_plugin_sdk::testing::ModelProbe for Probe {
+        fn input(&self, sequence: u64) -> anyhow::Result<InputEnvelope> {
+            let value = i64::try_from(sequence)?;
+            Ok(InputEnvelope::new(
+                PortId::input(),
+                GraphChangeCodec::encode_change(
+                    SourceChange::Insert {
+                        element: node(&[("value", ElementValue::Integer(value))]),
+                    },
+                    drasi_plugin_sdk::contracts::StreamId::try_new("source/out")?,
+                    sequence,
+                    None,
+                )?,
+            ))
+        }
+        fn check_outputs(&self, sequence: u64, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
+            let [output] = outputs else {
+                anyhow::bail!("one output per input");
+            };
+            let changes = GraphChangeCodec::decode_changes(&output.envelope)?;
+            let value = i64::try_from(sequence)?;
+            anyhow::ensure!(
+                matches!(&changes[..], [SourceChange::Insert { element }]
+                    if element.get_property("value") == &ElementValue::Integer((value + 1) * 2)),
+                "the output carries (value + add) * multiply"
+            );
+            Ok(())
+        }
+    }
+
+    async fn conformance() -> anyhow::Result<()> {
+        let suite = drasi_plugin_sdk::testing::ContinuousModelConformance::new(
+            &crate::ContinuousArithmeticFactory,
+            "6cb6262b-fc60-423f-9659-12125cb0d388",
+            Vec::new(),
+        )?;
+        let base = serde_json::json!({"stream": "out/arithmetic", "add": 1, "multiply": 2});
+        suite.lifecycle(base.clone(), &Probe).await?;
+        suite.cancelled_start(base.clone(), &Probe).await?;
+        suite.unknown_port(base.clone(), &Probe).await?;
+        suite.dispose_matrix(base.clone()).await?;
+        suite.erase(base.clone()).await?;
+        suite.configuration_round_trip(&[
+            base.clone(),
+            serde_json::json!({"stream": "out/arithmetic", "counterProperty": "n"}),
+        ])?;
+        suite.change_matrix(
+            &base,
+            &[
+                (
+                    serde_json::json!({"stream": "out/arithmetic", "add": 2, "multiply": 2}),
+                    Some(drasi_plugin_sdk::contracts::FingerprintChange::State),
+                ),
+                (
+                    serde_json::json!({"stream": "out/arithmetic", "field": ""}),
+                    None,
+                ),
+            ],
+        )?;
+        suite.transactional(base, &Probe).await
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn conformance_current_thread() -> anyhow::Result<()> {
+        conformance().await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn conformance_multi_thread() -> anyhow::Result<()> {
+        conformance().await
     }
 }

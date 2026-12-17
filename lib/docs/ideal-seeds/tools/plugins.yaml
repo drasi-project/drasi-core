@@ -40,7 +40,7 @@ kinds:
   drasi.continuous-model/arithmetic: {role: continuousModels, derived: [stream], replaces: [drasi.standard/arithmetic]}
   drasi.continuous-model/query: {role: continuousModels, derived: *stateful, replaces: [drasi.query/indexed, drasi.query/continuous, drasi/continuous-query]}
   drasi.continuous-model/policy: {role: continuousModels, derived: [stream, bootstrap], replaces: [drasi.standard/policy]}
-  drasi.continuous-model/optimization: {role: continuousModels, derived: [stream, bootstrap], replaces: [drasi.standard/optimization]}
+  drasi.continuous-model/optimizer: {role: continuousModels, derived: [stream, bootstrap], replaces: [drasi.standard/optimization]}
   drasi.continuous-model/geometry: {role: continuousModels, derived: *stateful, replaces: [drasi.standard/geometry]}
   drasi.reaction/capture: {role: reactions, replaces: [drasi.standard/capture]}
   drasi.reaction/http: {role: reactions, replaces: [drasi.network/http-reaction, drasi.network/http-sink]}

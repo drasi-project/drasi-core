@@ -1,17 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The standalone snapshot's configuration: one flat camelCase object, the
-//! same shared [`MySqlSourceSettings`] as the MySQL source plus
-//! `labels`. The served source (whose element identities and server id the
-//! snapshot uses) and its stream come from the graph relation, not from this
-//! configuration. The coordinated providers take no configuration: the
-//! paired source's coordinator uses the source's own settings.
+//! The standalone snapshot's configuration: one flat camelCase object of
+//! the options a snapshot takes from the MySQL source
+//! (`drasi_mysql_common::capture::definition::snapshot_options`), parsed
+//! with the source's [`MySqlSourceSettings`], plus `labels`. The source's
+//! replication, start, transaction and reconnect options are refused. The
+//! served source (whose element identities the snapshot uses) and its stream
+//! come from the graph relation, not from this configuration. The
+//! coordinated providers take no configuration: the paired source's
+//! coordinator uses the source's own settings.
 
 use anyhow::{Context, Result};
-use drasi_mysql_common::capture::{
-    definition, MySqlConfig, MySqlOutput, MySqlSourceSettings, StartFrom,
-};
+use drasi_mysql_common::capture::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
 use drasi_plugin_sdk::contracts::{ComponentId, ConfigurationRefusal, RefusesSetting};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
@@ -22,13 +23,16 @@ pub struct MySqlBootstrapConfig {
     /// Upper bound on the tables loaded, within `settings.tables`; empty
     /// loads the whole allowlist. A query's labels narrow it further.
     pub labels: Vec<String>,
-    /// The source's flat settings.
+    /// The source's flat settings; the options a snapshot does not take keep
+    /// their defaults.
     pub settings: MySqlSourceSettings,
 }
 
 impl MySqlBootstrapConfig {
-    /// Parses and validates `value`, rejecting unknown and foreign fields.
-    /// Each refusal of a rule names its setting.
+    /// Parses and validates `value` against the published [`definition`].
+    /// A key the definition does not publish, such as the source's
+    /// `startFrom`, is refused at that key, and each refusal of a rule names
+    /// its setting.
     ///
     /// # Errors
     ///
@@ -39,6 +43,15 @@ impl MySqlBootstrapConfig {
             .as_object()
             .context("MySQL bootstrap configuration must be an object")?
             .clone();
+        let published = definition().published();
+        for key in object.keys() {
+            ConfigurationRefusal::ensure(
+                published.fields.contains_key(key),
+                key.as_str(),
+                "is not a setting of a standalone MySQL snapshot",
+            )?;
+        }
+        published.validate(value)?;
         let labels = match object.remove("labels") {
             None => Vec::new(),
             Some(value) => serde_json::from_value(value)
@@ -53,16 +66,10 @@ impl MySqlBootstrapConfig {
             "tables",
             "a standalone MySQL snapshot requires an explicit table list",
         )?;
-        ConfigurationRefusal::ensure(
-            settings.start_from == StartFrom::End,
-            "startFrom",
-            "a standalone MySQL snapshot requires startFrom end",
-        )?;
         Ok(Self { labels, settings })
     }
 
-    /// Returns the engine configuration for the served `source`, with `serverId`
-    /// derived from its identity like the source derives it.
+    /// Returns the engine configuration for the served `source`.
     pub fn engine_config(&self, source: &ComponentId) -> Result<MySqlConfig> {
         let config = self
             .settings
@@ -73,9 +80,10 @@ impl MySqlBootstrapConfig {
 }
 
 /// Returns the published standalone configuration: `labels` beside the
-/// source's own settings options (`drasi_mysql_common::capture::definition`).
+/// options a snapshot takes from the source
+/// (`drasi_mysql_common::capture::definition::snapshot_options`).
 pub fn definition() -> Schema {
-    let mut options = definition::options();
+    let mut options = definition::snapshot_options();
     options.push(
         Field::new("labels", ValueType::Array, false, "Upper bound on the tables loaded, within the allowlist; empty loads the whole allowlist. Each query's labels narrow it further.")
             .default(json!([])),
@@ -96,12 +104,14 @@ mod tests {
     }
 
     #[test]
-    fn options_are_the_source_settings_options_plus_labels() {
-        let source = Schema::new(definition::options());
+    fn options_are_the_snapshot_options_as_the_source_publishes_them_plus_labels() {
+        let source = Schema::new(definition::options()).published();
         let published = definition().published();
-        let mut names: Vec<_> = published.fields.keys().cloned().collect();
-        names.retain(|name| name != "labels");
-        assert!(names.iter().eq(source.published().fields.keys()));
+        for (name, field) in &published.fields {
+            if name != "labels" {
+                assert_eq!(Some(field), source.fields.get(name), "{name}");
+            }
+        }
         drasi_plugin_sdk::config::ensure_camel_case(&published).unwrap();
         definition().validate().unwrap();
         let mut nested = base();
@@ -110,6 +120,28 @@ mod tests {
         assert!(MySqlBootstrapConfig::from_value(&nested).is_err());
         nested["tableKeys"] = json!([{"table": "items", "keyColumns": ["id"], "extra": 1}]);
         assert!(MySqlBootstrapConfig::from_value(&nested).is_err());
+    }
+
+    #[test]
+    fn source_only_settings_are_refused_where_they_are_written() {
+        for (key, value) in [
+            ("startFrom", json!("end")),
+            ("startGtidSet", json!("x")),
+            ("serverId", json!(7)),
+            ("heartbeatIntervalMs", json!(1000)),
+            ("snapshotLockTimeoutMs", json!(1000)),
+            ("maxTransactionChanges", json!(10)),
+            ("reconnectBudgetMs", json!(0)),
+        ] {
+            let mut configuration = base();
+            configuration[key] = value;
+            let error = MySqlBootstrapConfig::from_value(&configuration).expect_err(key);
+            assert_eq!(
+                ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
+                Some(key),
+                "{error:#}"
+            );
+        }
     }
 
     #[test]

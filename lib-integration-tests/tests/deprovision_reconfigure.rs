@@ -49,8 +49,8 @@ struct LifecycleProbe {
 // Factory-managed test components with deprovision/reconfigure support
 // ============================================================================
 
-const SOURCE_KIND: &str = "test.source/lifecycle";
-const REACTION_KIND: &str = "test.reaction/lifecycle";
+const LIFECYCLE_SOURCE_KIND: &str = "test.source/lifecycle";
+const LIFECYCLE_REACTION_KIND: &str = "test.reaction/lifecycle";
 
 /// A source or reaction that records its lifecycle in a probe and logs it.
 struct ProbeComponent {
@@ -275,8 +275,8 @@ impl ComponentFactory for ProbeFactory {
 async fn instance(probes: &Arc<Probes>) -> DrasiLib {
     let mut factories = FactoryRegistry::standard();
     for (kind, role) in [
-        (SOURCE_KIND, ComponentRole::Source),
-        (REACTION_KIND, ComponentRole::Reaction),
+        (LIFECYCLE_SOURCE_KIND, ComponentRole::Source),
+        (LIFECYCLE_REACTION_KIND, ComponentRole::Reaction),
     ] {
         factories
             .register(Arc::new(ProbeFactory::new(kind, role, probes.clone())))
@@ -316,7 +316,7 @@ async fn settle_managed_configuration(drasi: &DrasiLib) {
     .expect("managed configuration should settle");
 }
 
-/// Create a managed source (`kind` = [`SOURCE_KIND`]) or reaction whose
+/// Create a managed source (`kind` = [`LIFECYCLE_SOURCE_KIND`]) or reaction whose
 /// configuration names the probe registered under `probe_key`.
 async fn create_managed(
     drasi: &DrasiLib,
@@ -326,7 +326,7 @@ async fn create_managed(
     probe_key: &str,
 ) -> (ComponentId, LifecycleProbe) {
     let probe = probes.register(probe_key);
-    let (section, streams) = if kind == SOURCE_KIND {
+    let (section, streams) = if kind == LIFECYCLE_SOURCE_KIND {
         (
             drasi_lib::definition::RoleSection::Sources,
             BTreeMap::from([("out".to_owned(), format!("{name}/out"))]),
@@ -441,11 +441,18 @@ async fn collect_events(
 async fn removal(kind: &str, stop_first: bool) -> bool {
     let probes = Arc::new(Probes::default());
     let drasi = instance(&probes).await;
-    let name = format!("deprov-{}", if kind == SOURCE_KIND { "src" } else { "rxn" });
+    let name = format!(
+        "deprov-{}",
+        if kind == LIFECYCLE_SOURCE_KIND {
+            "src"
+        } else {
+            "rxn"
+        }
+    );
     let (_, probe) = create_managed(&drasi, &probes, kind, &name, "probe").await;
     let name = component_name(&name);
     drasi.start().await.expect("lifecycle fixture operation");
-    if kind == SOURCE_KIND {
+    if kind == LIFECYCLE_SOURCE_KIND {
         wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         if stop_first {
             drasi
@@ -482,7 +489,7 @@ async fn removal(kind: &str, stop_first: bool) -> bool {
 #[tokio::test]
 async fn test_source_remove_calls_deprovision() {
     assert!(
-        removal(SOURCE_KIND, false).await,
+        removal(LIFECYCLE_SOURCE_KIND, false).await,
         "removal erases what the source holds"
     );
 }
@@ -491,7 +498,7 @@ async fn test_source_remove_calls_deprovision() {
 #[tokio::test]
 async fn test_source_remove_stopped_calls_deprovision() {
     assert!(
-        removal(SOURCE_KIND, true).await,
+        removal(LIFECYCLE_SOURCE_KIND, true).await,
         "removal erases what a stopped source holds"
     );
 }
@@ -504,7 +511,7 @@ async fn test_source_remove_stopped_calls_deprovision() {
 #[tokio::test]
 async fn test_reaction_remove_calls_deprovision() {
     assert!(
-        removal(REACTION_KIND, false).await,
+        removal(LIFECYCLE_REACTION_KIND, false).await,
         "removal erases what the reaction holds"
     );
 }
@@ -558,7 +565,7 @@ async fn update_running(kind: &str, name: &str) {
         1,
         "should have started new instance"
     );
-    if kind == SOURCE_KIND {
+    if kind == LIFECYCLE_SOURCE_KIND {
         assert_eq!(
             drasi
                 .get_source_status_by_name(&name)
@@ -572,7 +579,7 @@ async fn update_running(kind: &str, name: &str) {
 
 #[tokio::test]
 async fn test_source_update_running_stops_and_restarts() {
-    update_running(SOURCE_KIND, "reconfig-src-1").await;
+    update_running(LIFECYCLE_SOURCE_KIND, "reconfig-src-1").await;
 }
 
 /// Updating a stopped source replaces the instance without restart.
@@ -580,7 +587,14 @@ async fn test_source_update_running_stops_and_restarts() {
 async fn test_source_update_stopped_replaces_without_restart() {
     let probes = Arc::new(Probes::default());
     let drasi = instance(&probes).await;
-    create_managed(&drasi, &probes, SOURCE_KIND, "reconfig-src-2", "initial").await;
+    create_managed(
+        &drasi,
+        &probes,
+        LIFECYCLE_SOURCE_KIND,
+        "reconfig-src-2",
+        "initial",
+    )
+    .await;
     let name = component_name("reconfig-src-2");
     drasi.start().await.unwrap();
     wait_for_status(&drasi, &name, ComponentStatus::Running).await;
@@ -608,7 +622,7 @@ async fn test_source_update_stopped_replaces_without_restart() {
 /// Updating a running reaction stops it, replaces the instance, and restarts it.
 #[tokio::test]
 async fn test_reaction_update_running_stops_and_restarts() {
-    update_running(REACTION_KIND, "reconfig-rxn-1").await;
+    update_running(LIFECYCLE_REACTION_KIND, "reconfig-rxn-1").await;
 }
 
 // ============================================================================
@@ -622,7 +636,7 @@ async fn update_events(kind: &str, name: &str) {
     create_managed(&drasi, &probes, kind, name, "initial").await;
     let name = component_name(name);
     drasi.start().await.expect("lifecycle fixture operation");
-    let (_history, mut event_rx) = if kind == SOURCE_KIND {
+    let (_history, mut event_rx) = if kind == LIFECYCLE_SOURCE_KIND {
         wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         drasi
             .subscribe_source_events_by_name(&name)
@@ -662,13 +676,13 @@ async fn update_events(kind: &str, name: &str) {
 /// Verify that Reconfiguring event is emitted during source update.
 #[tokio::test]
 async fn test_source_update_emits_reconfiguring_event() {
-    update_events(SOURCE_KIND, "reconfig-evt-src").await;
+    update_events(LIFECYCLE_SOURCE_KIND, "reconfig-evt-src").await;
 }
 
 /// Verify that Reconfiguring event is emitted during reaction update.
 #[tokio::test]
 async fn test_reaction_update_emits_reconfiguring_event() {
-    update_events(REACTION_KIND, "reconfig-evt-rxn").await;
+    update_events(LIFECYCLE_REACTION_KIND, "reconfig-evt-rxn").await;
 }
 
 // ============================================================================
@@ -680,7 +694,14 @@ async fn test_reaction_update_emits_reconfiguring_event() {
 async fn test_source_update_preserves_log_history() {
     let probes = Arc::new(Probes::default());
     let drasi = instance(&probes).await;
-    create_managed(&drasi, &probes, SOURCE_KIND, "reconfig-log-src", "initial").await;
+    create_managed(
+        &drasi,
+        &probes,
+        LIFECYCLE_SOURCE_KIND,
+        "reconfig-log-src",
+        "initial",
+    )
+    .await;
     let name = component_name("reconfig-log-src");
 
     // Subscribe to logs before starting to detect log arrival
@@ -721,7 +742,7 @@ async fn test_source_update_active_log_stream_continues() {
     create_managed(
         &drasi,
         &probes,
-        SOURCE_KIND,
+        LIFECYCLE_SOURCE_KIND,
         "reconfig-stream-src",
         "initial",
     )

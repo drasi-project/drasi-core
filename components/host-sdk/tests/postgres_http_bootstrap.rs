@@ -264,7 +264,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
             .iter()
             .find(|f| {
                 f.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_provider_postgres::POSTGRES_SNAPSHOT
+                    == drasi_bootstrap_provider_postgres::POSTGRES_SNAPSHOT_KIND
             })
             .context("standalone PostgreSQL bootstrap")?
             .clone();
@@ -591,7 +591,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             ComponentBatch::GRAPH_ID,
             id("joined"),
         )?);
-        let postgres = factory(&libraries[0], drasi_source_postgres::POSTGRES_CHANGES)?.clone();
+        let postgres = factory(&libraries[0], drasi_source_postgres::POSTGRES_CHANGES_KIND)?.clone();
         let mut configuration = database.coordinated(json!({
             "stream": stream("stocks"), "coordinatedSnapshot": true, "persistent": true,
         }));
@@ -612,10 +612,10 @@ async fn composition(dynamic: bool) -> Result<()> {
             drasi_source_postgres::PROGRESS_DEPENDENCY.into(),
             vec![resource("view")],
         );
-        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP)?;
+        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_CHANGES_KIND)?;
         let price_port = drasi_plugin_sdk::testing::network::free_port();
-        let prices = factory(&libraries[2], drasi_source_http::NETWORK_HTTP_SOURCE)?.clone();
-        let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_provider_http::NETWORK_HTTP_BOOTSTRAP)?;
+        let prices = factory(&libraries[2], drasi_source_http::HTTP_KIND)?.clone();
+        let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_provider_http::HTTP_KIND)?;
         let mut builder = ComponentBatch::builder();
         for (name, role, ownership, handle) in [
             (

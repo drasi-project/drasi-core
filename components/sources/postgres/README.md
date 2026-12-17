@@ -49,12 +49,12 @@ take the same settings.
 ## Qualification
 
 ```sh
-make build-test-plugins
-cargo test -p drasi-source-postgres --test live_transactions -- --ignored --test-threads=1
+cargo test --locked -p drasi-source-postgres --test conformance -- --ignored --test-threads=1
 ```
 
-The live suite needs a Docker-compatible runtime (Podman works). It runs the
-source, bootstrap and stored-procedure components through both the static
-definitions and the built libraries; set `DRASI_PLUGIN_DIR` for a
-non-default library directory. A missing library fails the suite rather than
-skipping it.
+The container suite needs a Docker-compatible runtime (Podman works). It runs
+the SDK's source kit on both factories and the paired bootstrap kit on both
+coordinated kinds against a live server, with the Host services each factory
+declares bound. The suites that build DrasiLib graphs from these factories,
+with the bootstrap and stored-procedure components and the built libraries,
+live with the Host SDK (`components/host-sdk/tests`).

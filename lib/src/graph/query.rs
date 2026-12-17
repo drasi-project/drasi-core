@@ -184,6 +184,7 @@ pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
 /// component-wide seed, so its connected inputs carry only the live suffix.
 pub(crate) fn query_declaration(
     specification: &super::ComponentSpecification,
+    configuration: &BTreeMap<Arc<str>, serde_json::Value>,
     bound: &drasi_contracts::BoundClaims,
 ) -> drasi_contracts::InstanceDeclaration {
     let atomic = !matches!(
@@ -200,7 +201,24 @@ pub(crate) fn query_declaration(
         .dependencies
         .get("bootstrap")
         .is_some_and(|resources| !resources.is_empty());
+    declaration.relations.bootstrap_labels = declared_labels(configuration);
     declaration
+}
+
+/// The labels a declared query reads, from its configuration as resolved
+/// now ([`configuration::bootstrap_labels`]); none, which asks for
+/// everything, when the query cannot bound them or its text or execution
+/// settings cannot be read (the query then fails when it is built).
+fn declared_labels(
+    configuration: &BTreeMap<Arc<str>, serde_json::Value>,
+) -> Option<drasi_contracts::BootstrapLabels> {
+    let query = configuration.get("query")?.as_str()?;
+    let language = language(configuration.get("language")).ok()?;
+    let execution =
+        drasi_query_common::query_execution_settings(|name| configuration.get(name)).ok()?;
+    configuration::bootstrap_labels(&execution, query, language)
+        .ok()
+        .flatten()
 }
 
 /// Whether the resources bound to `slot` provide `persistence`; `None` when
@@ -507,7 +525,8 @@ impl ComponentFactory for ContinuousQueryFactory {
             "the query's source_progress resource provides `persistence` but its state \
              store does not; the query stores its checkpoints in that store",
         );
-        let mut declaration = query_declaration(request.specification, request.bound);
+        let mut declaration =
+            query_declaration(request.specification, request.configuration, request.bound);
         declaration.fingerprints = self.constructor.fingerprints(request);
         Ok(declaration)
     }

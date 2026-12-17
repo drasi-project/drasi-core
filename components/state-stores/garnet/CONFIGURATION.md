@@ -20,9 +20,11 @@ field's change mark
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
-| `connectionString` | string | required | state | `redis://` or `rediss://` URL, such as `redis://host:6379`. It may hold a password: supply it as a secret reference |
+| `connectionString` | string | required | state | `redis://` URL naming the host, port and database, such as `redis://host:6379/0`. A URL holding a user or password is refused: set `username` and `password`. `rediss://` is refused, because this build has no TLS |
+| `password` | secret string | none | runtime | Password to authenticate with, for `username` or the server's default user. Give it as a secret or environment reference |
 | `durability` | `processRestart` | none | runtime | Set it when the server's persistence and eviction configuration keeps committed data across a Drasi restart. The store then provides `persistence`; without it the store provides only `indexedState` and `keyValueState`, and components that require persistence refuse it |
 | `enableArchive` | boolean | `false` | state | Keep the archive index that point-in-time (past-value) query functions read |
+| `username` | secret string | none | runtime | User to authenticate as (Redis ACL). Requires `password`. Give it as a secret or environment reference |
 
 ## Example
 
@@ -33,7 +35,9 @@ stateStores:
   shared:
     kind: drasi.state-store/garnet
     config:
-      connectionString: "${secret:GARNET_URL}"
+      connectionString: "redis://garnet:6379/0"
+      username: "${secret:GARNET_USER}"
+      password: "${secret:GARNET_PASSWORD}"
       durability: processRestart
 ```
 

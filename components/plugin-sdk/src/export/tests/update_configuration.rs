@@ -34,7 +34,7 @@ fn configuration(publish_defaults: bool, allow_additional: bool) -> Schema {
         Field::new("count", ValueType::Integer, true, "Number of values."),
         Field::new("paused", ValueType::Boolean, true, "Pause publication."),
         Field::new(
-            "interval_ms",
+            "intervalMs",
             ValueType::Integer,
             true,
             "Publication interval.",
@@ -213,7 +213,7 @@ impl Fixture {
                 .implementation
                 .clone(),
             configuration_version: 1,
-            configuration: json!({"stream": "counter/out", "count": 2, "paused": false, "interval_ms": 10}),
+            configuration: json!({"stream": "counter/out", "count": 2, "paused": false, "intervalMs": 10}),
             scope: Some(crate::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
@@ -305,7 +305,7 @@ impl Fixture {
 
     fn approved(&self) -> anyhow::Result<ApplyUpdateRequest> {
         let mut proposed = self.request.clone();
-        proposed.configuration["interval_ms"] = json!(20);
+        proposed.configuration["intervalMs"] = json!(20);
         self.plan(self.request.clone(), proposed, "interval-update")
     }
 
@@ -390,7 +390,7 @@ async fn omitted_defaults() -> anyhow::Result<()> {
     assert_eq!(fixture.shared.received.lock().unwrap().len(), 1);
     let current = update.request.proposed.clone();
     let mut proposed = current.clone();
-    proposed.configuration["interval_ms"] = json!(30);
+    proposed.configuration["intervalMs"] = json!(30);
     let next = fixture.plan(current, proposed, "next-interval-update")?;
     fixture.run(PAUSE).await?;
     fixture.apply(&next).await?;

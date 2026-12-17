@@ -5,10 +5,7 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::FingerprintChange;
-use drasi_plugin_sdk::testing::{
-    assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks,
-    KindDeclarations,
-};
+use drasi_plugin_sdk::testing::{ContinuousModelConformance, KindDeclarations};
 use serde_json::{json, Value};
 
 const PRODUCER: &str = "0b7c3a52-6c0e-4f83-9e3a-2d1f5c8b7a40";
@@ -31,16 +28,23 @@ fn with(changes: Value) -> Value {
     configuration
 }
 
+/// The query declares the stateful runtime's claims and shared options,
+/// with retention applied live.
 #[test]
-fn the_query_declares_the_claims_of_its_storage_profile_within_its_lists() {
+fn the_query_declares_the_stateful_runtime() -> anyhow::Result<()> {
     let factory = ContinuousQueryFactory::default();
-    assert_stateful_continuous_model_claims(&KindDeclarations::new(&factory), &base());
-}
-
-#[test]
-fn shared_options_have_their_change_classes_and_retention_is_live() {
-    let factory = ContinuousQueryFactory::default();
-    assert_stateful_continuous_model_marks(&KindDeclarations::new(&factory), &base(), true);
+    let suite = ContinuousModelConformance::new(&factory, OTHER, Vec::new())?;
+    suite.stateful_declaration(&base(), true)?;
+    suite.change_matrix(
+        &base(),
+        &[
+            (
+                with(json!({"stream": "other/out"})),
+                Some(FingerprintChange::None),
+            ),
+            (with(json!({"language": "sql"})), None),
+        ],
+    )
 }
 
 #[test]
@@ -221,25 +225,29 @@ fn retention_defaults_to_drasi_libs_declared_query_default() -> anyhow::Result<(
 
 #[test]
 fn the_query_publishes_the_runtimes_shared_options() {
-    let shared = Schema::new(continuous_model::configuration_fields());
+    // A query keeps more retention, and grows it in place.
+    let shared = Schema::new(continuous_model::configuration_fields(
+        continuous_model::OutputRetention {
+            default: std::num::NonZeroUsize::new(1000).unwrap(),
+            live: true,
+        },
+    ));
     let query = ContinuousQueryFactory::default().configuration();
     let (published, details) = (query.published(), query.details());
     for name in shared.published().fields.keys() {
-        let field = &published.fields[name];
-        if name == "outboxCapacity" {
-            // A query keeps more retention, and grows it in place.
-            assert_eq!(
-                field.change,
-                Some(drasi_plugin_sdk::contracts::ChangeClass::Live)
-            );
-            assert_eq!(field.value_type, shared.published().fields[name].value_type);
-        } else {
-            assert_eq!(field, &shared.published().fields[name], "{name}");
-            assert_eq!(
-                details.fields[name],
-                shared.details().fields[name],
-                "{name}"
-            );
-        }
+        assert_eq!(
+            &published.fields[name],
+            &shared.published().fields[name],
+            "{name}"
+        );
+        assert_eq!(
+            details.fields[name],
+            shared.details().fields[name],
+            "{name}"
+        );
     }
+    assert_eq!(
+        details.fields["outboxCapacity"].default,
+        Some(serde_json::json!(1000))
+    );
 }

@@ -59,21 +59,21 @@ pub use drasi_mysql_common::capture::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the untracked row-change source.
-pub const MYSQL_CHANGES: &str = "drasi.source/mysql-changes";
+pub const MYSQL_CHANGES_KIND: &str = "drasi.source/mysql-changes";
 /// Factory kind of the untracked whole-transaction source.
-pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.source/mysql-untracked-transactions";
+pub const MYSQL_UNTRACKED_TRANSACTIONS_KIND: &str = "drasi.source/mysql-untracked-transactions";
 /// Factory kind of the whole-transaction source with query-owned progress.
-pub const MYSQL_TRANSACTIONS: &str = "drasi.source/mysql-transactions";
+pub const MYSQL_TRANSACTIONS_KIND: &str = "drasi.source/mysql-transactions";
 /// Factory kind of the untracked positional (`@N`) row source.
-pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.source/mysql-positional-changes";
+pub const MYSQL_POSITIONAL_CHANGES_KIND: &str = "drasi.source/mysql-positional-changes";
 
-/// Creates [`MYSQL_CHANGES`] sources.
+/// Creates [`MYSQL_CHANGES_KIND`] sources.
 pub struct MySqlChangesFactory;
-/// Creates [`MYSQL_UNTRACKED_TRANSACTIONS`] sources.
+/// Creates [`MYSQL_UNTRACKED_TRANSACTIONS_KIND`] sources.
 pub struct MySqlUntrackedTransactionsFactory;
-/// Creates [`MYSQL_TRANSACTIONS`] sources.
+/// Creates [`MYSQL_TRANSACTIONS_KIND`] sources.
 pub struct MySqlTransactionsFactory;
-/// Creates [`MYSQL_POSITIONAL_CHANGES`] sources.
+/// Creates [`MYSQL_POSITIONAL_CHANGES_KIND`] sources.
 pub struct MySqlPositionalChangesFactory;
 
 /// Returns the plugin definition with the four factories, linked statically

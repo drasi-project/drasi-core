@@ -544,13 +544,27 @@ impl PluginSource for Probe {
 
 #[async_trait]
 impl PluginContinuousModel for Probe {
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        self.options
-            .wakeups
-            .then(|| Arc::new(Independent(self.state.clone())) as Arc<dyn WakeupSource>)
-    }
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         self.state.call("transform").await?;
+        Ok(Vec::new())
+    }
+
+    fn wakeups(&mut self) -> Option<&mut dyn crate::PluginWakeups> {
+        if self.options.wakeups {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+#[async_trait]
+impl crate::PluginWakeups for Probe {
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
+        Arc::new(Independent(self.state.clone()))
+    }
+    async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
+        self.state.call("on_wakeup").await?;
         Ok(Vec::new())
     }
 }

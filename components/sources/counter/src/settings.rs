@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: 393d0ede3d841c29
+// Digest: d7041c01f11ae264
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -28,11 +28,11 @@ pub struct CounterSource {
     ///
     /// Default: `10`.
     pub count: u64,
-    /// Delay between events in milliseconds; zero emits without a timer. Must be
-    /// representable by the system clock.
+    /// Delay between events in milliseconds, at most one day (86400000); zero emits
+    /// without a timer.
     ///
     /// Default: `0`.
-    pub interval_ms: u64,
+    pub interval_ms: u32,
     /// Start paused until the component receives a resume command.
     ///
     /// Default: `false`.

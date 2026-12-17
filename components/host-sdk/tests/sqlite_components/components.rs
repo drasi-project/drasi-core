@@ -230,7 +230,7 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")
@@ -294,7 +294,8 @@ async fn plain_graph(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_sqlite::SQLITE_CHANGES_KIND
         })
         .context("SQLite changes factory")?;
     let mut config = settings(path);
@@ -310,7 +311,7 @@ async fn plain_graph(
     let mut handled = Vec::new();
     for name in ["first", "second"] {
         let bootstrap = plugins.bootstrap.bootstrap_factories().iter().find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
+            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
         }).context("SQLite file bootstrap")?.create_provider(
             id(name),
             json!({
@@ -449,7 +450,8 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .factories()
             .iter()
             .find(|f| {
-                f.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
+                f.metadata().implementation.name.as_ref()
+                    == drasi_source_sqlite::SQLITE_CHANGES_KIND
             })
             .context("SQLite changes factory")?
             .clone();
@@ -459,7 +461,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .iter()
             .find(|f| {
                 f.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT
+                    == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
             })
             .context("SQLite file snapshot factory")?
             .clone();
@@ -876,8 +878,8 @@ async fn transaction_graph(
         })
         .collect::<Result<Vec<_>>>()?;
     let kind = match mode {
-        TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS,
-        TransactionMode::Volatile => drasi_source_sqlite::SQLITE_TRANSACTIONS,
+        TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND,
+        TransactionMode::Volatile => drasi_source_sqlite::SQLITE_TRANSACTIONS_KIND,
     };
     let factory = plugins
         .source
@@ -1232,7 +1234,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
         })
         .context("SQLite replay factory")?;
     let mut config = settings(path);
@@ -1291,7 +1293,8 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_sqlite::SQLITE_CHANGES_KIND
         })
         .context("SQLite changes factory")?;
     let mut reuse = changes.create_component(id("source"), flat(&settings(path), None, false))?;
@@ -1316,7 +1319,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_source_sqlite::SQLITE_CHANGES
+                    == drasi_source_sqlite::SQLITE_CHANGES_KIND
             })
             .context("SQLite changes factory")?;
         let error = match factory.create_component(id("source"), json!({"stream":"sqlite/out"})) {
@@ -1641,7 +1644,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_source_sqlite::SQLITE_CHANGES
+                    == drasi_source_sqlite::SQLITE_CHANGES_KIND
             })
             .context("SQLite changes factory")?;
         let mut source =
@@ -1835,10 +1838,10 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
         for factory in plugins.source.factories() {
             let name = factory.metadata().implementation.name.as_ref();
             let mut config = settings(&path);
-            if name != drasi_source_sqlite::SQLITE_CHANGES {
+            if name != drasi_source_sqlite::SQLITE_CHANGES_KIND {
                 config.output = SqliteOutput::Transactions;
             }
-            if name == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS {
+            if name == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND {
                 config.replay = Some(SqliteReplayConfig {
                     max_transactions: size(4),
                     max_bytes: size(4 << 20),

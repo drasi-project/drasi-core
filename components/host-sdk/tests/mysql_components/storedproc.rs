@@ -152,7 +152,7 @@ fn factory(plugin: &[Arc<PluginLibrary>]) -> Result<Arc<plugins::PluginComponent
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC_KIND
         })
         .cloned()
         .context("procedure reaction")
@@ -495,7 +495,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         database,
         "CALL retry_effect({{param output.alias}},{{param after.id}})",
     );
-    let factory = drasi_reaction_storedproc_mysql::MySqlStoredProcFactory;
+    let factory = drasi_reaction_storedproc_mysql::MySqlStoredProcReactionFactory;
     let request = CreateRequest {
         inputs: reaction_inputs::inputs_for(&configuration),
         id: id("retry-procedures"),

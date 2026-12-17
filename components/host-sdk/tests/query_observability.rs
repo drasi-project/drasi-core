@@ -142,7 +142,7 @@ fn create_with_text(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory was not exported")?;
     execution.in_scope(|| {
@@ -330,7 +330,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing(
@@ -574,7 +574,7 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing_resource(
@@ -689,7 +689,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")?;
@@ -827,7 +827,7 @@ mod traces {
                 .with_context(ExecutionContext::new(TraceContext::new([41; 16], [42; 8], 1, None)?));
             let plugin = plugin()?;
             let factory = plugin.factories().iter()
-                .find(|factory| factory.metadata().implementation.name.as_ref() == drasi_continuous_model_query::QUERY_INDEXED)
+                .find(|factory| factory.metadata().implementation.name.as_ref() == drasi_continuous_model_query::QUERY_KIND)
                 .context("indexed query factory")?;
             let mut query = execution.in_scope(|| factory.create_component_with_processing(
                 ComponentId::try_new(QUERY_ID)?,
@@ -949,7 +949,7 @@ mod traces {
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_continuous_model_query::QUERY_INDEXED
+                        == drasi_continuous_model_query::QUERY_KIND
                 })
                 .context("indexed query factory")?
                 .clone();

@@ -10,8 +10,8 @@
 //!   tables, keys and retention, so it takes no configuration.
 //! - `drasi.bootstrap-provider/mysql-snapshot` ([`MySqlSnapshotFactory`]) is a standalone
 //!   repeatable-read snapshot in the
-//!   namespace of the source it is connected to; it takes the same flat
-//!   settings as the source (see `config`) plus `labels`.
+//!   namespace of the source it is connected to; it takes the options a
+//!   snapshot shares with the source (see `config`) plus `labels`.
 //!
 //! Every provider reads only the tables whose label a query declares. See
 //! `README.md` in this crate.
@@ -38,9 +38,10 @@ use anyhow::Result;
 use drasi_mysql_common::capture::{coordination, standalone_snapshot::StandaloneSnapshot};
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
-    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryEntry,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, ElementNamespace,
+    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
+    SubscriberScope,
 };
 use snapshot::MySqlSnapshot;
 use std::sync::Arc;
@@ -51,15 +52,15 @@ pub use config::{definition, MySqlBootstrapConfig};
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the provider paired with a `drasi.source/mysql-transactions`
 /// source.
-pub const MYSQL_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/mysql-coordinated";
+pub const MYSQL_COORDINATED_KIND: &str = "drasi.bootstrap-provider/mysql-coordinated";
 /// Factory kind of the standalone snapshot.
-pub const MYSQL_SNAPSHOT: &str = "drasi.bootstrap-provider/mysql-snapshot";
+pub const MYSQL_SNAPSHOT_KIND: &str = "drasi.bootstrap-provider/mysql-snapshot";
 
-/// Returns the [`MYSQL_COORDINATED_BOOTSTRAP`] factory, paired with
+/// Returns the [`MYSQL_COORDINATED_KIND`] factory, paired with
 /// `drasi.source/mysql-transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
-        MYSQL_COORDINATED_BOOTSTRAP,
+        MYSQL_COORDINATED_KIND,
         coordination::protocol(coordination::PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS),
     )
 }
@@ -76,24 +77,23 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
         vec![
-            Arc::new(coordinated_factory()),
-            Arc::new(MySqlSnapshotFactory),
+            BootstrapFactoryEntry::from(coordinated_factory()),
+            Arc::new(MySqlSnapshotFactory).into(),
         ],
         vec![GraphChangeCodec::schema()],
     )
 }
 
-/// Creates [`MYSQL_SNAPSHOT`] providers.
+/// Creates [`MYSQL_SNAPSHOT_KIND`] providers.
 pub struct MySqlSnapshotFactory;
 
 impl BootstrapFactory for MySqlSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, &config::definition())
+        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT_KIND, &config::definition())
     }
     /// Describes a durable, unpaired provider in the served source's
     /// namespace.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
-        self.metadata().configuration.validate(configuration)?;
         MySqlBootstrapConfig::from_value(configuration)?;
         Ok(BootstrapOutputDescription {
             completion: BootstrapCompletionKind::Durable,
@@ -108,15 +108,12 @@ impl BootstrapFactory for MySqlSnapshotFactory {
         session: &BootstrapSession,
         progress: Option<HostSourceProgress>,
     ) -> Result<PluginBootstrapProvider> {
-        self.metadata()
-            .configuration
-            .validate(&request.configuration)?;
         anyhow::ensure!(
             progress.is_none(),
             "standalone MySQL snapshot has no recovery owner"
         );
         let config = MySqlBootstrapConfig::from_value(&request.configuration)?;
-        let scope = SubscriberScope::of_request(request, "MySQL standalone snapshot")?;
+        SubscriberScope::of_request(request, "MySQL standalone snapshot")?;
         let served = session.served()?;
         let inner = StandaloneSnapshot::new(
             served.source.clone(),
@@ -126,7 +123,7 @@ impl BootstrapFactory for MySqlSnapshotFactory {
         .for_labels(&config.labels)
         .for_request(session.labels.as_ref());
         Ok(PluginBootstrapProvider::Durable(Arc::new(
-            MySqlSnapshot::new(scope, inner),
+            MySqlSnapshot::new(inner),
         )))
     }
 }

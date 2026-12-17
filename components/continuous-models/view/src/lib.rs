@@ -43,7 +43,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The view's factory kind.
-pub const STANDARD_VIEW: &str = "drasi.continuous-model/view";
+pub const VIEW_KIND: &str = "drasi.continuous-model/view";
 
 /// Constructs stateful Continuous Views.
 pub struct ContinuousViewFactory;
@@ -90,7 +90,7 @@ impl Factory for ContinuousViewFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_VIEW, &config::definition())
+        FactoryMetadata::continuous_model(VIEW_KIND, &config::definition())
             .with_capabilities(continuous_model::capabilities(false))
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,

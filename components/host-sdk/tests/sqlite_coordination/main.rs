@@ -135,7 +135,7 @@ async fn replay_source(
     config: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<PluginComponentProxy> {
-    let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?
+    let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND)?
         .create_component_with_services(
             id(SOURCE_ID),
             config,
@@ -289,8 +289,7 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
     .factories()
     .iter()
     .find(|factory| {
-        factory.metadata().implementation.name.as_ref()
-            == drasi_continuous_model_query::QUERY_INDEXED
+        factory.metadata().implementation.name.as_ref() == drasi_continuous_model_query::QUERY_KIND
     })
     .cloned()
     .context("indexed query factory")

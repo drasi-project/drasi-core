@@ -48,6 +48,19 @@ def dependency_selections(plugins):
     yield "drasi-plugin-sdk", ["otel-context"]
 
 
+# Host-side crates no plugin declares, in any dependency section (normal,
+# build, dev or optional): a plugin depends on the plugin SDK alone, and a test
+# that needs a DrasiLib graph lives in the Host SDK's test suites.
+DECLARED_FORBIDDEN = {"drasi-lib", "drasi-host-sdk"}
+
+
+def declared_host_dependencies(package):
+    return sorted(
+        {dependency["name"] for dependency in package["dependencies"]}
+        & DECLARED_FORBIDDEN
+    )
+
+
 # Retired crates kept for reference only; nothing in the build may use them.
 RETIRED_DIRECTORY = "components/legacy"
 
@@ -73,6 +86,11 @@ def main():
     if not plugins:
         raise RuntimeError("No plugin declarations were found; isolation was not checked.")
     failed = []
+    for package in metadata["packages"]:
+        if package["name"] in plugins:
+            declared = declared_host_dependencies(package)
+            if declared:
+                failed.append(f"{package['name']} declares {', '.join(declared)}")
     for package, features in dependency_selections(plugins):
         arguments = ["tree", "--locked", "-p", package, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"]
         if features:

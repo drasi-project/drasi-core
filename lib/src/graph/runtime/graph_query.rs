@@ -111,7 +111,10 @@ impl Query for GraphQuery {
         match self.access() {
             Ok(api) => api.output_metrics(),
             Err(error) => {
-                log::warn!("Query metrics are unavailable: {error:#}");
+                log::warn!(
+                    "Query metrics are unavailable: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 None
             }
         }

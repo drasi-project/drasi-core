@@ -129,18 +129,14 @@ fn optional<T: Any + Send + Sync>(
 }
 
 impl QueryConstruction {
-    /// The labels the query reads, carried in its bootstrap requests over
-    /// connected inputs so producers select only those elements. `None` asks
-    /// for everything (see the query's middleware and unlabeled patterns).
-    pub fn bootstrap_labels(&self) -> anyhow::Result<Option<drasi_contracts::BootstrapLabels>> {
-        crate::graph::query::configuration::bootstrap_labels(&self.execution, &self.definition)
-    }
-
     pub(in crate::graph) fn prepare(
         context: ConstructionContext,
     ) -> Result<Self, ComponentCreationError> {
-        let declared =
-            crate::graph::query::query_declaration(&context.specification, &context.bound_claims());
+        let declared = crate::graph::query::query_declaration(
+            &context.specification,
+            context.configuration(),
+            &context.bound_claims(),
+        );
         let provider =
             optional::<QueryStateStoreResource>(&context, "indexes")?.ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing state store"))

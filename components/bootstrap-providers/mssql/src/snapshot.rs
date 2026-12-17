@@ -6,32 +6,22 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mssql_common::capture::provider::SnapshotProvider;
-use drasi_plugin_sdk::contracts::{BootstrapSnapshot, ComponentId};
-use drasi_plugin_sdk::{QuiescentBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::contracts::BootstrapSnapshot;
+use drasi_plugin_sdk::QuiescentBootstrapProvider;
 
 /// A query's read-only SQL Server snapshot.
 pub struct MsSqlSnapshot {
     inner: SnapshotProvider,
-    scope: SubscriberScope,
 }
 
 impl MsSqlSnapshot {
-    pub(crate) fn new(inner: SnapshotProvider, scope: SubscriberScope) -> Self {
-        Self { inner, scope }
+    pub(crate) fn new(inner: SnapshotProvider) -> Self {
+        Self { inner }
     }
 }
 
 #[async_trait]
 impl QuiescentBootstrapProvider for MsSqlSnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "SQL Server snapshot")
-    }
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }

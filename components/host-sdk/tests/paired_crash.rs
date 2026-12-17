@@ -1041,8 +1041,8 @@ impl ConfigurationResolver for Settings {
 fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
     match case.kind {
         Kind::Postgres => (
-            drasi_source_postgres::POSTGRES_TRANSACTIONS,
-            drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+            drasi_source_postgres::POSTGRES_TRANSACTIONS_KIND,
+            drasi_bootstrap_provider_postgres::POSTGRES_COORDINATED_KIND,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"postgres","user":"postgres",
                 "sslMode":"disable","tables":["items"],"slotOwnership":"managed",
@@ -1053,8 +1053,8 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
             }),
         ),
         Kind::MySql => (
-            drasi_source_mysql::MYSQL_TRANSACTIONS,
-            drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_BOOTSTRAP,
+            drasi_source_mysql::MYSQL_TRANSACTIONS_KIND,
+            drasi_bootstrap_provider_mysql::MYSQL_COORDINATED_KIND,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"test","user":"root",
                 "sslMode":"disable","serverId":812,"heartbeatIntervalMs":100,
@@ -1065,8 +1065,8 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
             }),
         ),
         Kind::Sqlite => (
-            drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS,
-            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
+            drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND,
+            drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND,
             json!({
                 "stream":STREAM,"path":case.file,"tables":["items"],"tableKeys":[],
                 "maxTransactionChanges":64,"maxTransactionBytes":1048576,

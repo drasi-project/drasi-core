@@ -47,7 +47,7 @@ use crate::graph::{
 };
 
 /// The middleware model's kind.
-pub const LIB_MIDDLEWARE: &str = "drasi.continuous-model/transactional-middleware";
+pub const TRANSACTIONAL_MIDDLEWARE_KIND: &str = "drasi.continuous-model/transactional-middleware";
 
 pub(in crate::graph) use drasi_query_common::validate_middleware_configs;
 
@@ -126,7 +126,7 @@ impl MiddlewareModelDefinition {
             descriptor: descriptor(self.id.clone(), settings.durable()),
             role: ComponentRole::ContinuousModel,
             completion: None,
-            implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE, "1")?,
+            implementation: ImplementationIdentity::try_new(TRANSACTIONAL_MIDDLEWARE_KIND, "1")?,
             configuration_version: 1,
             configuration: settings.configuration()?,
             dependencies,
@@ -934,7 +934,7 @@ impl Default for MiddlewareModelFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE, "1")
+                implementation: ImplementationIdentity::try_new(TRANSACTIONAL_MIDDLEWARE_KIND, "1")
                     .expect("middleware implementation"),
                 role: ComponentRole::ContinuousModel,
                 configuration_version: 1,

@@ -147,7 +147,7 @@ Every kind is `<publisher>.<role>/<name>`. The role is one of `source`, `bootstr
 | continuous model | `drasi.standard/geometry` | `drasi.continuous-model/geometry` |
 | continuous model | `drasi.standard/middleware` | `drasi.continuous-model/middleware` |
 | continuous model | `drasi.standard/stateful-middleware` | `drasi.continuous-model/stateful-middleware` |
-| continuous model | `drasi.standard/optimization` | `drasi.continuous-model/optimization` |
+| continuous model | `drasi.standard/optimization` | `drasi.continuous-model/optimizer` |
 | continuous model | `drasi.standard/policy` | `drasi.continuous-model/policy` |
 | continuous model | `drasi.query/indexed` | `drasi.continuous-model/query` |
 | continuous model | `drasi.standard/view` | `drasi.continuous-model/view` |

@@ -25,7 +25,7 @@ mod output;
 mod session;
 
 pub use factory::{
-    plugin, plugin_with, RocksDbStateStoreFactory, CONFIGURATION_VERSION, ROCKSDB_STATE_STORE,
+    plugin, plugin_with, RocksDbStateStoreFactory, CONFIGURATION_VERSION, ROCKSDB_KIND,
 };
 
 use std::{path::PathBuf, sync::Arc};

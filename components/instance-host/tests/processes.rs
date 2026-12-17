@@ -361,7 +361,7 @@ fn fixture_service(
         RoleSection::Services,
         name,
         json!({"kind": "fixture.service/instance-host", "config": {
-            "mode": mode, "marker": marker, "start_delay_ms": start_ms, "stop_delay_ms": stop_ms
+            "mode": mode, "marker": marker, "startDelayMs": start_ms, "stopDelayMs": stop_ms
         }}),
     )
 }
@@ -641,7 +641,7 @@ fn plugin_allowlist_failure_remains_an_observable_host_not_a_ready_listening_soc
 /// included, and a manifest without it removes it.
 #[test]
 fn persisted_management_applies_the_manifest_and_excludes_duplicate_owner() -> Result<()> {
-    for mode in ["unknown-mode", "start-error"] {
+    for mode in ["create-error", "start-error"] {
         let directory = Directory::new()?;
         let key_path = directory.join("key");
         OpenOptions::new()
@@ -834,7 +834,7 @@ fn standard(
 fn bridge(
     config: &mut HostConfig,
     name: &str,
-    value: &drasi_bridge_common::BridgeConfig,
+    value: &drasi_bridge::BridgeConfig,
     role: ComponentRole,
     inputs: &[&str],
 ) -> Result<()> {
@@ -851,12 +851,12 @@ fn bridge(
     }
     let entry = if source {
         json!({
-            "kind": drasi_bridge_common::BRIDGE_SOURCE, "id": value.receiver_endpoint,
+            "kind": drasi_bridge::BRIDGE_SOURCE_KIND, "id": value.receiver_endpoint,
             "config": settings, "streams": {"out": value.stream}
         })
     } else {
         json!({
-            "kind": drasi_bridge_common::BRIDGE_REACTION, "id": value.sender_endpoint,
+            "kind": drasi_bridge::BRIDGE_REACTION_KIND, "id": value.sender_endpoint,
             "config": settings, "inputs": inputs
         })
     };
@@ -874,9 +874,7 @@ fn bridge(
 /// under the parent's instance ID.
 #[test]
 fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<()> {
-    use drasi_bridge_common::{
-        BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport,
-    };
+    use drasi_bridge::{BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport};
     let directory = Directory::new()?;
     let mut parent_config = parent(&directory);
     let outgoing = BridgeConfig {
@@ -1081,7 +1079,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
 
 #[test]
 fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Result<()> {
-    use drasi_bridge_common::{
+    use drasi_bridge::{
         BridgeConfig, BridgeEndpointControl, Limits, Namespace, PortableDelivery, Profile,
         Transport,
     };

@@ -293,9 +293,10 @@ impl ControlHandler for BootstrapRelay {
         if let Some(request) = accept_request(&message) {
             if let Err(error) = self.relay(&control, request).await {
                 log::warn!(
-                    "Relayed bootstrap session {} for {} failed: {error:#}",
+                    "Relayed bootstrap session {} for {} failed: {chain_error}",
                     request.session,
-                    request.subscriber
+                    request.subscriber,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
         }

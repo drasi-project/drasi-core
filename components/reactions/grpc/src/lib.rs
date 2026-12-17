@@ -59,15 +59,15 @@ pub use drasi_network_common::proto;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.reaction/grpc`.
-pub const NETWORK_GRPC_REACTION: &str = "drasi.reaction/grpc";
+pub const GRPC_KIND: &str = "drasi.reaction/grpc";
 
 /// Factory kind `drasi.reaction/grpc-delivery`.
-pub const NETWORK_GRPC_DELIVERY: &str = "drasi.reaction/grpc-delivery";
+pub const GRPC_DELIVERY_KIND: &str = "drasi.reaction/grpc-delivery";
 
-/// Creates [`NETWORK_GRPC_REACTION`] reactions.
+/// Creates [`GRPC_KIND`] reactions.
 pub struct GrpcReactionFactory;
 
-/// Creates [`NETWORK_GRPC_DELIVERY`] delivery reactions.
+/// Creates [`GRPC_DELIVERY_KIND`] delivery reactions.
 pub struct GrpcDeliveryReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -129,7 +129,7 @@ impl Factory for GrpcReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_GRPC_REACTION,
+            GRPC_KIND,
             &GrpcReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
@@ -159,7 +159,7 @@ impl Factory for GrpcReactionFactory {
     }
 }
 
-/// The lists of [`NETWORK_GRPC_DELIVERY`]: its input always requires
+/// The lists of [`GRPC_DELIVERY_KIND`]: its input always requires
 /// `exactlyOnceDelivery`, since it delivers through the host's delivery
 /// runner keyed on durable producer identity.
 pub fn delivery_kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
@@ -186,7 +186,7 @@ impl Factory for GrpcDeliveryReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_GRPC_DELIVERY,
+            GRPC_DELIVERY_KIND,
             &GrpcDeliveryReactionConfig::definition(),
             ReactionCompletion::Handled,
         )

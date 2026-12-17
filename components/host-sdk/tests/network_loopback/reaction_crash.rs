@@ -191,12 +191,12 @@ fn crash_graph(grpc: bool, channel: &Arc<QosChannel>, address: SocketAddr) -> Re
     let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
     let (kind, configuration) = if grpc {
         (
-            NETWORK_GRPC_REACTION,
+            drasi_reaction_grpc::GRPC_KIND,
             json!({"outputs":outputs,"endpoint":format!("grpc://{address}"),"maxBatchSize":1}),
         )
     } else {
         (
-            NETWORK_HTTP_REACTION,
+            drasi_reaction_http::HTTP_KIND,
             json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
         )
     };
@@ -366,7 +366,7 @@ fn http_and_grpc_reactions_redeliver_exactly_unacknowledged_input_after_process_
 /// acceptance-only and retains nothing for a stopped reaction).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> {
-    for kind in [NETWORK_HTTP_REACTION, "drasi.reaction/log"] {
+    for kind in [drasi_reaction_http::HTTP_KIND, "drasi.reaction/log"] {
         let directory = tempfile::tempdir()?;
         let address = destination(false, Effects::new(directory.path().join("effects"))).await?;
         let mut definition = crash_definition();
@@ -388,7 +388,7 @@ async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<
         .await?;
         let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
         let configuration = match kind {
-            NETWORK_HTTP_REACTION => {
+            drasi_reaction_http::HTTP_KIND => {
                 json!({"outputs":outputs,"url":format!("http://{address}/reaction")})
             }
             _ => json!({"outputs":outputs}),
@@ -447,7 +447,7 @@ async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<
         graph.shutdown().await?;
         drop(graph);
         channel.shutdown().await?;
-        if kind == NETWORK_HTTP_REACTION {
+        if kind == drasi_reaction_http::HTTP_KIND {
             assert_eq!(
                 std::fs::read_to_string(directory.path().join("effects"))?,
                 "1\n5\n6\n7\n",
@@ -468,7 +468,7 @@ async fn run_http_reaction(
     effects: &Path,
 ) -> Result<()> {
     let mut graph = reaction_graph(
-        NETWORK_HTTP_REACTION,
+        drasi_reaction_http::HTTP_KIND,
         configuration,
         channel,
         crash_definition().pipe(

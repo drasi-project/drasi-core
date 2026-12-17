@@ -97,6 +97,14 @@ drasi-reaction-http = { workspace = true }
 drasi-reaction-grpc = { workspace = true }
 drasi-reaction-sse = { workspace = true }
 drasi-reaction-storedproc-mysql = { workspace = true }
+# The MySQL replication suite reads the shared engine's types directly.
+drasi-mysql-common = { workspace = true, features = ["storedproc"] }
+mysql_common = { version = "0.37", features = ["binlog"] }
+# The PostgreSQL components suite reads the shared capture types, prepares
+# its database directly and checks TLS failures.
+drasi-postgres-common = { workspace = true, features = ["capture"] }
+tokio-postgres = "0.7"
+rustls = { version = "0.23", default-features = false }
 drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
@@ -119,14 +127,14 @@ drasi-continuous-model-query = { path = "../continuous-models/query" }
 drasi-identity-provider-test-fixture = { workspace = true }
 drasi-secret-store-file = { workspace = true }
 yaml_serde = "0.10"
-# The definition corpus compiles against every plugin of this workspace.
+# The definition corpus compiles against every plugin of this workspace and
+# the built-in bridge. Path only: the bridge is unpublished.
+drasi-bridge = { path = "../bridge" }
 drasi-state-store-garnet = { workspace = true }
-drasi-reaction-bridge = { workspace = true }
 drasi-reaction-capture = { path = "../reactions/capture" }
 drasi-reaction-log = { path = "../reactions/log" }
 drasi-reaction-profiler = { path = "../reactions/profiler" }
 drasi-reaction-storedproc-postgres = { workspace = true }
-drasi-source-bridge = { workspace = true }
 drasi-source-counter = { path = "../sources/counter" }
 drasi-mock = { path = "../mock" }
 drasi-continuous-model-arithmetic = { path = "../continuous-models/arithmetic" }

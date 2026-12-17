@@ -558,11 +558,16 @@ where
 }
 
 impl PublishedFieldDetails {
+    /// Refuses a value outside the field's supported values or range, at
+    /// the setting (`name`, its dotted path) with a
+    /// [`drasi_contracts::ConfigurationRefusal`].
     fn validate_value(&self, name: &str, value: &Value) -> Result<()> {
-        ensure!(
+        use drasi_contracts::ConfigurationRefusal;
+        ConfigurationRefusal::ensure(
             self.allowed_values.is_empty() || self.allowed_values.contains(value),
-            "configuration field {name} is not one of its supported values"
-        );
+            name,
+            format!("configuration field {name} is not one of its supported values"),
+        )?;
         if let Some(minimum) = self.minimum {
             let valid = match value.as_i64() {
                 Some(value) => value >= minimum,
@@ -570,14 +575,22 @@ impl PublishedFieldDetails {
                     .as_u64()
                     .is_some_and(|value| minimum <= 0 || value >= minimum as u64),
             };
-            ensure!(valid, "configuration field {name} is below its minimum");
+            ConfigurationRefusal::ensure(
+                valid,
+                name,
+                format!("configuration field {name} is below its minimum"),
+            )?;
         }
         if let Some(maximum) = self.maximum {
             let valid = match value.as_u64() {
                 Some(value) => value <= maximum,
                 None => value.as_i64().is_some_and(|value| value < 0),
             };
-            ensure!(valid, "configuration field {name} exceeds its maximum");
+            ConfigurationRefusal::ensure(
+                valid,
+                name,
+                format!("configuration field {name} exceeds its maximum"),
+            )?;
         }
         if let (Some(object), false) = (value.as_object(), self.fields.is_empty()) {
             for (member, details) in &self.fields {
@@ -933,8 +946,9 @@ impl Field {
         self.field.change = Some(class);
         self
     }
-    /// Marks the field secret: hosts accept only an unresolved secret
-    /// reference for it, never a literal, and it cannot publish a default.
+    /// Marks the field secret: hosts accept only an unresolved secret or
+    /// environment reference for it, never a literal, a parameter or a
+    /// reference with a default, and it cannot publish a default.
     pub fn secret(mut self) -> Self {
         self.field.secret = true;
         self
@@ -1000,9 +1014,8 @@ pub const ON_PERMANENT_FAILURE: &str = "onPermanentFailure";
 /// A component's configuration: its fields and conditional requirements.
 /// Field keys are unique identifiers and every field has a description;
 /// [`Self::validate`] checks this, and the plugin definition refuses an
-/// invalid schema. Keys are lowerCamelCase by convention: a provider
-/// factory's definition and the conformance kits check the casing
-/// ([`ensure_camel_case`]), a component factory's definition does not.
+/// invalid schema. Keys are lowerCamelCase: the plugin definition refuses
+/// any other key for every factory role ([`ensure_camel_case`]).
 pub struct Schema {
     fields: Vec<Field>,
     conditions: Vec<Condition>,

@@ -20,7 +20,7 @@ use std::{
 use tokio::{sync::watch, time::Instant};
 
 use crate::{
-    config::OptimizationConfig,
+    config::OptimizerConfig,
     model::{self, MainOutcome, Record, ScenarioOutcome, Solved, Status},
 };
 
@@ -37,7 +37,7 @@ pub(crate) enum JobEvent {
 
 /// Runs one job synchronously, reporting each event as it completes.
 pub(crate) fn run(
-    config: &OptimizationConfig,
+    config: &OptimizerConfig,
     records: &[Record],
     skip: Option<&str>,
     cancel: &AtomicBool,
@@ -213,7 +213,7 @@ impl Job {
 
 /// Starts a job thread for `generation`.
 pub(crate) fn spawn(
-    config: Arc<OptimizationConfig>,
+    config: Arc<OptimizerConfig>,
     records: Vec<Record>,
     skip: Option<String>,
     generation: u64,
@@ -266,7 +266,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_job_is_owned_until_its_thread_ends() -> Result<()> {
-        let config = OptimizationConfig::parse(serde_json::json!({
+        let config = OptimizerConfig::parse(serde_json::json!({
             "stream": "plan/out",
             "sets": [{"name": "items", "label": "Item", "key": ["name"]}],
             "variables": [{"name": "take", "type": "binary", "over": "items"}],

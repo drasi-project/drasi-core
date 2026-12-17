@@ -34,7 +34,7 @@ settings, so any host that has the plugins can run it:
 | `drasi.continuous-model/stateful-middleware` | `drasi-continuous-model-middleware` | The relay `tables`. |
 | `drasi.continuous-model/query` | `drasi-continuous-model-query` | 21 Continuous Queries. |
 | `drasi.continuous-model/policy` | `drasi-continuous-model-policy` | `policy`. |
-| `drasi.continuous-model/optimization` | `drasi-continuous-model-optimizer` | `solver` and `capacity-check`. |
+| `drasi.continuous-model/optimizer` | `drasi-continuous-model-optimizer` | `solver` and `capacity-check`. |
 | `gpu-lab.continuous-model/telemetry-simulator` | `gpu-lab` (this directory) | `simulator`. |
 | `drasi.reaction/http` | `drasi-reaction-http` | `plan-proposals`. |
 | `drasi.reaction/sse` | `drasi-reaction-sse` | `gpu-demo-ui`. |

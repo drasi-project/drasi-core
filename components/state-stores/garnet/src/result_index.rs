@@ -74,7 +74,7 @@ impl AccumulatorIndex for GarnetResultIndex {
         {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -82,10 +82,10 @@ impl AccumulatorIndex for GarnetResultIndex {
                 BufferReadResult::Found(bytes) => {
                     let stored: StoredValueAccumulator =
                         redis::from_redis_value(&redis::Value::BulkString(bytes))
-                            .map_err(IndexError::other)?;
+                            .map_err(crate::failure::redis)?;
                     return ValueAccumulator::try_from(stored)
                         .map(Some)
-                        .map_err(IndexError::other);
+                        .map_err(crate::failure::permanent);
                 }
                 BufferReadResult::KeyDeleted => return Ok(None),
                 BufferReadResult::NotInBuffer => {} // fall through to Redis
@@ -98,14 +98,14 @@ impl AccumulatorIndex for GarnetResultIndex {
             .await
         {
             Ok(v) => v,
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         match result {
             None => Ok(None),
             Some(v) => ValueAccumulator::try_from(v)
                 .map(Some)
-                .map_err(IndexError::other),
+                .map_err(crate::failure::permanent),
         }
     }
 
@@ -121,7 +121,7 @@ impl AccumulatorIndex for GarnetResultIndex {
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;
@@ -130,10 +130,11 @@ impl AccumulatorIndex for GarnetResultIndex {
                 buffer.del(ari_key);
             }
             Some(v) => {
-                let stored = StoredValueAccumulator::try_from(v).map_err(IndexError::other)?;
+                let stored =
+                    StoredValueAccumulator::try_from(v).map_err(crate::failure::permanent)?;
                 let bytes = redis::ToRedisArgs::to_redis_args(&stored);
                 let b = bytes.into_iter().next().ok_or_else(|| {
-                    IndexError::other(std::io::Error::other(
+                    crate::failure::permanent(std::io::Error::other(
                         "StoredValueAccumulator serialized to empty Redis args",
                     ))
                 })?;
@@ -170,14 +171,14 @@ impl LazySortedSetStore for GarnetResultIndex {
             .await
         {
             Ok(v) => v,
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         // Build merged list in a block so MutexGuard is dropped before any await
         let entries = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -278,7 +279,7 @@ impl LazySortedSetStore for GarnetResultIndex {
                     BufferReadResult::NotInBuffer => None,
                 }
             } else {
-                return Err(IndexError::other(std::io::Error::other(
+                return Err(crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 )));
             }
@@ -286,15 +287,15 @@ impl LazySortedSetStore for GarnetResultIndex {
 
         let current_count = match buffer_result {
             Some(Some(bytes)) => {
-                let s = String::from_utf8(bytes).map_err(IndexError::other)?;
-                s.parse::<isize>().map_err(IndexError::other)?
+                let s = String::from_utf8(bytes).map_err(crate::failure::permanent)?;
+                s.parse::<isize>().map_err(crate::failure::permanent)?
             }
             Some(None) => 0,
             None => {
                 let mut con = self.connection.clone();
                 match con.get::<&str, Option<isize>>(&val_key).await {
                     Ok(v) => v.unwrap_or(0),
-                    Err(e) => return Err(IndexError::other(e)),
+                    Err(e) => return Err(crate::failure::redis(e)),
                 }
             }
         };
@@ -304,7 +305,7 @@ impl LazySortedSetStore for GarnetResultIndex {
         {
             let mut guard = self.session_state.lock()?;
             let buffer = guard.as_mut().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
@@ -328,14 +329,14 @@ impl GarnetResultIndex {
         {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
             match buffer.string_get(key) {
                 BufferReadResult::Found(bytes) => {
-                    let s = String::from_utf8(bytes).map_err(IndexError::other)?;
-                    return s.parse::<isize>().map_err(IndexError::other);
+                    let s = String::from_utf8(bytes).map_err(crate::failure::permanent)?;
+                    return s.parse::<isize>().map_err(crate::failure::permanent);
                 }
                 BufferReadResult::KeyDeleted => return Ok(0),
                 BufferReadResult::NotInBuffer => {} // fall through
@@ -345,7 +346,7 @@ impl GarnetResultIndex {
         let mut con = self.connection.clone();
         match con.get::<&str, Option<isize>>(key).await {
             Ok(v) => Ok(v.unwrap_or(0)),
-            Err(e) => Err(IndexError::other(e)),
+            Err(e) => Err(crate::failure::redis(e)),
         }
     }
 }
@@ -364,7 +365,7 @@ impl ResultSequenceCounter for GarnetResultIndex {
 
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;
@@ -381,7 +382,7 @@ impl ResultSequenceCounter for GarnetResultIndex {
         let (seq_val, scid_val) = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "read operation requires an active session",
                 ))
             })?;
@@ -392,8 +393,8 @@ impl ResultSequenceCounter for GarnetResultIndex {
 
         let sequence = match seq_val {
             BufferReadResult::Found(bytes) => {
-                let s = String::from_utf8(bytes).map_err(IndexError::other)?;
-                s.parse::<u64>().map_err(IndexError::other)?
+                let s = String::from_utf8(bytes).map_err(crate::failure::permanent)?;
+                s.parse::<u64>().map_err(crate::failure::permanent)?
             }
             BufferReadResult::KeyDeleted => 0,
             BufferReadResult::NotInBuffer => {
@@ -403,7 +404,7 @@ impl ResultSequenceCounter for GarnetResultIndex {
 
         let source_change_id = match scid_val {
             BufferReadResult::Found(bytes) => {
-                String::from_utf8(bytes).map_err(IndexError::other)?
+                String::from_utf8(bytes).map_err(crate::failure::permanent)?
             }
             BufferReadResult::KeyDeleted => String::new(),
             BufferReadResult::NotInBuffer => {
@@ -427,7 +428,7 @@ impl GarnetResultIndex {
             .await
         {
             Ok(v) => v.unwrap_or(0),
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         let source_change_id = match con
@@ -438,7 +439,7 @@ impl GarnetResultIndex {
             .await
         {
             Ok(v) => v.unwrap_or_default(),
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         Ok(ResultSequence {

@@ -110,10 +110,24 @@ pub async fn apply(
 /// A management error, or the state it last saw when it does not settle in
 /// [`SETTLE`].
 pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
+    // What the instance last showed. A reconciliation can take most of
+    // `SETTLE` on a loaded machine, so the committed updates and directives
+    // are described before each one is asked for: a refusal names what was
+    // pending even when no pass completed.
     let mut last = String::new();
     let settled = tokio::time::timeout(SETTLE, async {
         loop {
             let running = core.is_running().await;
+            let before = core.desired_configuration()?;
+            last = format!(
+                "no reconciliation returned; pending updates {:?}; pending directives {:?}",
+                before
+                    .pending_updates
+                    .iter()
+                    .map(|update| format!("{} {:?}", update.component_id, update.plan))
+                    .collect::<Vec<_>>(),
+                before.pending_directives
+            );
             let status = core.reconcile_desired_state().await?;
             let committed = core.desired_configuration()?;
             let observed = core.graph_control()?.observed();

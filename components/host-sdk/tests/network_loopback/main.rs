@@ -24,10 +24,8 @@ use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::graph::*;
 use drasi_network_common::proto::{reaction, source};
 use drasi_plugin_sdk::testing::network::free_port;
-use drasi_reaction_grpc::{NETWORK_GRPC_DELIVERY, NETWORK_GRPC_REACTION};
-use drasi_reaction_http::{NETWORK_HTTP_DELIVERY, NETWORK_HTTP_REACTION};
-use drasi_source_grpc::NETWORK_GRPC_SOURCE;
-use drasi_source_http::NETWORK_HTTP_SOURCE;
+use drasi_reaction_grpc::GRPC_DELIVERY_KIND;
+use drasi_reaction_http::HTTP_DELIVERY_KIND;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -99,11 +97,11 @@ fn workspace() -> PathBuf {
 }
 fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     let package = match kind {
-        NETWORK_HTTP_SOURCE => "drasi-source-http",
-        NETWORK_GRPC_SOURCE => "drasi-source-grpc",
-        NETWORK_HTTP_REACTION => "drasi-reaction-http",
-        NETWORK_GRPC_REACTION => "drasi-reaction-grpc",
-        drasi_reaction_sse::NETWORK_SSE_REACTION => "drasi-reaction-sse",
+        drasi_source_http::HTTP_KIND => "drasi-source-http",
+        drasi_source_grpc::GRPC_KIND => "drasi-source-grpc",
+        drasi_reaction_http::HTTP_KIND => "drasi-reaction-http",
+        drasi_reaction_grpc::GRPC_KIND => "drasi-reaction-grpc",
+        drasi_reaction_sse::SSE_KIND => "drasi-reaction-sse",
         "drasi.reaction/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown component {kind}"),
     };
@@ -141,8 +139,8 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     // The HTTP and gRPC reaction packages also export their delivery
     // reaction factories after the ordinary reaction.
     let expected: &[&str] = match kind {
-        NETWORK_HTTP_REACTION => &[NETWORK_HTTP_REACTION, NETWORK_HTTP_DELIVERY],
-        NETWORK_GRPC_REACTION => &[NETWORK_GRPC_REACTION, NETWORK_GRPC_DELIVERY],
+        drasi_reaction_http::HTTP_KIND => &[drasi_reaction_http::HTTP_KIND, HTTP_DELIVERY_KIND],
+        drasi_reaction_grpc::GRPC_KIND => &[drasi_reaction_grpc::GRPC_KIND, GRPC_DELIVERY_KIND],
         _ => &[kind],
     };
     let exported: Vec<String> = plugin
@@ -196,11 +194,11 @@ fn component(kind: &str, id: &str, config: Value) -> Result<PluginComponentProxy
 #[test]
 fn configuration_descriptions_match_the_loaded_network_components() -> Result<()> {
     for kind in [
-        NETWORK_HTTP_SOURCE,
-        NETWORK_GRPC_SOURCE,
-        NETWORK_HTTP_REACTION,
-        NETWORK_GRPC_REACTION,
-        drasi_reaction_sse::NETWORK_SSE_REACTION,
+        drasi_source_http::HTTP_KIND,
+        drasi_source_grpc::GRPC_KIND,
+        drasi_reaction_http::HTTP_KIND,
+        drasi_reaction_grpc::GRPC_KIND,
+        drasi_reaction_sse::SSE_KIND,
     ] {
         let plugin = plugin(kind)?;
         let factory = &plugin.factories()[0];
@@ -213,7 +211,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
             "{kind}"
         );
         let schema = factory.configuration_schema();
-        if kind == NETWORK_HTTP_SOURCE || kind == NETWORK_GRPC_SOURCE {
+        if kind == drasi_source_http::HTTP_KIND || kind == drasi_source_grpc::GRPC_KIND {
             assert_eq!(schema["properties"]["timeoutMs"]["default"], 60000);
             assert_eq!(schema["properties"]["port"]["maximum"], 65535);
             let adaptive = factory.specification(
@@ -227,7 +225,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                     "{kind} {secret} must be a secret field"
                 );
             }
-            if kind == NETWORK_GRPC_SOURCE {
+            if kind == drasi_source_grpc::GRPC_KIND {
                 assert!(schema["properties"].get("adaptive").is_none());
                 assert!(adaptive.is_err(), "gRPC has no adaptive ingress option");
             } else {
@@ -235,7 +233,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 assert!(adaptive.is_ok());
             }
         }
-        if kind == NETWORK_GRPC_REACTION {
+        if kind == drasi_reaction_grpc::GRPC_KIND {
             assert_eq!(schema["properties"]["maxBatchSize"]["minimum"], 1);
             assert_eq!(schema["properties"]["maxBatchSize"]["maximum"], 65536);
             assert_ne!(
@@ -250,7 +248,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 )
                 .is_ok());
         }
-        if kind == drasi_reaction_sse::NETWORK_SSE_REACTION {
+        if kind == drasi_reaction_sse::SSE_KIND {
             assert_eq!(
                 schema["properties"]["heartbeatIntervalMs"]["default"],
                 30000
@@ -337,7 +335,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
     let port = free_port();
     let config = json!({"stream":"facilities-db/out","host":"127.0.0.1","port":port,
         "ingressCapacity":1,"timeoutMs":500,"maxMessageBytes":4096,"maxBatchSize":4});
-    let mut source = component(NETWORK_HTTP_SOURCE, NETWORK_SOURCE_ID, config)?;
+    let mut source = component(drasi_source_http::HTTP_KIND, NETWORK_SOURCE_ID, config)?;
     let before = source.configuration()?;
     assert!(
         TcpListener::bind(("127.0.0.1", port)).await.is_ok(),
@@ -355,7 +353,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
         StatusCode::OK
     );
     let mut occupied = component(
-        NETWORK_HTTP_SOURCE,
+        drasi_source_http::HTTP_KIND,
         "00000000-0000-0000-0000-000000000605",
         before.clone(),
     )?;
@@ -512,7 +510,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
 async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_streams() -> Result<()> {
     let port = free_port();
     let mut source = component(
-        NETWORK_GRPC_SOURCE,
+        drasi_source_grpc::GRPC_KIND,
         NETWORK_SOURCE_ID,
         json!({
             "stream":"facilities-db/out","host":"127.0.0.1","port":port,"ingressCapacity":2,"timeoutMs":1000,"maxMessageBytes":1024
@@ -900,7 +898,11 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
 {
     let mut receiver = http_receiver().await?;
     let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"timeoutMs":1000});
-    let mut reaction = component(NETWORK_HTTP_REACTION, NETWORK_REACTION_ID, base.clone())?;
+    let mut reaction = component(
+        drasi_reaction_http::HTTP_KIND,
+        NETWORK_REACTION_ID,
+        base.clone(),
+    )?;
     assert!(reaction.handle(result_input(1)?).await.is_err());
     reaction.initialize(&crate::hooks::initialize()).await?;
     reaction.start(&crate::hooks::start()).await?;
@@ -942,7 +944,7 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
     let mut skip = component(
-        NETWORK_HTTP_REACTION,
+        drasi_reaction_http::HTTP_KIND,
         "00000000-0000-0000-0000-000000000604",
         config,
     )?;
@@ -1016,7 +1018,7 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
 {
     let mut http = http_receiver().await?;
     let mut reaction = component(
-        NETWORK_HTTP_REACTION,
+        drasi_reaction_http::HTTP_KIND,
         NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"url":format!("http://{}/reaction", http.address),
             "timeoutMs":1000}),
@@ -1076,7 +1078,7 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
 
     let mut grpc = grpc_receiver().await?;
     let mut reaction = component(
-        NETWORK_GRPC_REACTION,
+        drasi_reaction_grpc::GRPC_KIND,
         NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"endpoint":format!("grpc://{}", grpc.address),
             "timeoutMs":1000,"connectTimeoutMs":1000}),
@@ -1136,7 +1138,7 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
     let config = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),
         "timeoutMs":1000,"connectTimeoutMs":1000,
         "metadata":{"x-custom":"custom"}});
-    let mut reaction = component(NETWORK_GRPC_REACTION, NETWORK_REACTION_ID, config)?;
+    let mut reaction = component(drasi_reaction_grpc::GRPC_KIND, NETWORK_REACTION_ID, config)?;
     reaction.initialize(&crate::hooks::initialize()).await?;
     reaction.start(&crate::hooks::start()).await?;
     // One attempt per delivery: the graph retries the same input.
@@ -1194,7 +1196,7 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
     reaction.dispose(&crate::hooks::dispose()).await?;
     receiver.stop().await?;
     let mut failed = component(
-        NETWORK_GRPC_REACTION,
+        drasi_reaction_grpc::GRPC_KIND,
         "00000000-0000-0000-0000-000000000606",
         json!({
             "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()),
@@ -1221,14 +1223,14 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
         };
         let port = free_port();
         let source_plugin = plugin(if grpc {
-            NETWORK_GRPC_SOURCE
+            drasi_source_grpc::GRPC_KIND
         } else {
-            NETWORK_HTTP_SOURCE
+            drasi_source_http::HTTP_KIND
         })?;
         let reaction_plugin = plugin(if grpc {
-            NETWORK_GRPC_REACTION
+            drasi_reaction_grpc::GRPC_KIND
         } else {
-            NETWORK_HTTP_REACTION
+            drasi_reaction_http::HTTP_KIND
         })?;
         let source_factory = source_plugin
             .factories()
@@ -1236,9 +1238,9 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
                     == if grpc {
-                        NETWORK_GRPC_SOURCE
+                        drasi_source_grpc::GRPC_KIND
                     } else {
-                        NETWORK_HTTP_SOURCE
+                        drasi_source_http::HTTP_KIND
                     }
             })
             .context("source factory")?
@@ -1249,9 +1251,9 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
                     == if grpc {
-                        NETWORK_GRPC_REACTION
+                        drasi_reaction_grpc::GRPC_KIND
                     } else {
-                        NETWORK_HTTP_REACTION
+                        drasi_reaction_http::HTTP_KIND
                     }
             })
             .context("reaction factory")?

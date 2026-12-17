@@ -447,7 +447,7 @@ impl ComponentObservations {
             || !self
                 .config
                 .scope()
-                .is_some_and(TelemetryScope::is_continuous_query)
+                .is_some_and(super::plugin_telemetry::observes_queries)
         {
             return Ok(());
         }

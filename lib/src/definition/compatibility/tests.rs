@@ -153,6 +153,30 @@ fn finding_13_exactly_once_behind_a_volatile_producer() {
     );
 }
 
+/// M1.c: a producer's replay sends again only what it has not confirmed, so
+/// it cannot restore an entry a lossy pipe dropped after accepting it. An
+/// exactly-once input behind such a pipe is refused at the pipe.
+#[test]
+fn exactly_once_is_refused_behind_a_pipe_that_can_drop_entries() {
+    let text = format!(
+        "version: 1\n{STORES}continuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main}}\nreactions:\n  r: {{kind: test.reaction/keyed, config: {{exactlyOnce: true}}, inputs: [{{from: q, pipe: {{kind: bounded, capacity: 8}}}}]}}\n"
+    );
+    accepted(&text, &host());
+    let message = refused(
+        &text.replace(
+            "{kind: bounded, capacity: 8}",
+            "{kind: broadcast, capacity: 8}",
+        ),
+        &host(),
+        "reactions.r.inputs[0].pipe",
+        "M1.c",
+    );
+    assert!(
+        message.contains("can drop entries") && message.contains("lossless pipe"),
+        "{message}"
+    );
+}
+
 /// M1.d; finding 20: `initialState: true` of a producer with no state lane
 /// is refused rather than silently dropped.
 #[test]
@@ -950,6 +974,28 @@ fn a_plugins_own_rule_and_a_defective_declaration() {
     .unwrap_err();
     let message = &error.at("sources.d.kind").expect("a defect").message;
     assert!(message.contains("`secrets` at the component"), "{message}");
+}
+
+/// R7 for a store and a secret store: its kind's own rules and declaration
+/// land at the setting they name, instead of leaving what the store provides
+/// unknown or the refusal to the Host.
+#[test]
+fn a_store_kinds_own_rule_lands_at_its_setting() {
+    let message = refused(
+        "version: 1\nstateStores:\n  main: {kind: test.state-store/indexes, config: {path: /refused}}\n",
+        &host(),
+        "stateStores.main.config.path",
+        "R7",
+    );
+    assert!(message.contains("cannot use"), "{message}");
+    accepted(&format!("version: 1\n{STORES}"), &host());
+    let message = refused(
+        "version: 1\nsecretStores:\n  vault: {kind: test.secret-store/secrets, config: {path: /refused, key: \"${env:VAULT_KEY}\"}}\n",
+        &host(),
+        "secretStores.vault.config.path",
+        "R7",
+    );
+    assert!(message.contains("cannot read"), "{message}");
 }
 
 /// R7 is asked only of what a change adds or updates.

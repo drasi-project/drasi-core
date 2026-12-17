@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! HTTP bootstrap provider (`drasi.bootstrap-provider/http`, factory
-//! [`HttpBootstrapFactory`]).
+//! [`HttpBootstrapProviderFactory`]).
 //!
 //! Reads a REST API's paged JSON (or XML, YAML or text) responses and maps
 //! each item to graph elements with templates, in the namespace and stream
@@ -46,10 +46,10 @@ pub use snapshot::HttpBootstrapProvider;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The provider's factory kind.
-pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.bootstrap-provider/http";
+pub const HTTP_KIND: &str = "drasi.bootstrap-provider/http";
 
-/// Creates [`NETWORK_HTTP_BOOTSTRAP`] providers.
-pub struct HttpBootstrapFactory;
+/// Creates [`HTTP_KIND`] providers.
+pub struct HttpBootstrapProviderFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
 /// dynamic library.
@@ -62,7 +62,7 @@ pub fn plugin() -> Result<PluginDefinition> {
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
-        vec![Arc::new(HttpBootstrapFactory)],
+        vec![Arc::new(HttpBootstrapProviderFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -70,9 +70,9 @@ pub fn plugin() -> Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl BootstrapFactory for HttpBootstrapFactory {
+impl BootstrapFactory for HttpBootstrapProviderFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, &config::definition())
+        BootstrapFactoryMetadata::new(HTTP_KIND, &config::definition())
     }
 
     /// Describes a quiescent, unpaired provider in the namespace of the source it is
@@ -101,13 +101,12 @@ impl BootstrapFactory for HttpBootstrapFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        let scope = SubscriberScope::of_request(request, "HTTP bootstrap")?;
-        let mut provider = HttpBootstrapProvider::new(
+        SubscriberScope::of_request(request, "HTTP bootstrap")?;
+        let provider = HttpBootstrapProvider::new(
             HttpBootstrapConfig::from_value(&request.configuration)?,
             session.served()?.clone(),
             session.labels.clone(),
         )?;
-        provider.subscriber_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

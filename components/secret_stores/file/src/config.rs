@@ -9,15 +9,16 @@ use drasi_plugin_sdk::ProviderCreateRequest;
 use std::path::PathBuf;
 
 /// The published configuration. The secret store keeps no data of its own,
-/// so `path` is `runtime`: a new file builds the secret store again.
+/// so `path` is `runtime`: a new path builds the secret store again.
 pub(crate) fn definition() -> Schema {
     Schema::new([Field::new(
         "path",
         ValueType::String,
         true,
         "Path of a JSON file whose top-level object maps secret names to string values. \
-         The file is read once, when the secret store opens. A change builds the secret store \
-         again.",
+         The file is read when the secret store opens and again at every request, so a \
+         changed value is used by the next request. A change of path builds the secret \
+         store again.",
     )
     .change(ChangeClass::Runtime)])
 }

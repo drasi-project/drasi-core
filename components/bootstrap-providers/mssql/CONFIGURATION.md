@@ -4,7 +4,7 @@
 subscribers. The coordinated kind pairs with the
 [`drasi.source/mssql-changes` source](../../sources/mssql/CONFIGURATION.md) and
 takes no configuration; the standalone snapshot reads an explicit table list
-once, read-only, with the source's own settings. What the providers do is in
+once, read-only, with the connection options it shares with the source. What the providers do is in
 the [README](README.md); the checklist they meet is the
 [bootstrap provider standard](../STANDARD.md).
 
@@ -23,12 +23,13 @@ activation credentials.
 
 ## Fields
 
-`drasi.bootstrap-provider/mssql-snapshot` takes one flat object: the SQL Server source's settings
-(`drasi_mssql_common::capture::definition`, described in the
-[source's settings table](../../sources/mssql/CONFIGURATION.md#settings))
-except `barrierTable`, plus `labels` and `stopTimeoutMs`. Keys are camelCase
-and unknown keys are refused. The served source and stream come from the
-source whose `bootstrap` names the provider.
+`drasi.bootstrap-provider/mssql-snapshot` takes one flat object: the options
+a snapshot shares with the SQL Server source
+(`drasi_mssql_common::capture::definition::snapshot_options`, described in the
+[source's settings table](../../sources/mssql/CONFIGURATION.md#settings)),
+plus `labels` and `stopTimeoutMs`. Keys are camelCase, and a key outside the
+table below is refused at that key. The served source and stream come from
+the source whose `bootstrap` names the provider.
 
 The **Change** column says what changing the field means: `state` (the
 starting state no longer applies), `runtime` (the provider is built again),
@@ -46,7 +47,6 @@ starting state no longer applies), `runtime` (the provider is built again),
 | `trustServerCertificate` | boolean | `false` | runtime | Skip server certificate validation (testing only); excludes `tlsCaPem` |
 | `tlsCaPem` | PEM string | none | runtime | CA certificates trusted in addition to the system roots |
 | `hostNameInCertificate` | string | `host` | runtime | Host name expected in the server certificate |
-| `serverTimeZone` | string | detected with `CURRENT_TIMEZONE_ID()` | runtime | The server's `sys.time_zone_info` name; required before SQL Server 2022 |
 | `tables` | array of strings | `[]` | state | Tables to read, as `table` or `schema.table`, bracket-quoting other names. The snapshot requires a nonempty list |
 | `tableKeys` | array of `{table, keyColumns}` | `[]` | state | Keys for tables without a primary key |
 | `labels` | array of strings | `[]` | state | Upper bound on the tables read; empty reads all of `tables`. Each query's labels narrow it further |
@@ -56,14 +56,16 @@ starting state no longer applies), `runtime` (the provider is built again),
 | `commandTimeoutMs` | integer | `30000` | runtime | Deadline for each round trip, `1..=3600000` |
 | `stopTimeoutMs` | integer | `30000` | runtime | How long `stop` waits for snapshot cleanup, `1..=3600000` |
 
-The remaining source settings (`startPosition`, `pollIntervalMs`,
-`reconnectBudgetMs`) are accepted and checked with the source's rules and
-defaults.
+The source's own settings (`startPosition`, `pollIntervalMs`,
+`reconnectBudgetMs`, `serverTimeZone` and `barrierTable`) are refused: a
+read-only snapshot neither starts anywhere, polls, reconnects, converts CDC
+commit times nor writes markers.
 
 The snapshot has no activation credentials, so `user` and `password` are
-required. A configuration without them, without `tables`, or with
-`barrierTable` is refused when the graph asks for the provider's
-description, before any connection; the refusal names the setting.
+required. A configuration without them, without `tables`, or with a
+source-only setting is refused when the graph asks for the provider's
+description, before any connection; the refusal names the setting where one
+is written.
 
 ## Example
 
@@ -96,6 +98,10 @@ drasi.bootstrap-provider/mssql-coordinated}}`.
 |---|---|---|---|---|
 | `drasi.bootstrap-provider/mssql-coordinated` | durable | `drasi.protocol.mssql.coordinated-changes` | the subscriber's | served source |
 | `drasi.bootstrap-provider/mssql-snapshot` | quiescent | none | none | served source |
+
+`mssql-snapshot` declares independent state: opening it is a read-only point
+in time that initializes neither the source nor the subscriber, so the Host
+also offers its output as an independent read.
 
 The graph refuses the coordinated provider on a source that does not declare
 its protocol, when the provider's edge binds. Every provider reads only the

@@ -149,9 +149,10 @@ impl PipeBootstrapProvider {
                         if is_catch_up_failure(&error, CatchUpFailure::PositionUnavailable) =>
                     {
                         log::warn!(
-                            "Subscriber {} cannot catch up with {}: {error:#}",
+                            "Subscriber {} cannot catch up with {}: {chain_error}",
                             self.component,
-                            endpoint.component
+                            endpoint.component,
+                            chain_error = drasi_contracts::ErrorChain(&error)
                         );
                         return Ok(BootstrapPreparation::ResetRequired);
                     }

@@ -1020,8 +1020,9 @@ impl Inner {
             // Positions the rule cannot order leave the view where it is.
             Err(error) => {
                 log::warn!(
-                    "port view of {} keeps its confirmed position: {error:#}",
-                    self.producer
+                    "port view of {} keeps its confirmed position: {chain_error}",
+                    self.producer,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
                 return Ok(false);
             }
@@ -1077,7 +1078,11 @@ impl Inner {
                 }
                 Ok(false) => {}
                 Err(error) => {
-                    log::error!("port view of {} cannot be saved: {error:#}", self.producer);
+                    log::error!(
+                        "port view of {} cannot be saved: {chain_error}",
+                        self.producer,
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    );
                     self.view.fail();
                     return;
                 }

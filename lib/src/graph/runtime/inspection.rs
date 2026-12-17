@@ -61,7 +61,13 @@ impl Runtime {
                     .map(|reader| reader.is_some())
                     .map_err(|error| format!("{error:?}")),
             ),
-            Err(error) => (None, Err(format!("{error:#}"))),
+            Err(error) => (
+                None,
+                Err(format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                )),
+            ),
         };
         test.observations
             .lock()
@@ -130,7 +136,7 @@ impl Runtime {
             // A query's own scheduled source is part of the query, not a
             // component of its own.
             if spec.implementation.name.as_ref()
-                == crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
+                == crate::graph::query::scheduling::QUERY_SCHEDULED_KIND
             {
                 return None;
             }

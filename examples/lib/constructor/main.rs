@@ -59,9 +59,9 @@ use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage};
 use drasi_reaction_log::{
     config::{LogOutput, LogTemplate, OperationTemplates},
-    LogReactionConfig, STANDARD_LOG,
+    LogReactionConfig, LOG_KIND,
 };
-use drasi_source_http::{HttpSourceConfig, NETWORK_HTTP_SOURCE};
+use drasi_source_http::{HttpSourceConfig, HTTP_KIND};
 use tokio::sync::RwLock;
 
 /// The HTTP source's component ID. Its event routes include it.
@@ -132,9 +132,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     // The plugin's factory turns the configuration into a component
     // specification; DrasiLib constructs the source from it.
 
-    let http_factory = factories
-        .get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?
-        .clone();
+    let http_factory = factories.get_by_name(HTTP_KIND, Some("1"))?.clone();
     let http_source = http_factory.specification_from_config(
         source_id.clone(),
         serde_json::to_value(&http_config)?.into(),
@@ -232,7 +230,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     // =========================================================================
 
     let logger_id = ComponentId::try_new(LOGGER_ID)?;
-    let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
+    let log_factory = factories.get_by_name(LOG_KIND, Some("1"))?.clone();
     let logger = log_factory
         .specification_from_config(logger_id.clone(), serde_json::to_value(&log_config)?.into())?;
     core.add_components(

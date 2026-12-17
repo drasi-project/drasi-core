@@ -82,10 +82,9 @@ impl UnroutedChanges {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpReactionConfig {
-    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
-    /// graph edge is accepted whether or not it is aliased; an unaliased output is named after its
-    /// producing component. The alias names the output in default URLs, template routes and the
-    /// template context.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     /// Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.
@@ -168,7 +167,7 @@ impl HttpReactionConfig {
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
         Schema::new([
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. The alias names the output in default URLs, template routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in default URLs, template routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required.").change(Runtime),
             Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url.").change(Runtime),
             Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret().change(Live),

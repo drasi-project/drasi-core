@@ -13,7 +13,7 @@ The reference implementations, by form:
 
 | Form | Reference | Where to look |
 |---|---|---|
-| Standalone, quiescent, with an owned reader | `drasi.bootstrap-provider/http` | `http/src/lib.rs` (`HttpBootstrapFactory`), `http/src/snapshot.rs` (`HttpBootstrapProvider`) |
+| Standalone, quiescent, with an owned reader | `drasi.bootstrap-provider/http` | `http/src/lib.rs` (`HttpBootstrapProviderFactory`), `http/src/snapshot.rs` (`HttpBootstrapProvider`) |
 | Standalone, quiescent, with a declared element identity | `drasi.bootstrap-provider/sqlite-snapshot` | `sqlite/src/lib.rs` (`SqliteSnapshotFactory`), `sqlite/src/snapshot.rs` |
 | Standalone, durable | `drasi.bootstrap-provider/mysql-snapshot` | `mysql/src/lib.rs` (`MySqlSnapshotFactory`), `mysql/src/snapshot.rs` (`MySqlSnapshot`) |
 | Paired with its source | `drasi.bootstrap-provider/sqlite-coordinated` with `drasi.source/sqlite-replay-transactions` | `sqlite/src/coordinated.rs`, `../sources/sqlite/src/coordinator.rs`, `../sqlite-common/src/capture/snapshot.rs` (`SqliteSnapshot`) |
@@ -59,14 +59,15 @@ shared `*-common` crate, never on a graph, query or storage crate.
 
 | Item | Path | Purpose |
 |---|---|---|
-| `BootstrapFactory` | `drasi_plugin_sdk` | The factory trait. Required: `metadata`, `describe`, `create`. `create_with_source_bootstrap` has a default that fails; only `PairedBootstrapFactory` overrides it |
+| `BootstrapFactory` | `drasi_plugin_sdk` | The trait of an unpaired factory. Required: `metadata`, `describe`, `create`. It has no paired constructor; a definition refuses one whose metadata declares a pairing |
+| `BootstrapFactoryEntry` | `drasi_plugin_sdk` | One bootstrap factory of a definition: `Unpaired(Arc<dyn BootstrapFactory>)` or `Paired(Arc<PairedBootstrapFactory>)`. `PluginDefinition::new_with_bootstrap` and `with_bootstrap_factories` take `Vec<impl Into<BootstrapFactoryEntry>>` (`Arc::new(factory).into()`, `paired.into()`) |
 | `BootstrapFactoryMetadata` | `drasi_plugin_sdk` | Identity, configuration schema and factory-level declarations. `new(kind, &schema)` gives version `1` of the kind and of its configuration, unpaired, without source progress or independent state. Public fields: `source_progress`, `independent_state`, `pairing`, `fingerprint_version`. `validate_description` checks a description against it |
 | `BootstrapOutputDescription` | `drasi_plugin_sdk` (from contracts) | What `describe` returns: `completion`, `pairing`, `namespace`, `identity` |
 | `BootstrapCompletionKind` | `drasi_plugin_sdk` | `Quiescent` or `Durable` for a provider; the other variants belong to the Host's ports |
 | `ElementNamespace` | `drasi_plugin_sdk` | `ServedSource` or `Own`; `Undeclared` is refused |
 | `ElementIdentity` | `drasi_plugin_sdk` | `{ scheme, binding }`: how element IDs are formed, when they must equal the served source's (`drasi_sqlite_common::capture::element_identity`) |
 | `BootstrapProtocol` | `drasi_plugin_sdk` | A versioned coordination protocol. The system's `*-common` crate names it (`drasi_postgres_common::capture::coordination::protocol`, `drasi_sqlite_common::capture::coordination_protocol`) |
-| `PairedBootstrapFactory` | `drasi_plugin_sdk` | The whole factory of a paired kind: `PairedBootstrapFactory::new(kind, protocol)`. It takes no configuration, declares a durable completion in the served source's namespace and opens its provider from the source's coordinator |
+| `PairedBootstrapFactory` | `drasi_plugin_sdk` | The whole factory of a paired kind: `PairedBootstrapFactory::new(kind, protocol)`. It takes no configuration, declares a durable completion in the served source's namespace and opens its provider from the source's coordinator (`create_with_source_bootstrap`); it has no unpaired constructor |
 | `config::{Schema, Field, ValueType}` | `drasi_plugin_sdk` | The configuration schema. `Field::change` marks a field's change class and `Field::secret` a secret |
 | `ConfigurationRefusal`, `RefusesSetting` | `drasi_plugin_sdk::contracts` | A refusal that names the setting it refuses (`ConfigurationRefusal::ensure`, `at`; `result.at_setting(field)`, `result.within(field)`) |
 | `PluginDefinition::new_with_bootstrap` | `drasi_plugin_sdk` | Publishes the bootstrap factories of a library with no component factories |
@@ -81,8 +82,7 @@ shared `*-common` crate, never on a graph, query or storage crate.
 | `ServedSource` | `drasi_plugin_sdk` | `{ source, stream }`: the source whose namespace the records use, and its output stream |
 | `BootstrapLabels` | `drasi_plugin_sdk` | The node and relation labels the subscriber reads: `requests_node`, `requests_relation`, `requests` |
 | `labels_select` | `drasi_plugin_sdk::contracts` | Whether optional labels (`None` is unrestricted) select a label |
-| `SubscriberScope` | `drasi_plugin_sdk` | The subscriber a provider serves. `of_request` (an unpaired provider), `of_subscriber` (a paired provider, from its progress), `validate` |
-| `validate_subscriber_scope` | `drasi_plugin_sdk` | `SubscriberScope::validate` for a provider that may have been built without a scope (a Rust caller's `new`); such a provider accepts any subscriber |
+| `SubscriberScope` | `drasi_plugin_sdk` | The subscriber a provider serves. `of_request` refuses a request without a valid scope; the SDK and the Host bind every provider to its subscriber, so a provider keeps no scope of its own |
 | `HostSourceProgress` | `drasi_plugin_sdk` | The subscriber's source progress, given to `create` only when the metadata declares `source_progress` |
 
 ### Providers and snapshots
@@ -90,8 +90,8 @@ shared `*-common` crate, never on a graph, query or storage crate.
 | Item | Path | Purpose |
 |---|---|---|
 | `PluginBootstrapProvider` | `drasi_plugin_sdk` | What `create` returns: `Quiescent(Arc<dyn QuiescentBootstrapProvider>)` or `Durable(Arc<dyn DurableBootstrapProvider>)` |
-| `QuiescentBootstrapProvider` | `drasi_plugin_sdk` | All required: `validate_subscriber_scope`, `snapshot`, `stop` |
-| `DurableBootstrapProvider` | `drasi_plugin_sdk` | All required: `validate_subscriber_scope`, `recovery_reader`, `prepare`, `has_pending_snapshot`, `snapshot`, `complete_snapshot`, `completion_state`, `stop` |
+| `QuiescentBootstrapProvider` | `drasi_plugin_sdk` | All required: `snapshot`, `stop` |
+| `DurableBootstrapProvider` | `drasi_plugin_sdk` | All required: `recovery_reader`, `prepare`, `has_pending_snapshot`, `snapshot`, `complete_snapshot`, `completion_state`, `stop` |
 | `BootstrapSnapshot` | `drasi_plugin_sdk::contracts` | `{ changes, watermarks }`: the record stream and the watermarks known when it opens |
 | `GraphChangeCodec::encode_change` | `drasi_plugin_sdk::contracts` | Encodes one `SourceChange` as an envelope on the served stream |
 | `BootstrapPreparation` | `drasi_plugin_sdk::contracts` | `Ready`, `RefreshVolatile` or `ResetRequired` |
@@ -103,7 +103,7 @@ shared `*-common` crate, never on a graph, query or storage crate.
 
 | Item | Path | Purpose |
 |---|---|---|
-| `SnapshotWorker`, `SnapshotRun` | `drasi_plugin_sdk::contracts::runtime::workers` | One owned reader per provider: `spawn` or `spawn_blocking` (refused while a previous worker is owned), `cancel`, `join` (graceful, retains the worker after its timeout), `is_owned`, `is_current`, `cleanup_retries`. The `SnapshotRun` it returns is the run's cancellation |
+| `SnapshotWorker`, `SnapshotRun` | `drasi_plugin_sdk::contracts::runtime::workers` | One owned reader per provider: `spawn` or `spawn_blocking` (refused while a previous worker is owned), `cancel`, `join` (the run's result, for the stream; graceful, retains the worker after its timeout), `stop` and `stop_within` (for the provider's `stop`: cancel and join, returning only a failure of stopping), `is_owned`, `is_current`, `cleanup_retries`. The `SnapshotRun` it returns is the run's cancellation |
 
 ### Pairing, on the source side
 
@@ -113,17 +113,19 @@ shared `*-common` crate, never on a graph, query or storage crate.
 | `Factory::bootstrap_coordination` | `drasi_plugin_sdk` | Returns the `SourceBootstrapCoordination`, present exactly when declared |
 | `SourceBootstrapCoordination` | `drasi_plugin_sdk` | `create_bootstrap_coordinator(request, progress)`: builds the coordinator, without I/O |
 | `PluginSourceBootstrapCoordinator` | `drasi_plugin_sdk` | Required: `protocol`, `create_source`, `open`, `stop`. Optional: `catches_up` (default `false`) and `open_catch_up` (default `CatchUpFailure::Unsupported`) |
-| `SourceBootstrapProgress`, `SourceBootstrapLiveProgress` | `drasi_plugin_sdk` | The source's port view for the coordinator, and the live view for the source it creates |
+| `SourceBootstrapProgress`, `SourceBootstrapLiveProgress` | `drasi_plugin_sdk` | The source's port view for the coordinator, and the live view for the source it creates. `create_source` also receives the source's other bound services (`ServiceBindings`), such as its on-demand credentials |
 | `ensure_coordinated_request` | `drasi_plugin_sdk` | Refuses a source creation request that is not the coordinator's own |
 | `LiveStartProvider` | `drasi_plugin_sdk` | The paired provider for a new subscriber of a source that takes no snapshot: it completes at once with nothing |
 | `BootstrapCoordination` | `drasi_plugin_sdk::contracts` | The source's offer in its description: `{ protocol, required, catch_up }` |
 | `SourceCatchUp`, `CatchUpFailure` | `drasi_plugin_sdk::contracts` | A returning subscriber's saved position, and the two typed catch-up failures |
 | `SourceBootstrapMetadata`, `SourceBootstrapPairing` | `drasi_plugin_sdk` | What a paired factory receives in place of the source's configuration: the source, protocol, query, labels and catch-up request |
 
-### Tests
+### Test kits and helpers
 
 | Item | Path | Purpose |
 |---|---|---|
+| `testing::BootstrapConformance`, `testing::PairedBootstrapConformance`, `testing::SnapshotExpectation`, `testing::TestBootstrapState` | `drasi_plugin_sdk` (feature `test-support`) | The standalone and paired kits ([Tests](#tests)) |
+| `testing::TestHost` | `drasi_plugin_sdk` (feature `test-support`) | The Host service doubles; `BootstrapConformance::with_host` takes one to bind the subscriber's progress |
 | `testing::assert_bootstrap_changes` | `drasi_plugin_sdk` (feature `test-support`) | Checks each setting's change class from a table of JSON pointers |
 | `testing::bootstrap_fingerprints` | `drasi_plugin_sdk` (feature `test-support`) | The fingerprints the Host computes, with secret placeholders |
 | `config::ensure_camel_case` | `drasi_plugin_sdk` | Checks every published key, at every level |
@@ -143,7 +145,7 @@ order:
 | Describe | At apply, preview, partial edits and seeding for each provider a change adds or updates, and again at every build | `describe` parses the whole configuration and returns its `BootstrapOutputDescription`. The Host checks the schema first and `validate_description` after. Secrets arrive as placeholders. The Host computes the fingerprints from the schema's change marks | I/O, clock reads, secret resolution, or a result that depends on anything but the configuration |
 | Bind | The graph binds the provider's edge, and when a definition is applied | Nothing: the graph checks the edge with the description (see [What the graph checks](#what-the-graph-checks)) | Infer compatibility from configuration keys or a first session |
 | Create | A subscriber requests a session | Unpaired: `create(request, session, progress)` builds a provider for that subscriber from configuration only. Paired: the source's coordinator opens the provider (`open` or `open_catch_up`) and the SDK hands it over through `create_with_source_bootstrap` | I/O, worker spawns, token fetches, secret resolution beyond validation |
-| Scope check | Before the Host uses the provider | `validate_subscriber_scope` refuses any subscriber other than the one the session is for | Accept another subscriber when a scope was captured |
+| Scope check | Before the Host uses the provider | Nothing: the SDK and the Host refuse any subscriber other than the one the session is for | Keep a scope check of its own |
 | Prepare | Before the subscriber decides whether its saved state can be reused | Durable: `prepare(state)` answers `Ready`, `RefreshVolatile` or `ResetRequired`, then `has_pending_snapshot`. Quiescent: the SDK answers `Ready` and not pending | Start the external read |
 | Snapshot | Once per preparation | `snapshot` opens the record stream. A durable provider writes its handover intent to `state` before it initializes anything external | Return watermarks from a quiescent provider (refused) |
 | Records | The Host polls the stream, one envelope per call | The stream yields the records in order, or an error | Truncate, or end a failed read as a successful one |
@@ -182,7 +184,8 @@ A `live` change does the same, because the node has no live update.
   in time that initializes neither the source nor the subscriber. The SDK
   requires a quiescent, unpaired provider without source progress for it,
   and the Host then also offers the provider's output as an independent
-  read. `postgres-snapshot` and `sqlite-snapshot` declare it.
+  read. `postgres-snapshot`, `mssql-snapshot` and `sqlite-snapshot` declare
+  it (`mssql/src/lib.rs`, `snapshot_metadata`).
 - Declare `source_progress` only for a provider that binds the subscriber's
   source progress. A paired factory declares it (`PairedBootstrapFactory`
   does); no unpaired provider in this directory does.
@@ -242,9 +245,10 @@ published schema (`Field::change`, published as `x-drasi-change`) and
 - Mark each field at its declaration. A nested member without its own mark
   takes its parent's. Never derive marks from a list of field names
   (`sqlite/src/config.rs`, `definition`).
-- A shared option keeps the mark its `*-common` crate gives it. Where the
-  shared crate publishes options without marks (`ClientTls::fields`), the
-  provider marks them for its own use.
+- A shared option keeps the mark its `*-common` crate gives it where the
+  option is declared. The connection options of
+  `drasi_network_common::client_tls` (`ClientTls::fields`, `TlsMode::option`,
+  `ServerVerification::option`) are `runtime`; do not mark them again.
 - A secret never enters a fingerprint; the SDK replaces its value with one
   marker.
 
@@ -274,7 +278,9 @@ either side changes. An undeclared fact satisfies no requirement.
 
 ## Configuration
 
-- One flat object with lowerCamelCase keys. Structure that a flat object
+- One flat object with lowerCamelCase keys, every field described: the
+  plugin definition refuses any other key and an undescribed field, and
+  publishes the descriptions to hosts (`BootstrapFactoryMetadata::details`). Structure that a flat object
   cannot express, such as a list of endpoints with settings of their own,
   goes under one typed nested object (`http`: `settings.endpoints`).
 - `#[serde(rename_all = "camelCase", deny_unknown_fields)]` on every type
@@ -294,12 +300,16 @@ either side changes. An undeclared fact satisfies no requirement.
   options its system's `*-common` crate defines for it, and parses them with
   that crate's types. Never copy the source's option list, select options by
   a list of field names, or match names to types. The shared crate decides
-  which options a bootstrap provider takes: PostgreSQL and SQL Server
+  which options a bootstrap provider takes: PostgreSQL, MySQL and SQL Server
   publish `snapshot_options()` (`../postgres-common/src/capture/definition.rs`,
-  `../mssql-common/src/capture/definition.rs`), and MySQL
-  (`mysql/src/config.rs`) publishes the source's whole
-  `drasi_mysql_common::capture::definition::options` with
-  `MySqlSourceSettings`.
+  `../mysql-common/src/capture/definition.rs`,
+  `../mssql-common/src/capture/definition.rs`): the connection, credentials,
+  TLS, tables, table keys and protocol limits, never source-only settings
+  such as `startFrom` or `pollIntervalMs`.
+- Refuse a key the published schema does not declare at that key, before
+  the schema check, so a source-only setting is refused where it is written
+  (`mysql/src/config.rs`, `MySqlBootstrapConfig::from_value`;
+  `mssql/src/config.rs`, `MsSqlBootstrapConfig::from_value`).
 - A label bound (`nodeLabels`, `labels`, `tables`) is an upper bound on what
   the provider reads. Where an empty bound is allowed, it reads everything
   configured.
@@ -342,11 +352,12 @@ or it matches unlabelled elements, sends none, which means unrestricted.
 
 ### Subscriber scope
 
-- Capture the subscriber in `create` with `SubscriberScope::of_request`,
-  which refuses a request without a scope. A coordinator uses
-  `SubscriberScope::of_subscriber` with the subscriber's progress.
-- `validate_subscriber_scope` refuses any other subscriber. A provider whose
-  public constructor allows no scope uses the free `validate_subscriber_scope`.
+- A provider serves the subscriber it was created for. The SDK and the Host
+  check that, once: the Host binds the provider to the subscriber of its
+  session, and the SDK checks a paired provider against the subscriber whose
+  progress it is bound to. A provider keeps no scope and implements no check.
+- An unpaired factory that requires a scope refuses a request without one in
+  `create` (`SubscriberScope::of_request`).
 
 ## Snapshots
 
@@ -424,7 +435,9 @@ and the bootstrap crate's `PairedBootstrapFactory`.
   creation request, so a provider uses the source's identity, stream,
   connection, table selection, keys, slot or barrier names and retention.
   Nothing the source owns is repeated in the provider's configuration. The
-  coordinator connects with the source's current activation credentials.
+  coordinator connects with the source's current activation credentials,
+  renewed first through the source's on-demand credentials when they are
+  due (`../sources/mssql/src/component.rs`, `MsSqlSource::credential_source`).
 - `create_source` refuses a request that is not the coordinator's own
   (`ensure_coordinated_request`). `open` refuses progress that is not a
   subscriber of the source (`../sources/sqlite/src/coordinator.rs`,
@@ -483,9 +496,10 @@ source's `bootstrap` input. Otherwise the graph refuses the data edge
   provider owns is still running. A join that times out keeps the worker
   owned and fails; a later `stop` completes it.
 - A run's own failure is reported once: the stream yields it, and
-  `SnapshotWorker` logs it. `stop` does not return it again: when the join
-  fails but the worker is no longer owned, `stop` logs the failure at debug
-  level and succeeds (`http/src/snapshot.rs`,
+  `SnapshotWorker` logs it. `stop` does not return it again:
+  `SnapshotWorker::stop` cancels and joins the run, logs its failure or
+  panic at debug level, and returns only a failure of stopping, a worker
+  still running at the deadline (`http/src/snapshot.rs`,
   `HttpBootstrapProvider::stop`).
 - Cleanup that retries against an external system waits on
   `SnapshotWorker::cleanup_retries`, which every cancel notifies, so a later
@@ -521,13 +535,15 @@ source's `bootstrap` input. Otherwise the graph refuses the data edge
   export; `config.rs` the configuration and `definition()`; `snapshot.rs`
   the provider; optionally `coordinated.rs` the paired factory. Test sets
   larger than a few cases go in `tests.rs` or `<module>/tests.rs`.
-- Each kind has a constant named for its implementation
-  (`POSTGRES_SNAPSHOT`, `SQLITE_COORDINATED_BOOTSTRAP`). A database factory
+- Each kind has a constant `<NAME>_KIND`, where `<NAME>` is the kind's name
+  in upper snake case (`POSTGRES_SNAPSHOT_KIND`, `SQLITE_COORDINATED_KIND`);
+  a crate with two kinds of the same name in different roles adds the role
+  (`MOCK_BOOTSTRAP_PROVIDER_KIND`). A database factory
   is `<System><Name>Factory` (`MsSqlSnapshotFactory`), its configuration
   `<System>BootstrapConfig` and its provider `<System><Name>`
-  (`MsSqlSnapshot`). Any other factory is `<Name><Role>Factory` and its
-  provider `<Name>BootstrapProvider` ([identifiers](../../docs/identifiers.md#factory-kinds));
-  `HttpBootstrapFactory` is the exception in this directory.
+  (`MsSqlSnapshot`). Any other factory is `<Name><Role>Factory`
+  (`HttpBootstrapProviderFactory`) and its provider `<Name>BootstrapProvider`
+  ([identifiers](../../docs/identifiers.md#factory-kinds)).
 - `plugin()` returns `PluginDefinition::new_with_bootstrap(PLUGIN_ID,
   version, Vec::new(), factories, vec![GraphChangeCodec::schema()])`.
 - Export the kind constants, the factories, `plugin()`, the configuration
@@ -536,35 +552,94 @@ source's `bootstrap` input. Otherwise the graph refuses the data edge
 
 ## Tests
 
-No conformance kit exists for bootstrap providers. Each crate covers, in
-unit tests that need no external system:
+**Standalone kit.** Every unpaired factory runs
+`drasi_plugin_sdk::testing::BootstrapConformance` (feature `test-support`)
+on both Tokio flavours. `BootstrapConformance::new(&factory)` refuses a
+factory whose metadata declares a pairing ("a paired kind runs
+PairedBootstrapConformance"). Its sessions are for one subscriber in the
+graph scope of `testing::host::scope()` (instance `conformance-instance`,
+graph `conformance-graph`, generation 1). In the `ServedSource` namespace a
+session serves `BootstrapConformance::served()`: a fixed source ID and the
+stream `conformance/out`. When the metadata declares `source_progress`, the
+subscriber's progress is bound from the kit's `TestHost`;
+`.with_host(TestHost)` replaces it, for example to bind a progress view the
+test keeps (`TestHost::with_progress`).
+
+| Scenario | Checks |
+|---|---|
+| `declaration(&[config, ...])` | the schema is valid, camelCase and every field described; each configuration passes the schema, `validate_description` accepts its description, and a created provider has the declared completion and returns exactly the progress reader it was given |
+| `refusals(&[(config, Some(setting)), ...])` | `describe` and `create` refuse each configuration alike, and `describe` names the setting (`None` checks only that both refuse) |
+| `relation_keys(&base)` | `source`, `stream` and `labels`, which the graph relation supplies, are refused as strings |
+| `session_requirements(&config)` | `create` refuses a request without the subscriber's scope and, in the `ServedSource` namespace, a session without a served source |
+| `snapshot(config, &[SnapshotExpectation { labels, records }])` | for each session's labels: records on the served stream, numbered from 1, in the served source's namespace, carrying only requested labels, as many as expected; a quiescent provider returns no watermarks; a durable one prepares `Ready` and completes with at most 4,096 watermarks, at most one per source or stream, each a source position or an output cursor and never both, and its `completion_state` is written to a `TestBootstrapState::persistent()` (`current()` reads it); `stop` succeeds twice and the provider serves the same snapshot again |
+| `dropped_stream(config, records)` | after a stream dropped at its first record, `stop` succeeds and the provider serves a whole snapshot |
+| `changes(&base, &cases)` | each setting's change class from a table of JSON pointers (`assert_bootstrap_changes`); it panics on a mismatch instead of returning an error |
+
+**Paired kit.** A paired kind runs
+`testing::PairedBootstrapConformance::new(&paired, &SourceFactory, source_id)`
+in the source crate, where its coordinator lives. It binds no `TestHost`:
+the source's progress is a `TestSourceProgress` port view in the
+conformance graph.
+
+| Scenario | Checks |
+|---|---|
+| `declaration(&source_config)` | the paired factory takes no configuration, binds source progress, declares its protocol and a durable completion in the served namespace; the source declares coordination with progress, offers the same protocol, and its coordinator implements it and catches up exactly when the offer says so (else `open_catch_up` answers `Unsupported`) |
+| `coordinator_rules(&source_config)` | the coordinator builds the source from its own request, refuses another request, and refuses progress of another graph |
+| `session(&source_config, &[SnapshotExpectation])` | with the source built through the coordinator and initialized, each subscriber's provider returns its progress reader, prepares `Ready`, reads records on the source's stream in its namespace, numbered from 1 and labelled as requested, completes with bounded watermarks and stops; the source is then disposed and the coordinator stopped |
+| `handover(&source_config, &probe)` | the Host's sequence: a subscriber's coordinated snapshot, its completion published in the source's port view, then the source starts and an offered event reaches its output; the source is then stopped, disposed with erasure, and the coordinator stopped |
+
+```rust
+let suite = BootstrapConformance::new(&MySnapshotFactory)?;
+suite.declaration(&[config.clone()])?;
+suite.refusals(&[(json!({"path": ""}), Some("path"))])?;
+suite.relation_keys(&config)?;
+suite.session_requirements(&config)?;
+suite.snapshot(config.clone(), &[SnapshotExpectation { labels: None, records: 3 }]).await?;
+suite.dropped_stream(config, 3).await?;
+```
+
+The references are `sqlite-snapshot` (`sqlite/src/tests.rs`
+`conformance`), `http` with a loopback server (`http/src/tests.rs`
+`conformance`), and `sqlite-coordinated` with its source
+(`../sources/sqlite/src/tests.rs` `journal_conformance`). A provider of a
+database server runs the scenarios that need no server in its unit tests
+and `snapshot` and `dropped_stream` in its container suite, and says so in
+one comment (`mysql/src/tests.rs` `conformance`, `mysql/tests/container.rs`).
+
+**Rules no kit checks.** Each crate covers these in its own tests, where the
+rule applies to it:
+
+- `describe` is pure: it does no I/O and gives the same answer for the same
+  configuration ([`describe`](#describe)).
+- A durable provider writes its handover intent to `state` before it
+  initializes anything external ([Durable providers](#durable-providers)).
+- A saved handover that does not match the provider's binding, or disagrees
+  with the subscriber's progress, is refused, not replaced by a new snapshot
+  ([Durable providers](#durable-providers)).
+- Catch-up replays the source's changes after the saved position, and
+  `prepare` answers `ResetRequired` when that history is gone
+  ([Catch-up](#catch-up)).
+- A record that exceeds a size bound fails the snapshot instead of being
+  truncated ([Snapshots](#snapshots)).
+- The whole snapshot has a deadline, and a read that passes it fails
+  ([Snapshots](#snapshots)).
+- Retried cleanup waits on `SnapshotWorker::cleanup_retries`, so a later
+  `stop` starts the attempt in flight again
+  ([Owned work and stop](#owned-work-and-stop)).
+
+Each crate also covers, in unit tests that need no external system:
 
 - the exported library (`ExportedPlugin::new(plugin()?)`);
-- for every factory, `metadata().validate_description(&describe(config)?)`
-  for each form of configuration, and that a created provider has the
-  declared completion (`provider.completion()`);
-- the published schema: `definition().validate()`, `ensure_camel_case` on
-  the published schema, published defaults equal to the parsed defaults, an
-  unknown key refused at the top level and in a nested object, and the
-  secret fields;
-- that `describe` refuses what `create` refuses from configuration alone,
-  naming the setting;
-- that keys the graph relation or the paired source own (`source`,
-  `stream`, `settings`, a paired kind's every key) are refused;
-- each setting's change class (`assert_bootstrap_changes`);
-- that `create` requires the subscriber scope and, in the `ServedSource`
-  namespace, the served source, and that `validate_subscriber_scope` refuses
-  another subscriber;
-- label selection within the configured bound;
-- for an owned reader that runs without an external system: a stopped or
-  dropped stream cannot read from, cancel or join a later run, `stop` does
-  not report a failed run again, and a blocking reader's timed-out stop
-  keeps the worker (`sqlite/src/snapshot/tests.rs`, `http/src/snapshot.rs`).
+- published defaults equal to the parsed defaults, an unknown key refused at
+  the top level and in a nested object, and the secret fields;
+- for an owned reader that runs without an external system: a stale stream
+  cannot cancel or join a later run, `stop` does not report a failed run
+  again, and a blocking reader's timed-out stop keeps the worker
+  (`sqlite/src/snapshot/tests.rs`, `http/src/snapshot.rs`).
 
 Run the unit tests also with `--features dynamic-plugin`
 (`make test-dynamic-plugins`). Test the real system in ignored container
-suites; a paired family's coordination offer for each mode, its coordinator
-and its handover are tested in the source crate's suites. Graph-level
+suites. Graph-level
 binding checks are covered in drasi-lib
 (`lib/tests/recovery/bootstrap_binding.rs`) and in drasi-contracts
 (`components/contracts/src/component/description/tests.rs`).
@@ -612,7 +687,8 @@ Configuration
   parser's.
 - [ ] Shared connection settings come from the `*-common` crate's option
   list and types, not a copy or a name filter; own fields are split off
-  before the shared type parses the rest.
+  before the shared type parses the rest; a key outside the schema, such as
+  a source-only setting, is refused at that key.
 - [ ] Label bounds are upper bounds; each secret field is marked and held in
   `SecretString`.
 
@@ -622,8 +698,7 @@ Sessions and snapshots
   IDs and values come from the shared crate the source uses.
 - [ ] Only requested labels are read, within the configured bound; no
   request selects everything, an empty one nothing.
-- [ ] The subscriber is captured with `SubscriberScope` and every other
-  subscriber is refused.
+- [ ] `create` refuses a request without the subscriber scope it requires; the provider keeps no scope check of its own.
 - [ ] Records are encoded on the served stream, numbered from 1, streamed
   through a bounded channel, and size-bounded without truncation.
 - [ ] The snapshot has a deadline; a failed, cancelled or partial read never
@@ -661,6 +736,11 @@ Errors, packaging and documentation
   `log`, once.
 - [ ] The package, metadata, features, module layout and names follow
   Packaging; only the listed items are exported.
-- [ ] The unit tests in Tests exist and pass, also with
+- [ ] An unpaired factory runs `BootstrapConformance` (`declaration`,
+  `refusals`, `relation_keys`, `session_requirements`, `snapshot`,
+  `dropped_stream`, `changes`); a paired kind runs
+  `PairedBootstrapConformance` (`declaration`, `coordinator_rules`,
+  `session`, `handover`) in its source crate; the rules no kit checks and
+  the other unit tests in Tests exist and pass, also with
   `--features dynamic-plugin`.
 - [ ] `README.md` and `CONFIGURATION.md` cover the listed topics.

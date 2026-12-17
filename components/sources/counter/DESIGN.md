@@ -89,7 +89,8 @@ Its control messages come from the Host.
 ## Failures
 
 `declare` refuses a range that overflows `i64` at `count` and an
-`intervalMs` the system clock cannot represent. `next` fails when called
+`intervalMs` above one day (86400000), a fixed maximum, so `declare` never
+reads the clock. `next` fails when called
 outside an activation, and when the control handler has been dropped while
 the counter is held. The counter has no retries.
 

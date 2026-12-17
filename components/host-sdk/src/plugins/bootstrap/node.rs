@@ -100,9 +100,10 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
         &self.descriptor
     }
 
-    /// The plugin's published schema.
+    /// The plugin's published schema, with each setting's description.
     fn configuration_json_schema(&self) -> serde_json::Value {
-        crate::plugins::config::json_schema(&self.factory.metadata().configuration, None)
+        let metadata = self.factory.metadata();
+        crate::plugins::config::json_schema(&metadata.configuration, Some(&metadata.details))
     }
 
     fn pairs_with_source(&self) -> bool {

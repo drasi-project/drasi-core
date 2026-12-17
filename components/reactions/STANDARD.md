@@ -23,7 +23,10 @@ The HTTP (`http/`), gRPC (`grpc/`), SSE (`sse/`) and log (`log/`) reactions are
 the reference implementations of a plain reaction; the stored-procedure
 reactions (`storedproc-*/`, implemented once in
 [`storedproc-common`](../storedproc-common/README.md)) are the reference for a
-delivery reaction. Examples below cite their code by path and symbol.
+delivery reaction. Examples below cite their code by path and symbol. The
+bridge reaction (`drasi.reaction/bridge`) is DrasiLib's internal
+infrastructure, not a plugin, and this standard does not govern it
+([its design](../bridge/DESIGN.md)).
 
 ## Contents
 
@@ -59,8 +62,8 @@ guarantee you need; each row names what you implement and return from
 | Shape | Implement | `Component` variant | Declare | Example |
 |---|---|---|---|---|
 | Plain reaction: it acknowledges each input itself | `PluginComponent` + `PluginReaction` | `Component::Reaction` | completion `Accepted` or `Handled` | `log/src/component.rs` `LogReaction` |
-| Plain reaction with Host-collected batches | the same, plus `PluginReaction::batching` and `handle_batch` | `Component::Reaction` | `HostServices::reaction_batching` | `http/src/component.rs` `HttpReaction` |
-| Plain reaction that keeps its inputs' current contents | the same, plus `PluginReaction::snapshot_reader` and `SnapshotReader` | `Component::Reaction` | `Capabilities::snapshot_inputs` | `bridge/src/component.rs` `BridgeReaction` |
+| Plain reaction with Host-collected batches | the same, plus a `PluginReactionBatching` (`policy`, `handle_batch`) returned from `PluginReaction::batching` | `Component::Reaction` | `HostServices::reaction_batching` | `http/src/component.rs` `HttpReaction` |
+| Plain reaction that keeps its inputs' current contents | the same, plus `PluginReaction::snapshot_reader` and `SnapshotReader` | `Component::Reaction` | `Capabilities::snapshot_inputs` | none in this directory; `components/testing/src/results_view.rs` |
 | External delivery reaction: the Host records each operation's completion | `PluginComponent` + `DeliveryHandler` (together `PluginDeliveryReaction`) | `Component::DeliveryReaction` | `HostServices::delivery_reaction = Some(External)` | `storedproc-common/src/reaction.rs` `StoredProcReaction`; `http/src/delivery_reaction.rs` `HttpDeliveryReaction` |
 | Transactional delivery reaction: effects commit in the Host's transaction | `PluginComponent` + `PluginTransactionalDeliveryReaction` | `Component::TransactionalDeliveryReaction` | `HostServices::delivery_reaction = Some(Transactional)` | none in this directory; `components/host-sdk/tests/fixtures/delivery_reaction_fixture.rs` `Handler` |
 
@@ -83,8 +86,9 @@ refuses any other combination.
   (`capture/Cargo.toml`). Check discovery with `cargo run -p xtask --
   list-plugins`.
 - The kind is `<publisher>.reaction/<name>` (`drasi.reaction/http`). The SDK
-  refuses a kind whose role segment is not `reaction`. Export it as a `pub
-  const` in `lib.rs`.
+  refuses a kind whose role segment is not `reaction`. Export it from
+  `lib.rs` as `pub const <NAME>_KIND`, `<NAME>` being the kind's name in
+  upper snake case (`HTTP_KIND`, `HTTP_DELIVERY_KIND`, `MSSQL_STOREDPROC_KIND`).
 - `lib.rs` exports `pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME")`, a
   `pub fn plugin() -> anyhow::Result<PluginDefinition>` that builds the
   definition with `PluginDefinition::new(PLUGIN_ID,
@@ -95,9 +99,13 @@ refuses any other combination.
 - Of the Drasi crates, the crate depends on `drasi-plugin-sdk` and shared
   `*-common` crates only. Import contracts from `drasi_plugin_sdk::contracts`, values from
   `drasi_plugin_sdk::types` and the log facade from `drasi_plugin_sdk::log`;
-  never depend on `drasi-lib`, `drasi-core` or the Host SDK for plugin data.
-  `drasi_plugin_sdk::__host` is Host SDK internals, used only in tests that
-  load the definition (`ExportedPlugin::new`).
+  never depend on `drasi-lib`, `drasi-core` or the Host SDK, not even as a
+  dev-dependency or behind a feature. Code that needs DrasiLib, such as a
+  receiver an application hosts beside a DrasiLib `DeliveryRunner`, lives in
+  a crate of its own that is not a plugin (`components/http-delivery-receiver`
+  for the HTTP delivery reaction). `drasi_plugin_sdk::__host` is Host SDK
+  internals, used only in tests that load the definition
+  (`ExportedPlugin::new`).
 - The crate root carries `#![warn(unreachable_pub)]` and the no-panic lint
   block of the root `AGENTS.md` (`capture/src/lib.rs`).
 - Files: `lib.rs` (kind constants, factories, `plugin()`, export),
@@ -139,7 +147,7 @@ only if the capability is declared, at definition or at construction.
 | Item | Use | Required | Optional |
 |---|---|---|---|
 | `PluginComponent` | Identity, configuration and the six lifecycle hooks | `descriptor`, `configuration`, `initialize`, `start`, `pause`, `resume`, `stop`, `dispose` | `management` (exactly when `Capabilities::management`), `input_bindings` (exactly when `input_binding_updates`) |
-| `PluginReaction` | A plain reaction's input handling | `completion` (must equal the metadata's), `handle` | `batching` and `handle_batch` (with `reaction_batching`), `snapshot_reader` (exactly for the ports in `snapshot_inputs`) |
+| `PluginReaction` | A plain reaction's input handling | `completion` (must equal the metadata's), `handle` | `batching`, the `PluginReactionBatching` handler (exactly with `reaction_batching`), `snapshot_reader` (exactly for the ports in `snapshot_inputs`) |
 | `contracts::DeliveryHandler` | An external delivery reaction's per-operation handler | `handle(DeliveryItem)` | `delivery_guarantee` (default `ExactlyOnce`) |
 | `PluginTransactionalDeliveryReaction` | A transactional delivery reaction's per-operation handler | `handle(item, &HostTransactionContext)` | |
 | `contracts::SnapshotReader` | Takes an input's starting state | `replace_snapshot` | `complete_starting_state` (default does nothing) |
@@ -181,7 +189,7 @@ only if the capability is declared, at definition or at construction.
 | `drasi-template-common` | `Templates`, `ParameterTemplate`, `change_context`, `routing::{select, validate_routes}`: the one template engine and routing rule ([semantics](../template-common/README.md)) |
 | `drasi-reaction-common` | `TemplateSpec<E>`, `RouteTemplates<E>`, `OperationType`: strict route configuration with a reaction's own extension |
 | `drasi-network-common` | `config::{delivery_id, DELIVERY_ID_HEADER, SecretString}`, `outcome::InputOutcome`, `batching::AdaptivePolicy`, `gate::RequestGate`, `server`, `client_tls` ([network plugins](../network-common/NETWORK.md)) |
-| `drasi-storedproc-common` | `StoredProcBackend`, `StoredProcFactory`, `StoredProcReaction`, `driver::Session`: the stored-procedure reaction, implemented once |
+| `drasi-storedproc-common` | `StoredProcBackend`, `StoredProcReactionFactory`, `StoredProcReaction`, `driver::Session`: the stored-procedure reaction, implemented once |
 
 ## The factory
 
@@ -266,10 +274,12 @@ shows it.
   (`sse/src/config.rs`, `http/src/config.rs`).
 - The alias map `outputs` is the derived `inputLabels` setting: declare it
   with `ConfigurationConstraint::output_aliases()`. DrasiLib fills it from
-  the labels (`as`) of the graph definition's inputs; an author never writes
-  it.
+  the labels (`as`) of the graph definition's inputs and refuses a
+  definition that writes it. Its field description and `CONFIGURATION.md`
+  say so, and the documented examples leave it out (`http/src/config.rs`,
+  `http/CONFIGURATION.md`).
 - Any other setting DrasiLib fills from the graph is `Field::derived` and is
-  never written by an author (`senderInstance` in `bridge-common`).
+  never written by an author.
 - Each secret field is marked `Field::secret()`; mark the field, never the
   object that contains it. Hold a secret in `SecretString`, so `Debug` never
   prints it, and expose it only where it is sent (`http/src/component.rs`
@@ -302,8 +312,7 @@ schema. It is pure: no I/O, no construction.
     `outputIdentity` (at least once) of every input
     (`http/src/lib.rs` `HttpDeliveryReactionFactory::declare`);
   - for anything else, build `InstanceDeclaration::new(ComponentDescription
-    ::undeclared().with_permanent_failure(policy))` and add claims
-    (`bridge-common/src/config.rs` `sender_declaration`).
+    ::undeclared().with_permanent_failure(policy))` and add claims.
   Every declaration carries the parsed `onPermanentFailure`. A reaction that
   offers `atLeastOnce` reads its own `deliveryGuarantee` setting.
 - **Claims.** Claim exactly what the configured instance does:
@@ -312,11 +321,11 @@ schema. It is pure: no I/O, no construction.
   - A reaction that commits each effect with its own receipt in the
     destination provides `exactlyOnceDelivery` at the component (the
     stored-procedure reactions under `exactlyOnce`).
-  - A reaction whose own state survives a restart provides `persistence`
-    (the durable bridge sender's mapping file). A delivery reaction's
+  - A reaction whose own state survives a restart provides `persistence`.
+    A delivery reaction's
     progress belongs to its `delivery` slot, so it does not.
   - A reaction that keeps state outside the graph named after its component
-    ID (destination cursor rows, a mapping file) requires
+    ID (destination cursor rows) requires
     `stableComponentIds`.
   - A reaction with a bound identity requires `identity`
     (`DeclareRequest::bound("identity")`).
@@ -335,8 +344,7 @@ schema. It is pure: no I/O, no construction.
   changes; that is a state change of every instance.
 - **Starting state.** A reaction with a snapshot input whose configuration
   wants none declares it with
-  `ComponentDescription::with_upstream_initial_state(false)` (the durable
-  bridge sender).
+  `ComponentDescription::with_upstream_initial_state(false)`.
 
 ## Lifecycle
 
@@ -389,7 +397,7 @@ The rules behind the table:
     `ProfilerReaction::start_activation`);
   - a worker you own yourself takes a `PauseGate` from your own
     `PauseControl`, or observes a flag the Pause sets when it has nothing to
-    settle (`bridge/src/component.rs` `keep`);
+    settle;
   - a listener uses `RequestGate` ([Server-style reactions](#server-style-reactions)).
   A reaction that cannot settle its own work returns
   `lifecycle::unsupported(...)`.
@@ -402,9 +410,12 @@ The rules behind the table:
   spawned with `spawn_component_worker` or `spawn_owned_component_worker`
   reaches the SDK at once), so Stop logs a failure it joins at debug level
   and succeeds (`sse/src/component.rs` `SseReaction::stop`).
-  `ActivationScope::stop` turns a worker's error or panic into a terminal Stop
-  failure, so a worker spawned through it returns `Ok` after a failure it has
-  reported. Stop before Start succeeds.
+  `ActivationScope` does the same for its workers: `spawn` keeps the
+  component's telemetry scope and reports a panic, or an error a worker
+  returns before Stop begins, when it happens, and `ActivationScope::stop`
+  logs those at debug and succeeds; only an error returned while stopping,
+  or a worker still running at the deadline, fails Stop. Stop before Start
+  succeeds.
 - **Dispose.** Implement both intents. `Erase` arrives on every deletion,
   and on the replacement of a reset when the kind cannot rebuild its state;
   a reaction that owns nothing completes it as a no-op
@@ -417,7 +428,7 @@ reaction receives and states. In code:
 
 - Decode with `GraphChangeBatch::from_envelope`, the one decoder; it fails
   clearly on anything that is not graph data. A reaction that carries the
-  envelope unchanged needs no decoding (the capture and bridge reactions).
+  envelope unchanged needs no decoding (the capture reaction).
 - Resolve the bound outputs once with `ReactionOutputs::from_inputs(inputs,
   &config.outputs)` and find an input's output with
   `ReactionOutputs::output_for(stream)`. An input on a stream that is not a
@@ -481,8 +492,7 @@ ABI with the error. An error without one is transient.
 Classify by status code, `tonic::Code`, SQLSTATE or error kind, never by
 message text (`grpc/src/transport.rs` `classify`). A reaction whose activation
 cannot deliver again until it is restarted returns a terminal
-`LifecycleError` instead, and the graph fails the node
-(`bridge/src/component.rs` `delivery_failure`).
+`LifecycleError` instead, and the graph fails the node.
 
 ### Transient: retried in place
 
@@ -569,15 +579,16 @@ On top of the rules above:
 ## Host-collected batches
 
 A plain reaction that delivers many inputs in one request declares
-`HostServices::reaction_batching` and returns its limits from
-`PluginReaction::batching` (`None` takes inputs one at a time). The Host
-reads `batching()` before every collection and calls `handle_batch` with the
-inputs it collected.
+`HostServices::reaction_batching` and returns its `PluginReactionBatching`
+handler from `PluginReaction::batching`. The handler's `policy` returns the
+limits (`None` takes inputs one at a time); the Host reads it before every
+collection and calls the handler's `handle_batch` with the inputs it
+collected.
 
-- Implement `handle_batch` whenever `reaction_batching` is declared; its
-  default fails at run time.
-- Return limits within `ReactionBatching`'s bounds; the SDK refuses batching
-  that the factory did not declare.
+- Return the handler exactly when `reaction_batching` is declared; the SDK
+  refuses a reaction whose handler differs from the declaration when it is
+  constructed.
+- Return limits within `ReactionBatching`'s bounds.
 - Accept any nonempty batch up to `ReactionBatching::MAX_INPUTS`, including
   one collected under earlier limits, and split it only at limits that do not
   change between attempts, so a retry sends the same requests
@@ -586,16 +597,15 @@ inputs it collected.
 
 ## Starting state
 
-A reaction that keeps its inputs' current contents (a view, a cache, a
-bridge to another instance) lists those inputs in
+A reaction that keeps its inputs' current contents (a view, a cache) lists
+those inputs in
 `Capabilities::snapshot_inputs` and returns a `SnapshotReader` for each from
 `PluginReaction::snapshot_reader`. The graph then connects each such input to
 its producers' current contents: at each Start the Host passes that state to
 `replace_snapshot` and ends it with `complete_starting_state` (also when the
 producers gave none), then delivers the changes after it, with no gap and no
 duplicate. `snapshot_reader` performs no I/O and returns a reader exactly for
-the declared ports (`bridge/src/component.rs` `SnapshotReader for
-BridgeReaction`; `components/testing/src/results_view.rs`).
+the declared ports (`components/testing/src/results_view.rs`).
 
 A reaction that declares none receives changes only; it may read a current
 output on demand through `output_snapshot_reads` ([Declared services](#declared-services)).
@@ -610,7 +620,7 @@ also declare Host-collected batches.
 | Service | Declare | Bound as | Use | Example |
 |---|---|---|---|---|
 | Delivery | `delivery_reaction: Some(mode)` | the Host's delivery runner; always bound | [Delivery reactions](#delivery-reactions) | stored-procedure reactions |
-| Batching | `reaction_batching: true` | `batching`/`handle_batch` | [Host-collected batches](#host-collected-batches) | HTTP, gRPC |
+| Batching | `reaction_batching: true` | `PluginReactionBatching` (`policy`, `handle_batch`) | [Host-collected batches](#host-collected-batches) | HTTP, gRPC |
 | Output snapshot reads | `output_snapshot_reads: true` | `ServiceBindings::output_snapshots` (optional) | Reads a committed snapshot of an allowed output on demand; returns a typed error, never an empty snapshot | `sse/src/component.rs` `snapshot_response` |
 | Activation credentials | `activation_credentials: true` and `Factory::activation_credentials` | `StartContext::take_credentials` | Credentials for one activation from the bound identity | `storedproc-common/src/reaction.rs` |
 | On-demand credentials | `credentials: true` | `ServiceBindings::credentials` | Requests credentials between Start and Stop, for example to refresh a token | none in this directory; `components/host-sdk/tests/fixtures/activation_credentials_fixture.rs` |
@@ -625,8 +635,7 @@ removes: destination cursor and dead-letter rows, a sender mapping file.
   such state, and remove it under `Dispose` with `StateIntent::Erase`:
   exactly that state, never borrowed or shared state, idempotently ("already
   gone" is success), within the hook's cancellation and deadline
-  (`storedproc-common/src/reaction.rs` `StoredProcReaction::dispose`,
-  `bridge/src/component.rs` `BridgeReaction::dispose`).
+  (`storedproc-common/src/reaction.rs` `StoredProcReaction::dispose`).
 - A reaction that owns nothing declares nothing and completes an `Erase` as a
   no-op.
 - State named after the component ID may be offered to orphan pruning:
@@ -635,7 +644,7 @@ removes: destination cursor and dead-letter rows, a sender mapping file.
   the external system with a live component's settings, never returns a live
   owner's state, and lists only candidates that hold state; `erase` reuses
   the erasing Dispose's code (`storedproc-common/src/reaction.rs`
-  `impl OwnedStateInventory for StoredProcFactory`, `bridge/src/lib.rs`).
+  `impl OwnedStateInventory for StoredProcReactionFactory`).
 - A setting that says where the owned state lives cannot change in place
   ([Management](#management)).
 
@@ -740,22 +749,77 @@ joined in `stop` ([Lifecycle](#lifecycle)).
 ## Tests
 
 Each reaction crate tests its declaration, its lifecycle through the
-conformance kit, its destination protocol, its security boundaries and its
-delivery profile's duplicate behaviour.
+conformance kit, and, with tests of its own, every rule the kit cannot
+check: its destination protocol, its security boundaries and its delivery
+profile's duplicate behaviour. This section is the complete list.
 
-**Declaration.** Test the kind's lists, the claims of each configuration, each
-refusal's setting and every field's change class with the shared support in
+### Declaration tests
+
+Test the kind's lists, the claims of each configuration, each refusal's
+setting and every field's change class with the shared support in
 [`testing/declaration.rs`](testing/declaration.rs), which a crate includes
 as a test module (`#[path = "../../../testing/declaration.rs"] mod support;`):
-`Kind::of(plugin(), &Factory)`, `with_inputs`, `assert_lists`,
-`assert_claims`, `assert_refused` and `assert_changes`, which checks that
-every published field has an explicit class that moves the fingerprints as
-it says, and that only a kind with an in-place boundary has a `Live` field
-(`http/src/tests/declaration.rs`).
 
-**Conformance.** Every plain reaction runs the shared suite from
-`drasi-plugin-sdk` (feature `test-support`) on a linked factory. A probe
-builds inputs and observes, and where it can, breaks the destination:
+- `Kind::of(plugin(), &Factory)` loads the plugin as a Host does and checks
+  its lists; `with_inputs` binds every request to the given edges.
+- `assert_lists`, `assert_claims` and `assert_refused` check the four lists,
+  an instance's claims and the setting a refusal names.
+- `assert_changes` checks that every published field has an explicit class
+  that moves the fingerprints as it says, and that only a kind with an
+  in-place boundary has a `Live` field (`http/src/tests/declaration.rs`).
+- A kind with the alias map calls `assert_outputs_are_the_input_labels`,
+  which checks that `outputs` is published and described as the derived
+  `inputLabels` setting.
+
+### The conformance kit
+
+Every plain reaction runs `ReactionConformance` from `drasi-plugin-sdk`
+(feature `test-support`) on a linked factory. The reference is
+`drasi-reaction-http` (`http/src/tests/reaction.rs`).
+
+**Construction.** The kit constructs as a Host does:
+
+- in the graph scope `testing::host::scope()` (instance
+  `conformance-instance`, graph `conformance-graph`), with the inputs given
+  to `ReactionConformance::new`;
+- with exactly the Host services the factory declares bound to test doubles
+  (`testing::TestHost`): component state, on-demand credentials, and
+  activation credentials handed to every Start and erasing Dispose.
+  `TestHost::without(OptionalService::…)` leaves an optional one unbound, as
+  a definition that does not ask for it does; `with_credentials` sets the
+  credentials handed out (by default `UsernamePassword`
+  `conformance`/`conformance-secret`). `output_snapshot_reads` is never
+  bound, so a reaction with snapshot inputs tests its starting state through
+  the Host.
+
+At each construction it checks that:
+
+- the reaction returns exactly the declared handlers: control handler,
+  management, input bindings (`PluginInputBindings`, exactly with
+  `input_binding_updates`), the batch handler with a valid policy (exactly
+  with `reaction_batching`) and a snapshot reader for exactly the ports in
+  `snapshot_inputs`;
+- `completion()` is the metadata's completion;
+- `configuration()` passes the published schema.
+
+**API.**
+
+- `ReactionConformance::new(&factory, id, inputs)?` runs against a linked
+  factory; `ReactionConformance::with_target(target, id, inputs)?` against
+  any `ConformanceTarget`, such as the Host SDK's `LoadedTarget`.
+- `.with_host(TestHost)` binds other doubles, for example
+  `TestHost::default().with_credentials(…)` or `.without(…)`.
+- `.host()` returns the doubles the kit binds, so a test can read what the
+  reaction did with them (`host().component_state().values()`,
+  `host().credentials()`).
+- `.id()` returns the reaction's component ID, for constructing the same
+  component by hand beside a scenario
+  (`create_reaction(&Factory, suite.id(), …)`).
+- A step that does not finish within `testing::STEP_TIMEOUT` (10 seconds)
+  fails with "conformance step `…` timed out".
+
+A probe builds inputs and observes, and where it can, breaks the
+destination:
 
 ```rust
 use drasi_plugin_sdk::testing::{ReactionConformance, ReactionProbe};
@@ -765,43 +829,112 @@ struct Probe; // builds inputs and observes (or breaks) the destination
 impl ReactionProbe for Probe {
     fn input(&self, sequence: u64) -> anyhow::Result<InputEnvelope> { /* ... */ }
     async fn expect_delivered(&self, configuration: &serde_json::Value, count: usize) -> anyhow::Result<()> { /* ... */ }
-    async fn set_available(&self, available: bool) -> anyhow::Result<bool> { /* ... */ }
+    async fn set_available(&self, available: bool) -> anyhow::Result<bool> { /* ... */ } // default Ok(false): cannot break it
 }
 
 let suite = ReactionConformance::new(&MyFactory, "<component uuid>", inputs)?;
 suite.lifecycle(config.clone(), &Probe).await?;           // start, repeated start, delivery, pause, Drain, refusal while stopped, restart, Abort, dispose
+suite.cancelled_start(config.clone(), &Probe).await?;     // a pre-cancelled Start reports Cancelled, input is refused, the reaction starts after Stop
 suite.retry_after_failure(config.clone(), &Probe).await?; // a failed input is transient and retries without a restart
-suite.dispose_matrix(config.clone()).await?;              // every DisposeReason with Preserve, and Removal with Erase
+suite.batching(batched, &Probe, 3, 1).await?;             // reaction_batching: the policy collects batches, a batch of 3 is delivered (seen as 1 delivery)
+suite.dispose_matrix(config.clone()).await?;              // every DisposeReason with Preserve, and Removal and Replacement with Erase
 suite.dispose_after_failed_initialize(bad).await?;        // dispose ends a failed initialization
-suite.erase(config.clone()).await?;                       // erases_owned_state declared: erase twice succeeds
+suite.erase(config.clone()).await?;                       // an erasing dispose succeeds twice (a no-op when nothing is owned)
 suite.configuration_round_trip(&[config.clone()])?;       // configuration() == constructed; defaults agree; camelCase
 suite.change_matrix(&config, &cases)?;                    // the change class of each case
 suite.apply(current, proposed, &Probe).await?;            // live updates at their assessed boundary
 ```
 
-- Run `lifecycle`, `dispose_matrix` and `configuration_round_trip` always;
-  `change_matrix` for the fields that matter to the plan; `retry_after_failure`
-  when the probe can make the destination fail; `erase` exactly when the
-  reaction declares `erases_owned_state` (the suite refuses a factory without
-  it; `dispose_matrix` covers the no-op erase of a reaction that owns
-  nothing); `dispose_after_failed_initialize` when a configuration can
-  construct and fail `initialize`; `apply` when the reaction declares
-  management.
-- Test a pre-cancelled Start with `testing::contexts::cancelled_start()`:
-  it reports `Cancelled`, leaves nothing running, and the reaction starts
-  afterwards (`http/src/tests/reaction.rs`
-  `pre_cancelled_start_leaves_the_reaction_startable`). The suite does not.
-- Run the scenarios on both Tokio flavours, and against the built dynamic
-  library through the Host SDK's `LoadedTarget` with
-  `ReactionConformance::with_target` (`components/host-sdk/tests/plugin_conformance.rs`).
-  A loaded run differs in one respect: the ABI acknowledges a repeated,
-  already completed transition (a second Start) instead of refusing it.
-  `apply` needs the linked factory.
-- The suite constructs only a plain reaction. A delivery reaction runs
+**Which scenarios to run.**
+
+- Always: `lifecycle`, `cancelled_start`, `dispose_matrix` and
+  `configuration_round_trip`, which needs the factory to publish its
+  configuration details.
+- `batching` when the reaction declares `reaction_batching`, with a
+  configuration whose policy collects batches: the policy must not be
+  `None`, `size` must be at least 1, and the policy's `max_inputs` at least
+  `size`. `grpc/src/tests.rs` runs it with a fixed and an adaptive policy.
+- `change_matrix` for the fields that matter to the plan.
+- `retry_after_failure` when the probe can make the destination fail; with
+  the default `set_available` (`Ok(false)`) it does nothing.
+- `erase` for every reaction: an erasing dispose succeeds and is
+  idempotent on retry, removing exactly what the reaction owns, and is a
+  no-op for a reaction that owns nothing.
+- `dispose_after_failed_initialize` when a configuration can construct and
+  fail `initialize`.
+- `apply` when the reaction declares management. It refuses a reaction
+  without management ("reaction must export management"), an update its
+  assessment does not support ("update must be supported") and a Replace
+  ("Replace is not a retained-object update").
+
+Where a scenario does not apply, the test file says why in one comment
+(`log/src/tests.rs`). A check the kit cannot make stays a focused test of
+its own beside the scenario: that a cancelled Start opens no file
+(`capture/`) or binds no listener (`sse/`).
+
+**Where it runs.**
+
+- On both Tokio flavours, and against the built dynamic library through the
+  Host SDK's `LoadedTarget` with `ReactionConformance::with_target`
+  (`components/host-sdk/tests/plugin_conformance.rs`). A loaded run differs
+  in two respects: the ABI acknowledges a repeated, already completed
+  transition (a second Start) instead of refusing it, and the loaded target
+  binds no Host service. `apply` and `batching` need the linked factory.
+- The kit constructs only a plain reaction. A delivery reaction runs
   `change_matrix` and the declaration tests, and tests its lifecycle and
   delivery through the Host; the stored-procedure reactions run
   `storedproc-common`'s `conformance::run_protocol_table` in their live
-  suites.
+  suites, and the shared component's Start (cancellation included) is
+  tested once in `storedproc-common`. The HTTP delivery reaction's sender
+  and the reference receiver are tested together in
+  `components/http-delivery-receiver`.
+
+### Tests the reaction writes itself
+
+No kit checks these rules, so each reaction that the rule applies to tests
+them in its own crate:
+
+- **Delivery ID and idempotency key.** Every remote request carries
+  `x-drasi-delivery-id` (or the delivery item's identity), and a graph
+  retry of the same input carries the same one
+  ([Idempotency](#idempotency); `http/src/tests/reaction.rs`
+  `a_graph_retry_of_the_same_input_carries_the_same_delivery_id`, the same
+  test in `grpc/src/tests.rs`).
+- **The same split on every attempt.** A batch or input split into several
+  requests splits the same way when retried
+  ([Idempotency](#idempotency); `http/`
+  `batches_split_at_max_batch_size_so_a_retry_sends_the_same_requests`).
+- **`skip` settlement.** A permanent failure under `skip` is settled as the
+  profile says: a plain reaction continues with the input's other changes,
+  and a delivery reaction records the skip atomically with its progress and
+  returns `skipped`
+  ([Permanent: the declared policy](#permanent-the-declared-policy),
+  [Delivery reactions](#delivery-reactions); `http/src/tests/delivery_reaction.rs`
+  `a_rejected_batch_is_settled_as_skipped_only_under_skip`).
+- **Template and routing rules.** Templates compile at construction and
+  refuse unknown helpers; rendering is strict; routes fall back per
+  operation (full alias, last dotted segment, `defaultTemplate`) and
+  validation uses the same rule, so a route that selects no incoming output
+  is refused ([Input: decoding, outputs and
+  templates](#input-decoding-outputs-and-templates); `log/src/tests.rs`
+  `routes_fall_back_per_operation_and_validation_uses_the_same_rule`,
+  `sse/`, `http/`).
+- **Listener security.** A server-style reaction binds loopback by default,
+  refuses a non-loopback address without a token or
+  `allowUnauthenticated`, and enforces its token, CORS, caps, header timeout,
+  (m)TLS and the pause gate
+  ([Server-style reactions](#server-style-reactions); `sse/src/tests.rs`
+  `configuration_rejects_invalid_unsafe_and_unsupported_options`,
+  `bearer_token_by_header_or_query_protects_events_and_snapshots`,
+  `cors_is_off_by_default_and_follows_configured_origins`,
+  `pause_refuses_new_subscribers_and_snapshots_and_resume_reopens`).
+- **A dropped `handle`.** The object stays consistent when the Host drops
+  an in-flight `handle` future, and the next input is delivered
+  ([Lifecycle](#lifecycle); `http/`
+  `a_dropped_in_flight_delivery_leaves_the_reaction_usable`).
+
+Also:
+
 - Container tests are `#[ignore]`d and discovered by CI; they cover the real
   destination.
 - A test writes its files under the workspace's `target/` directory, never
@@ -820,7 +953,9 @@ Each reaction crate has:
   each hook's behaviour; the management classification; the security model;
   observability; known limitations and any departure from this standard.
 - `CONFIGURATION.md`: every field (type, default, range, required, secret,
-  change class and update boundary); examples; the template reference
+  change class and update boundary), a derived setting with the default
+  `derived` and described as one an author never writes; examples of the
+  `config` an author writes; the template reference
   (context keys, helpers, routing, render-failure policy) where the reaction
   renders templates; the receiver protocol where it has one; prerequisites;
   removal and erase behaviour; the kind's capabilities.
@@ -833,9 +968,9 @@ Package and kind
 
 - [ ] The package is `drasi-reaction-<name>` and provides only reaction kinds.
 - [ ] `Cargo.toml` has `crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature, `[package.metadata.drasi-plugin]` with `abi-version` and `name`, and `[lints] workspace = true`.
-- [ ] Each kind is `<publisher>.reaction/<name>` and exported as a `pub const`.
+- [ ] Each kind is `<publisher>.reaction/<name>` and exported as `pub const <NAME>_KIND`.
 - [ ] `lib.rs` has `PLUGIN_ID`, `plugin()` and `export_plugin!(plugin())` gated by `dynamic-plugin`.
-- [ ] Of the Drasi crates, the crate depends on the SDK and shared `*-common` crates only, and logs through `drasi_plugin_sdk::log`.
+- [ ] Of the Drasi crates, the crate depends on the SDK and shared `*-common` crates only, dev-dependencies and optional features included, and logs through `drasi_plugin_sdk::log`.
 - [ ] The crate root has `#![warn(unreachable_pub)]` and the no-panic lint block.
 - [ ] Modules follow the one layout: `foo.rs` beside `foo/`, no `mod.rs`, no `#[path]` in production code.
 - [ ] Types are named `<Name>ReactionFactory`, `<Name>Reaction` and `<Name>ReactionConfig`.
@@ -858,6 +993,7 @@ Configuration
 - [ ] `Field::on_permanent_failure()` is published.
 - [ ] Every field has an explicit change class, and only a kind with an `InPlace` boundary marks a field `Live`.
 - [ ] Input-label-keyed settings carry `input_label_keys` and `outputs` carries `output_aliases()`.
+- [ ] `outputs` is described, in code and in `CONFIGURATION.md`, as the derived `inputLabels` setting an author never writes.
 - [ ] Each secret field is marked `secret()`, held in `SecretString`, and never printed.
 - [ ] `configuration()` returns the configuration the object runs with, and constructing from it round-trips.
 
@@ -874,7 +1010,7 @@ Lifecycle
 - [ ] `pause` gates every worker or returns `unsupported`; a Host-driven reaction succeeds.
 - [ ] `resume` reopens exactly what Pause closed.
 - [ ] `stop` drains within the deadline under `Drain`, cancels under `Abort`, joins its workers and returns a retryable error with ownership kept on expiry.
-- [ ] `stop` does not fail for an earlier delivery failure or an already reported worker panic; workers under `ActivationScope` return `Ok` after a reported failure.
+- [ ] `stop` does not fail for an earlier delivery failure or an already reported worker failure or panic (`ActivationScope::stop` already succeeds for them).
 - [ ] Stop before Start succeeds.
 - [ ] `dispose` implements both intents.
 
@@ -892,7 +1028,7 @@ Input and delivery
 - [ ] A reaction that sends each change as a request uses `InputOutcome` for `onPermanentFailure`.
 - [ ] A delivery reaction under `skip` settles the skip atomically with its progress and returns `skipped`.
 - [ ] A transactional delivery reaction writes only through the `HostTransactionContext`.
-- [ ] A reaction declaring `reaction_batching` implements `handle_batch` and accepts batches collected under earlier limits.
+- [ ] A reaction declaring `reaction_batching` returns its `PluginReactionBatching` handler and accepts batches collected under earlier limits.
 - [ ] A reaction with `snapshot_inputs` returns a `SnapshotReader` exactly for those ports.
 
 Services, state and management
@@ -919,11 +1055,10 @@ Diagnostics and code
 
 Tests
 
-- [ ] The declaration tests cover the lists, claims, refusals and change classes with `testing/declaration.rs`.
-- [ ] A plain reaction runs `ReactionConformance` (`lifecycle`, `dispose_matrix`, `configuration_round_trip`, and `change_matrix`, `retry_after_failure`, `erase`, `dispose_after_failed_initialize` and `apply` where they apply), on both Tokio flavours.
-- [ ] A pre-cancelled Start is tested.
+- [ ] The declaration tests cover the lists, claims, refusals and change classes with `testing/declaration.rs`, and `assert_outputs_are_the_input_labels` where the kind has `outputs`.
+- [ ] A plain reaction runs `ReactionConformance` (`lifecycle`, `cancelled_start`, `dispose_matrix`, `configuration_round_trip`, and `change_matrix`, `retry_after_failure`, `batching`, `erase`, `dispose_after_failed_initialize` and `apply` where they apply), on both Tokio flavours, and says in one comment why each other scenario does not apply.
 - [ ] The scenarios also run against the built library through `LoadedTarget`.
-- [ ] The destination protocol, the security boundaries and the profile's duplicate behaviour are tested.
+- [ ] The rules no kit checks are tested in the crate: delivery IDs, the same split on retry, `skip` settlement, templates and routing, listener security and a dropped `handle` ([Tests the reaction writes itself](#tests-the-reaction-writes-itself)), as well as the destination protocol and the profile's duplicate behaviour.
 - [ ] Tests write files only under the workspace's `target/`.
 
 Documentation

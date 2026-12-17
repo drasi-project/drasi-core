@@ -25,7 +25,7 @@ field's change mark
 | `count` | integer | `10` | state | Events emitted, at least 0; `0` emits none |
 | `start` | integer | `0` | state | First value, any `i64` |
 | `step` | integer | `1` | state | Signed increment per event. The whole range from `start` must fit an `i64` |
-| `intervalMs` | integer | `0` | live | Delay between events; `0` emits without a timer. Applied in place, keeping the emitted count, next value and sequence |
+| `intervalMs` | integer | `0` | live | Delay between events, at most `86400000` (one day); `0` emits without a timer. Applied in place, keeping the emitted count, next value and sequence |
 | `paused` | boolean | `false` | runtime | Start paused until a `drasi.counter.resume` control |
 
 The custom controls `drasi.counter.pause` and `drasi.counter.resume` take a

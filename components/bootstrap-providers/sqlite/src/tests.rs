@@ -49,22 +49,13 @@ fn request() -> Result<CreateRequest> {
 #[test]
 fn factory_is_configuration_only_and_query_scoped() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let request = request()?;
-    let provider = create(&request)?;
-    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
-    assert!(provider
-        .validate_subscriber_scope("another", "graph", &request.id)
-        .is_err());
-    assert!(provider
-        .validate_subscriber_scope("instance", "another", &request.id)
-        .is_err());
-    assert!(provider
-        .validate_subscriber_scope(
-            "instance",
-            "graph",
-            &ComponentId::try_new("71abd8b9-3bf1-55bb-9d8d-189a533e0ce0")?
-        )
-        .is_err());
+    let mut request = request()?;
+    create(&request)?;
+    request.scope = None;
+    assert!(
+        create(&request).is_err(),
+        "a provider serves a scoped subscriber"
+    );
     assert!(!SqliteSnapshotFactory.metadata().source_progress);
     Ok(())
 }
@@ -102,7 +93,17 @@ fn describe_refuses_what_create_refuses_naming_the_setting() -> Result<()> {
     for (key, value, field) in [
         ("path", json!(""), Some("path")),
         ("outputCapacity", json!(1u64 << 62), Some("outputCapacity")),
-        ("tables", json!(["__drasi_journal"]), None),
+        (
+            "tables",
+            json!(["items", "__drasi_journal"]),
+            Some("tables[1]"),
+        ),
+        ("tables", json!(["items", "items"]), Some("tables[1]")),
+        (
+            "tableKeys",
+            json!([{"table": "items", "keyColumns": ["id", "ID"]}]),
+            Some("tableKeys[0].keyColumns"),
+        ),
     ] {
         let mut configuration = request()?.configuration;
         configuration[key] = value;
@@ -213,4 +214,67 @@ fn the_file_and_selection_are_state_and_bounds_are_runtime() {
             ("/shutdownTimeoutMs", json!(5), Runtime),
         ],
     );
+}
+
+async fn conformance() -> Result<()> {
+    use drasi_plugin_sdk::contracts::BootstrapLabels;
+    use drasi_plugin_sdk::testing::{BootstrapConformance, SnapshotExpectation};
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("app.db");
+    rusqlite::Connection::open(&path)?.execute_batch(
+        "CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+         INSERT INTO items VALUES (1, 'a'), (2, 'b');
+         CREATE TABLE others(id INTEGER PRIMARY KEY);
+         INSERT INTO others VALUES (1);",
+    )?;
+    let configuration = json!({"path": path});
+    let suite = BootstrapConformance::new(&SqliteSnapshotFactory)?;
+    suite.declaration(&[
+        configuration.clone(),
+        json!({"path": path, "tables": ["items"]}),
+    ])?;
+    suite.refusals(&[
+        (json!({"path": ""}), Some("path")),
+        (
+            json!({"path": path, "outputCapacity": 1u64 << 62}),
+            Some("outputCapacity"),
+        ),
+        (
+            json!({"path": path, "tables": ["items"], "tableKeys": [{"table": "others", "keyColumns": ["id"]}]}),
+            Some("tableKeys[0].table"),
+        ),
+    ])?;
+    suite.relation_keys(&configuration)?;
+    suite.session_requirements(&configuration)?;
+    let labels = |nodes: &[&str]| BootstrapLabels::new(nodes.iter().copied(), [""; 0]);
+    suite
+        .snapshot(
+            configuration.clone(),
+            &[
+                SnapshotExpectation {
+                    labels: None,
+                    records: 3,
+                },
+                SnapshotExpectation {
+                    labels: Some(labels(&["items"])?),
+                    records: 2,
+                },
+                SnapshotExpectation {
+                    labels: Some(labels(&["absent"])?),
+                    records: 0,
+                },
+            ],
+        )
+        .await?;
+    suite.dropped_stream(configuration, 3).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn conformance_current_thread() -> Result<()> {
+    conformance().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conformance_multi_thread() -> Result<()> {
+    conformance().await
 }

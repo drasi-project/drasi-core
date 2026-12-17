@@ -9,11 +9,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_mysql_common::capture::standalone_snapshot::StandaloneSnapshot;
 use drasi_plugin_sdk::contracts::{
-    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
-    SourceProgressView,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, SourceProgressView,
 };
 use drasi_plugin_sdk::types::interface::FailureSurvival;
-use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::DurableBootstrapProvider;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// One subscriber's standalone MySQL snapshot.
@@ -23,15 +22,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// missed), so it declares a durable completion. It never returns a
 /// watermark or completion state.
 pub(crate) struct MySqlSnapshot {
-    scope: SubscriberScope,
     inner: StandaloneSnapshot,
     refresh_pending: AtomicBool,
 }
 
 impl MySqlSnapshot {
-    pub(crate) fn new(scope: SubscriberScope, inner: StandaloneSnapshot) -> Self {
+    pub(crate) fn new(inner: StandaloneSnapshot) -> Self {
         Self {
-            scope,
             inner,
             refresh_pending: AtomicBool::new(false),
         }
@@ -40,15 +37,6 @@ impl MySqlSnapshot {
 
 #[async_trait]
 impl DurableBootstrapProvider for MySqlSnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "MySQL standalone snapshot")
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         None
     }

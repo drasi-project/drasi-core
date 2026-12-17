@@ -9,7 +9,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, FingerprintChange, InputEnvelope, PortId, QueryChangeCodec, QueryOutputMetadata,
     ResultNodeProjector, StreamId, SystemMetadata,
 };
-use drasi_plugin_sdk::lifecycle::{FailureKind, StopMode};
+use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
 use drasi_plugin_sdk::types::evaluation::context::QueryPartEvaluationContext;
 use drasi_plugin_sdk::types::evaluation::variable_value::VariableValue;
@@ -90,6 +90,21 @@ both_flavors!(lifecycle, async {
         .await
 });
 
+both_flavors!(cancelled_start, async {
+    conformance()
+        .cancelled_start(json!({"reportIntervalMs": 10}), &Probe)
+        .await
+});
+
+both_flavors!(erase, async {
+    conformance().erase(json!({"reportIntervalMs": 10})).await
+});
+
+// Not run: `batching` and `apply` (the kind declares neither
+// `reaction_batching` nor management),
+// `retry_after_failure` (the profiler only logs, so nothing can fail) and
+// `dispose_after_failed_initialize` (Initialize checks nothing and cannot fail).
+
 both_flavors!(dispose_matrix, async {
     conformance().dispose_matrix(json!({})).await
 });
@@ -118,23 +133,6 @@ fn every_change_rebuilds_the_reaction() -> Result<()> {
             (json!({"reportIntervalSecs": 1}), None),
         ],
     )
-}
-
-#[tokio::test]
-async fn a_pre_cancelled_start_starts_nothing_and_the_reaction_starts_afterwards() -> Result<()> {
-    let mut reaction =
-        create_reaction(&ProfilerReactionFactory, conformance().id(), json!({}), &[])?;
-    let error = reaction
-        .start(&mut contexts::cancelled_start())
-        .await
-        .err()
-        .context("a cancelled start must fail")?;
-    assert_eq!(error.kind(), FailureKind::Cancelled);
-    assert!(reaction.handle(Probe.input(1)?).await.is_err());
-    reaction.start(&mut contexts::start()).await?;
-    reaction.handle(Probe.input(1)?).await?;
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    Ok(())
 }
 
 #[tokio::test]

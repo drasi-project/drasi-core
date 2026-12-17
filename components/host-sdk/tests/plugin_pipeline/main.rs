@@ -39,10 +39,10 @@ use std::{
 };
 use tokio::sync::Notify;
 
-const STANDARD_COUNTER: &str = "drasi.source/counter";
-const STANDARD_MIDDLEWARE: &str = "drasi.continuous-model/middleware";
-const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
-const STANDARD_ARITHMETIC: &str = "drasi.continuous-model/arithmetic";
+use drasi_continuous_model_arithmetic::ARITHMETIC_KIND;
+use drasi_continuous_model_middleware::MIDDLEWARE_KIND;
+use drasi_reaction_capture::CAPTURE_KIND;
+use drasi_source_counter::COUNTER_KIND;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 mod input_bindings;
@@ -59,11 +59,11 @@ fn workspace() -> PathBuf {
 }
 fn plugin_package(name: &str) -> &'static str {
     match name {
-        STANDARD_COUNTER => "drasi-source-counter",
-        STANDARD_MIDDLEWARE => "drasi-continuous-model-middleware",
-        STANDARD_CAPTURE => "drasi-reaction-capture",
-        STANDARD_ARITHMETIC => "drasi-continuous-model-arithmetic",
-        drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT => "drasi-bootstrap-provider-sqlite",
+        COUNTER_KIND => "drasi-source-counter",
+        MIDDLEWARE_KIND => "drasi-continuous-model-middleware",
+        CAPTURE_KIND => "drasi-reaction-capture",
+        ARITHMETIC_KIND => "drasi-continuous-model-arithmetic",
+        drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND => "drasi-bootstrap-provider-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
 }
@@ -88,7 +88,7 @@ fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
         OnceLock::new();
     PLUGINS
         .get_or_init(|| {
-            [STANDARD_COUNTER, STANDARD_MIDDLEWARE, STANDARD_CAPTURE, STANDARD_ARITHMETIC]
+            [COUNTER_KIND, MIDDLEWARE_KIND, CAPTURE_KIND, ARITHMETIC_KIND]
                 .into_iter()
                 .map(|name| {
                     let path = plugin_path(name);
@@ -206,8 +206,8 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let plugin = plugin()?;
     let directory = directory()?;
     let output_path = directory.path().join("managed.jsonl");
-    let source = factory(&plugin, STANDARD_COUNTER)?;
-    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
+    let source = factory(&plugin, COUNTER_KIND)?;
+    let reaction = factory(&plugin, CAPTURE_KIND)?;
     let graph = Graph::builder("managed-plugin")
         .component(
             name("counter"),
@@ -493,7 +493,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         }
     }
     let plugin = plugin()?;
-    let source = factory(&plugin, STANDARD_COUNTER)?;
+    let source = factory(&plugin, COUNTER_KIND)?;
     let query = query_factory();
     let values = Arc::new(Mutex::new(Vec::new()));
     let reaction = Arc::new(ReactionFactory {
@@ -659,7 +659,7 @@ fn configuration(snapshot: &GraphConfigurationSnapshot, name: &str) -> Result<Va
 #[tokio::test(flavor = "current_thread")]
 async fn loader_and_registry_execute_factories() -> Result<()> {
     let direct = plugin()?;
-    let path = plugin_path(STANDARD_COUNTER);
+    let path = plugin_path(COUNTER_KIND);
     let LoadedPlugin {
         file_path,
         plugin: shared,
@@ -710,7 +710,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     }
     let mut names: Vec<_> = kinds.iter().map(|kind| kind.kind.as_str()).collect();
     names.sort_unstable();
-    let mut expected = [STANDARD_COUNTER];
+    let mut expected = [COUNTER_KIND];
     expected.sort_unstable();
     assert_eq!(names, expected);
     assert_eq!(
@@ -740,8 +740,8 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
 
     let directory = directory()?;
     let capture_path = directory.path().join("shared-loader.jsonl");
-    let source = factory(std::slice::from_ref(&discovered), STANDARD_COUNTER)?;
-    let reaction = factory(&direct, STANDARD_CAPTURE)?;
+    let source = factory(std::slice::from_ref(&discovered), COUNTER_KIND)?;
+    let reaction = factory(&direct, CAPTURE_KIND)?;
     let desired = Graph::builder("shared-family")
         .component(
             name("counter"),
@@ -868,9 +868,9 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         .all(|plugin| plugin.metadata().abi_version == drasi_plugin_abi::ABI_VERSION));
     assert_eq!(plugin.len(), 4);
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
-    let source = factory(&plugin, STANDARD_COUNTER)?;
-    let middleware = factory(&plugin, STANDARD_MIDDLEWARE)?;
-    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
+    let source = factory(&plugin, COUNTER_KIND)?;
+    let middleware = factory(&plugin, MIDDLEWARE_KIND)?;
+    let reaction = factory(&plugin, CAPTURE_KIND)?;
     let directory = directory()?;
     let path = directory.path().join("captured.jsonl");
     let source_config = json!({"stream":"counter/out","count":4,"start":2,"step":3,"intervalMs":1});
@@ -1062,7 +1062,7 @@ fn insert(sequence: u64, value: i64) -> Result<InputEnvelope> {
 async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifecycle() -> Result<()>
 {
     let plugin = plugin()?;
-    let source = factory(&plugin, STANDARD_COUNTER)?;
+    let source = factory(&plugin, COUNTER_KIND)?;
     for configuration in [
         json!({"stream":"counter/out","count":-1}),
         json!({"stream":"counter/out","count":2,"start":i64::MAX,"step":1}),
@@ -1072,7 +1072,7 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
             .create_component(id("invalid"), configuration)
             .is_err());
     }
-    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
+    let reaction = factory(&plugin, CAPTURE_KIND)?;
     let directory = directory()?;
     let bad_path = directory.path().join("missing-parent/capture.jsonl");
     let mut failed = reaction.create_component(id("failed"), json!({"path":bad_path}))?;
@@ -1135,8 +1135,8 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
 ) -> Result<()> {
     let plugin = plugin()?;
     for cancel in [false, true] {
-        let source = factory(&plugin, STANDARD_COUNTER)?;
-        let reaction = factory(&plugin, STANDARD_CAPTURE)?;
+        let source = factory(&plugin, COUNTER_KIND)?;
+        let reaction = factory(&plugin, CAPTURE_KIND)?;
         let directory = directory()?;
         let path = directory.path().join("controlled.jsonl");
         let mut graph = Graph::builder("controlled")
@@ -1227,10 +1227,7 @@ fn transaction_registry(
         .flat_map(|plugin| plugin.transactional_factories())
         .collect();
     assert_eq!(factories.len(), 1);
-    assert_eq!(
-        factories[0].implementation().name.as_ref(),
-        STANDARD_ARITHMETIC
-    );
+    assert_eq!(factories[0].implementation().name.as_ref(), ARITHMETIC_KIND);
     let mut registry = TransactionalContinuousModelRegistry::default();
     for factory in factories {
         registry.register(factory)?;
@@ -1238,7 +1235,7 @@ fn transaction_registry(
     Ok(Arc::new(registry))
 }
 fn transaction_definition(plugin: &[Arc<PluginLibrary>]) -> Result<TransactionModelDefinition> {
-    let implementation = factory(plugin, STANDARD_ARITHMETIC)?
+    let implementation = factory(plugin, ARITHMETIC_KIND)?
         .metadata()
         .implementation
         .clone();
@@ -1689,8 +1686,8 @@ impl Source for StableSource {
 }
 
 /// The fixture's custom entry kinds: storage only this test's host restores.
-const FIXTURE_INDEXES: &str = "test.host/rocksdb-indexes";
-const FIXTURE_JOURNAL: &str = "test.host/indexed-envelope-store";
+const ROCKSDB_INDEXES_KIND: &str = "test.host/rocksdb-indexes";
+const INDEXED_ENVELOPE_STORE_KIND: &str = "test.host/indexed-envelope-store";
 
 fn custom_config<'a>(entry: &'a ResourceEntry, kind: &str) -> Result<&'a Value> {
     match entry {
@@ -1707,7 +1704,8 @@ fn restore_indexes(recipe: &ResourceEntry) -> Result<Arc<RocksDbGraphStateStore>
         enable_archive: bool,
         direct_io: bool,
     }
-    let recipe: Recipe = serde_json::from_value(custom_config(recipe, FIXTURE_INDEXES)?.clone())?;
+    let recipe: Recipe =
+        serde_json::from_value(custom_config(recipe, ROCKSDB_INDEXES_KIND)?.clone())?;
     Ok(Arc::new(rocksdb(
         recipe.path,
         recipe.enable_archive,
@@ -1727,7 +1725,8 @@ async fn restore_retained(recipe: &ResourceEntry) -> Result<ResourceHandle> {
         retention: RetentionPolicy,
         schemas: Vec<SchemaDescriptor>,
     }
-    let recipe: Recipe = serde_json::from_value(custom_config(recipe, FIXTURE_JOURNAL)?.clone())?;
+    let recipe: Recipe =
+        serde_json::from_value(custom_config(recipe, INDEXED_ENVELOPE_STORE_KIND)?.clone())?;
     anyhow::ensure!(
         recipe.schemas == vec![GraphChangeCodec::schema().descriptor().clone()],
         "this fixture's journal requires the exact graph-change schema"
@@ -1756,15 +1755,15 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     let indexes = ResourceId::try_new("indexes")?;
     let participants = ResourceId::try_new("participants")?;
     let retained = ResourceId::try_new("delivery")?;
-    let capture = factory(&plugin, STANDARD_CAPTURE)?;
+    let capture = factory(&plugin, CAPTURE_KIND)?;
     let output_path = directory.path().join("durable-output.jsonl");
     let journal_root = directory.path().join("journal");
     let recipe = ResourceEntry::custom(
-        FIXTURE_INDEXES,
+        ROCKSDB_INDEXES_KIND,
         json!({"path":root,"enable_archive":false,"direct_io":false}),
     )?;
     let journal_recipe = ResourceEntry::custom(
-        FIXTURE_JOURNAL,
+        INDEXED_ENVELOPE_STORE_KIND,
         json!({"path":journal_root,"graph_id":"plugin-transactions",
         "component_id":id("delivery"),"key":"delivery","capacity":8,"retention":"Backpressure",
         "schemas":[GraphChangeCodec::schema().descriptor()]}),
@@ -1964,7 +1963,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         provider: Some("persistent".into()),
         recovery: None,
     };
-    let mut source = factory(&plugin, STANDARD_COUNTER)?.create_component(
+    let mut source = factory(&plugin, COUNTER_KIND)?.create_component(
         id("counter"),
         json!({"stream":"counter/out","count":1,"start":7,"step":1,"intervalMs":1}),
     )?;

@@ -533,7 +533,9 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     Ok(())
 }
 
-struct QueryFactory(bool);
+/// A continuous model that declares query instrumentation (`.0`), a
+/// Continuous Query or not (`.1`).
+struct QueryFactory(bool, bool);
 
 impl sdk::Factory for QueryFactory {
     fn configuration(&self) -> sdk::config::Schema {
@@ -590,7 +592,7 @@ impl sdk::Factory for QueryFactory {
             ],
             completion: None,
             capabilities: sdk::Capabilities {
-                continuous_query: true,
+                continuous_query: self.1,
                 ..Default::default()
             },
             kind_capabilities: Default::default(),
@@ -612,13 +614,15 @@ impl sdk::Factory for QueryFactory {
     }
 }
 
+/// Any continuous model may declare query instrumentation, not only a
+/// Continuous Query; only a Continuous Query is required to.
 #[test]
 fn query_binding_does_not_claim_factory_instrumentation() -> anyhow::Result<()> {
-    for instrumented in [false, true] {
+    for (instrumented, continuous_query) in [(false, true), (true, true), (true, false)] {
         let plugin = crate::plugins::PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "test.continuous-model/query-probe",
             "1",
-            vec![Arc::new(QueryFactory(instrumented))],
+            vec![Arc::new(QueryFactory(instrumented, continuous_query))],
             vec![GraphChangeCodec::schema()],
         )?)?;
         let factory = &plugin.factories()[0];

@@ -264,7 +264,7 @@ mod tests {
                 // unsupported change the state one. The stream is derived,
                 // so it enters neither; a smaller transaction limit is a
                 // runtime change too (see
-                // `drasi_mysql_common::capture::definition::change`).
+                // `drasi_mysql_common::capture::definition::options`).
                 let class = match (field, expected) {
                     ("stream", _) => FingerprintChange::None,
                     ("maxTransactionChanges" | "maxTransactionBytes", None) => {

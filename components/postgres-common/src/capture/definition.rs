@@ -47,7 +47,7 @@ fn connection_options() -> [Field; 6] {
         string("database", true, "Database to replicate. Must match the server's reported database name."),
         string("user", true, "Login role. It needs the REPLICATION attribute and SELECT on the published tables; managed slots also need permission to create and drop slots.").change(RUNTIME),
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret().change(RUNTIME),
-        crate::config::TlsMode::option("").change(RUNTIME),
+        crate::config::TlsMode::option(""),
     ]
 }
 
@@ -125,9 +125,6 @@ pub fn tls_options() -> Vec<Field> {
          other than disable.",
         true,
     )
-    .into_iter()
-    .map(|field| field.change(RUNTIME))
-    .collect()
 }
 
 #[cfg(test)]

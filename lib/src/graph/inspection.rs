@@ -30,7 +30,7 @@ use std::{
 use tokio::sync::watch;
 
 /// The kind of the graph topology's own inspection node.
-const LIB_TOPOLOGY: &str = "drasi.source/topology";
+const TOPOLOGY_KIND: &str = "drasi.source/topology";
 
 /// One coherent controller publication of a graph's desired and observed state.
 ///
@@ -731,7 +731,7 @@ impl Default for TopologySourceFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(LIB_TOPOLOGY, "1")
+                implementation: ImplementationIdentity::try_new(TOPOLOGY_KIND, "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,

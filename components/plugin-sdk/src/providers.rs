@@ -274,19 +274,20 @@ pub trait StateStoreFactory: Send + Sync + 'static {
     fn validate(&self, _request: &StateStoreRequest) -> anyhow::Result<()> {
         Ok(())
     }
-    /// What a store of this `configuration` provides, at itself, beyond what
-    /// the kind always provides: `persistence` when its committed data
-    /// survives a process restart. Pure: it builds, opens and connects
-    /// nothing, and stays within the kind's lists. DrasiLib asks it when a
-    /// configuration is checked, before the store exists; a temporary store
-    /// never provides `persistence`, whatever this declares. The default
-    /// declares nothing more than the kind's `provides`.
-    fn declare(
+    /// The failures the committed data of a store of this `configuration`
+    /// survives. Required: what the store provides follows from it
+    /// ([`Self::declare`](trait.StateStoreFactory.html#method.declare)), so a
+    /// store cannot claim less or more than its durability. Pure: it builds,
+    /// opens and connects nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`drasi_contracts::ConfigurationRefusal`] naming the setting
+    /// for an invalid configuration.
+    fn durability(
         &self,
-        _configuration: &serde_json::Value,
-    ) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
-        Ok(Vec::new())
-    }
+        configuration: &serde_json::Value,
+    ) -> anyhow::Result<drasi_core_types::interface::StorageDurability>;
     /// Creates a state store.
     ///
     /// # Errors
@@ -296,6 +297,27 @@ pub trait StateStoreFactory: Send + Sync + 'static {
         &self,
         request: &StateStoreRequest,
     ) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>>;
+}
+
+#[cfg(feature = "state-stores")]
+impl dyn StateStoreFactory {
+    /// What a store of this `configuration` provides, at itself: the two
+    /// storage services, and `persistence` when its declared durability
+    /// survives a process restart ([`drasi_contracts::state_store_claims`]).
+    /// DrasiLib asks it when a configuration is checked, before the store
+    /// exists; a temporary store never provides `persistence`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the factory's refusal of the configuration.
+    pub fn declare(
+        &self,
+        configuration: &serde_json::Value,
+    ) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
+        Ok(drasi_contracts::state_store_claims(
+            self.durability(configuration)?,
+        ))
+    }
 }
 
 /// One provider factory of a plugin definition.

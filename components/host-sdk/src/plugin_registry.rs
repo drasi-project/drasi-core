@@ -421,11 +421,11 @@ mod tests {
         let factory = PluginSet::query_factory(&registry)?.expect("the query plugin's factory");
         assert_eq!(
             factory.descriptor().implementation.name.to_string(),
-            drasi_continuous_model_query::QUERY_INDEXED
+            drasi_continuous_model_query::QUERY_KIND
         );
         assert!(registry
             .component_factories()?
-            .get_by_name(drasi_continuous_model_query::QUERY_INDEXED, None)
+            .get_by_name(drasi_continuous_model_query::QUERY_KIND, None)
             .is_ok());
         registry.provider_factories()?;
         registry.management_resources()?;

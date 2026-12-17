@@ -754,6 +754,18 @@ impl<K: PostgresKind> PluginManagement for PostgresSource<K> {
                 .map_err(ApplyError::refused)
         })?;
         let mut settings = proposed.settings;
+        // The proposed settings name managed slots of the instance the
+        // source runs in, as at creation.
+        let instance = update
+            .request
+            .proposed
+            .scope
+            .as_ref()
+            .map(|scope| scope.instance_id.as_str())
+            .ok_or_else(|| ApplyError::refused("PostgreSQL sources require graph scope"))?;
+        settings
+            .bind_instance(instance)
+            .map_err(ApplyError::refused)?;
         settings
             .resolve(self.progress.graph_id(), self.descriptor.id())
             .map_err(ApplyError::refused)?;

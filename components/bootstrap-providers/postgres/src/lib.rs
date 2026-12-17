@@ -42,9 +42,10 @@ mod tests;
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
-    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryEntry,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, ElementNamespace,
+    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
+    SubscriberScope,
 };
 use drasi_postgres_common::capture::coordination;
 use std::sync::Arc;
@@ -55,34 +56,34 @@ pub use snapshot::PostgresSnapshot;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the provider paired with a whole-commit source.
-pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.bootstrap-provider/postgres-coordinated";
+pub const POSTGRES_COORDINATED_KIND: &str = "drasi.bootstrap-provider/postgres-coordinated";
 /// Factory kind of the standalone read-only snapshot.
-pub const POSTGRES_SNAPSHOT: &str = "drasi.bootstrap-provider/postgres-snapshot";
+pub const POSTGRES_SNAPSHOT_KIND: &str = "drasi.bootstrap-provider/postgres-snapshot";
 /// Factory kind of the provider paired with a row-change source.
-pub const POSTGRES_COORDINATED_CHANGES_BOOTSTRAP: &str =
+pub const POSTGRES_COORDINATED_CHANGES_KIND: &str =
     "drasi.bootstrap-provider/postgres-coordinated-changes";
 
-/// Creates [`POSTGRES_SNAPSHOT`] providers.
+/// Creates [`POSTGRES_SNAPSHOT_KIND`] providers.
 pub struct PostgresSnapshotFactory;
 
 fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(name, coordination::protocol(protocol))
 }
 
-/// Returns the [`POSTGRES_COORDINATED_BOOTSTRAP`] factory, paired with
+/// Returns the [`POSTGRES_COORDINATED_KIND`] factory, paired with
 /// `drasi.source/postgres-transactions` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     paired(
-        POSTGRES_COORDINATED_BOOTSTRAP,
+        POSTGRES_COORDINATED_KIND,
         coordination::PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS,
     )
 }
 
-/// Returns the [`POSTGRES_COORDINATED_CHANGES_BOOTSTRAP`] factory, paired with
+/// Returns the [`POSTGRES_COORDINATED_CHANGES_KIND`] factory, paired with
 /// `drasi.source/postgres-changes` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_changes_factory() -> PairedBootstrapFactory {
     paired(
-        POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,
+        POSTGRES_COORDINATED_CHANGES_KIND,
         coordination::PROTOCOL_POSTGRES_COORDINATED_CHANGES,
     )
 }
@@ -99,9 +100,9 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
         vec![
-            Arc::new(coordinated_factory()),
-            Arc::new(PostgresSnapshotFactory),
-            Arc::new(coordinated_changes_factory()),
+            BootstrapFactoryEntry::from(coordinated_factory()),
+            Arc::new(PostgresSnapshotFactory).into(),
+            coordinated_changes_factory().into(),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -111,7 +112,7 @@ impl BootstrapFactory for PostgresSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, &config::definition())
+            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT_KIND, &config::definition())
         }
     }
 
@@ -141,12 +142,10 @@ impl BootstrapFactory for PostgresSnapshotFactory {
             .configuration
             .validate(&request.configuration)?;
         let config = PostgresBootstrapConfig::from_value(&request.configuration)?;
-        let scope = SubscriberScope::of_request(request, "PostgreSQL snapshot")?;
+        SubscriberScope::of_request(request, "PostgreSQL snapshot")?;
         let served = session.served()?;
-        let mut provider =
-            PostgresSnapshot::new(served.source.clone(), served.stream.clone(), config)?
-                .with_labels(session.labels.clone());
-        provider.subscriber_scope = Some(scope);
+        let provider = PostgresSnapshot::new(served.source.clone(), served.stream.clone(), config)?
+            .with_labels(session.labels.clone());
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

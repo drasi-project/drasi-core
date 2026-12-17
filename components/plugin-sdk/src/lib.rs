@@ -243,7 +243,7 @@ pub use bootstrap::coordination::{
     SourceBootstrapPairing, SourceBootstrapProgress,
 };
 pub use bootstrap::{
-    validate_subscriber_scope, BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory,
+    BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryEntry,
     BootstrapFactoryMetadata, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
     BootstrapSession, DurableBootstrapProvider, ElementIdentity, ElementNamespace,
     PairedBootstrapFactory, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
@@ -257,9 +257,10 @@ pub use component::delivery_reaction::{
     DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
 };
 pub use component::{
-    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginContinuousModel,
-    PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings, PluginManagement,
-    PluginReaction, PluginService, PluginSource, SourceRereadCheck,
+    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginContinuations,
+    PluginContinuousModel, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
+    PluginManagement, PluginReaction, PluginReactionBatching, PluginService, PluginSource,
+    PluginWakeups, SourceRereadCheck,
 };
 pub use definition::{
     checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,

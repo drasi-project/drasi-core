@@ -15,8 +15,13 @@ depends on this SDK alone: shared messages, schemas and codecs are
 result values are `drasi_plugin_sdk::types` (`drasi-core-types`). Each item
 has one path: the authoring API and the Host services at the crate root, the
 configuration schema in `config`, lifecycle contexts in `lifecycle`, the
-create/update/declare requests in `wire`, and conformance helpers in
-`testing` (feature `test-support`). `use drasi_plugin_sdk::prelude::*;`
+create/update/declare requests in `wire`, and the conformance kits in
+`testing` (feature `test-support`): `SourceConformance`,
+`ReactionConformance`, `ContinuousModelConformance`, `ServiceConformance`,
+`BootstrapConformance`, `PairedBootstrapConformance`,
+`StateStoreConformance` (also feature `state-stores`),
+`secret_store_conformance` and `identity_conformance`, with `TestHost` for
+the Host services a factory declares. `use drasi_plugin_sdk::prelude::*;`
 imports the items most plugins use. The `__host` module is the Host SDK's
 internal marshalling, not plugin API. None requires the graph runtime, query
 evaluator or query parsers.
@@ -27,9 +32,11 @@ evaluator or query parsers.
    configuration versions, the published contract of its configuration, fixed port/schema descriptors, reaction
    completion and explicit `Capabilities`, including `Capabilities::services`:
    the Host services its components are constructed with (see "Host services"
-   below). `FactoryMetadata::source`, `::reaction` and `::continuous_model` declare
-   version `1` of the implementation and its configuration with the
-   conventional graph-change ports (`in`, `out`); `with_capabilities` and
+   below). `FactoryMetadata::source`, `::reaction`, `::continuous_model` and
+   `::service` declare version `1` of the implementation and its configuration
+   with the conventional graph-change ports (`in`, `out`; a service has none);
+   the definition refuses a configuration key that is not lowerCamelCase, for
+   every factory role; `with_capabilities` and
    `with_ports` replace the defaults (`BootstrapFactoryMetadata::new` does the
    same for bootstrap factories):
 
@@ -479,7 +486,13 @@ engine does this itself. `StopContext::mode()` is `Drain` or `Abort`.
 `ActivationScope::pause(&ctx)` and `stop(&ctx)` take the hook's context and
 observe its deadline and cancellation. If the deadline passes first, both return
 a retryable error: a pause is withdrawn, and a stop keeps the unjoined workers so
-that a retried Stop can join them.
+that a retried Stop can join them. `ActivationScope::spawn` registers a worker
+as `workers::spawn_component_worker` does: its logs carry the component, and a
+worker failure is reported once, when it happens. A panic, or an error the
+worker returns before Stop begins, fails the activation with a retryable
+processing failure, and Stop logs it at debug and succeeds; only an error a
+worker returns while it stops, or a worker still running at the deadline,
+fails Stop.
 
 Every failure has one `FailureKind` (`transient`, `permanent`, `configuration`,
 `authentication`, `resetRequired`, `unsupported`, `cancelled`; see "Failures"
@@ -491,8 +504,9 @@ explicitly. A plain `anyhow::Error` is classified by one rule
 `ClassifiedError` or `LifecycleError`; an interrupted operation; a worker still
 owned after its deadline, `WorkerCleanupError::TimedOut`, which is transient; a
 typed `SourceFailure`, whose schema change or lost position needs a reset; a
-`DeliveryFailure`; a `CredentialError`, whose refused or missing credential is
-an authentication failure), and otherwise a transport failure
+`DeliveryFailure`; a `CredentialError`, whose refused, missing or invalid
+credential is an authentication failure and whose busy or unavailable provider
+is transient), and otherwise a transport failure
 (`is_transport_failure`: an I/O error or an elapsed timeout) is transient and
 anything else is permanent. A configuration the SDK refuses before `create`
 has the kind `configuration`. The kind crosses the plugin interface in
@@ -566,10 +580,11 @@ The SDK refuses an undeclared binding and a missing required one, and derives
 every ABI answer from the declaration: there are no per-service probes or
 create entries. Only contradictory declarations are refused, when the plugin
 is defined: admission with a progress owner, a delivery reaction with Host-owned
-batching, and coordination without source progress. A
-source whose coordinator is bound is constructed by that coordinator
-(`PluginSourceBootstrapCoordinator::create_source`) from the same progress
-binding.
+batching, coordination without source progress, and coordination with
+component state. A source whose coordinator is bound is constructed by that
+coordinator (`PluginSourceBootstrapCoordinator::create_source`) from the same
+progress binding and the same bound services, including on-demand
+credentials.
 
 ```rust,ignore
 fn metadata(&self) -> FactoryMetadata {
@@ -717,7 +732,10 @@ snapshot/live/downstream proofs, not just this envelope or a declared mode.
 
 Any role owning removable state/resources can set
 `Capabilities::erases_owned_state` and honour `StateIntent::Erase` in `dispose`.
-Without that declaration the host only requests `StateIntent::Preserve`. Erasure
+The Host requests `StateIntent::Erase` on every deletion, and on the
+replacement of a reset (a state change of a kind that cannot rebuild its
+state), whether or not it is declared; a component that owns nothing completes
+it as a no-op. Erasure
 never covers borrowed/shared host resources; `DisposeContext` keeps the
 component's processing and state services open for its duration.
 
@@ -760,12 +778,23 @@ bootstrap. The node's description is the bootstrap factory's pure `describe` ans
 (completion, pairing protocol, element namespace, identity), forwarded
 unchanged, and the node claims nothing; the graph checks the provider's edge against the subscriber's
 bootstrap input and the source's declared coordination and identities when it
-binds. Source-paired providers (`BootstrapFactoryMetadata::pairing`, usually
-`PairedBootstrapFactory`) reach the coordinator their connected source
-creates; there is no coordinator dependency to declare, and they never read
+binds. An unpaired factory implements `BootstrapFactory` (`metadata`,
+`describe`, `create`); a source-paired factory is a `PairedBootstrapFactory`
+(`BootstrapFactoryMetadata::pairing`), so neither has the other's
+constructor, and a definition takes both as `BootstrapFactoryEntry` values
+(`vec![Arc::new(Snapshot).into(), PairedBootstrapFactory::new(kind,
+protocol).into()]`). Paired providers reach the coordinator their connected
+source creates; there is no coordinator dependency to declare, and they never read
 the source's configuration. Every session carries the requesting query's
 labels and, for a provider serving a source's namespace, the served source
-and stream from the graph relation (`BootstrapSession`). See the
+and stream from the graph relation (`BootstrapSession`). A provider serves
+only the subscriber it was created for: the SDK and the Host check the
+subscriber's scope, so providers implement no check of their own. A
+bootstrap factory's schema is checked when the plugin is defined, as other
+roles' are (every field described, lowerCamelCase keys), and its descriptions
+are published to hosts (`BootstrapFactoryMetadata::details`). A provider whose
+snapshot runs on a `SnapshotWorker` stops it with `SnapshotWorker::stop`,
+which returns only a failure of stopping, never the run's own. See the
 [bootstrap provider standard](../bootstrap-providers/STANDARD.md).
 
 A subscriber bootstraps either from its inputs' `snapshot` outputs or from one
@@ -961,9 +990,9 @@ object or array whose members are any of these (`{"Object": {...}}`,
 an integer, number or boolean position is converted to that type.
 
 A field declared `.secret()`, at any depth, accepts only a secret reference
-(`secret: true`, resolved by a secret-store resource): a literal, an environment
-reference or a reference with a default is refused when the definition is
-validated, before anything is resolved. Secret fields never publish defaults.
+(`secret: true`, resolved by a secret-store resource) or an environment
+reference: a literal, a parameter or a reference with a default is refused when
+the definition is validated, before anything is resolved. Secret fields never publish defaults.
 `ConfigurationReferences` in the Host SDK converts plain JSON with the familiar
 shorthand into these values: `"${NAME}"`, `"${NAME:-default}"`,
 `{"kind": "EnvironmentVariable", "name", "default"?}` and
@@ -1617,7 +1646,15 @@ delivery position together; it cannot acknowledge live output, skip pending
 delivery, survive into another operation, or follow permanent resource deletion. Ordinary
 sequence advancement and delivery validation remain unchanged.
 
-An ordinary continuous model with `continuations` may additionally declare
+A continuous model declaring `continuations` returns its
+`PluginContinuations` handler (`has_pending_emissions`, `continue_transform`)
+from `PluginContinuousModel::continuations`, and one declaring `wakeups` its
+`PluginWakeups` handler (`wakeup_source`, `on_wakeup`) from `wakeups`; a
+reaction declaring `HostServices::reaction_batching` returns its
+`PluginReactionBatching` handler (`policy`, `handle_batch`) from
+`PluginReaction::batching`. Each is present exactly when declared, and
+construction refuses a component whose handlers differ from its factory's
+declaration. It may additionally declare
 `startup_continuation`. After successful startup the host schedules one
 `continue_transform` call before admitting input, allowing recovered output to
 be replayed without waiting for another source event. Return an empty batch with
@@ -1648,7 +1685,7 @@ A continuous model other than a Continuous Query can declare `scheduled_processi
 `ServiceBindings::processing` carries the same `HostProcessing` owner as other
 indexed continuous models. `processing.scheduling()` returns the negotiated
 `HostScheduling` observer; return its `wakeup_source()` from the continuous model's
-normal wakeup hook. No plugin scheduler task, private graph or second
+`PluginWakeups::wakeup_source`. No plugin scheduler task, private graph or second
 transaction/session is needed.
 
 The initial storage profile requires an actual complete atomic result bundle,
@@ -1902,8 +1939,9 @@ The source factory constructs one `PluginSourceBootstrapCoordinator` without I/O
 Its `SourceBootstrapProgress` contains the source's port view. This
 bootstrap reader is active under the coordinator resource lifecycle, even before
 the live source is ready. `create_source` receives the separately negotiated
-`SourceBootstrapLiveProgress`; the returned source must use that exact live view,
-not substitute the bootstrap view. Both refer to the same underlying owner,
+`SourceBootstrapLiveProgress` and the source's bound `ServiceBindings`; the
+returned source must use that exact live view, not substitute the bootstrap
+view. Both refer to the same underlying owner,
 which the Host verifies by identity.
 
 Source and paired bootstrap resources depend on this graph-owned coordinator.
@@ -1944,7 +1982,7 @@ Ordinary factories and standalone file bootstrap need no coordinator.
 
 The independent `drasi_plugin_bootstrap` entry point exposes
 `PluginDefinition::with_bootstrap_factories`. Bootstrap-only libraries use
-`PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrap_providers, schemas)`
+`PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrap_factories, schemas)`
 instead of registering a dummy processing component. Empty libraries still
 reject, and the host validates the complete factory catalogue at load time.
 Metadata-only inspection validates the advertised extension table without
@@ -2026,19 +2064,26 @@ component and bootstrap factories:
 `ProviderFactoryMetadata` (`ProviderFactoryMetadata::new(identity, role,
 configuration_version, &config::Schema)`): its kind and implementation
 version, resource role, role protocol version, configuration version, schema
-and details (every field described, lowerCamelCase keys), `max_concurrency`
-(1..=64, default 16), the kind's capability lists
-(`with_kind_capabilities`; a secret store provides `secrets`, an identity
-provider `identity`, and a state store lists `indexedState` and `keyValueState`
-as provided and `persistence` as may-provide via
-`KindCapabilities::state_store()`; the Host gives each instance
+and details (every field described, lowerCamelCase keys), for a secret store
+or an identity provider `max_concurrency` (1..=64, default 16,
+`with_max_concurrency`; a state store declares none), the kind's capability
+lists (`new` declares the role's: `KindCapabilities::secret_store()`, whose
+kind provides `secrets`, `identity_provider()`, `identity`, and
+`state_store()`, `indexedState` and `keyValueState` with `persistence` as
+may-provide; `with_kind_capabilities` may add to them, and the definition
+refuses lists whose `provides` differ from the role's; the Host gives each instance
 its kind's `provides` and derives `persistence` from the instance's declared
 durability: guaranteed survival of a process restart) and its fingerprint
 version (`with_fingerprint_version`). `ProviderFactoryMetadata::fingerprints`
 computes a resource configuration's state and runtime fingerprints from the
 schema's change marks, as for components. Kinds follow
 `<publisher>.<role>/<name>`. `validate` is pure and `create` is
-configuration-only; readiness I/O belongs in the resource's `open`, cleanup in
+configuration-only; a `validate` refusal that names its setting
+(`ConfigurationRefusal`) crosses the providers extension structured
+(`Failure::refusal`), so DrasiLib refuses the definition at that setting. A
+state store implements the required `StateStoreFactory::durability`, and what
+it provides follows from it (`state_store_claims`); there is no separate
+`declare` to under-declare. readiness I/O belongs in the resource's `open`, cleanup in
 `close`. The SDK exports them through `drasi_plugin_providers`
 (the `export_plugin!` macro adds the symbol).
 
@@ -2062,8 +2107,9 @@ key-value state, not the state-store resource.
   Secret names are 1..=1024 bytes without control characters. There is no
   listing call. A secret store's own configuration may use only environment
   references.
-- Requests run concurrently up to `max_concurrency`; a panic damages the
-  provider and every later request fails PANICKED.
+- Requests run concurrently up to `max_concurrency`, and only after OPEN
+  succeeds; a panic damages the provider and every later request fails
+  PANICKED.
 - State stores are static-only: they need the `state-stores` feature (which links
   `drasi-core`) and the ABI export refuses them. Hosts link them with
   `PluginLibrary::from_definition`, which takes them out with

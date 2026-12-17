@@ -613,6 +613,8 @@ async fn conformance(suffix: u8) -> anyhow::Result<()> {
     suite.cancelled_start(configuration.clone(), &probe).await?;
     suite.erase(configuration.clone()).await?;
     suite.dispose_matrix(configuration.clone()).await?;
+    // `dispose_after_failed_initialize` does not apply: `initialize` does
+    // nothing that can fail.
     suite.configuration_round_trip(&[
         json!({"stream": "mock"}),
         json!({"stream": "mock", "dataType": {"type": "counter"}, "intervalMs": 1}),
@@ -669,7 +671,7 @@ fn served() -> anyhow::Result<ServedSource> {
 }
 
 async fn bootstrap(session: BootstrapSession) -> anyhow::Result<Vec<SourceChange>> {
-    let factory = MockBootstrapFactory;
+    let factory = MockBootstrapProviderFactory;
     let metadata = factory.metadata();
     let request = drasi_plugin_sdk::wire::CreateRequest {
         id: id(0x21),
@@ -677,7 +679,7 @@ async fn bootstrap(session: BootstrapSession) -> anyhow::Result<Vec<SourceChange
         configuration_version: metadata.configuration_version,
         configuration: json!({}),
         inputs: Vec::new(),
-        scope: None,
+        scope: Some(drasi_plugin_sdk::testing::host::scope()),
         activation_credentials_bound: false,
         update_directive: None,
     };
@@ -700,7 +702,7 @@ async fn bootstrap(session: BootstrapSession) -> anyhow::Result<Vec<SourceChange
 
 #[test]
 fn bootstrap_description_agrees_with_metadata() -> anyhow::Result<()> {
-    let factory = MockBootstrapFactory;
+    let factory = MockBootstrapProviderFactory;
     let description = factory.describe(&json!({}))?;
     factory.metadata().validate_description(&description)?;
     ensure_camel_case(&factory.metadata().configuration)?;
@@ -748,6 +750,44 @@ async fn bootstrap_emits_ten_deterministic_nodes_in_the_served_namespace() -> an
     );
     assert!(bootstrap(BootstrapSession::new(None, None)).await.is_err());
     Ok(())
+}
+
+/// The bootstrap kit: the provider takes no configuration, so it has no
+/// refusals of its own beyond an unknown key and no setting changes, and its
+/// stream holds no connection to drop beyond the first record.
+#[tokio::test]
+async fn bootstrap_conformance() -> anyhow::Result<()> {
+    use drasi_plugin_sdk::testing::{BootstrapConformance, SnapshotExpectation};
+    let suite = BootstrapConformance::new(&MockBootstrapProviderFactory)?;
+    let records = usize::try_from(MOCK_BOOTSTRAP_EVENT_COUNT)?;
+    suite.declaration(&[json!({})])?;
+    suite.refusals(&[(json!({"count": 10}), None)])?;
+    suite.relation_keys(&json!({}))?;
+    suite.session_requirements(&json!({}))?;
+    let mut requested = BootstrapLabels::default();
+    requested.nodes.insert(BOOTSTRAP_LABEL.into());
+    let mut other = BootstrapLabels::default();
+    other.nodes.insert("Other".into());
+    suite
+        .snapshot(
+            json!({}),
+            &[
+                SnapshotExpectation {
+                    labels: None,
+                    records,
+                },
+                SnapshotExpectation {
+                    labels: Some(requested),
+                    records,
+                },
+                SnapshotExpectation {
+                    labels: Some(other),
+                    records: 0,
+                },
+            ],
+        )
+        .await?;
+    suite.dropped_stream(json!({}), records).await
 }
 
 mod declaration;

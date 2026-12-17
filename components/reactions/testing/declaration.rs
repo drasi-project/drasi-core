@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 use drasi_plugin_sdk::config::ValueType;
+use drasi_plugin_sdk::contracts::definition::DerivedSetting;
 use drasi_plugin_sdk::contracts::ComponentUpdateMode;
 use drasi_plugin_sdk::contracts::{
     ChangeClass, ComponentId, ConfigurationRefusal, FingerprintChange, Fingerprints, InputBinding,
@@ -65,6 +66,23 @@ impl<'a> Kind<'a> {
             expected.with_laws(),
             "lists of {}",
             self.metadata.implementation.name
+        );
+    }
+
+    /// Asserts that the alias map `outputs` is published as what it is: the
+    /// derived `inputLabels` setting, which DrasiLib fills from the
+    /// definition's input labels and an author never writes.
+    pub(crate) fn assert_outputs_are_the_input_labels(&self) {
+        assert_eq!(
+            self.metadata.configuration.fields["outputs"].derived_setting(),
+            Some(DerivedSetting::InputLabels)
+        );
+        let details = self.factory.configuration().details();
+        let description = &details.fields["outputs"].description;
+        assert!(
+            description.starts_with("The derived `inputLabels` setting")
+                && description.contains("refuses a definition that writes it"),
+            "`outputs` must be described as derived, never written: {description}"
         );
     }
 

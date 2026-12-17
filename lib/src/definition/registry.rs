@@ -42,6 +42,29 @@ pub struct ProviderDescriptor {
     /// configuration, at itself (for example a store's `persistence`); none
     /// for a kind whose providers all provide what its lists always provide.
     pub declare: Option<ProviderDeclare>,
+    /// The kind's own rules for a provider's configuration that its schema
+    /// cannot express; none for a kind without any.
+    pub validate: Option<ProviderValidate>,
+}
+
+/// A provider kind's own rules for its configuration (values resolved now,
+/// secrets as placeholders): a refusal names its setting with a
+/// [`drasi_contracts::ConfigurationRefusal`] in the error's chain. Pure: it
+/// builds, opens and connects nothing.
+#[derive(Clone)]
+pub struct ProviderValidate(Arc<dyn Fn(&Value) -> anyhow::Result<()> + Send + Sync>);
+
+impl ProviderValidate {
+    /// Rules checked by `validate`.
+    pub fn new(validate: impl Fn(&Value) -> anyhow::Result<()> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(validate))
+    }
+}
+
+impl std::fmt::Debug for ProviderValidate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ProviderValidate")
+    }
 }
 
 /// A provider kind's pure declaration: what a provider provides for its
@@ -68,17 +91,37 @@ impl std::fmt::Debug for ProviderDeclare {
 }
 
 impl ProviderDescriptor {
+    /// Checks `configuration` against the kind's own rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kind's refusal, as a
+    /// [`drasi_contracts::ConfigurationRefusal`] (of the configuration as a
+    /// whole when it names no setting).
+    pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
+        match &self.validate {
+            Some(validate) => (validate.0)(configuration).map_err(|error| {
+                anyhow::Error::new(drasi_contracts::ConfigurationRefusal::from_error(&error))
+            }),
+            None => Ok(()),
+        }
+    }
+
     /// What a provider of this kind provides for `configuration`, at itself:
     /// its kind's declaration, else what its lists always provide. A claim
     /// outside the kind's lists is a defect of the kind.
     ///
     /// # Errors
     ///
-    /// Returns the declaration's refusal, or the defect.
+    /// Returns the declaration's refusal, as a
+    /// [`drasi_contracts::ConfigurationRefusal`] (of the configuration as a
+    /// whole when the declaration names no setting), or the defect.
     pub fn claims(&self, configuration: &Value) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
         let mut provides = self.kind_capabilities.provides.clone();
         if let Some(declare) = &self.declare {
-            provides.extend((declare.0)(configuration)?);
+            provides.extend((declare.0)(configuration).map_err(|error| {
+                anyhow::Error::new(drasi_contracts::ConfigurationRefusal::from_error(&error))
+            })?);
         }
         provides.sort();
         provides.dedup();

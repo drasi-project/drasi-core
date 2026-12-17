@@ -75,7 +75,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         "version": crate::config::MANIFEST_VERSION, "instanceId": "providers",
         "stateDir": directory.path().join("state"), "definition": {"version": 1},
         "providers": {
-            "local": {"kind": drasi_state_store_rocksdb::provider::ROCKSDB_STATE_STORE, "configurationVersion": 1},
+            "local": {"kind": drasi_state_store_rocksdb::provider::ROCKSDB_KIND, "configurationVersion": 1},
             "identity": {"kind": "drasi.identity-provider/test", "configurationVersion": 1,
                 "configuration": {
                     "credentials": {"Literal": "token"},

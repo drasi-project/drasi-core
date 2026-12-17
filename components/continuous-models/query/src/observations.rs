@@ -90,7 +90,7 @@ struct EvaluationObservation(Option<QueryObservationGuard>);
 impl QueryObservation for EvaluationObservation {
     fn in_scope(&self, work: &mut dyn FnMut()) {
         if let Err(error) = self.in_scope_result(work) {
-            log::error!("Cannot enter query evaluation observation: {error}");
+            drasi_plugin_sdk::log::error!("Cannot enter query evaluation observation: {error}");
         }
     }
 
@@ -113,7 +113,9 @@ impl QueryObservation for EvaluationObservation {
                 result_count.map(|count| count as u64),
             );
             if let Err(error) = result {
-                log::error!("Cannot finish query evaluation observation: {error}");
+                drasi_plugin_sdk::log::error!(
+                    "Cannot finish query evaluation observation: {error}"
+                );
             }
         }
     }

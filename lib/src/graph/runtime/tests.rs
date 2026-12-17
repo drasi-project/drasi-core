@@ -572,7 +572,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
         role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY.into()),
+        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -638,7 +638,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
         role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY.into()),
+        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });

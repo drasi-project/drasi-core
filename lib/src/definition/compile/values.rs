@@ -38,8 +38,9 @@ pub(super) struct Scope<'c> {
     pub(super) components: &'c BTreeMap<String, ComponentId>,
     /// Every declared secret store's resource, by name.
     pub(super) secret_stores: &'c BTreeMap<String, ResourceId>,
-    /// The secret store whose own settings these are, which cannot read
-    /// from itself.
+    /// The secret store whose own settings these are, which may reference
+    /// only the environment: the Host builds a secret store before any other
+    /// secret store can resolve its settings.
     pub(super) own_secret_store: Option<&'c str>,
     /// Fills a namespace position from `name` or `name.port`; `None` leaves
     /// the position as written, for a first description of the component.
@@ -417,6 +418,12 @@ fn reference(
             })
         }
         "secret:" | "secret-json:" => {
+            if let Some(own) = scope.own_secret_store {
+                return Err(format!(
+                    "secret store `{own}` may reference only the environment in its own \
+                     settings (`${{env:NAME}}` or `${{env-json:NAME}}`), not a secret"
+                ));
+            }
             let (store, name) = match body.split_once('/') {
                 Some((store, name)) => (Some(store), name),
                 None => (None, body),
@@ -427,9 +434,9 @@ fn reference(
             if body.contains(":-") {
                 return Err("only `${env:NAME:-default}` takes a default".into());
             }
-            let (store, resource) = match store {
-                Some(store) => match scope.secret_stores.get_key_value(store) {
-                    Some((store, resource)) => (store.as_str(), resource),
+            let resource = match store {
+                Some(store) => match scope.secret_stores.get(store) {
+                    Some(resource) => resource,
                     None => {
                         return Err(format!(
                             "this reference requires secret store `{store}` [R3]; this \
@@ -446,7 +453,7 @@ fn reference(
                                 "`${{{word}{name}}}` requires `secrets` [M1.k]; the definition declares no secret store: declare one under `secretStores`"
                             ))
                         }
-                        (Some((store, resource)), None) => (store.as_str(), resource),
+                        (Some((_, resource)), None) => resource,
                         (Some(_), Some(_)) => {
                             return Err(format!(
                                 "`${{{word}{name}}}` is ambiguous: the definition declares several secret stores ({}); write `${{{word}<store>/{name}}}`",
@@ -461,11 +468,6 @@ fn reference(
                     }
                 }
             };
-            if scope.own_secret_store == Some(store) {
-                return Err(format!(
-                    "secret store `{store}` cannot read a secret from itself"
-                ));
-            }
             Ok(ConfigurationValue::Reference {
                 resource: resource.clone(),
                 key: Arc::from(format!("{word}{name}")),

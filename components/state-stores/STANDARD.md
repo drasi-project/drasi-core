@@ -29,7 +29,7 @@ plugin ABI.
 
 | Item | Path | What it is for |
 |---|---|---|
-| `StateStoreFactory` | `drasi_plugin_sdk` (feature `state-stores`) | The factory. `metadata` and `create` are required; `validate` and `declare` have defaults, and a state store implements both |
+| `StateStoreFactory` | `drasi_plugin_sdk` (feature `state-stores`) | The factory. `metadata`, `durability` and `create` are required; `validate` has a default, and a state store implements it. What a store provides is `declare` on `dyn StateStoreFactory`, derived from `durability` and not overridable |
 | `StateStoreRequest` | `drasi_plugin_sdk` | One construction: the `ProviderCreateRequest` (implementation, `configuration_version`, resolved `configuration`, `ProviderScope`) and the Host's `storage_root` |
 | `ProviderFactoryMetadata` | `drasi_plugin_sdk` | The published declaration: `new(implementation, ResourceRole::StateStore, configuration_version, &schema)`, then `with_kind_capabilities`, and `with_fingerprint_version` when the fingerprints change meaning |
 | `implementation` | `drasi_plugin_sdk::implementation(kind)` | The kind's `ImplementationIdentity` (version `"1"`); the definition fills in the plugin's provenance |
@@ -63,7 +63,8 @@ and DrasiLib call it, and what it must do at each point.
 2. **Registration.** A Host links the definition with
    `PluginLibrary::from_definition`, which takes the state store factories out
    (`PluginDefinition::split_state_stores`) and registers each kind, with its
-   `declare`, in DrasiLib's provider registry. `ExportedPlugin::new` refuses a
+   `declare` (derived from `durability`) and `validate`, in DrasiLib's
+   provider registry. `ExportedPlugin::new` refuses a
    definition that still holds one.
 3. **Check.** When DrasiLib checks a definition (apply, preview, seeding) it
    calls `declare` with the values it can resolve then, secrets as
@@ -102,21 +103,25 @@ and DrasiLib call it, and what it must do at each point.
   with the kind's lists (`rocksdb/src/provider/factory.rs`
   `RocksDbStateStoreFactory::metadata`). The kind is
   `<publisher>.state-store/<name>`; the SDK refuses any other role segment.
-- Start the lists from `KindCapabilities::state_store()`. Add
+- Start the lists from `KindCapabilities::state_store()`, which
+  `ProviderFactoryMetadata::new` declares for the role; the SDK refuses lists
+  whose `provides` differ from it. A state store declares no
+  `max_concurrency`: its owners call it in process. Add
   `Claim::component(Capability::TemporaryStorage)` as may-require when the
   schema marks a location (`rocksdb/src/provider/factory.rs`
   `kind_capabilities`); without a location the store cannot be `temporary`, as
   for Garnet.
-- Implement `declare(configuration)`: parse the configuration as `create`
-  does, build nothing, and return `drasi_contracts::state_store_claims` of the
-  `StorageDurability` a store of that configuration will report. DrasiLib
-  matches the definition with it before the store exists, and the Host
-  matches the built store by `durability()`, so the two must agree. The SDK's
-  default declares nothing beyond the kind's `provides`, which is wrong for a
-  persistent store. A `temporary` store provides no `persistence` whatever
-  `declare` returns: DrasiLib drops it. RocksDB always declares
-  `LOCAL_PROCESS_RESTART`; Garnet declares what its `durability` setting says
-  (`garnet/src/provider/factory.rs` `GarnetStateStoreFactory::declare`).
+- Implement the required `durability(configuration)`: parse the
+  configuration as `create` does, build nothing, and return the
+  `StorageDurability` a store of that configuration will report. The SDK
+  declares `drasi_contracts::state_store_claims` of it, so a store cannot
+  claim less or more than its durability. DrasiLib matches the definition
+  with it before the store exists, and the Host matches the built store by
+  `durability()`, so the two must agree. A `temporary` store provides no
+  `persistence` whatever its durability: DrasiLib drops it. RocksDB always
+  reports `LOCAL_PROCESS_RESTART`; Garnet reports what its `durability`
+  setting says (`garnet/src/provider/factory.rs`
+  `GarnetStateStoreFactory::durability`).
 - Declare only what the store guarantees by its own construction or by an
   explicit setting. A server whose persistence the store cannot see is
   `UNKNOWN` until its configuration says otherwise (Garnet's `durability`).
@@ -124,9 +129,41 @@ and DrasiLib call it, and what it must do at each point.
   (`state`) what decides where the data is or what is kept: the directory, the
   server, the archive. Mark `runtime` what only changes how it is reached or
   what is declared about it: I/O options, memory budgets, write syncing,
-  Garnet's `durability`. The store's fingerprints come from the marks
-  (`ProviderFactoryMetadata::fingerprints`). Raise `with_fingerprint_version`
-  only when the meaning of the fingerprints changes.
+  Garnet's `durability` and credentials. The store's fingerprints come from
+  the marks (`ProviderFactoryMetadata::fingerprints`), and an update of the
+  entry is planned from them ([Updates](#updates)). Raise
+  `with_fingerprint_version` only when the meaning of the fingerprints
+  changes.
+
+## Updates
+
+DrasiLib plans a changed `stateStores` entry from the change of the store's
+fingerprints, as it plans a component's
+(`HostManagementResources::plan_update` and `provider_change` in
+`components/host-sdk/src/management.rs`, `graph::resource_update_plan` in
+`lib/src/graph/engine/update_plan.rs`). The fingerprints are computed over
+the entry as stored: a literal as written, an environment reference as its
+text, and a secret reference, like any value at a `secret` field, as a
+placeholder. A store has no operation that takes a change in place, so
+every accepted change builds the store again (Recreate) and rebuilds each
+running component that uses it over the new store. What the change mark
+leads to:
+
+| What changed | Fingerprint change | Plan | The components that use the store |
+|---|---|---|---|
+| Only `runtime` settings (RocksDB's `memoryBudgetBytes` or `syncWrites`, Garnet's `durability`, or adding or removing its `username` or `password`) | runtime | Recreate, Preserve | Rebuilt as a new generation over the new store; they keep their state and output and read on |
+| Only `live` settings, the value of a `secret` field (Garnet's `username` and `password`), or which secret a reference names | none | Recreate, Preserve | Rebuilt, keeping their state |
+| A `state` setting, which is every unmarked one (RocksDB's `path`, Garnet's `connectionString` or `enableArchive`) | state | Recreate, Reset | Refused while they run: their data would be discarded, which changes their recovery domain. Only the `retire` directive allows that, and it removes the domain's members in the same request |
+| Another kind, version, configuration version or provider instance, or whether the store is `temporary` | state | Recreate, Reset | As for a `state` setting |
+
+The plan is checked only against users that are running; a change to a store
+none of them uses is accepted without it. A store a graph borrows rather
+than owns is never updated live. A changed secret or environment value
+behind an unchanged reference is not seen, because the stored entry does not
+change. So mark `state` exactly what decides which data the store holds: a
+setting left unmarked that only changes how the data is reached makes every
+change of it require `retire`, and one marked `runtime` that moves the data
+makes the users read another store's data as their own.
 
 ## Configuration
 
@@ -146,10 +183,14 @@ and DrasiLib call it, and what it must do at each point.
   parent-directory components in every case, and create a missing directory
   rather than requiring it (`RocksDbStateStoreFactory::create`).
 - A credential is its own top-level `Field::secret()` field, never part of the
-  location or server address. Secrets never enter fingerprints, so a location
-  inside a secret would hide a change of where the data is. No state store has
-  a credential field yet; Garnet's `connectionString` URL can carry a password,
-  and its README says how to supply it.
+  location or server address, and `parse` refuses a credential written into
+  the location, at the location's setting. Secrets never enter fingerprints,
+  so a location inside a secret would hide a change of where the data is.
+  Mark a credential `runtime`: it changes how the store reaches its data, not
+  which data it is. Garnet's `username` and `password` are the example: its
+  `connectionString` names only the host, port and database, stays `state`,
+  and is refused when it holds a user or password
+  (`garnet/src/provider/config.rs`).
 - A setting that sizes something the Host shares (RocksDB's
   `memoryBudgetBytes`) defaults to the factory's shared object and is
   `runtime`. Because the Host constructs the factory, the factory may hold such
@@ -234,6 +275,13 @@ the store is ever pruned, and refuse with `IndexError::NotSupported`.
   `CorruptedData` and an unsupported operation `NotSupported`, which are
   terminal; anything else is `Other`, which the graph classifies by its
   source (a transient `std::io::Error` kind is retried).
+- Classify a backend client's errors in one function that every call site
+  uses, so a new call site cannot map an I/O, connection or timeout failure
+  as permanent. Garnet's `garnet/src/failure.rs` is the example: `redis`
+  makes an I/O failure or a server that is not ready yet `ConnectionFailed`
+  and every other Redis error `Other`; `permanent` builds the store's own
+  failures and accepts no Redis error, and a test refuses any other
+  construction of an `IndexError` from an error value in the crate.
 - No message, log record or error carries a credential.
 - Log through the `log` facade, once, at the layer that decides. The graph
   and DrasiLib report the failures a store returns and the outcome of
@@ -263,8 +311,8 @@ the store is ever pruned, and refuse with `IndexError::NotSupported`.
   Share stored formats between stores through `drasi-state-store-common`.
 - Lay the crate out as `lib.rs` (crate documentation, the crate-root lints,
   modules and re-exports), `provider.rs` (the `StateStore`,
-  `<Name>GraphStateStore`), `provider/factory.rs` (the kind constant,
-  `CONFIGURATION_VERSION`, `plugin()` and `<Name>StateStoreFactory`),
+  `<Name>GraphStateStore`), `provider/factory.rs` (the kind constant
+  `<NAME>_KIND`, such as `ROCKSDB_KIND`, `CONFIGURATION_VERSION`, `plugin()` and `<Name>StateStoreFactory`),
   `provider/config.rs`, `provider/session.rs` (the cleanup owner) and
   `owners.rs` (inventory and erasure), beside the index implementations. A
   module with children is `foo.rs` beside `foo/`, never `foo/mod.rs`, and
@@ -272,18 +320,44 @@ the store is ever pruned, and refuse with `IndexError::NotSupported`.
 
 ## Tests
 
-The SDK has no conformance kit for state stores. Each crate covers:
+Every state store runs `drasi_plugin_sdk::testing::StateStoreConformance`
+(features `test-support` and `state-stores`).
+`StateStoreConformance::new(&factory, root)` takes a directory the test owns,
+from which it makes a fresh storage root for each scenario. The kit builds
+every store from a request of the factory's implementation and configuration
+version, scoped to instance `conformance-instance`, graph `conformance-graph`
+and resource `conformance-store`, and it calls `validate` on each request
+before `create`. A state store binds no Host services, so the kit has no
+`with_host`. The scenarios:
 
-- `declare` for each durability its configuration can select, equal to
+| Scenario | Checks |
+|---|---|
+| `declaration(&[StateStoreCase { configuration, durability }])` | the role and lists (the two storage services provided, `persistence` may be provided, `temporaryStorage` may-required exactly when the schema marks a location), camelCase keys; for each case `durability` is the expected one and the built store's, and `declare` is `state_store_claims` of it, within the lists |
+| `refusals(&[(config, setting)])` | `validate` or `durability` refuses each, naming the setting |
+| `location_rules(&base)` | a relative location resolves under the storage root and is created; an absolute one is refused with a root and used without; a parent-directory component is refused either way (passes without a location) |
+| `temporary(&base)` | a store whose location is filled with a new directory and that has no storage root opens there (passes without a location) |
+| `bundles(&base)` | each bundle carries the store's durability and a cleanup owner; a persistent store commits a bundle's outputs together and its checkpoint store is persistent; two owners, and one owner in two graphs, never see each other's data; a cancelled bundle refuses new work and shuts down |
+| `reopen(&base)` | data committed is read by a store built again from the same configuration and root (a volatile store passes) |
+| `inventory(&base)` | owners of two graphs are listed; `erase_owner` is refused while the owner is open, then removes exactly it, and succeeds again (a volatile store passes) |
+
+RocksDB is the reference (`rocksdb/src/provider/factory.rs`
+`conformance`). Garnet runs the kit against a Redis container
+(`garnet/tests/conformance.rs`); `location_rules` and `temporary` pass there
+without building anything, because its schema marks no location. Each crate
+also covers:
+
+- `declare` (on `dyn StateStoreFactory`) for each durability its
+  configuration can select, equal to
   `state_store_claims` of the built store's `durability()`, and admitted by
   the kind's lists (`every_configuration_declares_persistence`,
   `persistence_is_declared_only_by_configuration`);
 - the published lists, with the laws applied
   (`the_kind_may_provide_persistence_and_may_require_a_temporary_directory`);
 - the change class of each setting (`ProviderFactoryMetadata::fingerprints`
-  and `change_from`), and for a setting that may be given as a secret, that
-  its value never moves them;
-- `validate` and `declare` refusals, each naming its setting, and for a store
+  and `change_from`), that a change of location is a state change, and that
+  a secret field's value never moves them (Garnet's
+  `fingerprints_follow_what_each_setting_changes`);
+- `validate` and `durability` refusals, each naming its setting, and for a store
   with a location a parent-directory and an absolute location;
 - isolation: two owners, and one owner in two graphs, never see each other's
   data (`one_owner_in_two_graphs_has_two_partitions`);
@@ -302,6 +376,27 @@ The SDK has no conformance kit for state stores. Each crate covers:
   `shared_tests::index::{future_queue, output}`,
   `shared_tests::temporal_retrieval` and `shared_tests::sequence_counter`
   (`rocksdb/tests/scenario_tests.rs`, `garnet/tests/scenario_tests.rs`).
+
+No kit checks the following rules, so each crate's own tests cover them:
+
+- blocking I/O runs on the blocking pool inside the bundle's scope, never on
+  the async executor (RocksDB's indexes call `spawn_blocking`; Garnet's do no
+  blocking I/O);
+- data written in another storage format is refused
+  (`rocksdb/src/storage_format.rs` `a_different_root_format_is_still_refused`,
+  `garnet/tests/resources.rs`
+  `a_database_of_another_storage_format_is_refused`);
+- `transaction_group` and `state_store_dependency` keep their defaults;
+- no refusal, error or log record carries a credential, and a backend's
+  authentication failure is permanent (`refusals_name_their_setting` and
+  `garnet/tests/connection.rs`
+  `credentials_authenticate_and_a_wrong_password_is_permanent`);
+- the classification of backend errors: each I/O, connection and timeout
+  failure is `ConnectionFailed` and each permanent one stays permanent
+  (`garnet/src/failure.rs`), and a connection the server drops in the middle
+  of a commit fails as `ConnectionFailed` and a bundle built again recovers
+  (`a_dropped_connection_is_transient_and_a_new_bundle_recovers`);
+- the store never logs a failure it returns.
 
 A test that needs a server is `#[ignore]`d with its reason and starts a
 container (`shared_tests::redis_helpers`). The Host SDK's definition corpus
@@ -323,9 +418,10 @@ covers a `temporary` store and the location DrasiLib fills
       `drasi-state-store-<name>`.
 - [ ] The lists start from `KindCapabilities::state_store()`, with
       `temporaryStorage` may-require exactly when the schema marks a location.
-- [ ] `declare` parses as `create` does, is pure, and returns
-      `state_store_claims` of the durability the built store reports;
-      `durability()`, `declare` and every bundle's `with_durability` agree.
+- [ ] `StateStoreFactory::durability` parses as `create` does, is pure, and
+      returns the durability the built store reports; the store's
+      `durability()`, the factory's and every bundle's `with_durability`
+      agree.
 - [ ] The store declares only what it guarantees itself or what an explicit
       setting states; a server it cannot inspect is `UNKNOWN` by default.
 - [ ] Every setting is described and lowerCamelCase, defaults equal the
@@ -339,8 +435,9 @@ covers a `temporary` store and the location DrasiLib fills
       resolved against `storage_root`, an absolute one refused when there is
       a root, parent-directory components always refused, and a missing
       directory created.
-- [ ] A credential is a top-level `Field::secret()` field, never part of the
-      location or server address.
+- [ ] A credential is a top-level `Field::secret()` field marked `runtime`,
+      never part of the location or server address, and a credential
+      written into the location is refused at that setting.
 - [ ] A setting sizing an object the Host shares defaults to the factory's
       object and is `runtime`.
 - [ ] `create` opens and connects nothing; `create_indexes` does.
@@ -357,9 +454,10 @@ covers a `temporary` store and the location DrasiLib fills
       `unmapped` for unreadable partitions, no owner's data opened) and
       `erase_owner` (the whole partition, idempotent, refused while open).
 - [ ] `transaction_group` and `state_store_dependency` keep their defaults.
-- [ ] Errors are `IndexError`, with backend connection failures as
-      `ConnectionFailed`; no message carries a credential, and the store
-      never logs a failure it returns.
+- [ ] Errors are `IndexError`; one function classifies the backend's
+      errors, with I/O, connection and timeout failures as
+      `ConnectionFailed` and permanent ones permanent; no message carries a
+      credential, and the store never logs a failure it returns.
 - [ ] The crate root carries the no-panic lints; `INVARIANT:` and `SAFETY:`
       comments where required; poisoned locks go through
       `drasi_contracts::sync`; no `mod.rs`, no `#[path]`.
@@ -368,8 +466,10 @@ covers a `temporary` store and the location DrasiLib fills
       above, has no `drasi-plugin` metadata, `dynamic-plugin` feature or
       `cdylib`, and depends on `drasi-plugin-sdk` (`state-stores`) and
       `drasi-core`, never on `drasi-lib`.
-- [ ] Tests cover `declare`, the lists, fingerprints, refusals, isolation,
-      inventory and erasure, cleanup, commit and reopen, and the shared
-      query-engine suites; server tests are ignored with a reason.
+- [ ] `StateStoreConformance` runs `declaration`, `refusals`, `location_rules`,
+      `temporary`, `bundles`, `reopen` and `inventory`; tests also cover the
+      fingerprints, hashed owners and `unmapped` partitions, commit and
+      rollback of every bundle resource, the shared query-engine suites and
+      each rule no kit checks; server tests are ignored with a reason.
 - [ ] `README.md` and `CONFIGURATION.md` say what the Documentation section
       requires.

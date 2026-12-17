@@ -173,7 +173,8 @@ impl DrasiLib {
                 Ok(instance) => instance,
                 Err(error) if !root.same_configuration_as(&control.registry_snapshot()) => {
                     log::debug!(
-                        "Retrying instance configuration after concurrent change: {error:#}"
+                        "Retrying instance configuration after concurrent change: {chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
                     );
                     continue;
                 }

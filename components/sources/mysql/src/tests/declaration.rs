@@ -193,13 +193,21 @@ fn refusals_name_their_setting() {
     ] {
         let refusal = declared(factory, configuration(mode, extra.clone()), &[]).unwrap_err();
         assert_eq!(refusal.field.as_deref(), Some(field), "{extra}: {refusal}");
+        if mode == Mode::Changes {
+            assert!(
+                refusal
+                    .to_string()
+                    .contains("paired coordinated bootstrap provider"),
+                "a snapshot start names what provides it: {refusal}"
+            );
+        }
     }
 }
 
-/// The kit's pure scenarios: the change class of representative fields for
-/// every factory, and the configuration round trip of the factories that
-/// construct without bound progress. The lifecycle scenarios need a server
-/// (`tests/live_replication`).
+/// The kit's pure scenarios, with the Host services each factory declares
+/// bound: the change class of representative fields and the configuration
+/// round trip of every factory. The lifecycle scenarios need a server
+/// (`tests/conformance.rs`).
 #[test]
 fn conformance() -> anyhow::Result<()> {
     use drasi_plugin_sdk::contracts::FingerprintChange::{None as Unchanged, Runtime, State};
@@ -231,9 +239,30 @@ fn conformance() -> anyhow::Result<()> {
                 (configuration(mode, json!({"unknown": true})), None),
             ],
         )?;
-        if mode != Mode::Transactions {
-            suite.configuration_round_trip(&[base])?;
-        }
+        suite.configuration_round_trip(&[base])?;
     }
     Ok(())
+}
+
+/// The paired kit's scenarios that need no server: the coordinated kind's
+/// declaration and its coordinator's rules. Its session and handover run in
+/// the container suite.
+#[tokio::test]
+async fn paired_conformance_without_a_server() -> anyhow::Result<()> {
+    use drasi_mysql_common::capture::coordination;
+    let paired = drasi_plugin_sdk::PairedBootstrapFactory::new(
+        "drasi.bootstrap-provider/mysql-coordinated",
+        coordination::protocol(coordination::PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS),
+    );
+    let pairing = drasi_plugin_sdk::testing::PairedBootstrapConformance::new(
+        &paired,
+        &MySqlTransactionsFactory,
+        "8b637385-6167-54c4-9589-3dda2fcd1d21",
+    )?;
+    let coordinated = configuration(
+        Mode::Transactions,
+        json!({"startFrom": "snapshot", "startBinlogFile": null, "startBinlogPosition": null}),
+    );
+    pairing.declaration(&coordinated).await?;
+    pairing.coordinator_rules(&coordinated).await
 }

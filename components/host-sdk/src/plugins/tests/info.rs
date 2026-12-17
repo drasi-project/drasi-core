@@ -3,7 +3,7 @@
 
 use super::*;
 
-const SOURCE: &str = "test.source/presented";
+const PRESENTED_KIND: &str = "test.source/presented";
 
 fn exported() -> &'static sdk::__host::ExportedPlugin {
     static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();
@@ -14,7 +14,7 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
                 "1",
                 vec![Arc::new(TestFactory {
                     role: ComponentRole::Source,
-                    name: SOURCE,
+                    name: PRESENTED_KIND,
                     controlled: false,
                     transactional: false,
                 })],
@@ -22,7 +22,7 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
             )
             .and_then(|definition| {
                 definition.with_factory_presentation(
-                    SOURCE,
+                    PRESENTED_KIND,
                     sdk::Presentation::new().with_display_name("Presented source"),
                 )
             })

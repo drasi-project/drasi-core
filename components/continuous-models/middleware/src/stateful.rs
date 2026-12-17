@@ -25,7 +25,7 @@ use drasi_plugin_sdk::{
 use crate::config::{self, MiddlewareConfig};
 
 /// Factory kind of the stateful Continuous Middleware.
-pub const STANDARD_STATEFUL_MIDDLEWARE: &str = "drasi.continuous-model/stateful-middleware";
+pub const STATEFUL_MIDDLEWARE_KIND: &str = "drasi.continuous-model/stateful-middleware";
 
 struct MiddlewareLogic {
     pipeline: Pipeline,
@@ -121,13 +121,12 @@ impl Factory for StatefulContinuousMiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(
-            STANDARD_STATEFUL_MIDDLEWARE,
-            &config::stateful_definition(),
-        )
-        .with_capabilities(continuous_model::capabilities(false))
-        .with_record_namespace(drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput)
-        .with_kind_capabilities(continuous_model::kind_capabilities())
+        FactoryMetadata::continuous_model(STATEFUL_MIDDLEWARE_KIND, &config::stateful_definition())
+            .with_capabilities(continuous_model::capabilities(false))
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
+            .with_kind_capabilities(continuous_model::kind_capabilities())
     }
     fn create(
         &self,

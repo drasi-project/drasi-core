@@ -258,7 +258,7 @@ receiver that is down is visible as failing deliveries and warning logs.
 - **Stop (restart):** `endpoint`, TLS fields, `connectTimeoutMs`,
   `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`,
   `maxRequestBytes`. These are bound into the channel and client at Start.
-- **Replace:** `outputs` aliases, `onPermanentFailure`, and any change to the bound inputs
+- **Replace:** the input labels (`outputs`), `onPermanentFailure`, and any change to the bound inputs
   (`update::inputs_changed`; live rebinding is a host decision, CW-94).
 
 The factory and the live object use the same pure assessment. `apply`

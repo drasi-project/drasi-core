@@ -497,7 +497,10 @@ impl Compiler<'_, '_> {
         };
         specification.dependencies.extend(bound);
         if let Err(error) = factory.validate(specification) {
-            let message = format!("{error:#}");
+            let message = format!(
+                "{chain_error}",
+                chain_error = drasi_contracts::ErrorChain(&error)
+            );
             self.issue(&location.key("kind"), message);
             self.members[index].valid = false;
         }
@@ -692,7 +695,7 @@ impl Compiler<'_, '_> {
                     g::ResourceEntry::SourceTimeMergeStorage(
                         drasi_contracts::resources::SourceTimeMergeStorage {
                             implementation: g::ImplementationIdentity::try_new(
-                                drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE,
+                                drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE_KIND,
                                 "1",
                             )
                             .map_err(|_| ())?,

@@ -24,8 +24,8 @@ standard only. These are the services in the repository:
 
 | Implementation | Kind | What it shows |
 |---|---|---|
-| `lib/docs/developer-guide/stockroom/src/extensions/summary.rs`: `ReorderSummaryFactory`, `ReorderSummary` | `stockroom.service/reorder-summary` | The worked example: metadata, a pure `declare`, `create`, a `run` that keeps what must survive a pause in the object, on-demand credentials. Copy its structure. |
-| `components/instance-host/tests/fixtures/instance_host_fixture.rs`: `Factory`, `Service` | `fixture.service/instance-host` | The service the child-instance tests (`components/instance-host/tests/processes.rs`) load into an isolation group. It injects faults on purpose (a `run` that never yields, a `stop` that never returns); do not copy it. |
+| `lib/docs/developer-guide/stockroom/src/extensions/summary.rs`: `ReorderSummaryServiceFactory`, `ReorderSummaryService` | `stockroom.service/reorder-summary` | The worked example: metadata, a pure `declare`, `create`, a `run` that keeps what must survive a pause in the object, on-demand credentials. Copy its structure. |
+| `components/instance-host/tests/fixtures/instance_host_fixture.rs`: `Factory`, `Service` | `fixture.service/instance-host` | The service the child-instance tests (`components/instance-host/tests/processes.rs`) load into an isolation group. Its `mode` setting injects faults on purpose (`create-error` and `start-error` refuse construction and Start, `pending-stop` is a `stop` that never returns, `block` is a `run` that never yields); do not copy it. |
 | `components/plugin-sdk/tests/fixtures/telemetry_fixture.rs`: `Factory`, `Probe` | `test.service/telemetry` | Metrics registered in `create` (`ScopedMetricEmitter::current`), and a worker that `run` registers (`spawn_owned_scoped_worker`) and joins. |
 | `components/plugin-sdk/src/export/tests/lifecycle.rs`: `Probe`, test `wakeups_remain_independent_and_service_run_is_not_a_lifecycle_alias` | `fixture.service/lifecycle` | What the exported ABI enforces: `run` only while started and not paused. |
 | `components/host-sdk/src/plugins/tests.rs`: `TestComponent`, test `real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycle` | `test.service/service` | `run` driven through the loaded C ABI. |
@@ -49,7 +49,7 @@ on.
 | `ServiceBindings`, `ControlSender` | `drasi_plugin_sdk` | What `create` receives. A service uses only `ServiceBindings::credentials`. |
 | `Component::Service`, `CreatedComponent` | `drasi_plugin_sdk` | What `create` returns: `Ok(Component::Service(Box::new(service)).into())`. |
 | `PluginComponent` | `drasi_plugin_sdk::PluginComponent` | Required: `descriptor`, `configuration` and the six hooks. Optional: `management` (exactly when `Capabilities::management` is declared). Its other optional methods (`input_bindings`, `output_readers`, `input_position_policy`) need ports or another role and stay at their defaults. |
-| `PluginService` | `drasi_plugin_sdk::PluginService` | Required: `run`. Not in the prelude; import it by path. |
+| `PluginService` | `drasi_plugin_sdk::PluginService` (also in the prelude) | Required: `run`. |
 | `PluginManagement` | `drasi_plugin_sdk::PluginManagement` | `assess` and `apply`, for a service that takes changes while it runs. |
 | `passive_lifecycle!` | `drasi_plugin_sdk::passive_lifecycle` | Implements the named hooks as `nothing_to_do()`, inside an `#[async_trait]` impl. |
 | Contexts, results, errors | `drasi_plugin_sdk::lifecycle` | `InitializeContext`, `StartContext`, `PauseContext`, `ResumeContext`, `StopContext` (`mode()`), `DisposeContext` (`reason()`, `intent()`, `erases_owned_state()`, `attempt()`), `LifecycleResult`, `LifecycleError` (`retryable`, `terminal`, `unsupported`, `cancelled`, `new(kind, cause)`), `FailureKind`, `nothing_to_do`, `unsupported`. Every context has `scope()`, `deadline()` and `cancellation()`; `scope().run(work)` bounds `work` by both. |
@@ -61,7 +61,7 @@ on.
 | `log` | `drasi_plugin_sdk::log` | Logging. |
 | `ScopedMetricEmitter` | `drasi_plugin_sdk::telemetry` | Metric registration. |
 | `PluginDefinition`, `export_plugin!` | `drasi_plugin_sdk` | The plugin's definition and its dynamic export. |
-| `testing::{contexts, change_class, create_request, KindDeclarations}` | `drasi_plugin_sdk::testing` (feature `test-support`) | Test support; see [Tests](#tests). |
+| `testing::{ServiceConformance, TestHost, contexts, change_class, create_request, KindDeclarations}` | `drasi_plugin_sdk::testing` (feature `test-support`) | Test support; see [Tests](#tests). |
 
 ## Declaring the kind
 
@@ -71,15 +71,12 @@ on.
   `stockroom.service/reorder-summary`. The SDK refuses a kind whose role
   segment is not `service`, and a package named `drasi-service-<name>` that
   provides a kind of another role.
-- The metadata declares `ComponentRole::Service`, no ports and no completion.
-  The SDK refuses a service with a data port. `FactoryMetadata` has
-  constructors for the source, reaction and continuous model roles only, and
-  its role has no setter, so build a service's metadata from the source
-  constructor with a struct update that replaces the role and the ports
-  (`completion` is already `None`):
-  `FactoryMetadata { role: ComponentRole::Service, ports: Vec::new(), ..FactoryMetadata::source(KIND, &schema) }`
-  (`summary.rs`, `ReorderSummaryFactory::metadata`). Chain `with_capabilities`,
-  `with_kind_capabilities` and `with_fingerprint_version` after it.
+- The metadata declares `ComponentRole::Service`, no ports and no completion:
+  `FactoryMetadata::service(KIND, &schema)`. The SDK refuses a service with a
+  data port. Chain `with_capabilities`, `with_kind_capabilities` and
+  `with_fingerprint_version` after it (Stockroom's
+  `ReorderSummaryServiceFactory::metadata` still builds it with a struct
+  update over `FactoryMetadata::source`).
 - `metadata.configuration` is the published form of `Factory::configuration`;
   the SDK refuses a plugin whose two differ. Build both from one `Schema`
   function.
@@ -91,7 +88,7 @@ the service role, because it names a port or belongs to another role.
 
 | Declaration | When | Implementation |
 |---|---|---|
-| `HostServices::credentials` | The service requests credentials while it runs | Read `ServiceBindings::credentials` in `create` (`summary.rs`, `ReorderSummaryFactory::create`). It is `None` when the definition names no identity provider. |
+| `HostServices::credentials` | The service requests credentials while it runs | Read `ServiceBindings::credentials` in `create` (`summary.rs`, `ReorderSummaryServiceFactory::create`). It is `None` when the definition names no identity provider. |
 | `HostServices::activation_credentials` | The service needs credentials at each start | `Factory::activation_credentials` returns an `ActivationCredentialEndpoint`; take the credentials from `StartContext::credentials`, and from `DisposeContext::credentials` for an erasing dispose. No service does this. |
 | `Capabilities::erases_owned_state` | The service owns state outside the Host | Erase it in `dispose`; see [Owned state](#owned-state). No service does this. |
 | `Capabilities::owned_state_inventory` | Orphaned owned state can be found from a live service's settings | `Factory::owned_state_inventory`; requires `erases_owned_state`. No service does this. |
@@ -109,7 +106,7 @@ erases it there.
   `identity` slot.
 - `Factory::declare` claims exactly what the configured instance does. A
   service that keeps nothing claims nothing (`request.declaration()`,
-  `summary.rs`, `ReorderSummaryFactory::declare`).
+  `summary.rs`, `ReorderSummaryServiceFactory::declare`).
 - A service that uses a bound identity requires `identity`
   (`Claim::component(Capability::Identity)`, in the kind's `mayRequire`, and in
   the declaration when `request.bound("identity")`). A service that cannot
@@ -129,7 +126,7 @@ erases it there.
   performs no I/O. Values at `request.unresolved` are secret placeholders: no
   rule and no claim may depend on them. DrasiLib asks `declare` when a change
   adds or updates the service, and the Host asks again at every build, after
-  checking the schema (`summary.rs`, `Configuration::parse`).
+  checking the schema (`summary.rs`, `ReorderSummaryServiceConfig::parse`).
 - `create` parses the configuration, builds the descriptor with
   `self.metadata().descriptor(request.id.clone())?`, keeps the bound
   services, and returns the service. It opens nothing, spawns nothing and
@@ -147,7 +144,7 @@ without calling the hook. It runs no other operation on the object while
 | Step | The service | The graph | Never |
 |---|---|---|---|
 | `initialize` | Sets up instance-lifetime resources that need no external connection. A service with nothing to set up lists it in `passive_lifecycle!`. | Calls it once per object, before the first start. A failure retires the object; only `dispose(InitializationFailure, Preserve)` follows. | Start work, open listeners or connections, or wait for the graph. |
-| `start` | Begins an activation: opens what `run` and its workers need, creates an `ActivationScope` when it owns workers, takes activation credentials. Observes `ctx.cancellation()` and `ctx.deadline()` across every await. Refuses a second start while started (`summary.rs`, `ReorderSummary::start`). A failed or cancelled start leaves nothing running. | Calls `run` once `start` succeeds. A failed start is followed by `stop` before a retry or `dispose`. | Run the service's work inside `start`, or use a configuration timeout as the start budget. |
+| `start` | Begins an activation: opens what `run` and its workers need, creates an `ActivationScope` when it owns workers, takes activation credentials. Observes `ctx.cancellation()` and `ctx.deadline()` across every await. Refuses a second start while started (`summary.rs`, `ReorderSummaryService::start`). A failed or cancelled start leaves nothing running. | Calls `run` once `start` succeeds. A failed start is followed by `stop` before a retry or `dispose`. | Run the service's work inside `start`, or use a configuration timeout as the start budget. |
 | `run` | Does the service's work; see [`run`](#run). | Runs it in a task it owns. Drops the future to pause or stop. | Block the thread, or rely on code after an `.await` for cleanup. |
 | `pause` | Gates every owned worker (`ActivationScope::pause`) or returns `lifecycle::unsupported(...)`. A service whose only work is `run` has nothing left to gate and lists `pause` in `passive_lifecycle!`. A cancelled or expired pause leaves the service running as before. | Drops `run` first, then calls `pause`. | Succeed while a worker still does the service's work. |
 | `resume` | Releases exactly what `pause` closed (`ActivationScope::resume`). | Calls `run` again afterwards. | Start or initialize again. |
@@ -161,7 +158,7 @@ without calling the hook. It runs no other operation on the object while
   exported ABI refuses `run` at any other time.
 - The future can be dropped at any `.await`: at every pause and stop. Keep
   what must survive in the object, not in `run`'s locals (`summary.rs`, the
-  `reported` field of `ReorderSummary`), and never rely on code after an
+  `reported` field of `ReorderSummaryService`), and never rely on code after an
   `.await` in `run` for cleanup.
 - Yield at every wait. A future that blocks its thread cannot be dropped, so
   the graph can neither pause nor stop the service (the instance-host
@@ -186,19 +183,21 @@ without calling the hook. It runs no other operation on the object while
 - Each such worker takes a `PauseGate` (`ActivationScope::gate`) and calls
   `gate.wait_running().await` where it holds no open unit of work, so
   `ActivationScope::pause` returns only when every worker has stopped working.
-  A request handler that is not a worker observes
-  `ActivationScope::pause_requests` and refuses new work while paused.
+  A request handler that is not a worker observes its own `PauseControl`'s
+  `requests()` and refuses new work while a Pause is requested.
 - A service that cannot settle its workers while paused returns
   `unsupported` from `pause`.
 - `stop` joins every worker within the hook's deadline. A dropped `run`
   future proves nothing about them.
-- Register workers so their logs carry the component and a panic is reported
-  when it happens: `ActivationScope::spawn` does neither, so prefer the
-  `workers` functions for a long-lived worker and gate it with a `PauseGate`
-  from `ActivationScope::gate` or `PauseControl::gate`. A panic in a worker
-  registered that way fails the activation when it happens; a worker's
-  error, and a panic in an `ActivationScope` worker, are seen only when
-  `stop` joins it.
+- Register workers so their logs carry the component and a failure is
+  reported once, when it happens: `ActivationScope::spawn` does both (as
+  `workers::spawn_component_worker` does), and so do the `workers` functions
+  for a worker kept in a slot of the object, gated with a `PauseGate` from
+  `ActivationScope::gate` or `PauseControl::gate`. A panic, or an error an
+  `ActivationScope` worker returns before Stop begins, fails the activation
+  with a retryable processing failure when it happens; `ActivationScope::stop`
+  then logs it at debug and succeeds, and fails only for an error returned
+  while stopping or a worker still running at the deadline.
 
 No service owns a worker of its own beyond `run`; the
 [source standard](../sources/STANDARD.md) shows these helpers in use.
@@ -237,7 +236,7 @@ No service owns a worker of its own beyond `run`; the
   - `live`: the running service applies the change in place.
 - Without management, the graph recreates the service for every change. A
   `live` mark then gains nothing; mark such a field `runtime`
-  (`summary.rs`, `schema`: both fields are `runtime`).
+  (`summary.rs`, `definition()`: both fields are `runtime`).
 - A service that takes changes while it runs declares `management: true`
   with the boundaries it applies in `update_modes` (`InPlace`, `Restart`;
   never `Recreate`), and returns its `PluginManagement` from `management`.
@@ -309,39 +308,62 @@ No service owns a worker of its own beyond `run`; the
 
 ## Tests
 
-The SDK has no conformance kit for services. Each service crate tests,
-directly against its factory and object, on both Tokio flavours where the
-service spawns work:
+Each service crate runs `drasi_plugin_sdk::testing::ServiceConformance`
+(feature `test-support`) on both Tokio flavours where the service spawns
+work. The kit constructs through the factory as a Host does, in a graph
+scope with the declared credential services bound to test doubles
+(`testing::TestHost`; activation credentials reach every Start and
+erasing Dispose), checks that the factory declares the service role and no
+ports and that the service returns exactly the declared handlers, and runs
+`run` as the graph does: until it returns or for `testing::SETTLE`, after
+which it is dropped, and never again once it returned `Ok`.
 
+| Scenario | Checks |
+|---|---|
+| `lifecycle(config)` | Stop before Start, Start, a refused second Start, `run`, Pause (or `unsupported`) after `run` is dropped, Resume and `run`, Drain, a restart and `run`, Abort, a preserving dispose; `run` never fails |
+| `cancelled_start(config)` | a pre-cancelled Start reports `cancelled`, or succeeds when it awaits nothing; after Stop the service starts and runs |
+| `dispose_matrix(config)` | every dispose reason with each intent the Host requests (`testing::DISPOSE_MATRIX`, `(Replacement, Erase)` included) |
+| `erase(config)` | an erasing dispose succeeds twice |
+| `dispose_after_failed_initialize(bad)` | a failed Initialize is classified and the object disposes |
+| `configuration_round_trip(&[...])` | the factory publishes configuration details; `configuration()` round-trips through `create`, keys are camelCase, published defaults equal the parsed ones |
+| `change_matrix(&base, &cases)` | the change class of each case (`None` expects a refusal) |
+| `apply(current, proposed)` | an update at its assessed boundary, the exposed configuration and `run` afterwards; refused when the service exports no management, the change is unsupported, or its boundary is `Replace` (not a retained-object update) |
+
+```rust
+let suite = drasi_plugin_sdk::testing::ServiceConformance::new(&MyServiceFactory, "<component uuid>")?;
+suite.lifecycle(config.clone()).await?;
+suite.cancelled_start(config.clone()).await?;
+suite.dispose_matrix(config.clone()).await?;
+suite.erase(config.clone()).await?;
+suite.configuration_round_trip(&[config.clone()])?;
+suite.change_matrix(&config, &cases)?;
+```
+
+`ServiceConformance::with_host(TestHost)` binds other Host services, for
+example different credentials, and `id()` returns the service's component
+identifier for assertions.
+
+The kit's own test (`plugin-sdk/src/testing/service.rs`,
+`a_service_passes_the_kit`) is the reference until a service crate exists.
+Each crate also tests what no kit scenario can see from outside:
+
+- `run` and every owned worker never block a runtime thread (blocking work
+  runs in an owned blocking worker, [Owned workers](#owned-workers));
+- every worker the service spawns is registered with its activation and
+  joined at Stop;
+- credentials it receives are never persisted, logged or copied into
+  configuration or state;
 - the plugin definition builds (`plugin()` succeeds, which runs
-  `PluginDefinition::new`'s checks), with role `Service` and no ports;
+  `PluginDefinition::new`'s checks);
 - the kind's lists and each configuration's claims and refusals
   (`testing::KindDeclarations`), each refusal naming its setting;
-- `configuration()` round-trips through `create`, every key is camelCase
-  (`config::ensure_camel_case`), and published defaults equal the parsed ones
-  (`config::PublishedDetails::equivalent_with_defaults`);
-- the change class of each field (`testing::change_class`);
-- the lifecycle, with contexts from `testing::contexts`: initialize, start,
-  `run`, a pause that drops `run` with the object's state kept, a resume that
-  runs `run` again, `Drain` and `Abort` stops, a refused second start, and a
-  start whose context is already cancelled (`contexts::cancelled_start`),
-  which reports `cancelled`, or succeeds when it awaits nothing, and leaves
-  the service startable after a stop;
-- a pause that either gates every owned worker or returns `unsupported`;
-- every dispose reason with each intent it permits
-  (`testing::DISPOSE_MATRIX`, plus `(Replacement, Erase)` when the service
-  owns state), an erasing dispose twice, and dispose after a failed
-  initialize;
-- live updates (`PluginManagement::assess` and `apply`), when declared;
+- that a pause drops `run` with the object's state kept, and that a pause
+  either gates every owned worker or returns `unsupported`;
 - with `dynamic-plugin`, that the built library loads and publishes the kind
   (`drasi_host_sdk::plugins::conformance::LoadedTarget::load(path, kind)`,
-  then its `metadata` and `fingerprints`). The conformance targets build
-  only sources and reactions, so a loaded service's lifecycle cannot be
-  driven by them.
-
-Build the creation request with `testing::create_request` and match
-`Component::Service` on what `create` returns. No service has these tests
-yet.
+  then its `metadata` and `fingerprints`). The loaded targets build only
+  sources and reactions, so a loaded service's lifecycle cannot be driven by
+  them.
 
 ## Packaging
 
@@ -352,7 +374,8 @@ yet.
   (`service-<name>`), a `dynamic-plugin` feature, and
   `crate-type = ["lib", "cdylib"]`
   (`components/reactions/log/Cargo.toml` shows the shape).
-- `lib.rs` holds the kind constant, the factory, `plugin()` and the export;
+- `lib.rs` holds the kind constant (`<NAME>_KIND`, the kind's name in upper
+  snake case), the factory, `plugin()` and the export;
   `config.rs` the configuration and `definition()`, which publishes its
   schema; `component.rs` the service; optional `worker.rs` and
   `management.rs`. A module with children is `foo.rs` beside `foo/`, never
@@ -452,8 +475,11 @@ Errors and observability
 
 Tests, packaging and documentation
 
-- [ ] The tests listed in [Tests](#tests) exist and pass, and, with
-      `dynamic-plugin`, the built library loads and publishes the kind.
+- [ ] `ServiceConformance` runs `lifecycle`, `cancelled_start`, `dispose_matrix`, `erase`,
+      `configuration_round_trip`, `change_matrix`, and `apply` and
+      `dispose_after_failed_initialize` where they apply; the other tests in
+      [Tests](#tests) exist and pass, and, with `dynamic-plugin`, the built
+      library loads and publishes the kind.
 - [ ] `Cargo.toml` declares `[package.metadata.drasi-plugin]`, the
       `dynamic-plugin` feature and both crate types; `export_plugin!` is
       gated behind `dynamic-plugin`.

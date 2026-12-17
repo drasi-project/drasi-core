@@ -69,7 +69,7 @@ fn max_streams() -> u32 {
 /// Settings of the MySQL stored-procedure reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MySqlStoredProcConfig {
+pub struct MySqlStoredProcReactionConfig {
     /// MySQL server host name or address. TLS verifies the certificate against this name.
     #[serde(default = "host")]
     pub host: String,
@@ -102,8 +102,9 @@ pub struct MySqlStoredProcConfig {
     /// Private key (PEM) of the client certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
-    /// Optional aliases for the incoming outputs; the graph supplies each
-    /// output's producing component, port and stream.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     /// Per-output-alias command templates; a route may also name the last
@@ -184,7 +185,7 @@ fn validate_template_shape(value: &Value) -> Result<()> {
     Ok(())
 }
 
-impl MySqlStoredProcConfig {
+impl MySqlStoredProcReactionConfig {
     /// Deserializes and validates everything that does not depend on the
     /// graph's incoming edges.
     pub fn parse(value: Value) -> Result<Self> {
@@ -384,7 +385,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("password", String, false, "Password for user. Ignored when activation credentials are bound.").secret().default_description("Empty."),
         settings::ssl_mode_option(),
         Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
-        Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
+        Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::input_label_keys(json!({}))),
         Field::new("defaultTemplate", Object, false, &format!("Command templates used when no route matches. {template}")),
         Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in database) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at Start when absent and the account may CREATE; otherwise both must be pre-created. Changing it is unsupported in place.").default(session::DEFAULT_PROGRESS_TABLE),
@@ -421,7 +422,7 @@ mod tests {
 
     #[test]
     fn defaults_are_exact() -> Result<()> {
-        let config = MySqlStoredProcConfig::parse(base())?;
+        let config = MySqlStoredProcReactionConfig::parse(base())?;
         assert_eq!(
             serde_json::to_value(&config)?,
             json!({
@@ -441,7 +442,7 @@ mod tests {
     #[test]
     fn delivery_guarantee_is_opt_in_and_camel_case() -> Result<()> {
         assert_eq!(
-            MySqlStoredProcConfig::parse(base())?.delivery_guarantee,
+            MySqlStoredProcReactionConfig::parse(base())?.delivery_guarantee,
             DeliveryGuarantee::ExactlyOnce
         );
         for (value, expected) in [
@@ -450,14 +451,14 @@ mod tests {
         ] {
             let mut config = base();
             config["deliveryGuarantee"] = json!(value);
-            let parsed = MySqlStoredProcConfig::parse(config)?;
+            let parsed = MySqlStoredProcReactionConfig::parse(config)?;
             assert_eq!(parsed.delivery_guarantee, expected);
             assert_eq!(serde_json::to_value(&parsed)?["deliveryGuarantee"], value);
         }
         for invalid in [json!("at_least_once"), json!("AtLeastOnce"), json!(true)] {
             let mut config = base();
             config["deliveryGuarantee"] = invalid;
-            assert!(MySqlStoredProcConfig::parse(config).is_err());
+            assert!(MySqlStoredProcReactionConfig::parse(config).is_err());
         }
         Ok(())
     }
@@ -506,7 +507,7 @@ mod tests {
                 value[key] = field.clone();
             }
             assert!(
-                MySqlStoredProcConfig::parse(value.clone()).is_err(),
+                MySqlStoredProcReactionConfig::parse(value.clone()).is_err(),
                 "{value}"
             );
         }
@@ -517,8 +518,8 @@ mod tests {
         let mut value = base();
         value.as_object_mut().unwrap().remove("user");
         value.as_object_mut().unwrap().remove("password");
-        assert!(MySqlStoredProcConfig::parse(value.clone()).is_err());
-        MySqlStoredProcConfig::parse_with_activation_credentials(value, true)?;
+        assert!(MySqlStoredProcReactionConfig::parse(value.clone()).is_err());
+        MySqlStoredProcReactionConfig::parse_with_activation_credentials(value, true)?;
         Ok(())
     }
 
@@ -528,7 +529,7 @@ mod tests {
         value["defaultTemplate"]["updated"] = json!({
             "template": "{{#if after.active}}CALL on({{param after.id}}){{else}}CALL off({{param after.id}}){{/if}}"
         });
-        MySqlStoredProcConfig::parse(value)?;
+        MySqlStoredProcReactionConfig::parse(value)?;
         Ok(())
     }
 }

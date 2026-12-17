@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{num::NonZeroUsize, time::Duration};
 
-/// Path served by the reference receiver (`HttpDeliveryEndpoint` with the
-/// `delivery-receiver` feature).
+/// Path the reference receiver serves (`HttpDeliveryEndpoint` in
+/// `drasi-http-delivery-receiver`).
 pub const DELIVERY_PATH: &str = "/drasi/delivery/v1";
 /// Upper bound on one delivery request.
 pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -28,7 +28,15 @@ pub const MAX_TIMEOUT: Duration = Duration::from_secs(60);
 /// Largest confirmation or rejection body read from the endpoint.
 pub const MAX_RESPONSE_BYTES: usize = 4096;
 
-fn message_limit(value: NonZeroUsize) -> Result<()> {
+/// The version of the delivery request format this crate sends.
+pub const DELIVERY_VERSION: u32 = 1;
+
+/// Refuses a message limit above [`MAX_MESSAGE_BYTES`].
+///
+/// # Errors
+///
+/// Returns an error when `value` exceeds [`MAX_MESSAGE_BYTES`].
+pub fn check_message_limit(value: NonZeroUsize) -> Result<()> {
     anyhow::ensure!(
         value.get() <= MAX_MESSAGE_BYTES,
         "HTTP delivery messages must not exceed 16 MiB"
@@ -36,13 +44,20 @@ fn message_limit(value: NonZeroUsize) -> Result<()> {
     Ok(())
 }
 
-#[derive(Serialize, Deserialize)]
+/// One delivery request: the body the delivery reaction posts to the
+/// confirming endpoint, which answers `200` with exactly `identity` once it
+/// has completed the whole batch.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Batch {
-    version: u32,
-    port: PortId,
-    identity: DeliveryBatchIdentity,
-    envelope: Box<RawValue>,
+pub struct DeliveryRequest {
+    /// The request format, [`DELIVERY_VERSION`].
+    pub version: u32,
+    /// The reaction's input port the batch arrived on.
+    pub port: PortId,
+    /// The batch identity the endpoint confirms.
+    pub identity: DeliveryBatchIdentity,
+    /// The input envelope, encoded with the subscriber's envelope codec.
+    pub envelope: Box<RawValue>,
 }
 
 /// Why the delivery endpoint did not complete a batch.
@@ -147,7 +162,7 @@ impl HttpDeliveryHandler {
         timeout: Duration,
         token: Option<&SecretString>,
     ) -> Result<()> {
-        message_limit(max_message_bytes)?;
+        check_message_limit(max_message_bytes)?;
         anyhow::ensure!(
             !timeout.is_zero() && timeout <= MAX_TIMEOUT,
             "HTTP delivery timeout must be positive and at most 60 seconds"
@@ -210,8 +225,8 @@ impl HttpDeliveryHandler {
         if self.confirmed.as_ref() == Some(&identity) {
             return Ok(());
         }
-        let batch = Batch {
-            version: 1,
+        let batch = DeliveryRequest {
+            version: DELIVERY_VERSION,
             port: item.port.clone(),
             identity: identity.clone(),
             envelope: RawValue::from_string(String::from_utf8(
@@ -281,8 +296,3 @@ impl HttpDeliveryHandler {
         Ok(())
     }
 }
-
-#[cfg(feature = "delivery-receiver")]
-mod receiver;
-#[cfg(feature = "delivery-receiver")]
-pub use receiver::HttpDeliveryEndpoint;

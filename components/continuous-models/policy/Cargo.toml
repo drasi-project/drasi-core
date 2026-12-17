@@ -29,7 +29,7 @@ tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync"] }
 
 [lints]
 workspace = true

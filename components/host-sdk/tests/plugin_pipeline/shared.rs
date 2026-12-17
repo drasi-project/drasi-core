@@ -292,7 +292,7 @@ async fn separately_loaded_continuous_model_removes_only_its_owned_state_case() 
     std::fs::write(&state_file, b"owned")?;
     std::fs::write(&unrelated, b"unrelated")?;
 
-    let mut model = factory.create_component(id("stateful"), json!({"state_file": state_file}))?;
+    let mut model = factory.create_component(id("stateful"), json!({"stateFile": state_file}))?;
     model.initialize(&crate::hooks::initialize()).await?;
     model.start(&crate::hooks::start()).await?;
     assert!(model.dispose(&crate::hooks::erase()).await.is_err());

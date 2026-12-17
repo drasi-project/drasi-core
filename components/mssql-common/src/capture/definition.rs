@@ -35,15 +35,29 @@ const RUNTIME: ChangeClass = ChangeClass::Runtime;
 const LIVE: ChangeClass = ChangeClass::Live;
 
 /// Every settings option ([`SETTINGS_FIELDS`]), with its change class: the
-/// [`snapshot_options`] and `barrierTable`.
+/// [`snapshot_options`] and the options only the source takes.
 pub fn options() -> Vec<Field> {
     let mut options = snapshot_options();
-    options.push(string("barrierTable", false, "Administrator-provisioned CDC table with a uniqueidentifier token column, used by the coordinated bootstrap provider. Erasing removal deletes this source's leftover markers from it."));
+    options.extend([
+        string("serverTimeZone", false, "The server's time zone as a sys.time_zone_info name (for example UTC or Pacific Standard Time), used to convert CDC commit times to UTC. Required on servers older than SQL Server 2022.").default_description("Detected with CURRENT_TIMEZONE_ID() (SQL Server 2022 and Azure SQL).").change(RUNTIME),
+        string("startPosition", false, "Where a source with no committed cursor starts: current (the CDC maximum LSN at first start) or beginning (each capture instance's oldest retained change).")
+            .default(json!(StartPosition::Current))
+            .allowed([json!(StartPosition::Current), json!(StartPosition::Beginning)])
+            .change(RUNTIME),
+        string("barrierTable", false, "Administrator-provisioned CDC table with a uniqueidentifier token column, used by the coordinated bootstrap provider. Erasing removal deletes this source's leftover markers from it."),
+        integer("pollIntervalMs", "Delay before polling again after a page with no changes.", DEFAULT_POLL_INTERVAL_MS, 1, MAX_POLL_INTERVAL_MS).change(LIVE),
+        integer("reconnectBudgetMs", "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.", DEFAULT_RECONNECT_BUDGET_MS, 0, MAX_RECONNECT_BUDGET_MS).change(LIVE),
+    ]);
     options
 }
 
 /// The options a read-only snapshot takes from the source, each as the
-/// source publishes it: every option but the source's `barrierTable`.
+/// source publishes it: the connection, encryption and timeout options,
+/// `tables`, `tableKeys`, and the page bounds `maxRows` and `maxBytes`,
+/// which bound the snapshot's reads. A snapshot neither starts anywhere,
+/// polls, reconnects, converts commit times nor writes markers, so
+/// `startPosition`, `pollIntervalMs`, `reconnectBudgetMs`, `serverTimeZone`
+/// and `barrierTable` are the source's alone.
 pub fn snapshot_options() -> Vec<Field> {
     vec![
         string("host", false, "SQL Server host name or address. Also the endpoint passed to an activation identity provider.").default(DEFAULT_HOST).change(RUNTIME),
@@ -61,22 +75,14 @@ pub fn snapshot_options() -> Vec<Field> {
              trustServerCertificate. SQL Server takes no client certificate.",
             false,
         )
-        .remove(0)
-        .change(RUNTIME),
+        .remove(0),
         string("hostNameInCertificate", false, "Host name expected in the server certificate when it differs from host.").default_description("The value of host.").change(RUNTIME),
         integer("connectTimeoutMs", "Deadline for TCP, TLS and login of one connection attempt.", DEFAULT_CONNECT_TIMEOUT_MS, 1, MAX_TIMEOUT_MS).change(RUNTIME),
         integer("commandTimeoutMs", "Deadline for each server round trip (catalog, key and range reads).", DEFAULT_COMMAND_TIMEOUT_MS, 1, MAX_TIMEOUT_MS).change(RUNTIME),
-        string("serverTimeZone", false, "The server's time zone as a sys.time_zone_info name (for example UTC or Pacific Standard Time), used to convert CDC commit times to UTC. Required on servers older than SQL Server 2022.").default_description("Detected with CURRENT_TIMEZONE_ID() (SQL Server 2022 and Azure SQL).").change(RUNTIME),
         Field::new("tables", ValueType::Array, false, "Tables to read, as table or schema.table; bracket-quote names with other characters ([Sales Ops].[Order Lines]). For the source, empty streams every CDC-enabled table except barrierTable, and a capture instance added later then stops the source with a schema-change error. The read-only snapshot requires an explicit list.").default(json!([])),
         Field::new("tableKeys", ValueType::Array, false, "Explicit keys, as {\"table\": \"schema.table\", \"keyColumns\": [..]}, for tables without a primary key. The capture instance must include the key columns.").default(json!([])),
-        string("startPosition", false, "Where a source with no committed cursor starts: current (the CDC maximum LSN at first start) or beginning (each capture instance's oldest retained change).")
-            .default(json!(StartPosition::Current))
-            .allowed([json!(StartPosition::Current), json!(StartPosition::Beginning)])
-            .change(RUNTIME),
-        integer("pollIntervalMs", "Delay before polling again after a page with no changes.", DEFAULT_POLL_INTERVAL_MS, 1, MAX_POLL_INTERVAL_MS).change(LIVE),
         integer("maxRows", "Page size: the most change groups read and changes emitted per poll.", DEFAULT_MAX_ROWS as u64, 1, MAX_MAX_ROWS as u64).change(LIVE),
         integer("maxBytes", "Most record payload bytes per page; one change must fit.", DEFAULT_MAX_BYTES as u64, MIN_MAX_BYTES as i64, MAX_MAX_BYTES as u64).change(LIVE),
-        integer("reconnectBudgetMs", "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.", DEFAULT_RECONNECT_BUDGET_MS, 0, MAX_RECONNECT_BUDGET_MS).change(LIVE),
     ]
 }
 

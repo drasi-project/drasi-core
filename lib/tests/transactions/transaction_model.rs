@@ -2086,7 +2086,7 @@ async fn builtin_middleware_participates_and_unwind_state_survives_reconstructio
     definition.steps = vec![TransactionStepDefinition {
         name: "expand".into(),
         id: id("expand"),
-        implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE, "1")
+        implementation: ImplementationIdentity::try_new(TRANSACTIONAL_MIDDLEWARE_KIND, "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: json!({
@@ -2192,7 +2192,7 @@ async fn documented_decoder_then_parser_configuration_runs_as_two_transactional_
     .map(|(name, kind, config)| TransactionStepDefinition {
         name: name.into(),
         id: id(name),
-        implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE, "1")
+        implementation: ImplementationIdentity::try_new(TRANSACTIONAL_MIDDLEWARE_KIND, "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: json!({

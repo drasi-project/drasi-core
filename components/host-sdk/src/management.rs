@@ -947,6 +947,95 @@ impl ConfigurationResolver for HostConfigurationResolver {
     }
 }
 
+/// The class of the change from one provider entry to another: that of
+/// the fingerprints of a provider factory's configuration
+/// (`ProviderFactoryMetadata::fingerprints`, over the values as stored, a
+/// reference as written and a secret as a placeholder). An entry that names
+/// another provider, factory, version or configuration version, another
+/// host instance or other pins, or changes whether a store is temporary, is
+/// a state change; an identity provider's changed `context` is a runtime
+/// change.
+fn provider_change(
+    registry: &crate::plugins::ProviderRegistry,
+    before: &ResourceEntry,
+    after: &ResourceEntry,
+) -> Result<drasi_lib::graph::FingerprintChange> {
+    use drasi_lib::graph::FingerprintChange;
+    let (before_provider, after_provider, floor) = match (before, after) {
+        (
+            ResourceEntry::SecretStore { provider: before },
+            ResourceEntry::SecretStore { provider: after },
+        ) => (before, after, FingerprintChange::None),
+        (
+            ResourceEntry::IdentityProvider {
+                provider: before,
+                context: before_context,
+            },
+            ResourceEntry::IdentityProvider {
+                provider: after,
+                context: after_context,
+            },
+        ) => (
+            before,
+            after,
+            if before_context == after_context {
+                FingerprintChange::None
+            } else {
+                FingerprintChange::Runtime
+            },
+        ),
+        (
+            ResourceEntry::StateStore {
+                provider: before,
+                implementation: before_implementation,
+                configuration_version: before_version,
+                temporary: before_temporary,
+            },
+            ResourceEntry::StateStore {
+                provider: after,
+                implementation: after_implementation,
+                configuration_version: after_version,
+                temporary: after_temporary,
+            },
+        ) => {
+            if (before_implementation, before_version, before_temporary)
+                != (after_implementation, after_version, after_temporary)
+            {
+                return Ok(FingerprintChange::State);
+            }
+            (before, after, FingerprintChange::None)
+        }
+        _ => return Ok(FingerprintChange::State),
+    };
+    let change = match (before_provider, after_provider) {
+        (ProviderReference::Instance(before), ProviderReference::Instance(after))
+            if before == after =>
+        {
+            FingerprintChange::None
+        }
+        (ProviderReference::Factory(before), ProviderReference::Factory(after))
+            if (&before.kind, &before.version, before.configuration_version)
+                == (&after.kind, &after.version, after.configuration_version) =>
+        {
+            let metadata = providers::selector_entry(after, registry)?.metadata();
+            let fingerprints = |selector: &ProviderSelector| {
+                let (values, unresolved) =
+                    drasi_lib::graph::stored_configuration(&selector.configuration);
+                let values = serde_json::Value::Object(
+                    values
+                        .into_iter()
+                        .map(|(name, value)| (name.to_string(), value))
+                        .collect(),
+                );
+                metadata.fingerprints(&values, &unresolved)
+            };
+            fingerprints(after).change_from(&fingerprints(before))
+        }
+        _ => FingerprintChange::State,
+    };
+    Ok(change.max(floor))
+}
+
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
     /// The instances that hold a state store, with what each provides:
@@ -962,28 +1051,40 @@ impl ManagementResourceResolver for HostManagementResources {
             .collect()
     }
 
-    /// Secret-store and identity providers and the allow-list of current
-    /// output readers hold no recoverable state, so a changed entry
-    /// recreates the resource and its users keep their state.
+    /// A changed state store, secret store or identity provider entry is
+    /// planned from the change of its fingerprints
+    /// ([`drasi_lib::graph::resource_update_plan`], [`provider_change`]): it
+    /// is built again and its users keep their state, unless a state store's
+    /// state changed, which discards their data. The allow-list of current
+    /// output readers holds no recoverable state, so a changed entry
+    /// recreates it and its users keep their state.
     fn plan_update(
         &self,
         resource: &ResourceId,
-        _previous: &DesiredTopology,
+        previous: &DesiredTopology,
         desired: &DesiredTopology,
     ) -> Result<ComponentUpdatePlan> {
         let entry = desired
             .resource_configurations
             .get(resource)
             .context("managed resource entry is unavailable")?;
-        match entry {
-            ResourceEntry::SecretStore { .. }
-            | ResourceEntry::IdentityProvider { .. }
-            | ResourceEntry::OutputSnapshots(_) => Ok(ComponentUpdatePlan {
-                mode: ComponentUpdateMode::Recreate,
-                data: ComponentUpdateData::Preserve,
-            }),
+        let before = previous.resource_configurations.get(resource);
+        let keeps_data = match entry {
+            ResourceEntry::OutputSnapshots(_) => {
+                return Ok(ComponentUpdatePlan {
+                    mode: ComponentUpdateMode::Recreate,
+                    data: ComponentUpdateData::Preserve,
+                })
+            }
+            ResourceEntry::SecretStore { .. } | ResourceEntry::IdentityProvider { .. } => false,
+            ResourceEntry::StateStore { .. } => true,
             _ => anyhow::bail!("resource {resource} owner does not support live entry updates"),
-        }
+        };
+        let change = match before {
+            Some(before) => provider_change(&self.providers, before, entry)?,
+            None => drasi_lib::graph::FingerprintChange::None,
+        };
+        Ok(drasi_lib::graph::resource_update_plan(change, keeps_data))
     }
 
     /// Checks the resources built from entries. A resource without an entry

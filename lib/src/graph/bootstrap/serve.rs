@@ -187,10 +187,16 @@ pub(super) async fn run_provider(
     if let Err(error) = provider.stop().await {
         if outcome.is_some() {
             if let Err(report) = reply
-                .fail(format!("bootstrap provider cleanup failed: {error:#}"))
+                .fail(format!(
+                    "bootstrap provider cleanup failed: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                ))
                 .await
             {
-                log::debug!("Could not report bootstrap cleanup failure: {report:#}");
+                log::debug!(
+                    "Could not report bootstrap cleanup failure: {chain_report}",
+                    chain_report = drasi_contracts::ErrorChain(&report)
+                );
             }
         }
         return Err(error.context("bootstrap provider cleanup failed"));
@@ -354,8 +360,9 @@ pub(in crate::graph) fn materialized_session(
             };
             if let Err(error) = result {
                 log::warn!(
-                    "State session {} on {endpoint} failed: {error:#}",
-                    request.session
+                    "State session {} on {endpoint} failed: {chain_error}",
+                    request.session,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
         }

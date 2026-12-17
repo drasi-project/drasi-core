@@ -380,7 +380,18 @@ changed, the proposal is invalid, or the boundary was not established.
   Activation credentials replace the literal login per activation:
   username/password as SQL authentication, a token as a Microsoft Entra ID
   access token (`AADToken`). A provider-bound source never falls back
-  to literals.
+  to literals. The factory declares `HostServices::credentials`, and the
+  coordinator passes the bound identity's on-demand credentials to the
+  source it builds (`MsSqlSource::with_credential_renewal`,
+  `src/credentials.rs`, `ActivationIdentity`). Each later connection of the
+  activation (a reconnection, a schema read, a paired snapshot or
+  catch-up) asks for new credentials, unless the token in use has a known
+  expiry more than five minutes away; every connection then uses the
+  renewed credentials. A busy or unavailable identity is retried within
+  `reconnectBudgetMs`, and a refusal fails the source as an authentication
+  failure. The on-demand service closes with the activation: after Stop a
+  paired provider reuses the last credentials. Without an identity bound
+  the source uses its literal login and renews nothing.
 - All values are bound parameters; object names come from the catalog or
   validated configuration and are bracket-quoted.
 - The login needs read access only: catalog views, `cdc.change_tables`, the

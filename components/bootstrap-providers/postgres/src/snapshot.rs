@@ -13,7 +13,7 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::QuiescentBootstrapProvider;
 use drasi_postgres_common::{
     capture::{connect_with_options, field, row_element, Connection},
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
@@ -38,7 +38,6 @@ pub struct PostgresSnapshot {
     config: Arc<PostgresBootstrapConfig>,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) subscriber_scope: Option<SubscriberScope>,
 }
 
 impl PostgresSnapshot {
@@ -62,7 +61,6 @@ impl PostgresSnapshot {
             }),
             config: Arc::new(config),
             labels: None,
-            subscriber_scope: None,
         })
     }
 
@@ -168,21 +166,6 @@ impl PostgresSnapshot {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for PostgresSnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        validate_subscriber_scope(
-            self.subscriber_scope.as_ref(),
-            instance,
-            graph,
-            query,
-            "PostgreSQL standalone snapshot",
-        )
-    }
-
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
@@ -233,16 +216,7 @@ impl QuiescentBootstrapProvider for PostgresSnapshot {
         let _lifecycle = tokio::time::timeout(self.config.timeout(), self.shared.lifecycle.lock())
             .await
             .context("PostgreSQL snapshot initialization cleanup timed out")?;
-        self.shared.worker.cancel();
-        if let Err(error) = self.shared.worker.join().await {
-            // A worker still owned did not stop in time; one that is gone
-            // failed, and its stream and the worker already reported that.
-            if self.shared.worker.is_owned().await {
-                return Err(error);
-            }
-            log::debug!("PostgreSQL snapshot failure seen again at stop: {error:#}");
-        }
-        Ok(())
+        self.shared.worker.stop().await
     }
 }
 

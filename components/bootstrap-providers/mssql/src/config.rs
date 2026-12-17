@@ -13,7 +13,8 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
 
 /// The read-only snapshot's configuration: optional `labels` (an upper bound
 /// on the tables read, each query's labels narrowing it) and `stopTimeoutMs`
-/// beside the same flat settings the source accepts. The served
+/// beside the options a snapshot takes from the source
+/// (`drasi_mssql_common::capture::definition::snapshot_options`). The served
 /// source and stream come from the graph relation. Only `password` is secret.
 #[derive(Clone, Debug)]
 pub struct MsSqlBootstrapConfig {
@@ -22,13 +23,16 @@ pub struct MsSqlBootstrapConfig {
     pub labels: Vec<String>,
     /// Milliseconds `stop` waits for snapshot cleanup.
     pub stop_timeout_ms: u64,
-    /// The source's flat settings (without `barrierTable`).
+    /// The source's flat settings; the options a snapshot does not take
+    /// keep their defaults.
     pub settings: CdcSettings,
 }
 
 impl MsSqlBootstrapConfig {
-    /// Parses and validates a configuration object. Each refusal of a rule
-    /// names its setting.
+    /// Parses and validates a configuration object against the published
+    /// [`definition`]. A key the definition does not publish, such as the
+    /// source's `pollIntervalMs` or `barrierTable`, is refused at that key,
+    /// and each refusal of a rule names its setting.
     ///
     /// # Errors
     ///
@@ -38,6 +42,15 @@ impl MsSqlBootstrapConfig {
             .as_object()
             .context("SQL Server bootstrap configuration must be an object")?
             .clone();
+        let published = definition().published();
+        for key in object.keys() {
+            ConfigurationRefusal::ensure(
+                published.fields.contains_key(key),
+                key.as_str(),
+                "is not a setting of a read-only SQL Server snapshot",
+            )?;
+        }
+        published.validate(value)?;
         let labels = match object.remove("labels") {
             None => Vec::new(),
             Some(value) => serde_json::from_value(value)
@@ -61,11 +74,6 @@ impl MsSqlBootstrapConfig {
             !settings.tables.is_empty(),
             "tables",
             "a read-only SQL Server snapshot requires an explicit table list",
-        )?;
-        ConfigurationRefusal::ensure(
-            settings.barrier_table.is_none(),
-            "barrierTable",
-            "a read-only SQL Server snapshot writes no barrier markers",
         )?;
         Ok(Self {
             labels,

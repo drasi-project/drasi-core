@@ -1028,6 +1028,17 @@ impl CommittedProgressPublication {
         Ok(())
     }
 
+    /// Whether `owner` is the storage owner this progress adopted
+    /// ([`Self::bind_owner`]); not after a start that failed before it did.
+    pub fn is_bound_to(&self, owner: &Arc<drasi_core::graph::Transaction>) -> anyhow::Result<bool> {
+        Ok(self
+            .owner
+            .lock_checked("committed progress owner")?
+            .transaction
+            .upgrade()
+            .is_some_and(|actual| Arc::ptr_eq(&actual, owner)))
+    }
+
     pub fn reset_after_quiesce(
         &self,
         owner: &Arc<drasi_core::graph::Transaction>,

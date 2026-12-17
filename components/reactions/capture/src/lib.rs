@@ -37,9 +37,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
+pub const CAPTURE_KIND: &str = "drasi.reaction/capture";
 
-/// Creates [`STANDARD_CAPTURE`] reactions.
+/// Creates [`CAPTURE_KIND`] reactions.
 pub struct CaptureReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -76,7 +76,7 @@ impl Factory for CaptureReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            STANDARD_CAPTURE,
+            CAPTURE_KIND,
             &config::definition(),
             ReactionCompletion::Handled,
         )

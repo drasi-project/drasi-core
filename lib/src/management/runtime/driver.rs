@@ -100,7 +100,8 @@ impl Driver {
         self.status.send_modify(|status| {
             status.reconciling = false;
             status.error = Some(format!(
-                "configuration state could not be confirmed: {error:#}"
+                "configuration state could not be confirmed: {chain_error}",
+                chain_error = drasi_contracts::ErrorChain(error)
             ));
             status.topology_converged = false;
         });
@@ -225,7 +226,7 @@ impl Driver {
     fn remove_temporary(&self) {
         if let Some(area) = &self.temporary.area {
             if let Err(error) = area.remove() {
-                log::warn!("{error:#}");
+                log::warn!("{}", drasi_contracts::ErrorChain(&error));
             }
         }
     }
@@ -829,7 +830,7 @@ impl Driver {
         }
         .await;
         if let Err(error) = result {
-            status.error = Some(format!("{error:#}"));
+            status.error = Some(drasi_contracts::ErrorChain(&error).to_string());
             status.topology_converged = false;
         }
         status
@@ -941,7 +942,7 @@ impl Driver {
             self.status.send_modify(|status| {
                 status.reconciling = false;
                 status.topology_converged = false;
-                status.error = Some(format!("{error:#}"));
+                status.error = Some(drasi_contracts::ErrorChain(error).to_string());
             });
         }
         result
@@ -1023,7 +1024,10 @@ impl Driver {
                     if changed.is_err() { observations = None; }
                     if let Err(error) = self.finish_ready_updates().await {
                         self.status.send_modify(|status| {
-                            status.error = Some(format!("accepted update completion is pending: {error:#}"));
+                            status.error = Some(format!(
+                                "accepted update completion is pending: {}",
+                                drasi_contracts::ErrorChain(&error)
+                            ));
                             status.topology_converged = false;
                         });
                     }
@@ -1061,7 +1065,8 @@ impl Driver {
                             );
                             self.status.send_modify(|status| {
                                 status.reconciling = false;
-                                status.error = Some(format!("{error:#}"));
+                                status.error =
+                                    Some(drasi_contracts::ErrorChain(&error).to_string());
                             });
                         }
                     }
@@ -1091,7 +1096,8 @@ impl Driver {
                         if let Err(error) = self.reconcile().await {
                             self.status.send_modify(|status| {
                                 status.reconciling = false;
-                                status.error = Some(format!("{error:#}"));
+                                status.error =
+                                    Some(drasi_contracts::ErrorChain(&error).to_string());
                             });
                         }
                     }
@@ -1138,7 +1144,8 @@ impl Driver {
                         if let Err(error) = self.reconcile().await {
                             self.status.send_modify(|status| {
                                 status.reconciling = false;
-                                status.error = Some(format!("{error:#}"));
+                                status.error =
+                                    Some(drasi_contracts::ErrorChain(&error).to_string());
                             });
                         }
                     }
@@ -1181,7 +1188,8 @@ impl Driver {
                             log::error!("New factory registered, but desired-state reconciliation failed: {error}");
                             self.status.send_modify(|status| {
                                 status.reconciling = false;
-                                status.error = Some(format!("{error:#}"));
+                                status.error =
+                                    Some(drasi_contracts::ErrorChain(&error).to_string());
                             });
                         }
                     }
@@ -1257,11 +1265,11 @@ impl Driver {
                         break;
                     }
                     Err(error) => log::error!(
-                        "Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {error:#}"
+                        "Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {chain_error}", chain_error = drasi_contracts::ErrorChain(&error)
                     ),
                 },
                 Err(error) => log::error!(
-                    "Dropped managed instance retains store ownership until cleanup succeeds; retry in {retry_delay:?}: {error:#}"
+                    "Dropped managed instance retains store ownership until cleanup succeeds; retry in {retry_delay:?}: {chain_error}", chain_error = drasi_contracts::ErrorChain(&error)
                 ),
             }
             tokio::time::sleep(retry_delay).await;

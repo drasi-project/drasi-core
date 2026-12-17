@@ -35,21 +35,11 @@ serde_json = "1"
 tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
 uuid = { version = "1", features = ["v4"] }
 
-# The live qualification suite (tests/live_transactions.rs) drives the
-# plugin through drasi-lib graphs and the Host SDK. Dev-only edges are outside
-# the native dependency boundary (ci/check_plugin_dependencies.py).
+# The container suite (tests/conformance.rs) runs the SDK's conformance kits
+# against a live server.
 [dev-dependencies]
-drasi-bootstrap-provider-postgres.workspace = true
-drasi-reaction-storedproc-postgres.workspace = true
-drasi-continuous-model-query = { path = "../../continuous-models/query" }
-drasi-core.workspace = true
-drasi-host-sdk.workspace = true
-drasi-state-store-rocksdb = { workspace = true }
-drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-rustls = { version = "0.23", default-features = false }
 shared-tests = { path = "../../../shared-tests" }
-tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = "0.7"
 

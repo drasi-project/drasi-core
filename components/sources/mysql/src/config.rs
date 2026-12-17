@@ -41,10 +41,10 @@ impl Mode {
     /// Returns the factory kind.
     pub fn implementation(self) -> &'static str {
         match self {
-            Self::Changes => crate::MYSQL_CHANGES,
-            Self::UntrackedTransactions => crate::MYSQL_UNTRACKED_TRANSACTIONS,
-            Self::Transactions => crate::MYSQL_TRANSACTIONS,
-            Self::PositionalChanges => crate::MYSQL_POSITIONAL_CHANGES,
+            Self::Changes => crate::MYSQL_CHANGES_KIND,
+            Self::UntrackedTransactions => crate::MYSQL_UNTRACKED_TRANSACTIONS_KIND,
+            Self::Transactions => crate::MYSQL_TRANSACTIONS_KIND,
+            Self::PositionalChanges => crate::MYSQL_POSITIONAL_CHANGES_KIND,
         }
     }
     /// Returns the output port format.

@@ -94,7 +94,7 @@ impl FutureQueue for GarnetFutureQueue {
                 let buffer_result = {
                     let guard = self.session_state.lock()?;
                     let buffer = guard.as_ref().ok_or_else(|| {
-                        IndexError::other(std::io::Error::other(
+                        crate::failure::permanent(std::io::Error::other(
                             "write operation requires an active session",
                         ))
                     })?;
@@ -125,7 +125,7 @@ impl FutureQueue for GarnetFutureQueue {
                         let mut con = self.connection.clone();
                         let exists: bool = match con.exists(&index_key).await {
                             Ok(v) => v,
-                            Err(e) => return Err(IndexError::other(e)),
+                            Err(e) => return Err(crate::failure::redis(e)),
                         };
                         !exists
                     }
@@ -148,20 +148,18 @@ impl FutureQueue for GarnetFutureQueue {
 
             let mut guard = self.session_state.lock()?;
             let buffer = guard.as_mut().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
 
             // Serialize the members for buffer storage
-            let ref_bytes_flat = future_ref_bytes
-                .into_iter()
-                .next()
-                .ok_or_else(|| IndexError::other(std::io::Error::other("empty redis args")))?;
-            let ctx_bytes_flat = context_ref_bytes
-                .into_iter()
-                .next()
-                .ok_or_else(|| IndexError::other(std::io::Error::other("empty redis args")))?;
+            let ref_bytes_flat = future_ref_bytes.into_iter().next().ok_or_else(|| {
+                crate::failure::permanent(std::io::Error::other("empty redis args"))
+            })?;
+            let ctx_bytes_flat = context_ref_bytes.into_iter().next().ok_or_else(|| {
+                crate::failure::permanent(std::io::Error::other("empty redis args"))
+            })?;
             buffer.set_add(index_key, ref_bytes_flat);
             buffer.zset_add(queue_key, ctx_bytes_flat, due_time as f64);
         }
@@ -185,7 +183,7 @@ impl FutureQueue for GarnetFutureQueue {
         let need_redis = {
             let guard = self.session_state.lock()?;
             let buffer = guard.as_ref().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
@@ -195,7 +193,7 @@ impl FutureQueue for GarnetFutureQueue {
                     let mut members = Vec::new();
                     for added_bytes in &deltas.added {
                         let member = StoredFutureElementRef::decode(added_bytes.as_slice())
-                            .map_err(IndexError::other)?;
+                            .map_err(crate::failure::permanent)?;
                         members.push(member);
                     }
                     NeedRedis::No(members)
@@ -211,7 +209,7 @@ impl FutureQueue for GarnetFutureQueue {
                 let mut con = self.connection.clone();
                 match con.smembers(&index_key).await {
                     Ok(v) => v,
-                    Err(e) => return Err(IndexError::other(e)),
+                    Err(e) => return Err(crate::failure::redis(e)),
                 }
             }
             NeedRedis::No(_) => Vec::new(),
@@ -220,7 +218,7 @@ impl FutureQueue for GarnetFutureQueue {
         // Phase 3: Re-lock, merge, and buffer removals
         let mut guard = self.session_state.lock()?;
         let buffer = guard.as_mut().ok_or_else(|| {
-            IndexError::other(std::io::Error::other(
+            crate::failure::permanent(std::io::Error::other(
                 "write operation requires an active session",
             ))
         })?;
@@ -234,7 +232,7 @@ impl FutureQueue for GarnetFutureQueue {
                         for m in redis_members {
                             let m_bytes = (&m).to_redis_args();
                             let mb = m_bytes.into_iter().next().ok_or_else(|| {
-                                IndexError::other(std::io::Error::other("empty redis args"))
+                                crate::failure::permanent(std::io::Error::other("empty redis args"))
                             })?;
                             if !deltas.removed.contains(&mb) {
                                 members.push(m);
@@ -242,7 +240,7 @@ impl FutureQueue for GarnetFutureQueue {
                         }
                         for added_bytes in &deltas.added {
                             let member = StoredFutureElementRef::decode(added_bytes.as_slice())
-                                .map_err(IndexError::other)?;
+                                .map_err(crate::failure::permanent)?;
                             members.push(member);
                         }
                     }
@@ -263,10 +261,9 @@ impl FutureQueue for GarnetFutureQueue {
                 group_signature,
             };
             let ctx_bytes = ctx.to_redis_args();
-            let bytes = ctx_bytes
-                .into_iter()
-                .next()
-                .ok_or_else(|| IndexError::other(std::io::Error::other("empty redis args")))?;
+            let bytes = ctx_bytes.into_iter().next().ok_or_else(|| {
+                crate::failure::permanent(std::io::Error::other("empty redis args"))
+            })?;
             buffer.zset_remove(queue_key.clone(), bytes);
         }
 
@@ -285,13 +282,13 @@ impl FutureQueue for GarnetFutureQueue {
         let redis_members: Vec<(StoredFutureElementRefWithContext, f64)> =
             match con.zrangebyscore_withscores(&queue_key, 0, "+inf").await {
                 Ok(v) => v,
-                Err(e) => return Err(IndexError::other(e)),
+                Err(e) => return Err(crate::failure::redis(e)),
             };
 
         let head = {
             let mut guard = self.session_state.lock()?;
             let buffer = guard.as_mut().ok_or_else(|| {
-                IndexError::other(std::io::Error::other(
+                crate::failure::permanent(std::io::Error::other(
                     "write operation requires an active session",
                 ))
             })?;
@@ -306,7 +303,7 @@ impl FutureQueue for GarnetFutureQueue {
                     for (member_bytes, score) in &deltas.added {
                         let member =
                             StoredFutureElementRefWithContext::decode(member_bytes.as_slice())
-                                .map_err(IndexError::other)?;
+                                .map_err(crate::failure::permanent)?;
                         v.push((member, *score));
                     }
                     v
@@ -317,7 +314,7 @@ impl FutureQueue for GarnetFutureQueue {
                     for (member, score) in redis_members {
                         let member_bytes = member.to_redis_args();
                         let mb = member_bytes.into_iter().next().ok_or_else(|| {
-                            IndexError::other(std::io::Error::other("empty redis args"))
+                            crate::failure::permanent(std::io::Error::other("empty redis args"))
                         })?;
                         if !deltas.removed.contains(&mb) {
                             if let Some(&new_score) = deltas.added.get(&mb) {
@@ -335,7 +332,7 @@ impl FutureQueue for GarnetFutureQueue {
                         if !seen.contains(member_bytes) {
                             let member =
                                 StoredFutureElementRefWithContext::decode(member_bytes.as_slice())
-                                    .map_err(IndexError::other)?;
+                                    .map_err(crate::failure::permanent)?;
                             v.push((member, *score));
                         }
                     }
@@ -355,11 +352,11 @@ impl FutureQueue for GarnetFutureQueue {
                         self.get_index_key(head.position_in_query as usize, head.group_signature);
                     let ctx_bytes = head.to_redis_args();
                     let ctx_flat = ctx_bytes.into_iter().next().ok_or_else(|| {
-                        IndexError::other(std::io::Error::other("empty redis args"))
+                        crate::failure::permanent(std::io::Error::other("empty redis args"))
                     })?;
                     let ref_bytes = (&head.future_ref).to_redis_args();
                     let ref_flat = ref_bytes.into_iter().next().ok_or_else(|| {
-                        IndexError::other(std::io::Error::other("empty redis args"))
+                        crate::failure::permanent(std::io::Error::other("empty redis args"))
                     })?;
                     buffer.zset_remove(queue_key, ctx_flat);
                     buffer.set_remove(index_key, ref_flat);
@@ -379,7 +376,7 @@ impl FutureQueue for GarnetFutureQueue {
             .await
         {
             Ok(v) => v,
-            Err(e) => return Err(IndexError::other(e)),
+            Err(e) => return Err(crate::failure::redis(e)),
         };
 
         if result.is_empty() {
@@ -392,7 +389,10 @@ impl FutureQueue for GarnetFutureQueue {
     async fn clear(&self) -> Result<(), IndexError> {
         // Delete the main queue sorted set key (not matched by the :* pattern below)
         let mut con = self.connection.clone();
-        let _: () = con.del(self.queue_key()).await.map_err(IndexError::other)?;
+        let _: () = con
+            .del(self.queue_key())
+            .await
+            .map_err(crate::failure::redis)?;
         // Delete secondary index keys
         self.connection
             .clear(format!("fqi:{{{}}}:*", self.storage_key))

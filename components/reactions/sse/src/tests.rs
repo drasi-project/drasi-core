@@ -417,6 +417,29 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn cancelled_start_conformance() -> Result<()> {
+    let factory = Observed {
+        probe: SseProbe::new(),
+    };
+    conformance(&factory)
+        .cancelled_start(base(free_port()), factory.probe.as_ref())
+        .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_erasing_dispose_owns_nothing_and_succeeds_twice() -> Result<()> {
+    let factory = Observed {
+        probe: SseProbe::new(),
+    };
+    conformance(&factory).erase(base(free_port())).await
+}
+
+// Not run: `batching` (the kind does not declare `reaction_batching`),
+// `retry_after_failure` (the
+// destination is the subscribers, which cannot refuse a frame) and
+// `dispose_after_failed_initialize` (Initialize checks nothing and cannot fail).
+
+#[tokio::test(flavor = "current_thread")]
 async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     conformance(&SseReactionFactory)
         .dispose_matrix(base(free_port()))
@@ -798,22 +821,18 @@ async fn abort_closes_connections_promptly() -> Result<()> {
     Ok(())
 }
 
+/// The kit's `cancelled_start` cannot see the listener.
 #[tokio::test(flavor = "current_thread")]
-async fn pre_cancelled_start_binds_nothing_and_remains_startable() -> Result<()> {
+async fn pre_cancelled_start_binds_nothing() -> Result<()> {
     let port = free_port();
     let mut reaction =
         create_reaction(&SseReactionFactory, &component_id(), base(port), &inputs())?;
     reaction.initialize(&contexts::initialize()).await?;
-    let error = reaction
+    assert!(reaction
         .start(&mut contexts::cancelled_start())
         .await
-        .expect_err("cancelled start");
-    assert_eq!(error.kind(), FailureKind::Cancelled);
+        .is_err());
     let _free = std::net::TcpListener::bind(("127.0.0.1", port))?;
-    drop(_free);
-    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
-    reaction.start(&mut contexts::start()).await?;
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 

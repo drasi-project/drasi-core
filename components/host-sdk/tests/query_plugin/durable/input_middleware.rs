@@ -432,7 +432,7 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_INDEXED
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("missing custom query factory")?;
     let directory = tempfile::tempdir()?;

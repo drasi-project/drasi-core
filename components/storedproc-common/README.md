@@ -13,7 +13,7 @@ rules and the atomic skip are shared, so the three reactions behave the same way
 
 ## The reaction
 
-`reaction::StoredProcFactory<B>` and `reaction::StoredProcReaction<B>` are the factory
+`reaction::StoredProcReactionFactory<B>` and `reaction::StoredProcReaction<B>` are the factory
 and the external delivery reaction of every backend `B`:
 
 | Part | Shared behaviour |
