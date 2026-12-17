@@ -1,0 +1,42 @@
+[package]
+rust-version.workspace = true
+name = "drasi-continuous-model-scheduler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ComputationGraph Continuous Scheduler: fires one-time and cron schedules in IANA time zones"
+readme = "README.md"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "continuous-model-scheduler"
+
+[dependencies]
+drasi-plugin-sdk = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+chrono = "0.4"
+# Pinned: croner's major versions move quickly. Recurrence stays behind the
+# crate's own `Recurrence` trait so it can be replaced.
+croner = { version = "=5.0.2", default-features = false, features = ["std", "jiff"] }
+# The IANA database is bundled (tzdb-bundle-always) and read through
+# `TimeZoneDatabase::bundled`, never from the host, so every build computes
+# the same times. `jiff-tzdb` names the bundled release.
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff-tzdb = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+
+[lints]
+workspace = true

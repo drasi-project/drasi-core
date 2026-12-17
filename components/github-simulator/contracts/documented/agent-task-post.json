@@ -1,0 +1,33 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "note": "GitHub Copilot Agent Tasks documented response shape; no task created"
+  },
+  "request": {
+    "method": "POST",
+    "path": "agents/repos/{owner}/{repo}/tasks",
+    "query": ""
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "<task-id>",
+      "state": "queued",
+      "created_at": "<timestamp>",
+      "updated_at": "<timestamp>",
+      "creator": {
+        "id": 123
+      },
+      "creator_type": "user",
+      "repository": {
+        "id": 456
+      },
+      "session_count": 1,
+      "artifacts": [],
+      "archived_at": null,
+      "name": "<task-name>",
+      "html_url": "<url>",
+      "url": "<url>"
+    }
+  }
+}

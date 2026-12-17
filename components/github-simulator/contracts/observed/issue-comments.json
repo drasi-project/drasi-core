@@ -1,0 +1,115 @@
+{
+  "provenance": {
+    "source": "live api.github.com",
+    "recorded": "2026-11-17",
+    "api_version": "2022-11-28",
+    "note": ""
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/issues/361/comments",
+    "query": "per_page=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "link": "<https://api.example.invalid/repositories/1373648176/issues/361/comments?per_page=2&page=2>; rel=\"next\", <https://api.example.invalid/repositories/1373648176/issues/361/comments?per_page=2&page=3>; rel=\"last\""
+    },
+    "body": [
+      {
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "issue_url": "https://example.invalid/REDACTED",
+        "id": 6944586101,
+        "node_id": "IC_kwDOUeA1MM8AAAABne35dQ",
+        "user": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "created_at": "2026-11-17T09:51:04Z",
+        "updated_at": "2026-11-17T09:51:04Z",
+        "body": "REDACTED",
+        "author_association": "REDACTED",
+        "pin": null,
+        "reactions": {
+          "url": "https://example.invalid/REDACTED",
+          "total_count": 0,
+          "+1": 0,
+          "-1": 0,
+          "laugh": 0,
+          "hooray": 0,
+          "confused": 0,
+          "heart": 0,
+          "rocket": 0,
+          "eyes": 0
+        },
+        "performed_via_github_app": null,
+        "minimized": null
+      },
+      {
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "issue_url": "https://example.invalid/REDACTED",
+        "id": 6945140825,
+        "node_id": "IC_kwDOUeA1MM8AAAABnfZwWQ",
+        "user": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "created_at": "2026-11-17T10:16:05Z",
+        "updated_at": "2026-11-17T10:16:05Z",
+        "body": "REDACTED",
+        "author_association": "REDACTED",
+        "pin": null,
+        "reactions": {
+          "url": "https://example.invalid/REDACTED",
+          "total_count": 0,
+          "+1": 0,
+          "-1": 0,
+          "laugh": 0,
+          "hooray": 0,
+          "confused": 0,
+          "heart": 0,
+          "rocket": 0,
+          "eyes": 0
+        },
+        "performed_via_github_app": null,
+        "minimized": null
+      }
+    ]
+  }
+}

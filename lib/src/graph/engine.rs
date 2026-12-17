@@ -184,6 +184,9 @@ pub struct Graph {
     observation_resources: BTreeSet<ResourceId>,
     management_protected: Arc<std::sync::atomic::AtomicBool>,
     allow_external_component_ids: bool,
+    /// The test controls of continuous models, by component name.
+    #[cfg(feature = "test-support")]
+    test_controls: BTreeMap<ComponentName, crate::test_support::ContinuousModelTestControl>,
     /// Check point 2 at each build (5.5), installed by configuration
     /// management.
     creation_check: specification::CreationCheckSlot,
@@ -196,6 +199,23 @@ pub struct Graph {
 impl Graph {
     pub(crate) fn set_component_identity_policy(&mut self, allow_external: bool) {
         self.allow_external_component_ids = allow_external;
+    }
+
+    /// Attaches test controls to the continuous models of these names.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn set_test_controls(
+        &mut self,
+        controls: BTreeMap<ComponentName, crate::test_support::ContinuousModelTestControl>,
+    ) {
+        self.test_controls = controls;
+    }
+
+    /// The test clock of the continuous model named `name`, if it has one.
+    #[cfg(feature = "test-support")]
+    pub(super) fn test_clock(&self, name: &ComponentName) -> Option<super::TestClock> {
+        self.test_controls
+            .get(name)
+            .map(|control| super::TestClock::new(control.clone()))
     }
 
     /// Shares the slot of the check each build of a component makes

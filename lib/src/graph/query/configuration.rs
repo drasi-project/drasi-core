@@ -18,7 +18,7 @@ pub(crate) struct QueryDeclaration {
     pub(crate) waiting: Vec<crate::graph::DependencyWait>,
     pub(crate) backend: Option<Arc<dyn drasi_core::graph::StateStore>>,
     #[cfg(feature = "test-support")]
-    pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
+    pub(crate) test_control: Option<crate::test_support::ContinuousModelTestControl>,
 }
 
 impl QueryConfigurationSource for QueryConfig {

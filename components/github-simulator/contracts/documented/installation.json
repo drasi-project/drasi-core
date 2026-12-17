@@ -1,0 +1,68 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app",
+    "api_version": "2026-03-10",
+    "note": "The App's installation for a repository. GET /orgs/{org}/installation and GET /users/{username}/installation answer the same shape. Authenticated with the App's JWT. Documented shape, written from GitHub's REST reference; not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/installation",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "id": 1,
+      "account": {
+        "login": "REDACTED",
+        "id": 4021243,
+        "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+        "avatar_url": "REDACTED",
+        "gravatar_id": "REDACTED",
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "followers_url": "https://example.invalid/REDACTED",
+        "following_url": "https://example.invalid/REDACTED",
+        "gists_url": "https://example.invalid/REDACTED",
+        "starred_url": "https://example.invalid/REDACTED",
+        "subscriptions_url": "https://example.invalid/REDACTED",
+        "organizations_url": "https://example.invalid/REDACTED",
+        "repos_url": "https://example.invalid/REDACTED",
+        "events_url": "https://example.invalid/REDACTED",
+        "received_events_url": "https://example.invalid/REDACTED",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": true
+      },
+      "access_tokens_url": "https://example.invalid/REDACTED",
+      "repositories_url": "https://example.invalid/REDACTED",
+      "html_url": "https://example.invalid/REDACTED",
+      "app_id": 1,
+      "app_slug": "octoapp",
+      "target_id": 1,
+      "target_type": "Organization",
+      "permissions": {
+        "checks": "read",
+        "metadata": "read",
+        "contents": "read",
+        "issues": "write",
+        "pull_requests": "read",
+        "actions": "write"
+      },
+      "events": [
+        "push",
+        "pull_request"
+      ],
+      "created_at": "2018-02-09T20:51:14Z",
+      "updated_at": "2018-02-09T20:51:14Z",
+      "single_file_name": null,
+      "has_multiple_single_files": false,
+      "single_file_paths": [],
+      "repository_selection": "all",
+      "suspended_by": null,
+      "suspended_at": null
+    }
+  }
+}

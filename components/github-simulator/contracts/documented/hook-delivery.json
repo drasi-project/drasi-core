@@ -1,0 +1,67 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/webhooks/repo-deliveries#get-a-delivery-for-a-repository-webhook",
+    "api_version": "2026-03-10",
+    "note": "One delivery of a repository webhook, with the request GitHub sent and the answer it got; the list's fields are as observed in observed/hook-deliveries.json. The App's (GET /app/hook/deliveries/{delivery_id}) and an organization's are the same. Documented shape, written from GitHub's REST reference; not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/hooks/{hook_id}/deliveries/{delivery_id}",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "id": 3854542016358653952,
+      "guid": "e63714a0-e270-11f1-8e8f-50deb6396835",
+      "delivered_at": "2026-11-17T10:23:17.34Z",
+      "redelivery": false,
+      "duration": 0.34,
+      "status": "OK",
+      "status_code": 204,
+      "event": "issue_comment",
+      "action": "created",
+      "installation_id": null,
+      "repository_id": 1373648176,
+      "url": "",
+      "throttled_at": null,
+      "request": {
+        "headers": {
+          "Accept": "*/*",
+          "User-Agent": "GitHub-Hookshot/b8c71d8",
+          "X-GitHub-Delivery": "0b989ba4-242f-11e5-81e1-c7b6966d2516",
+          "X-GitHub-Event": "issue_comment",
+          "X-GitHub-Hook-ID": "42",
+          "X-GitHub-Hook-Installation-Target-ID": "123",
+          "X-GitHub-Hook-Installation-Target-Type": "repository",
+          "X-Hub-Signature": "sha1=REDACTED",
+          "X-Hub-Signature-256": "sha256=REDACTED",
+          "content-type": "application/json"
+        },
+        "payload": {
+          "action": "created",
+          "issue": {
+            "number": 1
+          },
+          "comment": {
+            "id": 1
+          },
+          "repository": {
+            "id": 1296269
+          },
+          "sender": {
+            "login": "octocat"
+          }
+        }
+      },
+      "response": {
+        "headers": {
+          "Content-Type": "text/html;charset=utf-8"
+        },
+        "payload": "ok"
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "provenance": {
+    "source": "observed-live",
+    "note": "GitHub Copilot Agent Task response observed 2026-11-19"
+  },
+  "request": {
+    "method": "GET",
+    "path": "agents/repos/{owner}/{repo}/tasks/{task_id}",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "<task-id>",
+      "state": "in_progress",
+      "created_at": "<timestamp>",
+      "updated_at": "<timestamp>",
+      "creator": {
+        "id": 123
+      },
+      "creator_type": "user",
+      "repository": {
+        "id": 456
+      },
+      "session_count": 1,
+      "artifacts": [
+        {
+          "type": "pull",
+          "provider": "github",
+          "data": {
+            "id": 5379958714,
+            "global_id": "PR_kwDOUeA1MM8AAAABQKunug"
+          }
+        },
+        {
+          "type": "branch",
+          "provider": "github",
+          "data": {
+            "base_ref": "main",
+            "head_ref": "copilot/492-fix-issue-description"
+          }
+        }
+      ],
+      "archived_at": null,
+      "name": "<task-name>",
+      "html_url": "<url>",
+      "url": "<url>"
+    }
+  }
+}

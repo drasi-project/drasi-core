@@ -88,7 +88,8 @@ naming the concept. Not "transformer".
 (`drasi.continuous-model/policy`), **Continuous Optimizer**
 (`drasi.continuous-model/optimizer`), **Continuous View** (`drasi.continuous-model/view`),
 **Continuous Arithmetic** (`drasi.continuous-model/arithmetic`), **Continuous
-Geometry** (`drasi.continuous-model/geometry`) and **Continuous Middleware**
+Geometry** (`drasi.continuous-model/geometry`), **Continuous Scheduler**
+(`drasi.continuous-model/scheduler`) and **Continuous Middleware**
 (`drasi.continuous-model/middleware`, `drasi.continuous-model/stateful-middleware`). Text about
 one kind uses its derived name, or the short form ("query", "policy"); only
 text about the role in general says "continuous model". The built-in models

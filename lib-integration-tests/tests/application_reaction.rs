@@ -297,3 +297,277 @@ async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> an
     core.shutdown().await?;
     work
 }
+
+/// A reaction that acts on every change of its query
+/// ([`ApplicationReaction::with_covered_changes`]): a snapshot input, read
+/// over a persistent `qos` pipe, on RocksDB, as Agent Activator's
+/// commitment writers read their queries.
+mod covered_changes {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use anyhow::Context as _;
+    use drasi_core::models::{
+        Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
+    };
+    use drasi_lib::application::{snapshot_input, ApplicationContext, COVERED_PORT};
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(30);
+    /// The client that admits the items: its sequence survives a restart in
+    /// the source's journal.
+    const CLIENT: &str = "2c8f4b1e-7d3a-5e6f-8a9b-0c1d2e3f4a5b";
+    const DEFINITION: &str = r#"
+version: 1
+stateStores:
+  main: {kind: drasi.state-store/application}
+sources:
+  items: {kind: drasi.source/application, admission: {stateStore: main}}
+continuousModels:
+  matching:
+    kind: drasi.continuous-model/query
+    stateStore: main
+    bootstrap: none
+    inputs: [items]
+    config: {query: "MATCH (i:Item) RETURN i.name AS name"}
+reactions:
+  writer:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs: [{from: matching, pipe: {kind: qos, stateStore: main, capacity: 16}}]
+"#;
+
+    /// The writer: records each envelope it handles as its port and its
+    /// operations (`+` added, `-` deleted, `~` updated), and handles nothing
+    /// while `down` is set, as a process that has stopped.
+    #[derive(Clone, Default)]
+    struct Writer {
+        handled: Arc<std::sync::Mutex<Vec<String>>>,
+        changed: Arc<Notify>,
+        down: Arc<AtomicBool>,
+    }
+
+    impl Writer {
+        fn handle(&self, input: InputEnvelope) -> anyhow::Result<()> {
+            anyhow::ensure!(
+                !self.down.load(Ordering::Acquire),
+                "the writer stopped before storing the change"
+            );
+            let operations: String = input
+                .envelope
+                .changes()
+                .operations()
+                .iter()
+                .map(|operation| match operation {
+                    ChangeOperation::Added { .. } => '+',
+                    ChangeOperation::Deleted { .. } => '-',
+                    ChangeOperation::Updated { .. } => '~',
+                })
+                .collect();
+            self.handled
+                .lock()
+                .expect("handled")
+                .push(format!("{} {operations}", input.port));
+            self.changed.notify_waiters();
+            Ok(())
+        }
+
+        fn handled(&self) -> Vec<String> {
+            self.handled.lock().expect("handled").clone()
+        }
+
+        async fn wait(&self, expected: &[&str]) -> anyhow::Result<()> {
+            tokio::time::timeout(WAIT, async {
+                loop {
+                    let changed = self.changed.notified();
+                    tokio::pin!(changed);
+                    changed.as_mut().enable();
+                    if self.handled().len() >= expected.len() {
+                        return;
+                    }
+                    changed.await;
+                }
+            })
+            .await
+            .with_context(|| format!("the writer handled {:?}", self.handled()))?;
+            assert_eq!(self.handled(), expected);
+            Ok(())
+        }
+    }
+
+    struct Instance {
+        core: DrasiLib,
+        admission: Arc<SourceAdmission>,
+        session: ProducerSession,
+        sequence: u64,
+    }
+
+    impl Instance {
+        async fn start(directory: &std::path::Path, writer: &Writer) -> anyhow::Result<Self> {
+            let admission = Arc::new(std::sync::Mutex::new(None));
+            let core = DrasiLib::builder()
+                .with_component_factories(lib_integration_tests::query_registry())
+                .with_management_resources(lib_integration_tests::host_resources())
+                .with_state_store(
+                    "main",
+                    Arc::new(drasi_state_store_rocksdb::testing::provider(directory)),
+                )
+                .with_predictable_component_ids(true)
+                .with_application_component("items", {
+                    let admission = admission.clone();
+                    move |context: ApplicationContext| {
+                        *admission.lock().expect("admission") = context.admission.clone();
+                        let source = ApplicationSource::durable_for(&context)?;
+                        Ok(ConstructedComponent::source(Box::new(source)))
+                    }
+                })
+                .with_application_component(
+                    "writer",
+                    snapshot_input({
+                        let writer = writer.clone();
+                        move |context: ApplicationContext| {
+                            let writer = writer.clone();
+                            let reaction =
+                                ApplicationReaction::callback_for(&context, move |input| {
+                                    let result = writer.handle(input);
+                                    async move { result }
+                                })?
+                                .with_covered_changes();
+                            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+                        }
+                    }),
+                )
+                .with_definition_yaml(DEFINITION)
+                .build()
+                .await?;
+            tokio::time::timeout(WAIT, core.start()).await??;
+            for name in ["items", "matching", "writer"] {
+                tokio::time::timeout(
+                    WAIT,
+                    core.component_by_name(&ComponentName::try_new(name)?)?
+                        .wait_started(),
+                )
+                .await??;
+            }
+            let admission = admission
+                .lock()
+                .expect("admission")
+                .take()
+                .context("the source's admission")?;
+            admission.wait_active().await?;
+            let session = admission
+                .register_producer(ComponentId::try_new(CLIENT)?)
+                .await?;
+            let next = admission.producer_status(&session).await?.next_sequence;
+            Ok(Self {
+                core,
+                admission,
+                session,
+                sequence: next.map_or(0, |next| next - 1),
+            })
+        }
+
+        /// Admits `change` as one envelope, retrying while the admission is
+        /// busy.
+        async fn admit(&mut self, change: SourceChange) -> anyhow::Result<()> {
+            self.sequence += 1;
+            let envelope = GraphChangeCodec::encode_changes(
+                &[change],
+                StreamId::try_new("client/out")?,
+                self.sequence,
+                None,
+            )?;
+            loop {
+                match self
+                    .admission
+                    .admit(&self.session, self.sequence, &envelope)
+                    .await
+                {
+                    Err(PipeError::Backend(error))
+                        if error.downcast_ref::<AdmissionRejection>()
+                            == Some(&AdmissionRejection::Busy) =>
+                    {
+                        tokio::task::yield_now().await;
+                    }
+                    result => {
+                        result?;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
+        /// Waits until the query holds `count` rows.
+        async fn rows(&self, count: usize) -> anyhow::Result<()> {
+            drasi_lib::test_support::results::wait_query_rows_by_name(
+                &self.core,
+                "matching",
+                WAIT,
+                |rows| rows.len() == count,
+            )
+            .await?;
+            Ok(())
+        }
+    }
+
+    fn metadata(name: &str) -> ElementMetadata {
+        ElementMetadata {
+            reference: ElementReference::new("items", name),
+            labels: Arc::from([Arc::from("Item")]),
+            effective_from: 1000,
+        }
+    }
+
+    fn join(name: &str) -> SourceChange {
+        SourceChange::Insert {
+            element: Element::Node {
+                metadata: metadata(name),
+                properties: ElementPropertyMap::from(serde_json::json!({"name": name})),
+            },
+        }
+    }
+
+    fn leave(name: &str) -> SourceChange {
+        SourceChange::Delete {
+            metadata: metadata(name),
+        }
+    }
+
+    /// The query's row leaves and joins again while the writer cannot store
+    /// either change, and the instance stops. After the restart the writer
+    /// starts from the row, then receives the leave and the rejoin the
+    /// starting state already covers, in order, on `covered`, then the next
+    /// change on `in`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_leave_and_rejoin_around_a_crash_reach_the_reaction_in_order() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let writer = Writer::default();
+        let mut first = Instance::start(directory.path(), &writer).await?;
+        writer.wait(&["bootstrap "]).await?;
+        first.admit(join("a")).await?;
+        writer.wait(&["bootstrap ", "in +"]).await?;
+
+        writer.down.store(true, Ordering::Release);
+        first.admit(leave("a")).await?;
+        first.rows(0).await?;
+        first.admit(join("a")).await?;
+        first.rows(1).await?;
+        // The process ends before the writer confirms either change.
+        let _ = tokio::time::timeout(WAIT, first.core.shutdown()).await;
+        drop(first);
+
+        writer.down.store(false, Ordering::Release);
+        writer.handled.lock().expect("handled").clear();
+        let mut second = Instance::start(directory.path(), &writer).await?;
+        let covered = |operations: &str| format!("{COVERED_PORT} {operations}");
+        writer
+            .wait(&["bootstrap +", &covered("-"), &covered("+")])
+            .await?;
+        second.admit(join("b")).await?;
+        writer
+            .wait(&["bootstrap +", &covered("-"), &covered("+"), "in +"])
+            .await?;
+        tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+        Ok(())
+    }
+}

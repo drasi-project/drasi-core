@@ -1,0 +1,22 @@
+{
+  "provenance": {
+    "source": "live api.github.com",
+    "recorded": "2026-11-17",
+    "api_version": "2022-11-28",
+    "note": "page is rejected; cursor pagination only"
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/hooks/680570450/deliveries",
+    "query": "per_page=2&page=1"
+  },
+  "response": {
+    "status": 422,
+    "headers": {},
+    "body": {
+      "message": "REDACTED",
+      "documentation_url": "https://example.invalid/REDACTED",
+      "status": "422"
+    }
+  }
+}

@@ -140,7 +140,7 @@ pub struct PipelineBuilder {
     queries: Vec<QueryConfig>,
     overrides: BTreeMap<ComponentId, (Arc<dyn StateStore>, QueryPublicationMode)>,
     #[cfg(feature = "test-support")]
-    test_control: Option<crate::test_support::QueryTestControl>,
+    test_control: Option<crate::test_support::ContinuousModelTestControl>,
 }
 
 fn encoded(value: &str) -> String {
@@ -224,7 +224,7 @@ impl PipelineBuilder {
     #[cfg(feature = "test-support")]
     pub(crate) fn with_test_control(
         mut self,
-        control: crate::test_support::QueryTestControl,
+        control: crate::test_support::ContinuousModelTestControl,
     ) -> Self {
         self.test_control = Some(control);
         self

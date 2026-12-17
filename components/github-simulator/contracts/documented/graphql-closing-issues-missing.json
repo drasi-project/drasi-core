@@ -1,0 +1,40 @@
+{
+  "provenance": {
+    "source": "graphql-reference",
+    "documentation": "https://docs.github.com/graphql/reference/objects",
+    "note": "`ClosingIssues` for a pull request that doesn't exist: `pullRequest` is `null`, with a `NOT_FOUND` error, and the status is still 200. Written from the query's selection set and GitHub's GraphQL reference: `BigInt` IDs (`fullDatabaseId`) are strings, and a missing object is `null` with a `NOT_FOUND` error. Not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "graphql",
+    "query": "",
+    "operationName": "ClosingIssues"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "data": {
+        "repository": {
+          "pullRequest": null
+        }
+      },
+      "errors": [
+        {
+          "type": "NOT_FOUND",
+          "path": [
+            "repository",
+            "pullRequest"
+          ],
+          "locations": [
+            {
+              "line": 1,
+              "column": 106
+            }
+          ],
+          "message": "Could not resolve to a PullRequest with the number of 999."
+        }
+      ]
+    }
+  }
+}

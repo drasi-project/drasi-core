@@ -1,0 +1,43 @@
+{
+  "provenance": {
+    "source": "graphql-reference",
+    "documentation": "https://docs.github.com/graphql/reference/objects",
+    "note": "`OpenIssueParents`: a page of open issues, each with its parent (`null` without one). Written from the query's selection set and GitHub's GraphQL reference: `BigInt` IDs (`fullDatabaseId`) are strings, and a missing object is `null` with a `NOT_FOUND` error. Not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "graphql",
+    "query": "",
+    "operationName": "OpenIssueParents"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "data": {
+        "repository": {
+          "issues": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": "Y3Vyc29yOnYyOpHOoeKQIw=="
+            },
+            "nodes": [
+              {
+                "number": 3,
+                "fullDatabaseId": "2715478307",
+                "parent": {
+                  "fullDatabaseId": "2715478100"
+                }
+              },
+              {
+                "number": 4,
+                "fullDatabaseId": "2715478400",
+                "parent": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

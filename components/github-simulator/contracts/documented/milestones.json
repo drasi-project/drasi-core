@@ -1,0 +1,57 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/issues/milestones#list-milestones",
+    "api_version": "2026-03-10",
+    "note": "A repository's open milestones (`state=open`). Its items are also what `GET /repos/{owner}/{repo}/milestones/{milestone_number}` answers, and what an issue or pull request embeds as its `milestone`. Documented shape, written from GitHub's REST reference (the `milestone` schema of @octokit/openapi-types 26.0.0, generated from GitHub's OpenAPI description); not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/milestones",
+    "query": "state=open"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": [
+      {
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "labels_url": "https://example.invalid/REDACTED",
+        "id": 1002604,
+        "node_id": "MDk6TWlsZXN0b25lMTAwMjYwNA==",
+        "number": 1,
+        "state": "open",
+        "title": "v1.0",
+        "description": "REDACTED",
+        "creator": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "open_issues": 4,
+        "closed_issues": 8,
+        "created_at": "2026-11-10T20:09:31Z",
+        "updated_at": "2026-11-17T18:58:10Z",
+        "closed_at": null,
+        "due_on": "2026-12-09T08:00:00Z"
+      }
+    ]
+  }
+}

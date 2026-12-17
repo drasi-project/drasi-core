@@ -208,6 +208,27 @@ impl ProcessingBinding {
             .bind_clock(clock)
     }
 
+    /// The publication of the bound processing.
+    pub(in crate::plugins) fn publication(&self) -> drasi_lib::graph::QueryPublicationMode {
+        if self.non_atomic_publication {
+            drasi_lib::graph::QueryPublicationMode::NonAtomic
+        } else {
+            drasi_lib::graph::QueryPublicationMode::Atomic
+        }
+    }
+
+    /// Serves a test clock's time as the component's physical time.
+    pub(in crate::plugins) fn bind_test_clock(
+        &self,
+        clock: Arc<dyn drasi_contracts::PhysicalClock>,
+    ) -> anyhow::Result<()> {
+        self.state
+            .progress
+            .as_ref()
+            .context("a test clock requires committed input progress")?
+            .bind_test_clock(clock)
+    }
+
     // INVARIANT: volatile processing progress
     #[allow(clippy::expect_used)]
     pub(in crate::plugins) fn recovery_contract(&self) -> drasi_lib::graph::ComponentRecovery {

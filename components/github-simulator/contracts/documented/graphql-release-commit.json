@@ -1,0 +1,28 @@
+{
+  "provenance": {
+    "source": "graphql-reference",
+    "documentation": "https://docs.github.com/graphql/reference/objects",
+    "note": "`ReleaseCommit`: the commit a release's tag points to. Written from the query's selection set and GitHub's GraphQL reference: `BigInt` IDs (`fullDatabaseId`) are strings, and a missing object is `null` with a `NOT_FOUND` error. Not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "graphql",
+    "query": "",
+    "operationName": "ReleaseCommit"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "data": {
+        "repository": {
+          "release": {
+            "tagCommit": {
+              "oid": "873788ae603e9f6ebb164441019d1954f772879c"
+            }
+          }
+        }
+      }
+    }
+  }
+}

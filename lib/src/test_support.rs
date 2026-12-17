@@ -1,13 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Deterministic physical eligibility clocks for queries
-//! [`crate::DrasiLib::add_continuous_model`] declares.
+//! Deterministic physical eligibility clocks for continuous models with
+//! scheduled work: a Continuous Query, or any other continuous model whose
+//! wakeups and physical time the Host owns (a stateful continuous model, such
+//! as the Continuous Scheduler), whether a graph definition or
+//! [`crate::DrasiLib::add_continuous_model`] declares it.
 //!
-//! Enable `drasi-lib/test-support` and attach a control with
-//! [`crate::DrasiLibBuilder::with_query_test_control_by_name`]. Drains use the existing
-//! query evaluator, transaction owner and output handoff, without source events,
-//! a replacement runtime or changes to logical query time.
+//! Enable `drasi-lib/test-support` and attach a control by the continuous
+//! model's name with
+//! [`crate::DrasiLibBuilder::with_continuous_model_test_control_by_name`].
+//! Drains use the continuous model's own scheduled work, transaction owner and
+//! output handoff, without source events, a replacement runtime or changes to
+//! logical time.
 //!
 //! [`lifecycle_contexts`] builds the hook contexts for tests that drive a
 //! component directly. [`results`] holds the current results of a
@@ -64,32 +69,39 @@ impl BuildWithQueries for crate::DrasiLibBuilder {
     }
 }
 
-/// Actual query output frontier after currently eligible scheduled work.
+/// The actual output frontier of a controlled continuous model after its
+/// currently eligible scheduled work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrainReport {
     /// Physical eligibility time in epoch milliseconds, not a source watermark.
     pub physical_time_ms: u64,
-    /// Committed logical query output sequence, not a replay transport sequence.
+    /// Committed logical output sequence, not a replay transport sequence.
     ///
     /// Output produced or replayed by the drain has reached the immediate outgoing
     /// pipes and its delivery-confirmation hook has succeeded. This does not fence
     /// reactions, external effects or historical delivery.
     pub output_sequence: u64,
-    /// Reset generation to which the output sequence belongs.
+    /// The output epoch the output sequence belongs to: a Continuous Query's
+    /// reset generation, or another continuous model's producer
+    /// incarnation. It changes only when the output starts again.
     pub output_generation: u64,
-    /// Whether this query actually persists its output.
+    /// Whether this continuous model actually persists its output.
     pub output_persistent: bool,
-    /// The query's actual publication contract; controls never upgrade it.
+    /// The continuous model's actual publication contract; controls never
+    /// upgrade it.
     pub publication: QueryPublicationMode,
 }
 
-/// An independent managed-query clock and awaited due-work frontier.
+/// An independent continuous model clock and awaited due-work frontier.
 ///
-/// Clones share time and request serialization. One control binds to one builder
-/// query; restarting that query retains the clock. Rebuilding a library requires
-/// a new control. Controls are not persisted or part of query/config identities.
+/// Clones share time and request serialization. One control binds to one
+/// continuous model by name; restarting that continuous model retains the
+/// clock. Rebuilding a library requires a new control. Controls are not
+/// persisted or part of configuration identities. A controlled continuous
+/// model reads only this clock and is woken only by [`Self::advance_to`] and
+/// [`Self::wake`].
 #[derive(Clone)]
-pub struct QueryTestControl {
+pub struct ContinuousModelTestControl {
     inner: Arc<ControlInner>,
 }
 
@@ -110,7 +122,7 @@ struct ControlState {
     failure: Option<Arc<GraphError>>,
 }
 
-impl QueryTestControl {
+impl ContinuousModelTestControl {
     /// Create an unbound clock. The builder validates the epoch-millisecond range.
     pub fn new(now_ms: u64) -> Self {
         Self {
@@ -131,11 +143,14 @@ impl QueryTestControl {
         self.inner.now.load(Ordering::Acquire)
     }
 
-    /// Advance monotonically and drain the query's actual currently due work.
+    /// Advance monotonically and drain the continuous model's actual currently
+    /// due work: every output due at the new time, each delivered to the
+    /// immediate outgoing pipes and confirmed before the next.
     ///
-    /// Await query readiness and establish query-applied input ordering first.
-    /// Source admission alone is not that boundary. Logical evaluation still uses
-    /// the scheduled due time, not this physical clock.
+    /// Await readiness and establish that the continuous model has applied its
+    /// input first. Source admission alone is not that boundary. A Continuous
+    /// Query's logical evaluation still uses the scheduled due time, not this
+    /// physical clock.
     ///
     /// Timeout includes serialization and output backpressure. Timeout or caller
     /// cancellation does not undo time/work or release graph-owned serialization.
@@ -206,10 +221,10 @@ impl QueryTestControl {
         .await
         .map_err(|_| {
             DrasiError::operation_failed(
-                "query",
-                OperationSubject::Control("query test"),
+                "continuous model",
+                OperationSubject::Control("continuous model test"),
                 "drain",
-                "timed out waiting for the query output frontier",
+                "timed out waiting for the continuous model's output frontier",
             )
         })?
     }
@@ -221,8 +236,16 @@ impl QueryTestControl {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map(|_| ())
             .map_err(|_| {
-                DrasiError::invalid_config("a QueryTestControl can bind to only one query")
+                DrasiError::invalid_config(
+                    "a ContinuousModelTestControl can bind to only one continuous model",
+                )
             })
+    }
+
+    /// The control's time as the physical clock a controlled continuous
+    /// model reads.
+    pub(crate) fn physical_clock(&self) -> Arc<dyn drasi_contracts::PhysicalClock> {
+        Arc::new(ControlClock(self.inner.clone()))
     }
 
     pub(crate) fn observe_component(
@@ -239,18 +262,29 @@ impl QueryTestControl {
         observer
     }
 
-    pub(crate) fn connect(&self) -> Result<QueryTestSession> {
+    /// Fails requests with why the continuous model it names cannot take it,
+    /// until that continuous model connects.
+    pub(crate) fn refuse(&self, error: GraphError) {
+        let mut state = self.inner.state.lock_recover();
+        state.endpoint = None;
+        state.failure = Some(Arc::new(error));
+        for (_, request) in std::mem::take(&mut state.pending) {
+            let _ = request.tx.send(Err(unavailable(&state)));
+        }
+    }
+
+    pub(crate) fn connect(&self) -> Result<TestSession> {
         let mut state = self.inner.state.lock_recover();
         if state.endpoint.is_some() {
             return Err(DrasiError::invalid_state(
-                "controlled query is already started",
+                "controlled continuous model is already started",
             ));
         }
         let (tx, rx) = mpsc::channel(1);
         state.endpoint = Some(tx);
         state.failure = None;
         self.inner.queued.store(false, Ordering::Release);
-        Ok(QueryTestSession {
+        Ok(TestSession {
             control: self.clone(),
             rx,
             active: None,
@@ -270,6 +304,15 @@ impl QueryTestControl {
     }
 }
 
+/// A control's time, read as a physical clock.
+struct ControlClock(Arc<ControlInner>);
+
+impl drasi_contracts::PhysicalClock for ControlClock {
+    fn now(&self) -> anyhow::Result<u64> {
+        Ok(self.0.now.load(Ordering::Acquire))
+    }
+}
+
 fn validate_time(now: u64) -> Result<()> {
     if i64::try_from(now)
         .ok()
@@ -284,14 +327,16 @@ fn validate_time(now: u64) -> Result<()> {
 }
 
 fn stopped() -> DrasiError {
-    DrasiError::invalid_state("controlled query is not started or stopped before drain completion")
+    DrasiError::invalid_state(
+        "controlled continuous model is not started or stopped before drain completion",
+    )
 }
 
 fn unavailable(state: &ControlState) -> DrasiError {
     match &state.failure {
         Some(cause) => DrasiError::operation_failed(
-            "query",
-            OperationSubject::Control("query test"),
+            "continuous model",
+            OperationSubject::Control("continuous model test"),
             "drain",
             format!("{cause:#}"),
         )
@@ -317,21 +362,21 @@ impl PublicationObserver for FailureObserver {
         let Some(inner) = self.control.upgrade() else {
             return;
         };
-        let (query, generation) = &self.component;
+        let (model, generation) = &self.component;
         if current
             .observed
             .components
-            .get(query)
+            .get(model)
             .is_none_or(|node| node.generation != *generation)
         {
             return;
         }
         if let Some(failure) = current.observed.components.iter().find_map(|(id, node)| {
-            if id != query
+            if id != model
                 && !current.desired.edges.iter().any(|edge| {
-                    (&edge.definition.from.component == query
+                    (&edge.definition.from.component == model
                         && &edge.definition.to.component == id)
-                        || (&edge.definition.to.component == query
+                        || (&edge.definition.to.component == model
                             && &edge.definition.from.component == id)
                 })
             {
@@ -356,13 +401,13 @@ impl PublicationObserver for FailureObserver {
     }
 }
 
-pub(crate) struct QueryTestSession {
-    pub(crate) control: QueryTestControl,
+pub(crate) struct TestSession {
+    pub(crate) control: ContinuousModelTestControl,
     rx: mpsc::Receiver<u64>,
     active: Option<u64>,
 }
 
-impl QueryTestSession {
+impl TestSession {
     pub(crate) fn begin(&mut self) -> bool {
         if self.active.is_none() {
             // Serialize notification state with enqueue, even during a replay continuation.
@@ -385,7 +430,7 @@ impl QueryTestSession {
     }
 }
 
-impl Drop for QueryTestSession {
+impl Drop for TestSession {
     fn drop(&mut self) {
         let mut state = self.control.inner.state.lock_recover();
         state.endpoint = None;

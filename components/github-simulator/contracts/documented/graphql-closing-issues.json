@@ -1,0 +1,33 @@
+{
+  "provenance": {
+    "source": "graphql-reference",
+    "documentation": "https://docs.github.com/graphql/reference/objects",
+    "note": "`ClosingIssues`: the issues a pull request closes, from `closingIssuesReferences`. Written from the query's selection set and GitHub's GraphQL reference: `BigInt` IDs (`fullDatabaseId`) are strings, and a missing object is `null` with a `NOT_FOUND` error. Not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "graphql",
+    "query": "",
+    "operationName": "ClosingIssues"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "data": {
+        "repository": {
+          "pullRequest": {
+            "fullDatabaseId": "2156748309",
+            "closingIssuesReferences": {
+              "nodes": [
+                {
+                  "fullDatabaseId": "2715478307"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

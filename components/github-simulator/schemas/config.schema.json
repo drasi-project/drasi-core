@@ -1,0 +1,173 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:drasi:github-simulator:config",
+  "title": "drasi-github-simulator configuration",
+  "description": "The simulator's configuration file. Every field is optional; `{}` starts an empty simulator on a free loopback port. The simulator also checks what this schema can't: user IDs and logins are distinct, each API token names a configured user, `controlToken` differs from every API token, no repository is listed twice, and the App's key can be read.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "listen": {
+      "description": "The address both APIs listen on: a loopback address. Port 0 picks a free one.",
+      "type": "string",
+      "pattern": "^(127\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|\\[::1\\]):[0-9]{1,5}$",
+      "default": "127.0.0.1:0"
+    },
+    "controlToken": {
+      "description": "The control API's bearer token. The REST API refuses it.",
+      "type": "string",
+      "minLength": 1,
+      "default": "sim-control-token"
+    },
+    "users": {
+      "description": "The users changes are made as and tokens act as. The first is the default `sender` of a change.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/user" },
+      "default": [{ "id": 1, "login": "octocat" }]
+    },
+    "tokens": {
+      "description": "REST API tokens, each mapped to the login of the user it acts as. Each reads every repository.",
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": { "type": "string", "minLength": 1 },
+      "default": { "sim-token": "octocat" }
+    },
+    "repositories": {
+      "description": "The repositories, with their default branch and workflows.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/repository" },
+      "default": []
+    },
+    "app": { "$ref": "#/definitions/app" },
+    "webhooks": {
+      "description": "Where webhook deliveries go. Each destination is one GitHub webhook.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/webhook" },
+      "default": []
+    },
+    "taskName": {
+      "description": "The name new agent tasks get, as GitHub summarizes one. Without it, a task is named after the first line of its prompt.",
+      "type": "string"
+    }
+  },
+  "definitions": {
+    "repositoryName": {
+      "description": "`owner/name`, as GitHub spells it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,39}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$"
+    },
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "login"],
+      "properties": {
+        "id": { "description": "The user's GitHub ID.", "type": "integer", "minimum": 1 },
+        "login": { "description": "The user's login.", "type": "string", "minLength": 1 }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fullName"],
+      "properties": {
+        "fullName": { "$ref": "#/definitions/repositoryName" },
+        "defaultBranch": { "type": "string", "minLength": 1, "default": "main" },
+        "workflows": {
+          "description": "Workflows that accept `workflow_dispatch`.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/workflow" },
+          "default": []
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {
+        "file": { "description": "The workflow's file name, such as `ci.yml`.", "type": "string", "minLength": 1 },
+        "inputs": {
+          "description": "The inputs it declares; a dispatch with another input is refused.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        }
+      }
+    },
+    "app": {
+      "description": "A GitHub App: its ID, its private key (exactly one of `privateKeyPath` and `privateKeyPem`) and its installations.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "The App's ID: the `iss` of its JWTs.", "type": "integer", "minimum": 1, "default": 4242 },
+        "privateKeyPath": { "description": "A file holding the App's private key: RSA PEM, PKCS#1 or PKCS#8.", "type": "string", "minLength": 1 },
+        "privateKeyPem": { "description": "The App's private key itself.", "type": "string", "minLength": 1 },
+        "installations": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/installation" },
+          "default": []
+        }
+      },
+      "oneOf": [{ "required": ["privateKeyPath"] }, { "required": ["privateKeyPem"] }]
+    },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": {
+        "owner": { "description": "The account the App is installed on.", "type": "string", "minLength": 1 },
+        "repositories": {
+          "description": "The repositories the installation covers. Without it, it covers all of the owner's.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/repositoryName" }
+        }
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "secret", "hook"],
+      "properties": {
+        "url": {
+          "description": "The receiver: http or https on a literal loopback address, without credentials.",
+          "type": "string",
+          "pattern": "^https?://(127\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|\\[::1\\])(:[0-9]{1,5})?([/?#].*)?$"
+        },
+        "secret": { "description": "The secret every delivery is signed with (`X-Hub-Signature-256`).", "type": "string", "minLength": 1 },
+        "hook": { "$ref": "#/definitions/hook" }
+      }
+    },
+    "hook": {
+      "description": "Which GitHub webhook the destination is: the App's, a repository's or an organization's. It decides the events it receives and the delivery log that records them.",
+      "oneOf": [
+        {
+          "title": "The App's webhook: every repository's events; log GET /app/hook/deliveries.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["app"],
+          "properties": { "app": { "const": true } }
+        },
+        {
+          "title": "A repository webhook: that repository's events; log GET /repos/{owner}/{name}/hooks/{hookId}/deliveries.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "hookId"],
+          "properties": {
+            "repository": { "$ref": "#/definitions/repositoryName" },
+            "hookId": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "title": "An organization webhook: its repositories' events; log GET /orgs/{organization}/hooks/{hookId}/deliveries.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["organization", "hookId"],
+          "properties": {
+            "organization": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$" },
+            "hookId": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

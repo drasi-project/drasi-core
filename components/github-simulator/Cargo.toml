@@ -1,0 +1,36 @@
+[package]
+rust-version.workspace = true
+name = "drasi-github-simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A local GitHub simulator for tests and demos of Drasi applications: GitHub's REST subset, a control API and a webhook queue"
+readme = "README.md"
+publish = false
+
+[lib]
+name = "drasi_github_simulator"
+
+[[bin]]
+name = "drasi-github-simulator"
+path = "src/main.rs"
+
+[dependencies]
+drasi-github-common = { workspace = true, features = ["test-support"] }
+drasi-http-common = { workspace = true, features = ["client"] }
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+jsonschema = { version = "0.18", default-features = false }
+tempfile = "3"
+
+[lints]
+workspace = true

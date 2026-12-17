@@ -1,0 +1,22 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/issues/sub-issues#get-parent-issue",
+    "api_version": "2026-03-10",
+    "note": "An issue without a parent: `404`. With one, the answer is the parent as an `issue` (checked against `observed/issue.json`). Documented shape, written from GitHub's REST reference (the `basic-error` schema of @octokit/openapi-types 26.0.0, generated from GitHub's OpenAPI description); not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/issues/{issue_number}/parent",
+    "query": ""
+  },
+  "response": {
+    "status": 404,
+    "headers": {},
+    "body": {
+      "message": "Not Found",
+      "documentation_url": "https://docs.github.com/rest/issues/sub-issues#get-parent-issue",
+      "status": "404"
+    }
+  }
+}

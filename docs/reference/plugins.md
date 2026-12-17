@@ -69,6 +69,7 @@ Standard: [source standard](../../components/sources/STANDARD.md).
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
 | [`drasi-source-counter`](../../components/sources/counter/README.md) | `drasi.source/counter` | source | Emits a finite, volatile sequence of `Counter` nodes; an example source | `out` | [CONFIGURATION](../../components/sources/counter/CONFIGURATION.md) |
+| [`drasi-source-github`](../../components/sources/github/README.md) | `drasi.source/github` | source | Admits signed GitHub webhook deliveries to a source-owned journal and reads the current state of repositories, issues, pull requests, reviews, checks, comments, workflow runs, releases and milestones, with the users, commits and labels they name and the links between them (from the REST and GraphQL APIs), as the [GitHub domain model](../../components/sources/github/DOMAIN-MODEL.md); recovers failed deliveries from webhook delivery logs | `out` | [CONFIGURATION](../../components/sources/github/CONFIGURATION.md) |
 | [`drasi-source-grpc`](../../components/sources/grpc/README.md) | `drasi.source/grpc` | source | Accepts graph changes over gRPC (`drasi.v1.SourceService`), optionally with durable admission | `out` | [CONFIGURATION](../../components/sources/grpc/CONFIGURATION.md) |
 | [`drasi-source-http`](../../components/sources/http/README.md) | `drasi.source/http` | source | Accepts graph changes over HTTP, through event routes or configured webhook routes | `out` | [CONFIGURATION](../../components/sources/http/CONFIGURATION.md) |
 | [`drasi-mock`](../../components/mock/README.md) | `drasi.source/mock`, `drasi.bootstrap-provider/mock` | source, bootstrap provider | Generates synthetic `counter`, `generic` or `sensorReading` data on a timer, for tests and demos; the provider serves a fixed batch of ten `Bootstrap` nodes in the namespace of the source it serves | `out`; `snapshot` | [CONFIGURATION](../../components/mock/CONFIGURATION.md) |
@@ -87,6 +88,7 @@ declares its pairing protocol; the source's coordinator opens it. A
 
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
+| [`drasi-bootstrap-provider-github`](../../components/bootstrap-providers/github/README.md) | `drasi.bootstrap-provider/github-coordinated` | bootstrap provider | Paired with `drasi.source/github`: a subscriber's snapshot of the served repositories at the source's journal head, read again from GitHub while the source runs, or its catch-up from the journal | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/github/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-http`](../../components/bootstrap-providers/http/README.md) | `drasi.bootstrap-provider/http` | bootstrap provider | Reads a REST API's pages and maps each item to a node or relation; standalone. A snapshot that needs more than `maxPages` pages of an endpoint, or whose pagination repeats a request, fails | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/http/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-mssql`](../../components/bootstrap-providers/mssql/README.md) | `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot` | bootstrap provider | Paired with `drasi.source/mssql-changes`: a subscriber's snapshot or its catch-up from the CDC tables; or a standalone read-only table snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mssql/CONFIGURATION.md) |
 | [`drasi-bootstrap-provider-mysql`](../../components/bootstrap-providers/mysql/README.md) | `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mysql-snapshot` | bootstrap provider | Paired with `drasi.source/mysql-transactions`: a subscriber's snapshot or its catch-up from the binlog; or a standalone repeatable-read snapshot | `snapshot` | [CONFIGURATION](../../components/bootstrap-providers/mysql/CONFIGURATION.md) |
@@ -110,6 +112,7 @@ persistent store their output survives a restart and can be replayed.
 | [`drasi-continuous-model-optimizer`](../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimizer` | continuous model | Re-solves a declarative mixed-integer or linear model over its inputs in the background, with what-if scenarios, starting from its inputs' current state; its output records are in its component ID's namespace | `in` → `out` | [CONFIGURATION](../../components/continuous-models/optimizer/CONFIGURATION.md) |
 | [`drasi-continuous-model-policy`](../../components/continuous-models/policy/README.md) | `drasi.continuous-model/policy` | continuous model | Evaluates a Rego policy for each current input and maintains one decision per input, starting from its inputs' current state | `in` → `out` | [CONFIGURATION](../../components/continuous-models/policy/CONFIGURATION.md) |
 | [`drasi-continuous-model-query`](../../components/continuous-models/query/README.md) | `drasi.continuous-model/query` | continuous model (`continuous_query: true`), stateful | Runs a Cypher or GQL query continuously and publishes the changes to its result rows | `in` → `out` | [CONFIGURATION](../../components/continuous-models/query/CONFIGURATION.md) |
+| [`drasi-continuous-model-scheduler`](../../components/continuous-models/scheduler/README.md) | `drasi.continuous-model/scheduler` | continuous model, stateful | Fires the cron, one-time (`at`) and delay (`after`) schedules of `Schedule` nodes in their IANA time zones: a `Fire` row per due time, keeping each schedule's latest, with a catch-up policy for times missed while stopped, and a `ScheduleStatus` row per schedule | `in` → `out` | [CONFIGURATION](../../components/continuous-models/scheduler/CONFIGURATION.md) |
 | [`drasi-continuous-model-view`](../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | continuous model, stateful | Maintains a projection of the current input dataset through a middleware pipeline over complete images | `in` → `out` | [CONFIGURATION](../../components/continuous-models/view/CONFIGURATION.md) |
 
 ## Reactions
@@ -150,6 +153,7 @@ Resources are named in a definition's `stateStores`, `secretStores` and
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
 | [`drasi-secret-store-file`](../../components/secret_stores/file/README.md) | `drasi.secret-store/file` | secret store | Resolves `${secret:…}` references from one JSON file, read when the store opens and again at every request, so a changed value is used the next time a component that references it is built, with no rebuild of the store | none | [CONFIGURATION](../../components/secret_stores/file/CONFIGURATION.md) |
+| [`drasi-identity-provider-github-app`](../../components/identity-providers/github-app/README.md) | `drasi.identity-provider/github-app` | identity provider | Issues GitHub App installation tokens that reach only the requested repository, or an owner's configured repositories, and optionally the App's own JWT; refuses other destinations and caches each token until shortly before it expires | none | [CONFIGURATION](../../components/identity-providers/github-app/CONFIGURATION.md) |
 | [`drasi-identity-provider-test-fixture`](../../components/identity-providers/test-fixture/README.md) | `drasi.identity-provider/test` | identity provider | Returns fixed test credentials or a fixed failure; tests only, not published | none | [CONFIGURATION](../../components/identity-providers/test-fixture/CONFIGURATION.md) |
 | [`drasi-state-store-rocksdb`](../../components/state-stores/rocksdb/README.md) | `drasi.state-store/rocksdb` | state store | Keeps indexed and key-value state in RocksDB; provides `indexedState`, `keyValueState`, and `persistence` unless `temporary`. Lists and erases its owners' databases for orphan pruning (`inventory`, `erase_owner`) | none | [CONFIGURATION](../../components/state-stores/rocksdb/CONFIGURATION.md) |
 | [`drasi-state-store-garnet`](../../components/state-stores/garnet/README.md) | `drasi.state-store/garnet` | state store | Keeps indexed and key-value state in Garnet or Redis; provides both storage services, and `persistence` when its configuration declares that the server keeps data across a restart (`durability: processRestart`). Connects to a `redis://` `connectionString` that holds no credentials (`rediss://` is refused: this build includes no TLS), and authenticates with the secret `username` and `password` fields, both `runtime`. Lists and erases its owners' partitions for orphan pruning (`inventory`, `erase_owner`) | none | [CONFIGURATION](../../components/state-stores/garnet/CONFIGURATION.md) |
@@ -188,6 +192,7 @@ for orphan pruning (`owned_state_inventory`).
 | `drasi.source/grpc` | As for the HTTP source |
 | `drasi.source/otel` | Volatile acceptance by default; optional durable admission, but no bootstrap |
 | `drasi.source/sqlite-{changes,transactions,replay-transactions}` | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to any number of subscribers and, with `coordinatedSnapshot`, catches each returning one up from it |
+| `drasi.source/github` | A delivery is answered `202` only once it is committed to the source's journal; a failed or timed-out write answers `500`, so GitHub records the failure. A duplicate, an ignored repository or a `ping` is answered 2xx without a write; a refused request (signature, size, headers) 4xx; a paused or stopping source `503` with `Retry-After`. The journal is replayed to any number of subscribers from their positions, catches each returning one up through the paired provider, and failed deliveries are recovered from the delivery logs |
 | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
 | `drasi.source/mysql-{changes,untracked-transactions,transactions,positional-changes}` | `transactions` needs durable progress, serves any number of subscribers and, with `startFrom: snapshot`, catches each returning one up from the binary log; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
 | `drasi.source/mssql-changes` | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
@@ -204,6 +209,7 @@ for orphan pruning (`owned_state_inventory`).
 | `drasi.continuous-model/policy` | Volatile, with memory-backed snapshots |
 | `drasi.continuous-model/optimizer` | Volatile |
 | `drasi.continuous-model/geometry` | The query's recovery: volatile in memory, or with a persistent store it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
+| `drasi.continuous-model/scheduler` | The query's recovery: volatile in memory, or with a persistent store it commits its schedules, fires and retained output together and replays unconfirmed output after a restart, with the same fire IDs; after a stop, each schedule's `catchUp` decides which missed times fire |
 | `drasi.continuous-model/arithmetic` | Volatile: each output carries the model's own producer identity, new at every construction and scoped to the instance and graph, and its own progress boundary (`outputProgress: Origin`). It can be a step of a `drasi.continuous-model/transaction` |
 
 **Reactions**
@@ -233,6 +239,7 @@ teaches both in
 | PostgreSQL | Reads a temporary copy of the source's replication slot; the source's own stream is untouched | [`stoppedHistoryLimitBytes`](../../components/sources/postgres/CONFIGURATION.md): WAL behind the server's WAL end, 1 GiB by default |
 | MySQL | Opens a second, finite binlog reader at the saved position | The server's binlog expiry, [`binlog_expire_logs_seconds`](../../components/sources/mysql/CONFIGURATION.md) |
 | SQL Server | Reads the CDC change tables on its own connection | The [CDC cleanup retention](../../components/sources/mssql/CONFIGURATION.md), three days by default |
+| GitHub | Reads the source's journal a page at a time, beside the live stream | [`stoppedHistoryLimitBytes`](../../components/sources/github/CONFIGURATION.md): journal bytes, by default up to `maxJournalBytes`; a full journal releases its oldest records |
 | SQLite | Reads the source's journal a page at a time, between the source's other work | [`stoppedHistoryLimitBytes`](../../components/sources/sqlite/CONFIGURATION.md): journal bytes, by default up to `maxJournalBytes`; a full journal retires its oldest transactions |
 
 A query that returns behind the released history takes a new snapshot
@@ -281,11 +288,18 @@ standard applies.
 | `drasi.reaction/test-delivery-recorder` | reaction, delivery | The same, with the Host's delivery tracking | `in` |
 | `drasi.reaction/test-results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents | `in` |
 
+`drasi-github-simulator` is a test tool, not a plugin: a local GitHub for the
+tests and demos of applications that use the GitHub source, its bootstrap and
+identity providers, or a GitHub reaction. It serves the REST operations they
+use, sends signed webhook deliveries when a test asks, injects faults, and
+checks its answers against GitHub's
+([README](../../components/github-simulator/README.md)).
+
 ## Hosting
 
 | Plugins | How a host loads them |
 |---|---|
-| Sources, bootstrap providers, continuous models, reactions, the secret store, the identity fixture and the test components | Statically, by passing the crate's `plugin()` definition to `drasi_host_sdk::plugins::PluginLibrary::from_definition`, or dynamically, as the library the crate builds with the `dynamic-plugin` feature. Both declare the same factories |
+| Sources, bootstrap providers, continuous models, reactions, the secret store, the identity providers and the test components | Statically, by passing the crate's `plugin()` definition to `drasi_host_sdk::plugins::PluginLibrary::from_definition`, or dynamically, as the library the crate builds with the `dynamic-plugin` feature. Both declare the same factories |
 | State stores | Statically only, from `provider::plugin()`; RocksDB also offers `provider::plugin_with(budget)`, whose stores share a memory budget the host owns unless a store sets `memoryBudgetBytes`. They are not loadable libraries |
 
 Each library holds its declared factories. How to build one is in
@@ -371,6 +385,7 @@ These crates hold code the plugins share. They register no kinds.
 | `drasi-storedproc-common` | The stored-procedure reaction and its destination-cursor protocol; each database supplies a backend |
 | `drasi-template-common` | The template engine every templating reaction uses |
 | `drasi-http-common`, `drasi-grpc-common` | HTTP payload parsing, the source mapping templates and the outbound HTTP clients; the gRPC wire contracts |
+| `drasi-github-common` | GitHub's element IDs and domain model, the REST client (with GraphQL queries), webhook signature verification and authentication (GitHub App, fixed token, or Host credentials), shared by the GitHub source, bootstrap and identity providers, the GitHub simulator, and Agent Activator's GitHub reaction ([README](../../components/github-common/README.md)) |
 | `drasi-mssql-common`, `drasi-mysql-common`, `drasi-postgres-common`, `drasi-sqlite-common` | Each system's element IDs, type mapping and change capture, shared by its source and bootstrap provider |
 | `drasi-mapping-common`, `drasi-reaction-common` | The source payload mapping engine; the route template configuration the templating reactions share (`TemplateSpec`, `RouteTemplates`), which `drasi-template-common` compiles and renders |
 | `drasi-state-store-common` | Storage models shared by the RocksDB and Garnet state stores, and the reading of a partition's owner from its storage key that their inventories use (`storage_keys::owner_of`) |

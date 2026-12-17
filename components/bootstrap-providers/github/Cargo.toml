@@ -1,0 +1,33 @@
+[package]
+rust-version.workspace = true
+name = "drasi-bootstrap-provider-github"
+description = "GitHub bootstrap provider, paired with the GitHub source"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "bootstrap-provider-github"
+
+[dependencies]
+drasi-plugin-sdk.workspace = true
+drasi-github-common = { workspace = true }
+anyhow = "1"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

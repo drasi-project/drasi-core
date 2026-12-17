@@ -1,0 +1,193 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/actions/workflow-runs#get-a-workflow-run",
+    "api_version": "2026-03-10",
+    "note": "A workflow run. Documented shape, written from GitHub's REST reference; not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/actions/runs/{run_id}",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "id": 30433642,
+      "name": "Build",
+      "node_id": "MDEyOldvcmtmbG93IFJ1bjI2OTI4OQ==",
+      "check_suite_id": 42,
+      "check_suite_node_id": "MDEwOkNoZWNrU3VpdGU0Mg==",
+      "head_branch": "main",
+      "head_sha": "acb5820ced9479c074f688cc328bf03f341a511d",
+      "path": ".github/workflows/build.yml@main",
+      "run_number": 562,
+      "event": "push",
+      "display_title": "Update README.md",
+      "status": "completed",
+      "conclusion": "success",
+      "workflow_id": 159038,
+      "url": "https://example.invalid/REDACTED",
+      "html_url": "https://example.invalid/REDACTED",
+      "pull_requests": [
+        {
+          "id": 1,
+          "number": 12,
+          "url": "https://example.invalid/REDACTED",
+          "head": {
+            "ref": "topic",
+            "sha": "acb5820ced9479c074f688cc328bf03f341a511d",
+            "repo": {
+              "id": 1296269,
+              "url": "https://example.invalid/REDACTED",
+              "name": "Hello-World"
+            }
+          },
+          "base": {
+            "ref": "main",
+            "sha": "f3d24d5a7b0c1d3f41f6d0dfb1aa7c1d2e3f4a5b",
+            "repo": {
+              "id": 1296269,
+              "url": "https://example.invalid/REDACTED",
+              "name": "Hello-World"
+            }
+          }
+        }
+      ],
+      "created_at": "2020-01-22T19:33:08Z",
+      "updated_at": "2020-01-22T19:33:08Z",
+      "actor": {
+        "login": "REDACTED",
+        "id": 4021243,
+        "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+        "avatar_url": "REDACTED",
+        "gravatar_id": "REDACTED",
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "followers_url": "https://example.invalid/REDACTED",
+        "following_url": "https://example.invalid/REDACTED",
+        "gists_url": "https://example.invalid/REDACTED",
+        "starred_url": "https://example.invalid/REDACTED",
+        "subscriptions_url": "https://example.invalid/REDACTED",
+        "organizations_url": "https://example.invalid/REDACTED",
+        "repos_url": "https://example.invalid/REDACTED",
+        "events_url": "https://example.invalid/REDACTED",
+        "received_events_url": "https://example.invalid/REDACTED",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": true
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [],
+      "run_started_at": "2020-01-22T19:33:08Z",
+      "triggering_actor": {
+        "login": "REDACTED",
+        "id": 4021243,
+        "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+        "avatar_url": "REDACTED",
+        "gravatar_id": "REDACTED",
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "followers_url": "https://example.invalid/REDACTED",
+        "following_url": "https://example.invalid/REDACTED",
+        "gists_url": "https://example.invalid/REDACTED",
+        "starred_url": "https://example.invalid/REDACTED",
+        "subscriptions_url": "https://example.invalid/REDACTED",
+        "organizations_url": "https://example.invalid/REDACTED",
+        "repos_url": "https://example.invalid/REDACTED",
+        "events_url": "https://example.invalid/REDACTED",
+        "received_events_url": "https://example.invalid/REDACTED",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": true
+      },
+      "jobs_url": "https://example.invalid/REDACTED",
+      "logs_url": "https://example.invalid/REDACTED",
+      "check_suite_url": "https://example.invalid/REDACTED",
+      "artifacts_url": "https://example.invalid/REDACTED",
+      "cancel_url": "https://example.invalid/REDACTED",
+      "rerun_url": "https://example.invalid/REDACTED",
+      "previous_attempt_url": null,
+      "workflow_url": "https://example.invalid/REDACTED",
+      "head_commit": {
+        "id": "acb5820ced9479c074f688cc328bf03f341a511d",
+        "tree_id": "d23f6eedb1e1b9610bbc754ddb5197bfe7271223",
+        "message": "Create linter.yaml",
+        "timestamp": "2020-01-22T19:33:05Z",
+        "author": {
+          "name": "Octo Cat",
+          "email": "octocat@github.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      },
+      "repository": {
+        "id": 1296269,
+        "node_id": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+        "name": "Hello-World",
+        "full_name": "octocat/Hello-World",
+        "owner": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "private": false,
+        "html_url": "https://example.invalid/REDACTED",
+        "description": "This your first repo!",
+        "fork": false,
+        "url": "https://example.invalid/REDACTED"
+      },
+      "head_repository": {
+        "id": 1296269,
+        "node_id": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+        "name": "Hello-World",
+        "full_name": "octocat/Hello-World",
+        "owner": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "private": false,
+        "html_url": "https://example.invalid/REDACTED",
+        "description": "This your first repo!",
+        "fork": false,
+        "url": "https://example.invalid/REDACTED"
+      }
+    }
+  }
+}

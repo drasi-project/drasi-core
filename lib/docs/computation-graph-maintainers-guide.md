@@ -354,7 +354,7 @@ The type system keeps them apart: a UUID-shaped name is still a name.
 | In configuration, a string selects a component by name and `{"id": "<uuid>"}` selects it by ID (`ComponentReference`). Execution settings, fingerprints, plugin settings and stored records contain only resolved IDs. | [`component/reference.rs`](../../components/contracts/src/component/reference.rs) |
 | A name reference waits as `DependencyWait::ComponentName` until a component with that name exists, then binds to that component's ID. A later rename, or reuse of the old name by another component, does not retarget it. | [`component_creation_identity.rs`](../tests/management/component_creation_identity.rs) |
 | `rename_component_by_id` goes through the configuration owner, so the new name is stored with the desired configuration; the stored change touches only that component's record. In the graph it changes metadata and publishes a new revision. No plugin callback or lifecycle operation runs, and running components keep their wiring and progress. A graph definition renames a component by keeping its `id` and changing its name. | [`ops.rs`](../src/graph/instance/ops.rs), [`engine/identity.rs`](../src/graph/engine/identity.rs) |
-| A new component without an authored `id` gets a random UUID, or, with `with_predictable_component_ids(true)`, a predictable one: a domain-separated SHA-256 over the instance ID, its name, its kind, its configuration's state fingerprint and fingerprint version, its producers' IDs and its bound stores' names and kinds. Existing components keep their stored IDs. Predictable IDs, like a persistent configuration store, provide `stableComponentIds`, and a component with an authored `id` has it too. A component that provides `persistence` requires it, because its persistent state is keyed by its ID. | [`builder.rs`](../src/builder.rs), [`compatibility/host.rs`](../src/definition/compatibility/host.rs) (`HostFacts`) |
+| A new component without an authored `id` gets a random UUID, or, with `with_predictable_component_ids(true)`, a predictable one: a domain-separated SHA-256 over the instance ID, its name, its kind, its configuration's state fingerprint and fingerprint version, its producers' IDs and its bound stores' names and kinds. The compile derives them in passes in dependency order, so the state fingerprint is the one the component has with its producers' own IDs, whether they joined in the same change or before it. Existing components keep their stored IDs. Predictable IDs, like a persistent configuration store, provide `stableComponentIds`, and a component with an authored `id` has it too. A component that provides `persistence` requires it, because its persistent state is keyed by its ID. | [`builder.rs`](../src/builder.rs), [`compatibility/host.rs`](../src/definition/compatibility/host.rs) (`HostFacts`), [`compile/predictable.rs`](../src/definition/compile/predictable.rs) |
 | Public operations come in pairs, such as `start_continuous_model_by_id` and `start_continuous_model_by_name`. The `_by_name` form resolves the current name, then calls the `_by_id` form. | [`ops/`](../src/lib_core/ops) |
 
 Components receive their inputs as bindings (the producing component's ID, port
@@ -2513,8 +2513,8 @@ reserved source name, so a real source named `__future_queue__` stays valid.
 Source time, timer due time and the local time used to wait are distinct. Timer
 sleeps periodically recheck the wall clock. The shared `CommittedSchedule`,
 `FutureWakeup` and `PhysicalClock` types live in `drasi-contracts`.
-Query test controls (`test-support` feature) fence due-work processing and
-immediate output confirmation, not unrelated downstream effects.
+Continuous model test controls (`test-support` feature) fence due-work
+processing and immediate output confirmation, not unrelated downstream effects.
 
 For a definition's query, follow `QueryLogic::due` in the query plugin's
 [`component.rs`](../../components/continuous-models/query/src/component.rs),
@@ -2535,6 +2535,14 @@ factory negotiated scheduling, supplies the graph wakeup hook
 (`drasi_core::graph::Transaction`) remain the owners.
 Only committed deadlines are observed, stale incarnation tokens are rejected, and
 a successful claim needs explicit completion.
+
+A test control that names any other continuous model reaches it through
+`Component::bind_test_support` at each start ([`test_clock.rs`](../src/graph/test_clock.rs)).
+The Host proxy serves the control's time as the model's `PHYSICAL_TIME`, takes
+its wakeups only from the control, and completes a drain at the committed head
+of the model's output replay reader. A model without host-owned processing,
+wakeups and output readers, or one using the scheduled-processing service,
+refuses the control, and the control's requests fail with the reason.
 
 This service requires a complete atomic persistent bundle and process-restart
 durability; RocksDB is the qualified backend, not no-op memory or an independent
@@ -3394,7 +3402,14 @@ or shutdown.
 Graph-owned source admission
 likewise finishes a submitted journal or registration transaction; quiescence
 cancels only the wait for another request, then rejects queued requests without
-claiming that they were accepted. Pending activations stay in their original
+claiming that they were accepted. A pulled source is the exception: quiescence,
+including a graph-change drain, drops its in-flight `next`, because a source
+waiting for its next event may never return, and the Host cancels the plugin's
+NEXT with it. `Source::next` is therefore cancel-safe by contract: a
+source takes an event only in the step that returns it. A NEXT that returned
+is never discarded, because a plugin operation completes inside the Host's
+poll, which takes its reply. Waits for input or wakeups are cancelled the same
+way; an admitted call is not. Pending activations stay in their original
 start report until the stop explicitly supersedes them.
 
 A graceful timeout is an explicit failure, not a forced abort or a successful

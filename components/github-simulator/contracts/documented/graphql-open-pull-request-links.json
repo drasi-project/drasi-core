@@ -1,0 +1,45 @@
+{
+  "provenance": {
+    "source": "graphql-reference",
+    "documentation": "https://docs.github.com/graphql/reference/objects",
+    "note": "`OpenPullRequestLinks`: a page of open pull requests, each with the issues it closes and its number of review threads. Written from the query's selection set and GitHub's GraphQL reference: `BigInt` IDs (`fullDatabaseId`) are strings, and a missing object is `null` with a `NOT_FOUND` error. Not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "graphql",
+    "query": "",
+    "operationName": "OpenPullRequestLinks"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "data": {
+        "repository": {
+          "pullRequests": {
+            "pageInfo": {
+              "hasNextPage": true,
+              "endCursor": "Y3Vyc29yOnYyOpHOgJ2XFQ=="
+            },
+            "nodes": [
+              {
+                "number": 7,
+                "fullDatabaseId": "2156748309",
+                "reviewThreads": {
+                  "totalCount": 2
+                },
+                "closingIssuesReferences": {
+                  "nodes": [
+                    {
+                      "fullDatabaseId": "2715478307"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

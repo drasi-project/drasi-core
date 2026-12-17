@@ -1,0 +1,125 @@
+{
+  "provenance": {
+    "source": "live api.github.com",
+    "recorded": "2026-11-17",
+    "api_version": "2022-11-28",
+    "note": ""
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/issues/360",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "url": "https://example.invalid/REDACTED",
+      "repository_url": "https://example.invalid/REDACTED",
+      "labels_url": "https://example.invalid/REDACTED",
+      "comments_url": "https://example.invalid/REDACTED",
+      "events_url": "https://example.invalid/REDACTED",
+      "html_url": "https://example.invalid/REDACTED",
+      "id": 6441867032,
+      "node_id": "I_kwDOUeA1MM8AAAABf_cXGA",
+      "number": 360,
+      "title": "REDACTED",
+      "user": {
+        "login": "REDACTED",
+        "id": 4021243,
+        "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+        "avatar_url": "REDACTED",
+        "gravatar_id": "REDACTED",
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "followers_url": "https://example.invalid/REDACTED",
+        "following_url": "https://example.invalid/REDACTED",
+        "gists_url": "https://example.invalid/REDACTED",
+        "starred_url": "https://example.invalid/REDACTED",
+        "subscriptions_url": "https://example.invalid/REDACTED",
+        "organizations_url": "https://example.invalid/REDACTED",
+        "repos_url": "https://example.invalid/REDACTED",
+        "events_url": "https://example.invalid/REDACTED",
+        "received_events_url": "https://example.invalid/REDACTED",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": true
+      },
+      "labels": [
+        {
+          "id": 13110060589,
+          "node_id": "LA_kwDOUeA1MM8AAAADDWumLQ",
+          "url": "https://example.invalid/REDACTED",
+          "name": "workgraph:quick",
+          "color": "0E8A16",
+          "default": false,
+          "description": "REDACTED",
+          "archived_at": null,
+          "archived_by": null
+        }
+      ],
+      "state": "closed",
+      "locked": false,
+      "assignees": [],
+      "milestone": null,
+      "comments": 1,
+      "created_at": "2026-11-17T09:50:52Z",
+      "updated_at": "2026-11-17T10:17:41Z",
+      "closed_at": "2026-11-17T10:17:41Z",
+      "assignee": null,
+      "author_association": "REDACTED",
+      "issue_field_values": [],
+      "type": null,
+      "active_lock_reason": null,
+      "sub_issues_summary": {
+        "total": 2,
+        "completed": 2,
+        "percent_completed": 100
+      },
+      "issue_dependencies_summary": {
+        "blocked_by": 0,
+        "total_blocked_by": 0,
+        "blocking": 0,
+        "total_blocking": 0
+      },
+      "body": "REDACTED",
+      "closed_by": {
+        "login": "REDACTED",
+        "id": 4021243,
+        "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+        "avatar_url": "REDACTED",
+        "gravatar_id": "REDACTED",
+        "url": "https://example.invalid/REDACTED",
+        "html_url": "https://example.invalid/REDACTED",
+        "followers_url": "https://example.invalid/REDACTED",
+        "following_url": "https://example.invalid/REDACTED",
+        "gists_url": "https://example.invalid/REDACTED",
+        "starred_url": "https://example.invalid/REDACTED",
+        "subscriptions_url": "https://example.invalid/REDACTED",
+        "organizations_url": "https://example.invalid/REDACTED",
+        "repos_url": "https://example.invalid/REDACTED",
+        "events_url": "https://example.invalid/REDACTED",
+        "received_events_url": "https://example.invalid/REDACTED",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": true
+      },
+      "reactions": {
+        "url": "https://example.invalid/REDACTED",
+        "total_count": 0,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "timeline_url": "https://example.invalid/REDACTED",
+      "performed_via_github_app": null,
+      "state_reason": "completed",
+      "pinned_comment": null
+    }
+  }
+}

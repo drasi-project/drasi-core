@@ -6,17 +6,23 @@ every crate in this directory. The developer guide teaches the same ground
 step by step in
 [Write an identity provider](../../lib/docs/developer-guide/README.md#write-an-identity-provider).
 
-No production identity provider exists yet. The only one in this directory is
-the hermetic test fixture (`drasi-identity-provider-test-fixture`,
-[test-fixture/src/lib.rs](test-fixture/src/lib.rs)), which returns fixed
+Two providers live in this directory. The GitHub App provider
+(`drasi-identity-provider-github-app`,
+[github-app/src/provider.rs](github-app/src/provider.rs)) is a production
+provider: it issues GitHub App installation tokens, caches each until shortly
+before it expires, and checks the App and its installation in `open`; its
+[README](github-app/README.md#departures-from-the-standard) lists where it
+departs from this standard. The hermetic test fixture
+(`drasi-identity-provider-test-fixture`,
+[test-fixture/src/lib.rs](test-fixture/src/lib.rs)) returns fixed
 credentials and talks to no issuer. The developer guide's Stockroom example
 (`stockroom.identity-provider/warehouse-identity`,
 [identity.rs](../../lib/docs/developer-guide/stockroom/src/extensions/identity.rs))
 adds a secret setting and a destination check. Where a rule below concerns an
-issuer, a cache or an `open`, neither shows it, and the rule says so. The
+issuer, a cache or an `open`, only the GitHub App provider shows it. The
 components that use credentials (the PostgreSQL, MySQL and SQL Server
-sources and the stored-procedure reactions) show the other side of each
-exchange.
+sources, the GitHub source and the stored-procedure reactions) show the other
+side of each exchange.
 
 ## What an identity provider does
 
@@ -88,7 +94,7 @@ services. Its life is the resource's.
 | Definition | `plugin()` builds the `PluginDefinition`; the SDK validates `metadata()` | Return constant metadata (see Declaration). |
 | Check | The Host checks the entry against the schema. When every value is a literal, it also calls `validate` with a placeholder `ProviderScope` | `validate` is pure: no I/O, no clock, no dependence on `scope`. |
 | Construct | The Host resolves secret and environment references, then calls `validate` and `create` | `create` builds the provider from its configuration alone: no I/O, no connection, no worker. |
-| Open | One `open`, before any request (the SDK refuses a request until `open` succeeds), bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. Neither example has an `open`. |
+| Open | One `open`, before any request (the SDK refuses a request until `open` succeeds), bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. The GitHub App provider's `open` checks the App and its installation (`GitHubAppIdentityProvider::open`); the test fixture has none. |
 | Requests | `get_credentials` calls, concurrently up to `max_concurrency`, each bounded by the deadline | Answer each request independently (see Requests and Credentials). |
 | Change | Every change to the entry, whatever the mark of the changed setting, recreates the resource: a new provider is built and opened, and the components that use it are recreated with their data kept ([Changes to the entry](#changes-to-the-entry)) | Nothing: a changed setting reaches a new provider. |
 | Close | The Host waits for in-flight requests, then calls `close` once; no request follows | Release what `open` acquired. Drop any cache. |

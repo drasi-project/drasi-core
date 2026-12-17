@@ -68,6 +68,7 @@ pub fn host() -> &'static Host {
             drasi_continuous_model_optimizer::plugin(),
             drasi_continuous_model_policy::plugin(),
             drasi_continuous_model_query::plugin(),
+            drasi_continuous_model_scheduler::plugin(),
             drasi_continuous_model_view::plugin(),
         ] {
             let library = PluginLibrary::from_definition(definition.expect("plugin definition"))

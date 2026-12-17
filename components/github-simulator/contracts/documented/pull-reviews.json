@@ -1,0 +1,59 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/pulls/reviews#list-reviews-for-a-pull-request",
+    "api_version": "2026-03-10",
+    "note": "A pull request's reviews, oldest first. Documented shape, written from GitHub's REST reference; not captured from api.github.com."
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": [
+      {
+        "id": 80,
+        "node_id": "MDE3OlB1bGxSZXF1ZXN0UmV2aWV3ODA=",
+        "user": {
+          "login": "REDACTED",
+          "id": 4021243,
+          "node_id": "MDQ6VXNlcjQwMjEyNDM=",
+          "avatar_url": "REDACTED",
+          "gravatar_id": "REDACTED",
+          "url": "https://example.invalid/REDACTED",
+          "html_url": "https://example.invalid/REDACTED",
+          "followers_url": "https://example.invalid/REDACTED",
+          "following_url": "https://example.invalid/REDACTED",
+          "gists_url": "https://example.invalid/REDACTED",
+          "starred_url": "https://example.invalid/REDACTED",
+          "subscriptions_url": "https://example.invalid/REDACTED",
+          "organizations_url": "https://example.invalid/REDACTED",
+          "repos_url": "https://example.invalid/REDACTED",
+          "events_url": "https://example.invalid/REDACTED",
+          "received_events_url": "https://example.invalid/REDACTED",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": true
+        },
+        "body": "Here is the body for the review.",
+        "state": "APPROVED",
+        "html_url": "https://example.invalid/REDACTED",
+        "pull_request_url": "https://example.invalid/REDACTED",
+        "_links": {
+          "html": {
+            "href": "https://example.invalid/REDACTED"
+          },
+          "pull_request": {
+            "href": "https://example.invalid/REDACTED"
+          }
+        },
+        "submitted_at": "2019-11-17T17:43:43Z",
+        "commit_id": "ecdd80bb57125d7ba9641ffaa4d7d2c19d3f3091",
+        "author_association": "COLLABORATOR"
+      }
+    ]
+  }
+}

@@ -208,7 +208,10 @@ pub struct DrasiLibBuilder {
     feedback_shutdown: Option<bool>,
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
-    query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
+    test_controls: Vec<(
+        ComponentName,
+        crate::test_support::ContinuousModelTestControl,
+    )>,
     state_stores: HashMap<String, Arc<dyn StateStore>>,
     default_state_store: Option<crate::state_stores::StateStoreRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
@@ -627,7 +630,7 @@ impl DrasiLibBuilder {
             feedback_shutdown: None,
             query_factory: None,
             #[cfg(feature = "test-support")]
-            query_test_controls: Vec::new(),
+            test_controls: Vec::new(),
             state_stores: HashMap::new(),
             default_state_store: None,
             component_batches: Vec::new(),
@@ -850,17 +853,23 @@ impl DrasiLibBuilder {
     }
 
     /// Attaches a deterministic physical clock and output frontier to the
-    /// query named `query_name` that [`DrasiLib::add_continuous_model`] declares.
+    /// continuous model named `name`: a query
+    /// [`DrasiLib::add_continuous_model`] declares, or any continuous model
+    /// with scheduled work that a graph definition or a later change adds,
+    /// such as the Continuous Scheduler. The continuous model reads only the
+    /// control's time and wakes only when the control asks
+    /// ([`crate::test_support::ContinuousModelTestControl`]).
     ///
-    /// Requires `test-support`. Controls do not change query identities, source
-    /// timestamps, logical evaluation clocks or queries without a control.
+    /// Requires `test-support`. Controls do not change configuration
+    /// identities, source timestamps, logical evaluation clocks or continuous
+    /// models without a control.
     #[cfg(feature = "test-support")]
-    pub fn with_query_test_control_by_name(
+    pub fn with_continuous_model_test_control_by_name(
         mut self,
-        query_name: ComponentName,
-        control: crate::test_support::QueryTestControl,
+        name: ComponentName,
+        control: crate::test_support::ContinuousModelTestControl,
     ) -> Self {
-        self.query_test_controls.push((query_name, control));
+        self.test_controls.push((name, control));
         self
     }
 
@@ -875,7 +884,7 @@ impl DrasiLibBuilder {
     /// * [`DrasiError::InvalidConfig`] if a persistent configuration store is
     ///   combined with builder components, the configuration or the
     ///   telemetry settings are invalid, a timeout is zero or
-    ///   unrepresentable, or two test controls name one query.
+    ///   unrepresentable, or two test controls name one continuous model.
     /// * [`DrasiError::Validation`] if the default state store names no
     ///   registered store.
     /// * [`DrasiError::InvalidState`] if the component logging runtime is
@@ -1158,10 +1167,10 @@ impl DrasiLibBuilder {
         #[cfg(feature = "test-support")]
         let test_controls = {
             let mut controls = std::collections::BTreeMap::new();
-            for (id, control) in std::mem::take(&mut self.query_test_controls) {
+            for (id, control) in std::mem::take(&mut self.test_controls) {
                 if controls.insert(id.clone(), control).is_some() {
                     return Err(DrasiError::invalid_config(format!(
-                        "duplicate test control for query '{id}'"
+                        "duplicate test control for continuous model '{id}'"
                     )));
                 }
             }
@@ -1229,7 +1238,7 @@ struct RuntimeSettings {
     telemetry: crate::observability::GraphTelemetry,
     logging: crate::observability::ComponentLogRuntime,
     #[cfg(feature = "test-support")]
-    test_controls: BTreeMap<ComponentName, crate::test_support::QueryTestControl>,
+    test_controls: BTreeMap<ComponentName, crate::test_support::ContinuousModelTestControl>,
 }
 
 /// Closes the configuration session a failed build opened.

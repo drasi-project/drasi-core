@@ -259,6 +259,10 @@ struct Bindings {
     )>,
     delivery_reaction: bool,
     state: Option<drasi_lib::graph::ComponentState>,
+    /// What the resources bound to each of the component's slots provide,
+    /// as the graph accounts for them in every declaration
+    /// (`ConstructionContext::bound_claims`). Empty outside a graph.
+    claims: drasi_lib::graph::BoundClaims,
 }
 
 impl Drop for PluginComponentFactory {

@@ -1,0 +1,51 @@
+{
+  "provenance": {
+    "source": "live api.github.com",
+    "recorded": "2026-11-17",
+    "api_version": "2022-11-28",
+    "note": "has Link rel=next with cursor"
+  },
+  "request": {
+    "method": "GET",
+    "path": "repos/{owner}/{repo}/hooks/680570450/deliveries",
+    "query": "per_page=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "link": "<https://api.example.invalid/repositories/1373648176/hooks/680570450/deliveries?per_page=2&cursor=CURSOR>; rel=\"next\""
+    },
+    "body": [
+      {
+        "id": 3854542016358653952,
+        "guid": "e63714a0-e270-11f1-8e8f-50deb6396835",
+        "delivered_at": "2026-11-17T10:23:17.34Z",
+        "redelivery": false,
+        "duration": 0.34,
+        "status": "OK",
+        "status_code": 204,
+        "event": "issue_comment",
+        "action": "created",
+        "installation_id": null,
+        "repository_id": 1373648176,
+        "url": "",
+        "throttled_at": null
+      },
+      {
+        "id": 3854541539525009408,
+        "guid": "0157c5a0-e270-11f1-9eb7-a13b3a3ac0bc",
+        "delivered_at": "2026-11-17T10:19:35.295Z",
+        "redelivery": true,
+        "duration": 7.18,
+        "status": "OK",
+        "status_code": 204,
+        "event": "pull_request",
+        "action": "closed",
+        "installation_id": null,
+        "repository_id": 1373648176,
+        "url": "",
+        "throttled_at": null
+      }
+    ]
+  }
+}

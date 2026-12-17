@@ -55,6 +55,7 @@ pub mod document;
 pub mod exceeds_one_standard_deviation;
 pub mod future_aggregations;
 pub mod greater_than_a_threshold;
+pub mod held_conditions;
 pub mod logical_conditions;
 pub mod prev_distinct;
 pub mod rolling_average_decrease_by_ten;

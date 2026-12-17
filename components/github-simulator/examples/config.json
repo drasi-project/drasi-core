@@ -1,0 +1,23 @@
+{
+  "listen": "127.0.0.1:0",
+  "controlToken": "sim-control-token",
+  "users": [
+    { "id": 1, "login": "octocat" },
+    { "id": 2, "login": "hubot" }
+  ],
+  "tokens": { "sim-token": "octocat" },
+  "repositories": [
+    {
+      "fullName": "acme/widgets",
+      "defaultBranch": "main",
+      "workflows": [{ "file": "pr-review.yml", "inputs": ["pr_url"] }]
+    }
+  ],
+  "webhooks": [
+    {
+      "url": "http://127.0.0.1:8080/webhook",
+      "secret": "It's a Secret to Everybody",
+      "hook": { "repository": "acme/widgets", "hookId": 1 }
+    }
+  ]
+}

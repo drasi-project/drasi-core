@@ -1,0 +1,4914 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "drasi-github-simulator control API",
+    "version": "1",
+    "description": "The control API of drasi-github-simulator: changes that queue webhook deliveries, the webhook queue, faults, holds and state. Every request carries `Authorization: Bearer <controlToken>`; bodies and answers are JSON. The schemas use the JSON Schema subset that draft 7 and OpenAPI 3.1 share. See README.md."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:{port}",
+      "description": "The simulator's address, from the first line it prints.",
+      "variables": {
+        "port": {
+          "default": "8080"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "controlToken": []
+    }
+  ],
+  "paths": {
+    "/control/state": {
+      "get": {
+        "operationId": "getState",
+        "summary": "Everything the simulator holds.",
+        "responses": {
+          "200": {
+            "description": "The state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not the control token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repositories": {
+      "post": {
+        "operationId": "addRepository",
+        "summary": "Adds a repository, or sets an existing one's default branch.",
+        "responses": {
+          "201": {
+            "description": "The repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryCreate"
+              },
+              "example": {
+                "fullName": "acme/gadgets",
+                "defaultBranch": "main"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/reveal": {
+      "post": {
+        "operationId": "reveal",
+        "summary": "Shows again what faults with `hide` hid from list reads.",
+        "responses": {
+          "200": {
+            "description": "Revealed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revealed"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/task-name": {
+      "put": {
+        "operationId": "setTaskName",
+        "summary": "Sets the name GitHub gives new agent tasks.",
+        "responses": {
+          "200": {
+            "description": "The name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskName"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskName"
+              },
+              "example": {
+                "name": "Fixing the flaky test"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/tasks/{id}": {
+      "patch": {
+        "operationId": "updateTask",
+        "summary": "Moves an agent task on, as its session does.",
+        "responses": {
+          "200": {
+            "description": "The task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTask"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The task's ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdate"
+              },
+              "example": {
+                "state": "completed",
+                "artifacts": [
+                  {
+                    "type": "pull",
+                    "provider": "github",
+                    "data": {
+                      "id": 42
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/faults": {
+      "get": {
+        "operationId": "listFaults",
+        "summary": "The faults in force.",
+        "responses": {
+          "200": {
+            "description": "The faults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Faults"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addFault",
+        "summary": "Adds a fault to matching REST requests.",
+        "responses": {
+          "201": {
+            "description": "The fault.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fault"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fault"
+              },
+              "example": {
+                "method": "POST",
+                "path": "agents/repos/acme/widgets/tasks",
+                "phase": "after",
+                "kind": "status",
+                "status": 502,
+                "hide": true
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearFaults",
+        "summary": "Removes every fault.",
+        "responses": {
+          "200": {
+            "description": "None remain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/holds": {
+      "post": {
+        "operationId": "addHold",
+        "summary": "Holds the next matching REST answer, after its effect, until released.",
+        "responses": {
+          "201": {
+            "description": "The hold.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hold"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldRequest"
+              },
+              "example": {
+                "method": "POST",
+                "path": "agents/repos/acme/widgets/tasks"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/holds/{id}": {
+      "delete": {
+        "operationId": "releaseHold",
+        "summary": "Releases a hold.",
+        "responses": {
+          "200": {
+            "description": "Released.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Released"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The hold's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/control/webhooks": {
+      "get": {
+        "operationId": "listDeliveries",
+        "summary": "The webhook queue.",
+        "responses": {
+          "200": {
+            "description": "The queue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/webhooks/deliver": {
+      "post": {
+        "operationId": "deliverAll",
+        "summary": "Sends every pending delivery, in order.",
+        "responses": {
+          "200": {
+            "description": "Each was answered 2xx.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deliveries"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "One or more were not answered 2xx.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deliveries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/webhooks/fail-next": {
+      "post": {
+        "operationId": "failNext",
+        "summary": "Fails the next sends before they reach their receiver.",
+        "responses": {
+          "200": {
+            "description": "How many will fail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailNextAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailNext"
+              },
+              "example": {
+                "count": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/webhooks/{id}/deliver": {
+      "post": {
+        "operationId": "deliverOne",
+        "summary": "Sends one pending delivery.",
+        "responses": {
+          "200": {
+            "description": "Answered 2xx.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Not answered 2xx.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The delivery isn't in a state the action takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/control/webhooks/{id}/hold": {
+      "post": {
+        "operationId": "holdDelivery",
+        "summary": "Keeps a pending delivery from being sent until released.",
+        "responses": {
+          "200": {
+            "description": "The delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The delivery isn't in a state the action takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/control/webhooks/{id}/release": {
+      "post": {
+        "operationId": "releaseDelivery",
+        "summary": "Makes a held delivery pending again.",
+        "responses": {
+          "200": {
+            "description": "The delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The delivery isn't in a state the action takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/control/webhooks/{id}/drop": {
+      "post": {
+        "operationId": "dropDelivery",
+        "summary": "Never sends a pending or held delivery.",
+        "responses": {
+          "200": {
+            "description": "The delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The delivery isn't in a state the action takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/control/webhooks/{id}/replay": {
+      "post": {
+        "operationId": "replayDelivery",
+        "summary": "Queues a delivery again, with its GUID (a redelivery) or a new one.",
+        "responses": {
+          "201": {
+            "description": "The new pending delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The delivery isn't in a state the action takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The delivery's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Replay"
+              },
+              "example": {
+                "newGuid": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/default-branch": {
+      "put": {
+        "operationId": "setDefaultBranch",
+        "summary": "Sets a repository's default branch.",
+        "responses": {
+          "200": {
+            "description": "The repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultBranch"
+              },
+              "example": {
+                "branch": "trunk"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/workflows": {
+      "post": {
+        "operationId": "addWorkflow",
+        "summary": "Adds a workflow that accepts `workflow_dispatch`.",
+        "responses": {
+          "201": {
+            "description": "The workflow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Workflow"
+              },
+              "example": {
+                "file": "ci.yml",
+                "inputs": [
+                  "pr_url"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues": {
+      "post": {
+        "operationId": "openIssue",
+        "summary": "Opens an issue: `issues.opened`.",
+        "responses": {
+          "201": {
+            "description": "The issue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueCreate"
+              },
+              "example": {
+                "title": "Widget breaks",
+                "labels": [
+                  "bug"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}": {
+      "patch": {
+        "operationId": "changeIssue",
+        "summary": "Edits, closes or reopens an issue: `issues.edited`, `.closed`, `.reopened`.",
+        "responses": {
+          "200": {
+            "description": "The issue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueUpdate"
+              },
+              "example": {
+                "state": "closed",
+                "stateReason": "completed"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteIssue",
+        "summary": "Deletes an issue: `issues.deleted`.",
+        "responses": {
+          "200": {
+            "description": "The deleted issue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/labels": {
+      "post": {
+        "operationId": "addLabels",
+        "summary": "Labels an issue or pull request: `issues.labeled` or `pull_request.labeled`, once per label.",
+        "responses": {
+          "200": {
+            "description": "The issue or pull request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Labels"
+              },
+              "example": {
+                "labels": [
+                  "review:design"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/labels/{label}": {
+      "delete": {
+        "operationId": "removeLabel",
+        "summary": "Removes a label: `issues.unlabeled` or `pull_request.unlabeled`.",
+        "responses": {
+          "200": {
+            "description": "The issue or pull request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "label",
+            "in": "path",
+            "required": true,
+            "description": "The label's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/comments": {
+      "post": {
+        "operationId": "addComment",
+        "summary": "Comments on an issue or pull request: `issue_comment.created`.",
+        "responses": {
+          "201": {
+            "description": "The comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "example": {
+                "body": "Looks good."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/comments/{id}": {
+      "patch": {
+        "operationId": "editComment",
+        "summary": "Edits a comment: `issue_comment.edited`.",
+        "responses": {
+          "200": {
+            "description": "The comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The comment's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "example": {
+                "body": "Looks better."
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteComment",
+        "summary": "Deletes a comment: `issue_comment.deleted`.",
+        "responses": {
+          "200": {
+            "description": "The deleted comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The comment's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls": {
+      "post": {
+        "operationId": "openPull",
+        "summary": "Opens a pull request: `pull_request.opened`.",
+        "responses": {
+          "201": {
+            "description": "The pull request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullCreate"
+              },
+              "example": {
+                "title": "Refactor",
+                "head": "refactor",
+                "draft": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls/{number}": {
+      "patch": {
+        "operationId": "changePull",
+        "summary": "Edits, pushes to, drafts, readies, closes, merges or reopens a pull request: `pull_request.edited`, `.synchronize`, `.converted_to_draft`, `.ready_for_review`, `.closed`, `.reopened`.",
+        "responses": {
+          "200": {
+            "description": "The pull request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullUpdate"
+              },
+              "example": {
+                "headSha": "0123456789abcdef0123456789abcdef01234567"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls/{number}/reviews": {
+      "post": {
+        "operationId": "submitReview",
+        "summary": "Submits a review: `pull_request_review.submitted`.",
+        "responses": {
+          "201": {
+            "description": "The review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Review"
+              },
+              "example": {
+                "state": "APPROVED",
+                "body": "Ship it."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/check-runs": {
+      "post": {
+        "operationId": "addCheckRun",
+        "summary": "Adds a check run: `check_run.created` or `.completed`, naming the open pull requests with that head.",
+        "responses": {
+          "201": {
+            "description": "The check run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRunCreate"
+              },
+              "example": {
+                "headSha": "0123456789abcdef0123456789abcdef01234567",
+                "name": "ci",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/statuses/{sha}": {
+      "post": {
+        "operationId": "setStatus",
+        "summary": "Sets a commit status: `status`.",
+        "responses": {
+          "201": {
+            "description": "The status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sha",
+            "in": "path",
+            "required": true,
+            "description": "The commit.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusCreate"
+              },
+              "example": {
+                "state": "success",
+                "context": "lint"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/runs": {
+      "post": {
+        "operationId": "addRun",
+        "summary": "Starts a workflow run: `workflow_run.requested`, `.in_progress` or `.completed`.",
+        "responses": {
+          "201": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCreate"
+              },
+              "example": {
+                "workflow": "ci.yml",
+                "status": "in_progress"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/runs/{id}": {
+      "patch": {
+        "operationId": "changeRun",
+        "summary": "Moves a workflow run on: `workflow_run.in_progress` or `.completed`.",
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The run's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunUpdate"
+              },
+              "example": {
+                "status": "completed",
+                "conclusion": "failure"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/push": {
+      "post": {
+        "operationId": "push",
+        "summary": "Pushes commits: `push`.",
+        "responses": {
+          "201": {
+            "description": "The push.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushCreate"
+              },
+              "example": {
+                "commits": [
+                  "Fix the widget"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/owners/{owner}": {
+      "put": {
+        "operationId": "setOwnerType",
+        "summary": "Makes a repository owner an organization or a user. Queues no delivery.",
+        "responses": {
+          "200": {
+            "description": "The owner and its type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerTypeAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The owner's login.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerType"
+              },
+              "example": {
+                "type": "User"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/milestones": {
+      "post": {
+        "operationId": "addMilestone",
+        "summary": "Opens a milestone: `milestone.created`.",
+        "responses": {
+          "201": {
+            "description": "The milestone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneCreate"
+              },
+              "example": {
+                "title": "v1",
+                "dueOn": "2026-12-20T00:00:00Z"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/milestones/{number}": {
+      "patch": {
+        "operationId": "editMilestone",
+        "summary": "Edits, closes or reopens a milestone: `milestone.edited`, `milestone.closed`, `milestone.opened`.",
+        "responses": {
+          "200": {
+            "description": "The milestone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The milestone's number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneUpdate"
+              },
+              "example": {
+                "state": "closed"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMilestone",
+        "summary": "Deletes a milestone, which leaves its issues and pull requests: `milestone.deleted`.",
+        "responses": {
+          "200": {
+            "description": "The deleted milestone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The milestone's number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/milestone": {
+      "put": {
+        "operationId": "setMilestone",
+        "summary": "Puts an issue or pull request in a milestone, or takes it out: `issues.milestoned`, `issues.demilestoned` (`pull_request.*` for a pull request).",
+        "responses": {
+          "200": {
+            "description": "The issue or pull request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The issue or pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneSet"
+              },
+              "example": {
+                "milestone": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls/{number}/review-comments": {
+      "post": {
+        "operationId": "addReviewComment",
+        "summary": "Comments on a line of a pull request's diff, in a review of its own: `pull_request_review.submitted` (`commented`) and `pull_request_review_comment.created`.",
+        "responses": {
+          "201": {
+            "description": "The review comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewCommentCreate"
+              },
+              "example": {
+                "body": "Rename this.",
+                "path": "src/lib.rs",
+                "line": 12
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/review-comments/{id}/replies": {
+      "post": {
+        "operationId": "replyToReviewComment",
+        "summary": "Replies to a review comment: `pull_request_review.submitted` and `pull_request_review_comment.created`.",
+        "responses": {
+          "201": {
+            "description": "The reply.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The review comment's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "example": {
+                "body": "Done."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/review-comments/{id}": {
+      "patch": {
+        "operationId": "editReviewComment",
+        "summary": "Edits a review comment: `pull_request_review_comment.edited`.",
+        "responses": {
+          "200": {
+            "description": "The review comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The review comment's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "example": {
+                "body": "Rename this, please."
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteReviewComment",
+        "summary": "Deletes a review comment: `pull_request_review_comment.deleted`.",
+        "responses": {
+          "200": {
+            "description": "The deleted review comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The review comment's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/releases": {
+      "post": {
+        "operationId": "createRelease",
+        "summary": "Creates a release: `release.created`, and `release.published` unless it is a draft.",
+        "responses": {
+          "201": {
+            "description": "The release.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseCreate"
+              },
+              "example": {
+                "tag": "v1.0.0",
+                "name": "One"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/releases/{id}": {
+      "patch": {
+        "operationId": "editRelease",
+        "summary": "Edits or publishes a release: `release.edited`, `release.published`.",
+        "responses": {
+          "200": {
+            "description": "The release.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The release's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseUpdate"
+              },
+              "example": {
+                "draft": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRelease",
+        "summary": "Deletes a release: `release.deleted`.",
+        "responses": {
+          "200": {
+            "description": "The deleted release.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The release's ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Sender"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/sub-issues": {
+      "post": {
+        "operationId": "addSubIssue",
+        "summary": "Makes an issue a sub-issue of this one: `sub_issues.sub_issue_added`, and `sub_issues.parent_issue_added` about the sub-issue's repository when it is another. The answer's `object` is the payload's `parent_issue`, `sub_issue` and their repositories.",
+        "responses": {
+          "201": {
+            "description": "The sub-issue payload's fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The parent issue's number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueReference"
+              },
+              "example": {
+                "issue": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/issues/{number}/sub-issues/{sub}": {
+      "delete": {
+        "operationId": "removeSubIssue",
+        "summary": "Takes a sub-issue out: `sub_issues.sub_issue_removed` (and `parent_issue_removed`).",
+        "responses": {
+          "200": {
+            "description": "The sub-issue payload's fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The parent issue's number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sub",
+            "in": "path",
+            "required": true,
+            "description": "The sub-issue's number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueRepository"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls/{number}/links": {
+      "post": {
+        "operationId": "linkIssue",
+        "summary": "Links an issue to a pull request in its Development panel, so the pull request closes it (GraphQL `closingIssuesReferences`). GitHub sends no webhook for it, so `deliveries` is empty. The answer's `object` is `{pullRequest, repository, issue, closes}`, `closes` the IDs of every issue it now closes.",
+        "responses": {
+          "201": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueReference"
+              },
+              "example": {
+                "issue": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "/control/repos/{owner}/{repo}/pulls/{number}/links/{issue}": {
+      "delete": {
+        "operationId": "unlinkIssue",
+        "summary": "Removes a Development-panel link. Queues no delivery.",
+        "responses": {
+          "200": {
+            "description": "The removed link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route or object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "description": "The repository's owner.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "description": "The repository's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The pull request number.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "path",
+            "required": true,
+            "description": "The issue's number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueRepository"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "controlToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The configuration's `controlToken` (default `sim-control-token`)."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "description": "A refusal: 400 (the body isn't JSON), 401 (not the control token), 404 (no such route or object), 409 (the delivery isn't in a state the action takes), 422 (an invalid field) or 503 (stopping)."
+      },
+      "Change": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "object",
+            "description": "The object as the REST API now shows it (for a push, the push)."
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The deliveries the change queued: one for each webhook that covers the repository."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "deliveries"
+        ],
+        "description": "A change's answer."
+      },
+      "Attempt": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When it was sent (RFC 3339)."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The receiver's status; absent when there was no answer."
+          },
+          "body": {
+            "type": "string",
+            "description": "The start of the receiver's answer (4096 characters at most)."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why there was no answer."
+          },
+          "logEntry": {
+            "type": "integer",
+            "description": "The entry the attempt made in the webhook's delivery log."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "logEntry"
+        ]
+      },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "guid": {
+            "type": "string",
+            "description": "X-GitHub-Delivery."
+          },
+          "event": {
+            "type": "string",
+            "description": "X-GitHub-Event."
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,39}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$",
+            "description": "`owner/name`."
+          },
+          "webhook": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The destination's index in the configuration's `webhooks`."
+          },
+          "url": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "held",
+              "sending",
+              "delivered",
+              "failed",
+              "dropped"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "description": "The body GitHub would send."
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            }
+          },
+          "replayOf": {
+            "type": "integer",
+            "description": "The delivery this one replays."
+          },
+          "redelivery": {
+            "type": "boolean",
+            "description": "A replay with the same GUID: GitHub's redelivery."
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "guid",
+          "event",
+          "action",
+          "repository",
+          "webhook",
+          "url",
+          "state",
+          "payload",
+          "attempts",
+          "redelivery",
+          "createdAt"
+        ]
+      },
+      "Deliveries": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "deliveries"
+        ]
+      },
+      "Queue": {
+        "type": "object",
+        "properties": {
+          "failNext": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "failNext",
+          "deliveries"
+        ]
+      },
+      "FailNext": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1,
+            "description": "How many of the next sends fail before reaching their receiver.",
+            "maximum": 1000
+          }
+        },
+        "additionalProperties": false
+      },
+      "FailNextAnswer": {
+        "type": "object",
+        "properties": {
+          "failNext": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "failNext"
+        ]
+      },
+      "Replay": {
+        "type": "object",
+        "properties": {
+          "newGuid": {
+            "type": "boolean",
+            "default": false,
+            "description": "A new GUID; by default the same, as GitHub's redelivery."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Fault": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The request method."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A fragment of the REST path, without the leading `/`; every path that contains it matches. Not a control path."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "description": "Before the request's effect (nothing changes) or after it (the change is made, then the answer is lost)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "status",
+              "disconnect",
+              "malformed",
+              "delay"
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599,
+            "description": "For `status`: the status answered."
+          },
+          "message": {
+            "type": "string",
+            "description": "For `status`: the answer's `message`; by default the status's reason."
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "For `status`: headers to answer with, as [name, value] pairs."
+          },
+          "delayMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "For `delay`: how long the usual answer waits."
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1,
+            "description": "How many matching requests it affects."
+          },
+          "hide": {
+            "type": "boolean",
+            "default": false,
+            "description": "After the effect: keep what the request created out of list reads until `reveal`."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "path",
+          "phase",
+          "kind"
+        ]
+      },
+      "Faults": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Fault"
+        }
+      },
+      "HoldRequest": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A fragment of the REST path, as a fault's."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "path"
+        ]
+      },
+      "Hold": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "method",
+          "path"
+        ]
+      },
+      "Released": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "released"
+        ]
+      },
+      "Revealed": {
+        "type": "object",
+        "properties": {
+          "revealed": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "revealed"
+        ]
+      },
+      "TaskName": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name new agent tasks get; `null` names them after the prompt's first line."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "TaskUpdate": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Such as `in_progress`, `completed`, `failed` or `cancelled`."
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Such as `{\"type\": \"pull\", \"provider\": \"github\", \"data\": {\"id\": 1}}`."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ]
+      },
+      "AgentTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "html_url": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "artifacts": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "name",
+          "state",
+          "html_url",
+          "url",
+          "artifacts"
+        ],
+        "description": "An agent task as GitHub shows one."
+      },
+      "RepositoryCreate": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,39}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$",
+            "description": "`owner/name`."
+          },
+          "defaultBranch": {
+            "type": "string",
+            "minLength": 1,
+            "default": "main"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "fullName"
+        ]
+      },
+      "Repository": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "object"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "default_branch": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "full_name",
+          "default_branch"
+        ],
+        "description": "A repository as GitHub shows one."
+      },
+      "DefaultBranch": {
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "branch"
+        ]
+      },
+      "Workflow": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file name, such as `ci.yml`."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "file"
+        ]
+      },
+      "WorkflowAnswer": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "inputs"
+        ]
+      },
+      "IssueCreate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "description": "Label names (or `{\"name\": ...}`)."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ]
+      },
+      "IssueUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "stateReason": {
+            "type": "string",
+            "description": "When closing: `completed` (the default) or `not_planned`."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Sender": {
+        "type": "object",
+        "properties": {
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Labels": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "description": "Label names (or `{\"name\": ...}`)."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "labels"
+            ]
+          },
+          {
+            "required": [
+              "label"
+            ]
+          }
+        ],
+        "description": "`labels`, or one `label`."
+      },
+      "Comment": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ]
+      },
+      "PullCreate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "head": {
+            "type": "string",
+            "default": "topic",
+            "description": "The head branch."
+          },
+          "headSha": {
+            "type": "string",
+            "description": "The head commit; by default a new SHA."
+          },
+          "base": {
+            "type": "string",
+            "description": "The base branch; by default the repository's default branch."
+          },
+          "body": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "description": "Label names (or `{\"name\": ...}`)."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ]
+      },
+      "PullUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string",
+            "description": "A new head commit: `synchronize`."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "`converted_to_draft` or `ready_for_review`."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "merged": {
+            "const": true,
+            "description": "Merges (and closes) the pull request."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "CHANGES_REQUESTED",
+              "COMMENTED",
+              "approved",
+              "changes_requested",
+              "commented"
+            ],
+            "description": "The review's state, in either case."
+          },
+          "body": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ]
+      },
+      "CheckRunCreate": {
+        "type": "object",
+        "properties": {
+          "headSha": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "requested",
+              "waiting",
+              "pending",
+              "completed"
+            ],
+            "default": "completed",
+            "description": "A completed one needs a `conclusion`."
+          },
+          "conclusion": {
+            "type": "string",
+            "description": "Such as `success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out` or `action_required`."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "headSha",
+          "name"
+        ]
+      },
+      "StatusCreate": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "error",
+              "failure",
+              "pending",
+              "success"
+            ]
+          },
+          "context": {
+            "type": "string",
+            "default": "default"
+          },
+          "description": {
+            "type": "string"
+          },
+          "targetUrl": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ]
+      },
+      "RunCreate": {
+        "type": "object",
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The workflow's name, such as `ci.yml`."
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The run's ID; by default a new one."
+          },
+          "headSha": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "requested",
+              "waiting",
+              "pending",
+              "completed"
+            ],
+            "default": "completed",
+            "description": "A completed one needs a `conclusion`."
+          },
+          "conclusion": {
+            "type": "string",
+            "description": "Such as `success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out` or `action_required`."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "workflow"
+        ]
+      },
+      "RunUpdate": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "requested",
+              "waiting",
+              "pending",
+              "completed"
+            ],
+            "default": "completed",
+            "description": "A completed one needs a `conclusion`."
+          },
+          "conclusion": {
+            "type": "string",
+            "description": "Such as `success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out` or `action_required`."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushCreate": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "By default `refs/heads/` and the default branch."
+          },
+          "before": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{40}$",
+            "description": "A commit SHA: 40 hexadecimal digits."
+          },
+          "after": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{40}$",
+            "description": "A commit SHA: 40 hexadecimal digits."
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "description": "Commit messages; by default one."
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "forced": {
+            "type": "boolean"
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "State": {
+        "type": "object",
+        "properties": {
+          "github": {
+            "type": "object",
+            "properties": {
+              "appId": {
+                "type": "integer"
+              },
+              "repositories": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "defaultBranch": {
+                      "type": "string"
+                    },
+                    "issues": {
+                      "type": "array"
+                    },
+                    "pulls": {
+                      "type": "array"
+                    },
+                    "reviews": {
+                      "type": "object"
+                    },
+                    "comments": {
+                      "type": "array"
+                    },
+                    "checkRuns": {
+                      "type": "object"
+                    },
+                    "statuses": {
+                      "type": "object"
+                    },
+                    "runs": {
+                      "type": "array"
+                    },
+                    "deleted": {
+                      "type": "array"
+                    },
+                    "workflows": {
+                      "type": "object"
+                    },
+                    "dispatches": {
+                      "type": "array"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "id",
+                    "defaultBranch",
+                    "issues",
+                    "pulls",
+                    "comments",
+                    "runs",
+                    "workflows",
+                    "dispatches"
+                  ]
+                },
+                "description": "By repository: its objects as the REST API shows them, its workflows, and the dispatches it received."
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "request": {
+                      "type": "object"
+                    },
+                    "task": {
+                      "$ref": "#/components/schemas/AgentTask"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "request",
+                    "task"
+                  ]
+                }
+              },
+              "installations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "repositories": {
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "owner"
+                  ]
+                }
+              },
+              "deliveryLogs": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array"
+                },
+                "description": "By log (`app`, `repo:owner/name:hook`, `org:owner:hook`): its entries, oldest first."
+              },
+              "faults": {
+                "$ref": "#/components/schemas/Faults"
+              },
+              "hidden": {
+                "type": "array",
+                "description": "The IDs hidden from list reads."
+              },
+              "requests": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "apiVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "method",
+                    "path",
+                    "status"
+                  ]
+                },
+                "description": "Every REST request, in order, with its answer's status (0 when the connection was dropped)."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "appId",
+              "repositories",
+              "tasks",
+              "installations",
+              "deliveryLogs",
+              "faults",
+              "hidden",
+              "requests"
+            ]
+          },
+          "webhooks": {
+            "type": "object",
+            "properties": {
+              "destinations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "hook": {
+                      "type": "object"
+                    },
+                    "deliveryLog": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "url",
+                    "hook",
+                    "deliveryLog"
+                  ]
+                }
+              },
+              "failNext": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deliveries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "destinations",
+              "failNext",
+              "deliveries"
+            ]
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hold"
+            }
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "login": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "login"
+              ]
+            }
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The logins the API tokens act as."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "github",
+          "webhooks",
+          "holds",
+          "users",
+          "tokens"
+        ]
+      },
+      "OwnerType": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Organization",
+              "User"
+            ],
+            "description": "What the owner is: repositories show it as their owner's `type`, and the GitHub source makes it an `Organization` or a `User` node."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ]
+      },
+      "OwnerTypeAnswer": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "Organization",
+              "User"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "type"
+        ]
+      },
+      "MilestoneCreate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it is due, RFC 3339."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ]
+      },
+      "MilestoneUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dueOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it is due, RFC 3339; `null` for no date."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MilestoneSet": {
+        "type": "object",
+        "properties": {
+          "milestone": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The milestone's number; `null` takes the issue or pull request out of its milestone."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "milestone"
+        ]
+      },
+      "ReviewCommentCreate": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file it comments on; `README.md` by default."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line it comments on; 1 by default."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ]
+      },
+      "ReleaseCreate": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "By default the tag."
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The commit the tag points to; a new SHA by default."
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "A draft has no tag yet; `false` by default."
+          },
+          "prerelease": {
+            "type": "boolean"
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tag"
+        ]
+      },
+      "ReleaseUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "`false` publishes a draft."
+          },
+          "prerelease": {
+            "type": "boolean"
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "IssueReference": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The issue's number."
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[^/\\s]+/[^/\\s]+$",
+            "description": "The issue's repository, `owner/name`; by default the route's."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "issue"
+        ]
+      },
+      "IssueRepository": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "pattern": "^[^/\\s]+/[^/\\s]+$",
+            "description": "The issue's repository, `owner/name`; by default the route's."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login of the configured user who makes the change; by default the first."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

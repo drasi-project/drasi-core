@@ -1,0 +1,22 @@
+{
+  "provenance": {
+    "source": "openapi-example",
+    "documentation": "https://docs.github.com/rest/actions/workflows#create-a-workflow-dispatch-event",
+    "api_version": "2026-03-10",
+    "note": "With `return_run_details: true` the dispatch answers 200 with the run it started. Confirm when re-recording. Documented shape, written from GitHub's REST reference; not captured from api.github.com."
+  },
+  "request": {
+    "method": "POST",
+    "path": "repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+    "query": ""
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "workflow_run_id": 30433642,
+      "run_url": "https://example.invalid/REDACTED",
+      "html_url": "https://example.invalid/REDACTED"
+    }
+  }
+}
