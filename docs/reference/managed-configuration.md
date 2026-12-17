@@ -469,6 +469,44 @@ with the same definition returns its original receipt and change; different
 content under that ID is an error. An identical current target keeps the
 definition revision, records no change and restarts no healthy component.
 
+### Change records and comparison
+
+A configuration change compares stored configuration, not the live objects or
+their observations. `management::configuration_records` splits a desired state
+into records:
+
+| Record | Contents |
+|---|---|
+| Instance | Instance settings |
+| Graph | Graph ID, defaults, parameter declarations, pipe requirements and isolation groups |
+| Resource | One resource ID's declaration, entry, dependencies, generated origin and declared store or provider, including an unused declaration |
+| Component | One component ID's stored recipe, bindings, ports, streams, lifecycle and recovery settings, control inputs, subscriptions and authored metadata |
+| Connection | One connection's pipe and policy |
+
+Generated components and resources participate in the comparison like authored
+ones. An environment or parameter reference belongs to the record containing
+its setting and is compared by expression: changing the expression is an update
+even if both expressions resolve to the same value.
+
+`management::diff` returns additions, updates with before- and after-images, and
+deletions with before-images, ordered by record kind as above and then by key.
+It is pure and deterministic. Use `diff_in_run` for states saved in different
+runs: it refreshes both states' references with this run's environment and
+parameters before comparing, so a new environment value alone is not treated
+as an authored edit. Plain `diff` assumes that refresh has already happened.
+
+`management::apply_change` checks each operation against the current records:
+an addition must be absent, and an update or deletion must match its
+before-image. Applying the diff reconstructs the target's configuration facts;
+a self-diff is empty, the inverse reconstructs the original facts, and
+successive changes compose. This does not migrate stored formats or advance a
+revision: `apply_change` keeps the base state's format versions and runtime
+graph revision. The management driver assigns definition revisions at
+acceptance and attaches update plans and directives.
+
+See the [record implementation](../../lib/src/management/change.rs) and its
+[change-law tests](../../lib/src/management/change/tests/properties.rs).
+
 ### The configuration change journal
 
 Every accepted request, whichever API it arrives through (seeding,

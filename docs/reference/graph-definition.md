@@ -821,6 +821,32 @@ literal in a secret setting, or an ID that names no component.
 [Export refusals](errors.md#export-refusals).
 See [Export useful definitions](../../lib/docs/developer-guide/README.md#export-useful-definitions).
 
+### Round-trip guarantees
+
+For exportable authored configuration, with the same registered implementation
+versions, equivalent host facts and the same environment and parameter values:
+
+1. Exporting the stored state seeded from a definition gives that definition's
+   normal form.
+2. Seeding another instance from an export and exporting again gives the same
+   definition.
+3. Compiling an export reconstructs the configuration, apart from newly
+   allocated component and step IDs and the identities and fingerprints derived
+   from them. Against the original current state, matching keeps its IDs.
+4. Applying the default export of the current configuration back to its
+   instance, in either `Replace` or `Merge` mode and without directives,
+   produces no configuration change and does not advance the definition revision.
+
+An exact export also preserves allocated IDs, but recompiling it records every
+written ID as authored. Use `ExportOptions::authored_ids` to preserve which
+component and step IDs were authored rather than allocated. These guarantees
+concern configuration, not a copy of processing state or external data.
+
+The [corpus laws](../../components/host-sdk/tests/definition_corpus/laws.rs)
+exercise these guarantees; the
+[corpus contract](../../components/host-sdk/tests/definition_corpus/documents/README.md)
+describes their coverage and exclusions.
+
 ## Complete example
 
 ```yaml

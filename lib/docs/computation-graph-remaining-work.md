@@ -355,8 +355,9 @@ The options say what each changes for a user. Decisions already made and
 still to implement are entries of their own ([CW-147](#cw-147) to
 [CW-149](#cw-149)). The child-instance questions of 8 December (routing a
 directive into a child instance, and passing it parameters and a temporary
-directory) are settled: isolation groups replaced nested child definitions
-(spec 4.6), the parent compiles the whole graph and passes a child the
+directory) are settled:
+[isolation groups](../../docs/reference/graph-definition.md#isolation-groups)
+replaced nested child definitions, the parent compiles the whole graph and passes a child the
 directives for its components (`components/instance-host/src/protocol.rs`,
 `directives`), and each child gets a temporary directory beneath the host's
 (`components/instance-host/src/config.rs`, `temporary_directory`).
@@ -889,7 +890,9 @@ read back from JSON is refused when one of them is malformed, with a test.
 **Priority:** Medium. **Effort:** Large.
 
 When a component is rebuilt from its inputs, the change plans its
-subscribers too (spec 7.3, "Rebuilds cascade"). A subscriber that takes
+subscribers too (see
+[Live updates](computation-graph-maintainers-guide.md#live-updates-assess-then-apply-at-a-boundary)).
+A subscriber that takes
 changes only, such as a reaction that writes to an external system, follows
 the rebuilt component from the rebuild (decided 9 December 2026, "for
 now"). The external system can then keep elements the rebuilt component no
@@ -982,8 +985,9 @@ configuration, and a `replace` of it does the same, with tests.
 **Kind:** Bug. **Area:** Core (`lib`) and database sources.
 **Priority:** Medium. **Effort:** Medium.
 
-A Reset erases a component's own state and keeps graph-owned data (spec 7.3,
-CW-143). A source's resume position (for example a PostgreSQL slot's LSN) is
+A Reset erases a component's own state and keeps graph-owned data
+(see [Live updates](computation-graph-maintainers-guide.md#live-updates-assess-then-apply-at-a-boundary)).
+A source's resume position (for example a PostgreSQL slot's LSN) is
 kept as graph-owned data, in the producer's saved port progress
 (`port-progress`). When the plugin erases the external state that position
 indexes (a replication slot, a consumer group, a cursor), the kept position
@@ -1053,11 +1057,11 @@ through DrasiLib and the Server, with tests.
 VS Code extension. **Priority:** High (a decision already made).
 **Effort:** Medium.
 
-Refusals end with compatibility rule IDs such as `[M1.d]` or `[R3]`, which
-name rows of a table that exists only in the coordinator's
-`docs/graph-definition/compatibility-design.md`, not in drasi-core. A user
-cannot look them up. The owner decided to drop them from user-visible
-output.
+Refusals end with compatibility rule IDs such as `[M1.d]` or `[R3]`.
+Their meanings are listed in the repository's
+[compatibility rule catalogue](../../docs/reference/errors.md#compatibility-rules).
+The owner decided to drop these IDs from user-visible output; publishing
+the catalogue does not reverse that decision.
 
 **Evidence:**
 
@@ -1504,7 +1508,8 @@ direct start and for a Server start, with a test.
 **Kind:** Gap. **Area:** Core (`lib` builder and definition check), used by
 Drasi Server. **Priority:** Medium. **Effort:** Small to medium.
 
-Check point 1 (spec 5.5) needs the host facts an instance would start with:
+The [configuration check](../../docs/reference/capabilities.md#when-checks-run)
+needs the host facts an instance would start with:
 its configuration store's claims, its temporary directory, predictable
 component IDs, child instances and application objects. The builder works
 them out itself when it builds (`lib/src/builder.rs:789`,
@@ -1697,8 +1702,8 @@ guidance, and the test runs with the default deadline.
 **Priority:** Medium. **Effort:** Medium.
 
 Reconciliation starts nothing while a connection in the same part of the
-graph, whose endpoints are built, is still to be bound (spec 7.7;
-`checks::Rule::StartAfterBinds`). `dependencies::connecting`
+graph, whose endpoints are built, is still to be bound
+(`checks::Rule::StartAfterBinds`). `dependencies::connecting`
 (`lib/src/graph/engine/controller/dependencies.rs:198`) decides which
 components that holds, and it takes an endpoint as built only when its
 realization is `Created`. A built component is published as `Blocked` while
@@ -3198,18 +3203,18 @@ leave it out.
 **Kind:** Improvement (proposed, optional). **Area:** Core (`lib` update
 planning and fingerprints). **Priority:** Low. **Effort:** Small to medium.
 
-Updates are planned from fingerprints of a component's configuration (spec
-7.3). A secret reference is fingerprinted as the reference, not its value,
+Updates are planned from
+[fingerprints of a component's configuration](../../docs/reference/capabilities.md#fingerprints-and-change-marks).
+A secret reference is fingerprinted as the reference, not its value,
 so a changed secret behind the same reference is invisible: the component
 keeps running with the old credential until something else rebuilds it.
-Specification point 9.4 proposed (10 December 2026, as optional) that
-DrasiLib add a keyed hash of each resolved secret to the runtime fingerprint
-at creation, so that a changed secret at least rebuilds the component.
+The optional proposal is to add an instance-keyed hash of each resolved
+secret to the runtime fingerprint at creation, so that a changed secret at
+least rebuilds the component. This is not implemented behaviour.
 
 **Evidence:** `fingerprint_change` and `change_class`
 (`lib/src/management/runtime/update_planning.rs`,
-`lib/src/graph/engine/update_plan.rs`); the coordinator's
-`docs/graph-definition/unified-design.md` §9.4 (last row). A resource entry
+`lib/src/graph/engine/update_plan.rs`). A resource entry
 (a state store, secret store or identity provider) has the same blind spot:
 its fingerprints also count a reference as its written text
 (`provider_change` in `components/host-sdk/src/management.rs`).
@@ -3229,7 +3234,7 @@ in the stored record, with a test; or the decision not to is recorded.
 
 **Kind:** Improvement (design). **Area:** Contracts, plugin ABI, Host SDK.
 **Priority:** Low. **Effort:** Large.
-**Status:** USER-DEFERRED (compatibility design §7.7, 10 December 2026).
+**Status:** USER-DEFERRED (10 December 2026).
 
 The compatibility matcher works over a closed default capability set and a
 closed host-fact enum. Two extensions were deferred:
@@ -6622,14 +6627,15 @@ cause and check the message appears once).
 The cleanup removed plan and design tags once; they came back with the
 graph-definition work (review 4).
 
-- **Section numbers of a specification that is not in drasi-core** (the
-  coordinator's `docs/graph-definition/*.md`, where "7.2" names a different
-  section in each document): about 336 references in `lib/src` and 234 in
-  `components/` ("(5.5)", "(spec 7.3)", "decided 10 December 2026"), in
-  comments, crate READMEs, `lib/AGENTS.md` and the corpus README. Find
-  them with `rg '\(spec [0-9]|\([0-9]\.[0-9]+[,)]|decided [0-9]+ December'`.
-  Keep the rule in words. Rule IDs in comments go too ([CW-147](#cw-147)
-  covers messages).
+- **Unresolved design-section numbers in source comments**, such as
+  "(5.5)", "(spec 7.3)" and "decided 10 December 2026", have no
+  repository-local meaning. Find them in Rust sources with
+  `rg --glob '*.rs' '\(spec [0-9]|\([0-9]\.[0-9]+[,)]|decided [0-9]+ December' lib/src components --glob '!components/legacy/**'`.
+  Keep the rule in words or link the relevant repository-local reference:
+  [graph definitions](../../docs/reference/graph-definition.md),
+  [configuration changes](../../docs/reference/managed-configuration.md) or
+  [compatibility](../../docs/reference/capabilities.md). Rule IDs in
+  comments go too ([CW-147](#cw-147) covers messages).
 - **Backlog IDs in user-visible errors:** "(CW-95)" and "(CW-94)" in
   `lib/src/management/runtime/apply.rs:202,245`, and in doc comments at
   `runtime/apply.rs:255`, `runtime/hosted.rs:302` and
@@ -6719,44 +6725,16 @@ developer guide is current: its starter and compiled examples pass
 - Bring the maintainers guide and the architecture documents in line with
   the code.
 - Fold in the guide parts of [CW-73](#cw-73).
-- Known stale guide statements after the cleanup pass (the reports in the
-  coordinator's `docs/review-2/` folder list every line):
-  `DependencyStoppedError` (maintainers guide: a start against a stopped
-  query is blocked and waits instead); "a plain
-  `anyhow::Error` becomes a terminal failure" (now the shared retry rule);
-  `spawn_owned_worker` (now crate-private; plugins use
-  `spawn_owned_component_worker` or `spawn_owned_scoped_worker`);
-  `ProfilingConfig`;
-  links to `src/computation/v1/query_{recovery,delivery}.rs` (now
-  `query_fixture/`) and `src/queries/output_state.rs` (now
-  `src/query_results.rs`); and the DrasiLib integration
-  test file names (now `lib/tests/<area>/main.rs`).
-- Known stale statements after review 3 (the Wave N, O and P reports in the
-  coordinator's `docs/review-3/` list every line; line numbers are as of
-  those reports):
-  - `docs/reference/pipe-qos.md:265-267` describes a runner retry
-    policy ("at most 32 attempts per operation per call and at most 60
-    seconds between attempts"). The delivery runner has no retry policy now:
-    each delivery is one attempt and the graph retries with backoff
-    (decision 1).
-  - `docs/reference/middleware-model.md` and
-    `transaction-model.md`: snake_case middleware keys and the
-    `parse_json` kind.
-  - The old test target `computation_time_merge` in
-    `time-merge.md`, and
-    `drasi_computation_plugin_providers_v1` in
-    `components/plugin-architecture.md:147`.
-  - Maintainers guide links to `mod.rs` files that are now `<module>.rs`
-    (`runtime`, `management`, `temporal_retractions`, contracts'
-    `telemetry`) and to `qos_subscription_tests.rs` (now
-    `lib/src/graph/engine/tests.rs`).
-  - Worth adding: `GraphError::Internal` beside `Topology` and the `sync`
-    helpers (`get_mut_*`, `into_inner_recover`, `lock_recover_marking`;
-    recovery does not log) in the maintainers guide's error chapter;
-    `DescriptionError` for `ComponentDescription::validate`;
-    `own_component_blocking_worker`, `StopRequest::aborted`,
-    `SnapshotWorker::cleanup_retries` and `reconnect::Pacing` in the worker
-    sections of the developer guide.
+- Check lifecycle blocking, failure classification, retry ownership and worker
+  cancellation against their current implementations. Check the names and
+  examples against the published API, not old review-report line numbers.
+- Check source links and test targets after module moves, the middleware
+  catalogue's distinction between kind names and Cargo features, and the plugin
+  interface's current ABI entry points.
+- Check error and worker coverage when the open code work changes it: typed
+  internal and description failures, poisoned-lock recovery, owned blocking
+  work, aborted stops, snapshot cleanup and reconnect pacing. These are review
+  checks, not claims that the current guides still contain the old defects.
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
   `computation-graph-` prefix, and move the GPU cluster demo

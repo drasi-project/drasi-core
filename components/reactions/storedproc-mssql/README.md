@@ -49,7 +49,7 @@ effect exactly once when the procedure does not commit on its own.
 | Lifecycle | Start honours cancellation and the deadline and creates or checks the progress and dead-letter tables; host-driven pause; Drain closes gracefully within `shutdownTimeoutMs`, Abort drops; Erase deletes only this reaction's rows. |
 | Authentication | SQL authentication; activation credentials (SQL login or Microsoft Entra ID access token as Tiberius `AADToken`). The Host does not yet bind identities to subscribers. |
 | TLS | Required by default with certificate verification; extra CA via `tlsCaPem`; plaintext and `trustServerCertificate` are explicit opt-ins with warnings. |
-| Management | Planned from the schema's change marks (spec 7.3); `PluginManagement` takes `live` fields in place and `runtime` fields at a restart. `host`, `port`, `database`, `progressTable` and `deliveryGuarantee` are `state` fields: a change builds the reaction again as a new one is, so remove (Erase) and add a reaction with work in flight instead. |
+| Management | Planned from the schema's [change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks); `PluginManagement` takes `live` fields in place and `runtime` fields at a restart. `host`, `port`, `database`, `progressTable` and `deliveryGuarantee` are `state` fields: a change builds the reaction again as a new one is, so remove (Erase) and add a reaction with work in flight instead. |
 | Configuration | Flat camelCase, unknown fields rejected, only `password` secret, published defaults, redacting `Debug`. |
 | Cancellation | Tiberius cannot send ATTENTION; an interrupted statement drops the connection and SQL Server rolls the transaction back. |
 

@@ -5,7 +5,8 @@ instance, including a parent, child or grandchild, embeds the **same normal
 DrasiLib**. There is no child evaluator, remote continuous model, `next` RPC, or
 cross-process Rust resource interface.
 
-A component that names an isolation group (`isolation: <group>`, spec 4.6)
+A component that names an [isolation group](../../docs/reference/graph-definition.md#isolation-groups)
+(`isolation: <group>`)
 runs in the group's **child instance**: this executable in its own local
 process, started and supervised by the parent. The host links DrasiLib's
 built-in [bridge](../bridge/README.md) (`drasi.source/bridge` and
@@ -107,7 +108,7 @@ journal's subscriber progress. Use one resolver per instance/graph. See the
 A component runs in an isolation group's child instance when its entry names
 the group (`isolation: gpu`); the definition's top-level `isolation` section
 holds each group's settings (a `description` for now). The parent is in total
-control (spec 4.6):
+control:
 
 - It compiles the whole definition, assigns every name and ID, stores one
   configuration and journals one change. Connections across an isolation

@@ -89,7 +89,8 @@ For a factory bound to activation credentials, an `erase` DISPOSE also carries
 external system even when the object never started in this process.
 
 There is no factory planner: the host plans every update from the state and
-runtime fingerprints `declare` returns (spec 7.3), and the live instance may
+runtime fingerprints `declare` returns (see
+[Fingerprints and change marks](../../docs/reference/capabilities.md#fingerprints-and-change-marks)), and the live instance may
 only lower its boundary. `capabilities.update_modes` lists the live boundaries
 the kind's objects take, `InPlace` and `Restart`; `Recreate` is always possible
 and is not listed, and empty means no live update.

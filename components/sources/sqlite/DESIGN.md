@@ -358,8 +358,9 @@ source wrote into user tables; those are the application's data.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field is applied where the live object takes it, a
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field is applied where the live object takes it, a
 `runtime` field restarts or recreates the source keeping its state, and a
 `state` field recreates it as a new source is. `PluginManagement::assess` may
 only lower the boundary within that class, and `apply` checks it again.

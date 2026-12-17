@@ -193,8 +193,9 @@ lifecycle path relies on it: Stop always joins.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that

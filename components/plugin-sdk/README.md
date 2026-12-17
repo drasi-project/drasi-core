@@ -618,8 +618,9 @@ fn create(
 
 Updates are separate from the lifecycle: a change is planned, then applied at
 the boundary the host establishes. The plan follows from the fingerprints the
-factory's `declare` returns (spec 7.3; by default from the schema's change
-marks): a change of the state fingerprint recreates the component with its
+factory's `declare` returns (by default from the schema's
+[change marks](../../docs/reference/capabilities.md#fingerprints-and-change-marks)):
+a change of the state fingerprint recreates the component with its
 state rebuilt (`Rebootstrap`, for a factory that rebuilds its state) or reset
 (`Reset`: it starts as a new component does); a change of the runtime
 fingerprint alone recreates it keeping its state, or restarts it; a change of

@@ -54,11 +54,12 @@ collects the exact names, state machines and limits.
 explains how to test and measure a change, and an appendix maps the
 Component Graph design onto this one.
 
-The specifications behind the configuration and compatibility code are
-`docs/graph-definition/unified-design.md` and
-`docs/graph-definition/compatibility-design.md` in the Computation Graph
-workspace, outside this repository; code comments cite their section numbers
-(for example "spec 7.3").
+The repository-local references describe the
+[graph definition format](../../docs/reference/graph-definition.md),
+[configuration changes](../../docs/reference/managed-configuration.md#change-records-and-comparison),
+and [capabilities and compatibility](../../docs/reference/capabilities.md).
+The [definition corpus](../../components/host-sdk/tests/definition_corpus/documents/README.md)
+states the round-trip, comparison and refusal checks.
 
 Related documents:
 
@@ -3751,7 +3752,8 @@ first **assessed** (a pure answer about what boundary it needs), then
 | `Replace` | `Recreate` | The old object is disposed and a new one constructed |
 
 The plan follows from the fingerprints the component's `declare` returned for
-its current and proposed configuration (spec 7.3,
+its current and proposed configuration (see
+[Fingerprints and change marks](../../docs/reference/capabilities.md#fingerprints-and-change-marks) and
 [`engine/update_plan.rs`](../src/graph/engine/update_plan.rs)):
 
 | Class of change | Plan | The live object may lower it to |
