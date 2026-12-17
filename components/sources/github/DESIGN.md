@@ -280,8 +280,8 @@ the Host does, with the Host services it declares bound to the kit's doubles
   `create_source` receives, it runs `lifecycle` and `cancelled_start`.
 
 The actual paired-factory integration belongs to the separate
-`drasi-bootstrap-provider-github` crate's tests, not a reconstruction of its
-factory here. Its `PairedBootstrapConformance` scenarios cover `declaration`,
+[`drasi-bootstrap-provider-github` tests](../../bootstrap-providers/github/tests/conformance.rs),
+not a reconstruction of its factory here. Its `PairedBootstrapConformance` scenarios cover `declaration`,
 `coordinator_rules`, `session` over a previously filled journal (all labels
 and issues only), and `handover`, on both Tokio flavours.
 

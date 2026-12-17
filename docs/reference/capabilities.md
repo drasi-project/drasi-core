@@ -453,7 +453,7 @@ provides a durable output identity, `replay` and `persistence`; without
 `drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/mysql-snapshot`,
 `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot`,
 `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot`,
-`drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/http`,
+`drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/github-coordinated`, `drasi.bootstrap-provider/http`,
 `drasi.bootstrap-provider/mock`. Their compatibility is their bootstrap
 description (completion, pairing protocol, element namespace and identity),
 matched at the bootstrap edge.

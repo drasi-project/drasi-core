@@ -58,6 +58,7 @@ members = [
   "components/mock",
 
   # Bootstrap providers
+  "components/bootstrap-providers/github",
   "components/bootstrap-providers/http",
   "components/bootstrap-providers/mssql",
   "components/bootstrap-providers/mysql",
@@ -143,6 +144,7 @@ drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
 drasi-bootstrap-provider-http = { version = "0.11.3", path = "components/bootstrap-providers/http" }
+drasi-bootstrap-provider-github = { version = "0.11.3", path = "components/bootstrap-providers/github" }
 drasi-bootstrap-provider-mysql = { version = "0.11.3", path = "components/bootstrap-providers/mysql" }
 drasi-bootstrap-provider-mssql = { path = "components/bootstrap-providers/mssql" }
 drasi-bootstrap-provider-postgres = { version = "0.11.3", path = "components/bootstrap-providers/postgres" }
