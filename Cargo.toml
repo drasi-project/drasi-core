@@ -22,6 +22,7 @@ members = [
   "components/reaction-common",
   "components/query-common",
   "components/sqlite-common",
+  "components/github-common",
 
   # State stores
   "components/state-stores/common",
@@ -182,6 +183,7 @@ drasi-mssql-common = { version = "0.2.11", path = "components/mssql-common", def
 drasi-mysql-common = { version = "0.2.9", path = "components/mysql-common" }
 drasi-postgres-common = { version = "0.1.2", path = "components/postgres-common" }
 drasi-sqlite-common = { version = "0.11.3", path = "components/sqlite-common" }
+drasi-github-common = { version = "0.11.3", path = "components/github-common" }
 drasi-mapping-common = { version = "0.1.7", path = "components/mapping-common" }
 
 [workspace.lints.rust]

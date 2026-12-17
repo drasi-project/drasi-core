@@ -1,0 +1,50 @@
+[package]
+rust-version.workspace = true
+name = "drasi-github-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "GitHub domain model, element IDs, REST client, webhook verification and authentication shared by the GitHub plugins"
+readme = "README.md"
+
+[features]
+default = []
+# An in-process fake of GitHub's REST API and webhook deliveries, and a
+# generated GitHub App key, for tests of the GitHub components and of
+# components that call GitHub.
+test-support = ["dep:axum", "dep:futures-util", "dep:rsa", "dep:rand_core", "tokio/net", "tokio/rt", "tokio/macros"]
+
+[dependencies]
+drasi-plugin-sdk = { workspace = true }
+drasi-http-common = { workspace = true, features = ["client"] }
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+hex = "0.4"
+hmac = "0.12"
+log = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+ring = "0.17"
+rustls-pki-types = { version = "1", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
+axum = { version = "0.8", optional = true }
+futures-util = { version = "0.3", optional = true }
+rsa = { version = "0.9", optional = true }
+rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+axum = "0.8"
+futures-util = "0.3"
+rsa = "0.9"
+rand_core = { version = "0.6", features = ["getrandom"] }
+tokio = { version = "1", features = ["full"] }
+
+[lints]
+workspace = true

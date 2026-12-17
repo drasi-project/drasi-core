@@ -1667,6 +1667,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-github-common"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "drasi-http-common",
+ "drasi-plugin-sdk",
+ "futures-util",
+ "hex",
+ "hmac 0.12.1",
+ "log",
+ "rand_core 0.6.4",
+ "reqwest",
+ "ring",
+ "rsa",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "drasi-grpc-common"
 version = "0.11.3"
 dependencies = [

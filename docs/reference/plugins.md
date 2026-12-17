@@ -281,6 +281,12 @@ standard applies.
 | `drasi.reaction/test-delivery-recorder` | reaction, delivery | The same, with the Host's delivery tracking | `in` |
 | `drasi.reaction/test-results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents | `in` |
 
+`drasi-github-simulator` is an upstream-system test/demo tool, not a plugin.
+It lives in [test-infra](https://github.com/drasi-project/test-infra) at
+`simulators/github/`: its binary, control API, schemas, examples and recorded
+contracts move together. In-process component tests use the shared
+`drasi-github-common` fake through its optional `test-support` feature.
+
 ## Hosting
 
 | Plugins | How a host loads them |
@@ -371,6 +377,7 @@ These crates hold code the plugins share. They register no kinds.
 | `drasi-storedproc-common` | The stored-procedure reaction and its destination-cursor protocol; each database supplies a backend |
 | `drasi-template-common` | The template engine every templating reaction uses |
 | `drasi-http-common`, `drasi-grpc-common` | HTTP payload parsing, the source mapping templates and the outbound HTTP clients; the gRPC wire contracts |
+| `drasi-github-common` | GitHub's element IDs and domain model, REST/GraphQL client, webhook verification and authentication, with an optional in-process test fake; no plugin kinds ([README](../../components/github-common/README.md), [domain model](../../components/github-common/DOMAIN-MODEL.md)) |
 | `drasi-mssql-common`, `drasi-mysql-common`, `drasi-postgres-common`, `drasi-sqlite-common` | Each system's element IDs, type mapping and change capture, shared by its source and bootstrap provider |
 | `drasi-mapping-common`, `drasi-reaction-common` | The source payload mapping engine; the route template configuration the templating reactions share (`TemplateSpec`, `RouteTemplates`), which `drasi-template-common` compiles and renders |
 | `drasi-state-store-common` | Storage models shared by the RocksDB and Garnet state stores, and the reading of a partition's owner from its storage key that their inventories use (`storage_keys::owner_of`) |
