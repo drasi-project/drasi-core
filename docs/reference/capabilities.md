@@ -438,6 +438,7 @@ dependency slot; a claim without a site is at the component.
 | `drasi.source/mssql-changes` | — | `restartableOutput` (outputs), `persistence` | — | `stableComponentIds`, `keyValueState` (slot `source_progress`) |
 | `drasi.source/sqlite-replay-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `keyValueState` (slot `source_progress`) |
 | `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions` | — | — | — | — |
+| `drasi.source/github` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `identity` (when an identity provider is bound and `token` is not set), `keyValueState` (slot `source_progress`) |
 | `drasi.source/http`, `drasi.source/grpc` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
 | `drasi.source/otel` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds`, `keyValueState` (slot `state`) |
 | `drasi.source/bridge` (built in, `drasi-bridge`) | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |

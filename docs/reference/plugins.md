@@ -69,6 +69,7 @@ Standard: [source standard](../../components/sources/STANDARD.md).
 | Crate | Kinds | Role | What it does | Inputs and outputs | Configuration |
 |---|---|---|---|---|---|
 | [`drasi-source-counter`](../../components/sources/counter/README.md) | `drasi.source/counter` | source | Emits a finite, volatile sequence of `Counter` nodes; an example source | `out` | [CONFIGURATION](../../components/sources/counter/CONFIGURATION.md) |
+| [`drasi-source-github`](../../components/sources/github/README.md) | `drasi.source/github` | source | Admits signed GitHub webhook deliveries to a source-owned journal and reads the current state of repositories, issues, pull requests, reviews, checks, comments, workflow runs, releases and milestones, with the users, commits and labels they name and the links between them (from the REST and GraphQL APIs), as the [GitHub domain model](../../components/github-common/DOMAIN-MODEL.md); recovers failed deliveries from webhook delivery logs | `out` | [CONFIGURATION](../../components/sources/github/CONFIGURATION.md) |
 | [`drasi-source-grpc`](../../components/sources/grpc/README.md) | `drasi.source/grpc` | source | Accepts graph changes over gRPC (`drasi.v1.SourceService`), optionally with durable admission | `out` | [CONFIGURATION](../../components/sources/grpc/CONFIGURATION.md) |
 | [`drasi-source-http`](../../components/sources/http/README.md) | `drasi.source/http` | source | Accepts graph changes over HTTP, through event routes or configured webhook routes | `out` | [CONFIGURATION](../../components/sources/http/CONFIGURATION.md) |
 | [`drasi-mock`](../../components/mock/README.md) | `drasi.source/mock`, `drasi.bootstrap-provider/mock` | source, bootstrap provider | Generates synthetic `counter`, `generic` or `sensorReading` data on a timer, for tests and demos; the provider serves a fixed batch of ten `Bootstrap` nodes in the namespace of the source it serves | `out`; `snapshot` | [CONFIGURATION](../../components/mock/CONFIGURATION.md) |
@@ -186,6 +187,7 @@ for orphan pruning (`owned_state_inventory`).
 |---|---|
 | `drasi.source/http` | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
 | `drasi.source/grpc` | As for the HTTP source |
+| `drasi.source/github` | A delivery is answered `202` only once it is committed to the source's journal; a failed or timed-out write answers `500`, so GitHub records the failure. A duplicate, an ignored repository or a `ping` is answered 2xx without a write; a refused request (signature, size, headers) 4xx; a paused or stopping source `503` with `Retry-After`. The journal is replayed to any number of subscribers from their positions, catches each returning one up through the paired provider, and failed deliveries are recovered from the delivery logs |
 | `drasi.source/otel` | Volatile acceptance by default; optional durable admission, but no bootstrap |
 | `drasi.source/sqlite-{changes,transactions,replay-transactions}` | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to any number of subscribers and, with `coordinatedSnapshot`, catches each returning one up from it |
 | `drasi.source/postgres-transactions`, `drasi.source/postgres-changes` | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
@@ -234,6 +236,7 @@ teaches both in
 | MySQL | Opens a second, finite binlog reader at the saved position | The server's binlog expiry, [`binlog_expire_logs_seconds`](../../components/sources/mysql/CONFIGURATION.md) |
 | SQL Server | Reads the CDC change tables on its own connection | The [CDC cleanup retention](../../components/sources/mssql/CONFIGURATION.md), three days by default |
 | SQLite | Reads the source's journal a page at a time, between the source's other work | [`stoppedHistoryLimitBytes`](../../components/sources/sqlite/CONFIGURATION.md): journal bytes, by default up to `maxJournalBytes`; a full journal retires its oldest transactions |
+| GitHub | Reads the source's journal a page at a time, beside the live stream | [`stoppedHistoryLimitBytes`](../../components/sources/github/CONFIGURATION.md): journal bytes, by default up to `maxJournalBytes`; a full journal releases its oldest records |
 
 A query that returns behind the released history takes a new snapshot
 (AutoReset) or fails (Strict).
