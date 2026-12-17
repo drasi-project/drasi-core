@@ -42,6 +42,7 @@ kinds:
   drasi.continuous-model/policy: {role: continuousModels, derived: [stream, bootstrap], replaces: [drasi.standard/policy]}
   drasi.continuous-model/optimizer: {role: continuousModels, derived: [stream, bootstrap], replaces: [drasi.standard/optimization]}
   drasi.continuous-model/geometry: {role: continuousModels, derived: *stateful, replaces: [drasi.standard/geometry]}
+  drasi.continuous-model/scheduler: {role: continuousModels, derived: *stateful}
   drasi.reaction/capture: {role: reactions, replaces: [drasi.standard/capture]}
   drasi.reaction/http: {role: reactions, replaces: [drasi.network/http-reaction, drasi.network/http-sink]}
   drasi.reaction/http-delivery: {role: reactions, replaces: [drasi.network/http-delivery]}
