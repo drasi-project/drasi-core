@@ -193,6 +193,27 @@ mod temporal_retractions {
     }
 }
 
+mod held_conditions {
+    use super::RocksDbQueryConfig;
+    use serial_test::serial;
+    use shared_tests::use_cases::*;
+
+    #[tokio::test]
+    #[serial]
+    async fn an_update_that_keeps_the_condition_true_keeps_its_clock() {
+        let test_config = RocksDbQueryConfig::new();
+        held_conditions::an_update_that_keeps_the_condition_true_keeps_its_clock(&test_config)
+            .await;
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_false_evaluation_or_a_delete_resets_the_clock() {
+        let test_config = RocksDbQueryConfig::new();
+        held_conditions::a_false_evaluation_or_a_delete_resets_the_clock(&test_config).await;
+    }
+}
+
 mod building_comfort {
     use super::RocksDbQueryConfig;
     use serial_test::serial;

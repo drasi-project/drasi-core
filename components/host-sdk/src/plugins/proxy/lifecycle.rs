@@ -16,19 +16,61 @@ impl Component for PluginComponentProxy {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn bind_query_test_support(
+    fn bind_test_support(
         &mut self,
         inspector: &GraphInspector,
         generation: ComponentGeneration,
+        clock: Option<drasi_lib::graph::TestClock>,
     ) {
-        if let Some(binding) = &mut self.query_construction {
-            binding.observer = binding
-                .construction
-                .scheduling
-                .as_ref()
-                .and_then(|scheduling| {
-                    scheduling.observe_query(inspector, self.descriptor.id().clone(), generation)
-                });
+        if let Some(binding) = &self.query_construction {
+            // A declared query's control comes with its scheduling resource.
+            self.test_clock.observer =
+                binding
+                    .construction
+                    .scheduling
+                    .as_ref()
+                    .and_then(|scheduling| {
+                        scheduling.observe_query(
+                            inspector,
+                            self.descriptor.id().clone(),
+                            generation,
+                        )
+                    });
+            return;
+        }
+        let Some(clock) = clock else {
+            return;
+        };
+        // The plugin SDK's continuous model runtime provides all three. The
+        // scheduled-processing service keeps the clock it was created with.
+        let capabilities = &self.metadata.capabilities;
+        let bound = match &self.processing {
+            Some(processing)
+                if capabilities.wakeups
+                    && !capabilities.scheduled_processing
+                    && self.output_reads.is_some() =>
+            {
+                processing.bind_test_clock(clock.physical_clock())
+            }
+            _ => Err(anyhow::anyhow!(
+                "a test clock requires host-owned processing, wakeups and output readers, \
+                 without the scheduled-processing service"
+            )),
+        };
+        match bound {
+            Ok(()) => {
+                self.test_clock.observer =
+                    Some(clock.observe(inspector, self.descriptor.id().clone(), generation));
+                self.test_clock.clock = Some(clock);
+            }
+            // Its control's requests then fail with this reason.
+            Err(error) => {
+                log::error!(
+                    "Continuous model {} cannot use its test clock: {error:#}",
+                    self.descriptor.id()
+                );
+                clock.refuse(self.descriptor.id().clone(), error);
+            }
         }
     }
     fn query_api(&self) -> Option<Arc<QueryApi>> {
@@ -410,8 +452,10 @@ impl Component for PluginComponentProxy {
                 if let Some(binding) = &mut self.query_construction {
                     if let Some(scheduling) = &binding.construction.scheduling {
                         processing.bind_scheduling(scheduling)?;
-                        binding.session = scheduling.connect_test_control()?;
+                        self.test_clock.session = scheduling.connect_test_control()?;
                     }
+                } else if let Some(clock) = &self.test_clock.clock {
+                    self.test_clock.session = Some(clock.connect()?);
                 }
             }
             if let Some(api) = &self.query_api {
@@ -505,9 +549,9 @@ impl Component for PluginComponentProxy {
         if let Some(schema) = &self.source_schema {
             schema.advance();
         }
+        self.test_clock.session.take();
+        self.test_clock.draining = false;
         if let Some(binding) = &mut self.query_construction {
-            binding.session.take();
-            binding.draining = false;
             if let Some(scheduling) = &binding.construction.scheduling {
                 scheduling.suspend();
             }

@@ -313,13 +313,14 @@ impl NodeObject {
     }
 
     #[cfg(feature = "test-support")]
-    pub(super) fn bind_query_test_support(
+    pub(super) fn bind_test_support(
         &mut self,
         inspector: &super::super::GraphInspector,
         generation: super::super::ComponentGeneration,
+        clock: Option<super::super::TestClock>,
     ) {
         if let Self::ContinuousModel(component) = self {
-            component.bind_query_test_support(inspector, generation);
+            component.bind_test_support(inspector, generation, clock);
         }
     }
 

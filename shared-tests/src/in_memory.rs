@@ -742,6 +742,24 @@ mod future_aggregations {
     }
 }
 
+mod held_conditions {
+    use super::InMemoryQueryConfig;
+    use crate::use_cases::*;
+
+    #[tokio::test]
+    async fn an_update_that_keeps_the_condition_true_keeps_its_clock() {
+        let test_config = InMemoryQueryConfig::new();
+        held_conditions::an_update_that_keeps_the_condition_true_keeps_its_clock(&test_config)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_false_evaluation_or_a_delete_resets_the_clock() {
+        let test_config = InMemoryQueryConfig::new();
+        held_conditions::a_false_evaluation_or_a_delete_resets_the_clock(&test_config).await;
+    }
+}
+
 mod windows {
     use super::InMemoryQueryConfig;
     use crate::use_cases::*;

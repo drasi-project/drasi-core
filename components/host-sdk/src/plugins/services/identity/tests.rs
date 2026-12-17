@@ -1214,3 +1214,162 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+const DECLARING: &str = "test.source/identity-declaring";
+
+/// A plugin source whose declaration requires a bound identity provider
+/// and refuses to be declared without it.
+struct IdentityDeclaringFactory(Arc<AtomicUsize>);
+
+impl sdk::Factory for IdentityDeclaringFactory {
+    fn metadata(&self) -> sdk::FactoryMetadata {
+        sdk::FactoryMetadata {
+            implementation: sdk::contracts::ImplementationIdentity::try_new(DECLARING, "1")
+                .unwrap(),
+            role: sdk::contracts::ComponentRole::Source,
+            configuration_version: 1,
+            configuration: sdk::config::PublishedSchema::default(),
+            ports: vec![PortDescriptor::new(
+                PortId::output(),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+            completion: None,
+            capabilities: sdk::Capabilities {
+                services: sdk::HostServices {
+                    credentials: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            kind_capabilities: sdk::contracts::KindCapabilities::new().with_may_require(
+                sdk::contracts::Claim::component(sdk::contracts::Capability::Identity),
+            ),
+            fingerprint_version: 1,
+        }
+    }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as sdk::Factory>::metadata(self).configuration,
+            sdk::config::PublishedDetails::default(),
+        )
+    }
+    fn declare(
+        &self,
+        request: &sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<sdk::contracts::InstanceDeclaration> {
+        anyhow::ensure!(
+            request.bound("identity"),
+            "the source needs an identity provider bound to it"
+        );
+        Ok(sdk::contracts::InstanceDeclaration::undeclared().requiring(
+            sdk::contracts::Claim::component(sdk::contracts::Capability::Identity),
+        ))
+    }
+    fn create(
+        &self,
+        request: &sdk::wire::CreateRequest,
+        _: sdk::ControlSender,
+        services: sdk::ServiceBindings,
+    ) -> anyhow::Result<sdk::CreatedComponent> {
+        anyhow::ensure!(
+            services.credentials.is_some(),
+            "on-demand credentials are bound"
+        );
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(sdk::Component::Source(Box::new(DeclaringSource(
+            <Self as sdk::Factory>::metadata(self).descriptor(request.id.clone())?,
+        )))
+        .into())
+    }
+}
+
+struct DeclaringSource(ComponentDescriptor);
+
+#[async_trait]
+impl sdk::PluginComponent for DeclaringSource {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.0
+    }
+    fn configuration(&self) -> anyhow::Result<Value> {
+        Ok(json!({}))
+    }
+    drasi_plugin_sdk::passive_lifecycle!();
+}
+
+#[async_trait]
+impl sdk::PluginSource for DeclaringSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        std::future::pending().await
+    }
+}
+
+/// A component is constructed with a declaration that sees every slot bound
+/// to it, as its declaration at definition time does: a source whose
+/// `declare` requires its bound identity provider constructs and starts in a
+/// graph, and outside one.
+#[tokio::test]
+async fn construction_declares_with_every_bound_slot() -> anyhow::Result<()> {
+    let created = Arc::new(AtomicUsize::new(0));
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
+        DECLARING,
+        "1",
+        vec![Arc::new(IdentityDeclaringFactory(created.clone()))],
+        vec![GraphChangeCodec::schema()],
+    )?)?;
+    let factory = &plugin.factories()[0];
+    let provider = Provider::new();
+    let resource_id = ResourceId::try_new("identity")?;
+    let mut specification = factory.specification(id(), json!({}))?;
+    specification
+        .dependencies
+        .insert("identity".into(), vec![resource_id.clone()]);
+    let mut graph = Graph::builder("identity-declaration-graph")
+        .declare_resource(ResourceSpecification {
+            id: resource_id.clone(),
+            purpose: ResourcePurpose::Identity,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "identity".into(),
+        })?
+        .provide_resource(resource_id, provider.resource().await.resource())?
+        .component(
+            ComponentName::try_new("declaring-source")?,
+            specification,
+            factory.clone(),
+        )
+        .bind_stream(
+            Endpoint::new(id(), PortId::output()),
+            StreamId::try_new("declaring-source/out")?,
+        )
+        .build()?;
+    let run = graph.start()?;
+    let control = run.control();
+    let (result, started) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(run, async {
+            let started = control.startup_report().await;
+            control.cancel();
+            started
+        })
+    })
+    .await?;
+    let started = started?;
+    assert_eq!(started.summary, OperationSummary::Completed, "{started:#?}");
+    assert!(matches!(result, Ok(()) | Err(GraphError::Cancelled)));
+    assert_eq!(created.load(Ordering::SeqCst), 1);
+    graph.shutdown().await?;
+    // Outside a graph, the identity bound to the construction is declared too.
+    let component = factory.create_component_with_services(
+        id(),
+        json!({}),
+        None,
+        crate::plugins::PluginServices {
+            identity: Some(provider.resource().await),
+            ..Default::default()
+        },
+        Vec::new(),
+    )?;
+    drop(component);
+    assert_eq!(created.load(Ordering::SeqCst), 2);
+    Ok(())
+}

@@ -36,6 +36,7 @@ use futures::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
 
+mod controlled;
 #[path = "../fixtures/scheduling_fixture.rs"]
 mod fixture;
 mod restart;

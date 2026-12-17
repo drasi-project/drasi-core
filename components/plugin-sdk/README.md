@@ -1736,8 +1736,10 @@ factory's `processing` dependency. Direct construction can use
 `PluginComponentFactory::create_component_with_processing_resource(id, config, scope,
 &resource)`. An explicit `PhysicalClock` can be supplied with
 `resource.with_scheduling_clock(clock)` for controlled-clock operation. Only
-scheduled-processing factories accept that clock; query test controls keep
-their existing binding.
+scheduled-processing factories accept that clock. A DrasiLib
+`ContinuousModelTestControl` serves a continuous model built on the continuous
+model runtime instead: its `PHYSICAL_TIME` reads the control's time, and the
+control's drains wake it.
 
 For a graph `ResourceHandle`, include
 `.with_claims(drasi_lib::graph::state_store_claims(provider.as_ref()))`

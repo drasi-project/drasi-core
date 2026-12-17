@@ -7,7 +7,7 @@ use drasi_core::models::{
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::graph::{ComponentBatch, StreamId};
 use drasi_lib::{channels::ResultDiff, ComponentStatus};
-use drasi_lib::{test_support::QueryTestControl, Query};
+use drasi_lib::{test_support::ContinuousModelTestControl, Query};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -75,7 +75,7 @@ async fn run_future_notification_dedup(runtime: &str) {
                 "00000000-0000-0000-0000-000000000142"
             })
             .expect("fixture UUID");
-        let clock = QueryTestControl::new(INITIAL_TIME);
+        let clock = ContinuousModelTestControl::new(INITIAL_TIME);
         let (source, source_handle) = application_source(&source_name, source_component_id);
         let query = Query::cypher(
             drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
@@ -95,7 +95,7 @@ async fn run_future_notification_dedup(runtime: &str) {
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("future-dedup-{runtime}-{source_id}"))
             .with_components(source)
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
                 clock.clone(),
             )

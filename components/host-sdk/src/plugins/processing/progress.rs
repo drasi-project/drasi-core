@@ -83,13 +83,21 @@ pub(super) fn reserved(key: &str) -> bool {
         || key == BOOTSTRAP_COMPLETE_CHECKPOINT
 }
 
+/// Where an owner's physical time comes from, when not the system clock.
+enum ProgressClock {
+    /// A declared query's scheduling resource.
+    Query(std::sync::Weak<drasi_lib::graph::QuerySchedulingResource>),
+    /// A test control attached to the continuous model.
+    Test(Arc<dyn drasi_contracts::PhysicalClock>),
+}
+
 pub(super) struct Progress {
     graph: String,
     component: ComponentId,
     port: PortId,
     current: Mutex<Arc<Epoch>>,
     publication: Arc<CommittedProgressPublication>,
-    clock: std::sync::OnceLock<std::sync::Weak<drasi_lib::graph::QuerySchedulingResource>>,
+    clock: std::sync::OnceLock<ProgressClock>,
     pub(super) serial: tokio::sync::Mutex<()>,
     volatile_store: Option<Arc<dyn CheckpointStore>>,
     non_atomic: bool,
@@ -364,16 +372,29 @@ impl Progress {
         clock: &Arc<drasi_lib::graph::QuerySchedulingResource>,
     ) -> Result<()> {
         self.clock
-            .set(Arc::downgrade(clock))
+            .set(ProgressClock::Query(Arc::downgrade(clock)))
             .map_err(|_| anyhow::anyhow!("query clock is already bound"))
+    }
+
+    /// Reads a test clock as this owner's physical time. Binding the same
+    /// owner again, at a later start, keeps the clock it has.
+    pub(super) fn bind_test_clock(
+        &self,
+        clock: Arc<dyn drasi_contracts::PhysicalClock>,
+    ) -> Result<()> {
+        match self.clock.get_or_init(|| ProgressClock::Test(clock)) {
+            ProgressClock::Test(_) => Ok(()),
+            ProgressClock::Query(_) => anyhow::bail!("a query clock is already bound"),
+        }
     }
 
     fn physical_time(&self) -> Result<u64> {
         match self.clock.get() {
-            Some(clock) => clock
+            Some(ProgressClock::Query(clock)) => clock
                 .upgrade()
                 .context("query clock was released")?
                 .physical_time(),
+            Some(ProgressClock::Test(clock)) => clock.now(),
             None => Ok(u64::try_from(chrono::Utc::now().timestamp_millis())?),
         }
     }

@@ -135,12 +135,7 @@ impl ContinuousModel for PluginComponentProxy {
         Ok(())
     }
     fn has_pending_emissions(&self) -> bool {
-        self.pending
-            || !self.bootstrap_replay.is_empty()
-            || self
-                .query_construction
-                .as_ref()
-                .is_some_and(|binding| binding.draining)
+        self.pending || !self.bootstrap_replay.is_empty() || self.test_clock.draining
     }
     async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         if !self.pending {
@@ -152,20 +147,27 @@ impl ContinuousModel for PluginComponentProxy {
         }
         let progress_call = self.begin_processing()?;
         let outputs = self.outputs(abi::operation::CONTINUE, &[], &[]).await?;
-        self.finish_query_drain(&outputs).await?;
+        self.finish_drain(&outputs).await?;
         if let Some(call) = progress_call {
             call.complete();
         }
         Ok(outputs)
     }
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        if let Some(binding) = &self.query_construction {
-            if binding.construction.scheduling.is_some() {
-                return binding
-                    .session
-                    .as_ref()
-                    .and_then(QuerySchedulingSession::wakeup_source);
-            }
+        // A controlled continuous model wakes only for its control's drains;
+        // a declared query without a control takes its due work from its
+        // scheduled source instead.
+        let controlled = self.test_clock.clock.is_some()
+            || self
+                .query_construction
+                .as_ref()
+                .is_some_and(|binding| binding.construction.scheduling.is_some());
+        if controlled {
+            return self
+                .test_clock
+                .session
+                .as_ref()
+                .and_then(drasi_lib::graph::TestClockSession::wakeup_source);
         }
         self.metadata
             .capabilities
@@ -174,18 +176,16 @@ impl ContinuousModel for PluginComponentProxy {
     }
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         if !self.pending && self.bootstrap_replay.is_empty() {
-            if let Some(binding) = &mut self.query_construction {
-                if let Some(session) = &mut binding.session {
-                    if !session.begin() {
-                        return Ok(Vec::new());
-                    }
-                    binding.draining = true;
+            if let Some(session) = &mut self.test_clock.session {
+                if !session.begin() {
+                    return Ok(Vec::new());
                 }
+                self.test_clock.draining = true;
             }
         }
         let progress_call = self.begin_processing()?;
         let outputs = self.outputs(abi::operation::ON_WAKEUP, &[], &[]).await?;
-        self.finish_query_drain(&outputs).await?;
+        self.finish_drain(&outputs).await?;
         if let Some(call) = progress_call {
             call.complete();
         }

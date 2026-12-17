@@ -232,6 +232,7 @@ mod pipe;
 mod query;
 mod recovery;
 pub(crate) mod runtime;
+mod test_clock;
 
 pub use instance::components::{ComponentBatch, ComponentBatchBuilder};
 pub use instance::creation::ComponentIds;
@@ -336,8 +337,7 @@ pub(crate) use query::fixture::{test_query_factory, ContinuousQueryModel, TEST_Q
 pub use query::pipeline::PipelineBuilder;
 pub(crate) use query::scheduling::QUERY_SCHEDULED_KIND;
 pub use query::scheduling::{
-    QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingObservation,
-    QuerySchedulingResource, QuerySchedulingSession,
+    QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingResource,
 };
 pub(crate) use recovery::producer_progress::ProducerBoundary;
 pub use recovery::producer_progress::{
@@ -354,6 +354,7 @@ pub use recovery::{
     RecoveryParticipant, RecoveryPathReport, RecoveryRequirement, RecoveryScope,
     RecoveryValidationError,
 };
+pub use test_clock::{TestClock, TestClockObservation, TestClockSession};
 #[cfg(test)]
 pub(crate) use {delivery::stage_delivery_progress, pipe::qos::stage_admission_journal};
 

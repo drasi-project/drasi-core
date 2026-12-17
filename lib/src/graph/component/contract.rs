@@ -136,12 +136,18 @@ pub trait Component: Send + Sync {
     /// Supplies this generation's bootstrap pipe ends. The view is shared with
     /// the graph, so it reflects bootstrap edges bound or removed later.
     fn bind_bootstrap(&mut self, _ports: crate::graph::BootstrapPorts) {}
-    /// Bind generation-scoped observation for opt-in query test controls.
+    /// Called before every start of a continuous model, with the test clock
+    /// its name was given (`test-support`), if any: a component that takes
+    /// it reads the clock's time as its physical time, wakes only for the
+    /// clock's drain requests and reports each drain's output frontier
+    /// ([`crate::graph::TestClock`]). Also binds generation-scoped failure
+    /// observation for it.
     #[doc(hidden)]
-    fn bind_query_test_support(
+    fn bind_test_support(
         &mut self,
         _inspector: &crate::graph::GraphInspector,
         _generation: crate::graph::ComponentGeneration,
+        _clock: Option<crate::graph::TestClock>,
     ) {
     }
     /// The shared handler is polled independently of mutable data operations.
@@ -296,6 +302,13 @@ pub trait Source: Component {
     }
 
     /// Wait for the next event; None means exhausted, never temporarily idle.
+    ///
+    /// Cancel-safe: the graph drops an in-flight `next` whenever the node
+    /// quiesces (a graph change that rewires it, a stop, shutdown), because a
+    /// source waiting for its next event may never return. Take an event, and
+    /// advance any position, only in the step that returns it, as a channel
+    /// receive does: an event held across an await is lost when the call is
+    /// dropped.
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>>;
 }
 

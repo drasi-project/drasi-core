@@ -36,11 +36,19 @@ fn host(predictable: bool) -> HostFacts {
 }
 
 fn compiled(text: &str, host: &HostFacts) -> DesiredInstance {
+    compiled_on(text, None, host)
+}
+
+/// `text` compiled as a change of `current`, when there is one.
+fn compiled_on(text: &str, current: Option<&DesiredInstance>, host: &HostFacts) -> DesiredInstance {
     let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
     let (factories, providers) = (factories(), providers());
-    let context = CompileContext::new(&factories, INSTANCE)
+    let mut context = CompileContext::new(&factories, INSTANCE)
         .with_provider_registry(&providers)
         .with_host_facts(host);
+    if let Some(current) = current {
+        context = context.with_current(current);
+    }
     compile(&definition, &context).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -133,6 +141,29 @@ fn a_predictable_id_stays_through_runtime_and_live_changes() {
         let changed = ids(&compiled(&BASE.replacen(from, to, 1), &host(true)));
         assert_eq!(changed, base, "{to}");
     }
+}
+
+/// A component's ID is the same whether its producers join in the same
+/// change or were there before it: it is derived from the fingerprint the
+/// component has with its producers' own IDs, on which a state fingerprint
+/// that holds the inputs (as a query's does) depends.
+#[test]
+fn a_predictable_id_does_not_depend_on_what_joins_with_it() {
+    const SOURCE: &str = "version: 1\nsources:\n  feed: {kind: test.source/restartable}\n";
+    const READER: &str =
+        "continuousModels:\n  reader: {kind: test.continuous-model/input-fingerprinted, inputs: [feed]}\n";
+    const FOLLOWER: &str =
+        "  follower: {kind: test.continuous-model/input-fingerprinted, inputs: [reader]}\n";
+    let host = host(true);
+    let whole = format!("{SOURCE}{READER}{FOLLOWER}");
+    let at_once = ids(&compiled(&whole, &host));
+    // The source first, then the reader, then the follower.
+    let source = compiled(SOURCE, &host);
+    let reader = compiled_on(&format!("{SOURCE}{READER}"), Some(&source), &host);
+    assert_eq!(ids(&reader)["reader"], at_once["reader"]);
+    assert_eq!(ids(&compiled_on(&whole, Some(&reader), &host)), at_once);
+    // The source first, then both continuous models.
+    assert_eq!(ids(&compiled_on(&whole, Some(&source), &host)), at_once);
 }
 
 #[test]

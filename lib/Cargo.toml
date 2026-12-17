@@ -37,7 +37,8 @@ workspace = true
 [features]
 default = []
 
-# Per-query clocks and awaited processing frontiers for managed-query tests.
+# Per-continuous-model clocks and awaited output frontiers for tests of
+# scheduled continuous models.
 test-support = []
 otel-context = ["drasi-contracts/otel-context"]
 

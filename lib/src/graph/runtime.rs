@@ -50,7 +50,7 @@ pub(crate) async fn build(
     management: crate::management::ManagementOptions,
     #[cfg(feature = "test-support")] test_controls: BTreeMap<
         ComponentName,
-        crate::test_support::QueryTestControl,
+        crate::test_support::ContinuousModelTestControl,
     >,
 ) -> crate::Result<DrasiLib> {
     let InitialDeclarations {
@@ -185,7 +185,8 @@ pub(crate) struct Runtime {
     source_schema_capture_test: std::sync::Mutex<Option<Arc<inspection::SourceSchemaCaptureTest>>>,
     observability: crate::observability::RuntimeObservability,
     #[cfg(feature = "test-support")]
-    test_controls: OnceLock<BTreeMap<ComponentName, crate::test_support::QueryTestControl>>,
+    test_controls:
+        OnceLock<BTreeMap<ComponentName, crate::test_support::ContinuousModelTestControl>>,
     config: Arc<RuntimeConfig>,
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     query_factory: OnceLock<Arc<dyn ComponentFactory>>,
@@ -330,6 +331,8 @@ impl Runtime {
         }
         let mut graph = builder.build()?;
         graph.set_component_identity_policy(self.config.allow_external_component_ids);
+        #[cfg(feature = "test-support")]
+        graph.set_test_controls(self.test_controls.get().cloned().unwrap_or_default());
         graph.set_creation_check(self.creation_check.clone());
         let observer: Arc<dyn PublicationObserver> = self.events.clone();
         graph.inspector().observe(&observer);

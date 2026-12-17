@@ -31,7 +31,7 @@ pub struct QuerySchedulingResource {
     queue: watch::Sender<Option<Weak<dyn FutureQueue>>>,
     closed: AtomicBool,
     #[cfg(feature = "test-support")]
-    pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
+    pub(crate) test_control: Option<crate::test_support::ContinuousModelTestControl>,
 }
 
 impl Default for QuerySchedulingResource {
@@ -57,16 +57,12 @@ impl QuerySchedulingResource {
         Ok(u64::try_from(chrono::Utc::now().timestamp_millis())?)
     }
 
-    pub fn connect_test_control(&self) -> anyhow::Result<Option<QuerySchedulingSession>> {
+    pub fn connect_test_control(&self) -> anyhow::Result<Option<TestClockSession>> {
         #[cfg(feature = "test-support")]
         return self
             .test_control
             .as_ref()
-            .map(|control| {
-                Ok(QuerySchedulingSession {
-                    inner: control.connect()?,
-                })
-            })
+            .map(|control| TestClock::new(control.clone()).connect())
             .transpose();
         #[cfg(not(feature = "test-support"))]
         Ok(None)
@@ -77,14 +73,12 @@ impl QuerySchedulingResource {
         _inspector: &GraphInspector,
         _id: ComponentId,
         _generation: ComponentGeneration,
-    ) -> Option<QuerySchedulingObservation> {
+    ) -> Option<TestClockObservation> {
         #[cfg(feature = "test-support")]
         return self
             .test_control
             .as_ref()
-            .map(|control| QuerySchedulingObservation {
-                _observer: control.observe_component(_inspector, _id, _generation),
-            });
+            .map(|control| TestClock::new(control.clone()).observe(_inspector, _id, _generation));
         #[cfg(not(feature = "test-support"))]
         None
     }
@@ -100,7 +94,7 @@ impl QuerySchedulingResource {
     #[cfg(feature = "test-support")]
     pub(crate) fn with_test_control(
         mut self,
-        control: Option<crate::test_support::QueryTestControl>,
+        control: Option<crate::test_support::ContinuousModelTestControl>,
     ) -> Self {
         self.test_control = control;
         self
@@ -121,65 +115,6 @@ impl ResourceCleanup for QuerySchedulingResource {
         self.closed.store(true, Ordering::Release);
         self.stopped();
         Ok(())
-    }
-}
-
-/// The existing test control's activation, without exposing its request sender
-/// or creating a second scheduling runtime.
-pub struct QuerySchedulingSession {
-    #[cfg(feature = "test-support")]
-    inner: crate::test_support::QueryTestSession,
-}
-
-pub struct QuerySchedulingObservation {
-    _observer: Arc<dyn PublicationObserver>,
-}
-
-impl QuerySchedulingSession {
-    pub fn begin(&mut self) -> bool {
-        #[cfg(feature = "test-support")]
-        return self.inner.begin();
-        #[cfg(not(feature = "test-support"))]
-        false
-    }
-
-    pub fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
-        #[cfg(feature = "test-support")]
-        return Some(Arc::new(QueryControlWakeup(self.inner.control.clone())));
-        #[cfg(not(feature = "test-support"))]
-        None
-    }
-
-    pub fn complete(
-        &mut self,
-        _sequence: u64,
-        _generation: u64,
-        _persistent: bool,
-        _publication: QueryPublicationMode,
-    ) {
-        #[cfg(feature = "test-support")]
-        self.inner.complete(crate::test_support::DrainReport {
-            physical_time_ms: self.inner.control.now(),
-            output_sequence: _sequence,
-            output_generation: _generation,
-            output_persistent: _persistent,
-            publication: _publication,
-        });
-    }
-}
-
-#[cfg(feature = "test-support")]
-struct QueryControlWakeup(crate::test_support::QueryTestControl);
-
-#[cfg(feature = "test-support")]
-#[async_trait]
-impl WakeupSource for QueryControlWakeup {
-    async fn wait(&self) -> anyhow::Result<()> {
-        self.0.notified().await;
-        Ok(())
-    }
-    async fn has_pending(&self) -> anyhow::Result<bool> {
-        Ok(true)
     }
 }
 

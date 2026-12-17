@@ -262,7 +262,9 @@ mod controlled {
             FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
         },
     };
-    use drasi_lib::{graph::QueryPublicationMode, test_support::QueryTestControl, StateStoreRef};
+    use drasi_lib::{
+        graph::QueryPublicationMode, test_support::ContinuousModelTestControl, StateStoreRef,
+    };
     use drasi_state_store_rocksdb::{
         provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     };
@@ -276,7 +278,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
 
     async fn open(
         source: &Input,
-        control: &QueryTestControl,
+        control: &ContinuousModelTestControl,
         text: &str,
         provider: Option<Arc<dyn StateStore>>,
         small_output: bool,
@@ -303,7 +305,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
             builder = builder.with_state_store("store", provider);
         }
         let core = builder
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
             )
@@ -350,7 +352,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
 
     async fn two_deadlines() -> Result<()> {
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(&source, &control, EXPIRY, None, false).await?;
         source.send("a", 1000, 2000, 0).await?;
         receive(&mut output, 1).await?;
@@ -411,17 +413,17 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
     async fn independently_controlled_queries_share_no_clock_with_each_other_or_production(
     ) -> Result<()> {
         let source = Input::new();
-        let check = QueryTestControl::new(1000);
-        let deadline = QueryTestControl::new(1000);
+        let check = ContinuousModelTestControl::new(1000);
+        let deadline = ContinuousModelTestControl::new(1000);
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
             .with_components(source.component())
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("check").expect("fixture component name"),
                 check.clone(),
             )
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("deadline")
                     .expect("fixture component name"),
                 deadline.clone(),
@@ -481,7 +483,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
     #[tokio::test]
     async fn unchanged_checks_keep_the_original_deadline() -> Result<()> {
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(&source, &control, TRUE_FOR, None, false).await?;
         source.send("a", 1000, 0, 0).await?;
         receive(&mut output, 1).await?;
@@ -507,7 +509,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
     #[tokio::test]
     async fn stale_wakes_cannot_consume_a_newer_generation() -> Result<()> {
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(&source, &control, EXPIRY, None, false).await?;
         source.send("a", 1000, 2000, 0).await?;
         receive(&mut output, 1).await?;
@@ -528,7 +530,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
     #[tokio::test]
     async fn true_later_rearms_at_exact_boundaries_without_extra_source_events() -> Result<()> {
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let text = "MATCH (n:Item) RETURN n.id AS id, n.revision AS revision,
 drasi.trueLater(n.ready, n.deadline) AS expired,
 datetime.realtime().epochMillis AS logicalTime";
@@ -564,9 +566,10 @@ datetime.realtime().epochMillis AS logicalTime";
         Ok(())
     }
 
-    async fn blocked_output() -> Result<(DrasiLib, QueryTestControl, results::Subscription)> {
+    async fn blocked_output(
+    ) -> Result<(DrasiLib, ContinuousModelTestControl, results::Subscription)> {
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(&source, &control, EXPIRY, None, true).await?;
         for n in 0..8 {
             source.send(&n.to_string(), 1000, 2000, 0).await?;
@@ -794,7 +797,7 @@ datetime.realtime().epochMillis AS logicalTime";
             let fault = Arc::new(Fault::default());
             let storage = Storage::new(directory.path(), fault.clone())?;
             let source = Input::new();
-            let control = QueryTestControl::new(1000);
+            let control = ContinuousModelTestControl::new(1000);
             let (core, mut output) = open(&source, &control, EXPIRY, Some(storage), false).await?;
             source.send("a", 1000, 2000, 0).await?;
             receive(&mut output, 1).await?;
@@ -830,18 +833,18 @@ datetime.realtime().epochMillis AS logicalTime";
         let directory = tempfile::tempdir()?;
         let fault = Arc::new(Fault::default());
         let source = Input::new();
-        let failed = QueryTestControl::new(1000);
-        let healthy = QueryTestControl::new(1000);
+        let failed = ContinuousModelTestControl::new(1000);
+        let healthy = ContinuousModelTestControl::new(1000);
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
             .with_components(source.component())
             .with_state_store("store", Storage::new(directory.path(), fault.clone())?)
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("failed").expect("fixture component name"),
                 failed.clone(),
             )
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("healthy")
                     .expect("fixture component name"),
                 healthy.clone(),
@@ -904,7 +907,7 @@ datetime.realtime().epochMillis AS logicalTime";
         let directory = tempfile::tempdir()?;
         let fault = Arc::new(Fault::default());
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(
             &source,
             &control,
@@ -947,7 +950,7 @@ datetime.realtime().epochMillis AS logicalTime";
         let directory = tempfile::tempdir()?;
         let fault = Arc::new(Fault::default());
         let source = Input::new();
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         let (core, mut output) = open(
             &source,
             &control,
@@ -963,7 +966,7 @@ datetime.realtime().epochMillis AS logicalTime";
         drop(output);
         drop(core);
 
-        let control = QueryTestControl::new(1999);
+        let control = ContinuousModelTestControl::new(1999);
         let (core, output) = open(
             &source,
             &control,
@@ -1011,7 +1014,7 @@ datetime.realtime().epochMillis AS logicalTime";
         drop(output);
         drop(core);
 
-        let control = QueryTestControl::new(2000);
+        let control = ContinuousModelTestControl::new(2000);
         let (core, _output) = open(
             &source,
             &control,
@@ -1035,16 +1038,16 @@ datetime.realtime().epochMillis AS logicalTime";
 
     #[tokio::test]
     async fn invalid_bindings_and_initial_times_are_rejected() -> Result<()> {
-        let control = QueryTestControl::new(1000);
+        let control = ContinuousModelTestControl::new(1000);
         assert!(control.wake(WAIT).await.is_err());
         assert!(DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
             )
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
             )
@@ -1058,9 +1061,9 @@ datetime.realtime().epochMillis AS logicalTime";
         assert!(DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
-            .with_query_test_control_by_name(
+            .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-                QueryTestControl::new(u64::MAX),
+                ContinuousModelTestControl::new(u64::MAX),
             )
             .build_with_queries([query(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),

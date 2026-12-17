@@ -234,6 +234,27 @@ mod temporal_retractions {
     }
 }
 
+mod held_conditions {
+    use super::GarnetQueryConfig;
+    use shared_tests::use_cases::*;
+
+    #[tokio::test]
+    async fn an_update_that_keeps_the_condition_true_keeps_its_clock() {
+        for cached in [false, true] {
+            let config = GarnetQueryConfig::new(cached).await;
+            held_conditions::an_update_that_keeps_the_condition_true_keeps_its_clock(&config).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_false_evaluation_or_a_delete_resets_the_clock() {
+        for cached in [false, true] {
+            let config = GarnetQueryConfig::new(cached).await;
+            held_conditions::a_false_evaluation_or_a_delete_resets_the_clock(&config).await;
+        }
+    }
+}
+
 mod building_comfort {
     use super::GarnetQueryConfig;
     use shared_tests::use_cases::*;
