@@ -526,7 +526,7 @@ requirements wherever `persistence` is provided; the rows above include them.
 | `drasi.state-store/memory` | `indexedState`, `keyValueState` | — | — |
 | `drasi.state-store/application` | `indexedState`, `keyValueState` | `persistence` when the object's declared durability survives a process restart | — |
 | `drasi.secret-store/file`, and every other secret store (`drasi.secret-store/application`) | `secrets` | — | — |
-| `drasi.identity-provider/test`, and every other identity provider (`drasi.identity-provider/application`) | `identity` | — | — |
+| `drasi.identity-provider/test`, `drasi.identity-provider/github-app`, and every other identity provider (`drasi.identity-provider/application`) | `identity` | — | — |
 | the memory configuration store | nothing | — | — |
 | `RedbConfigurationStore` | `configurationPersistence` (and so `stableComponentIds`); requires `reconstructible` of every component | — | — |
 
