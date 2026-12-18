@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - main-cg
       - feature/*
       - release/*
       # TEMPORARY: remove once the parallel computation graph recovery work merges.
