@@ -693,8 +693,10 @@ Every source runs `drasi_plugin_sdk::testing::SourceConformance` (feature
 - **Paired bootstrap providers.** A source that coordinates a paired kind
   runs `PairedBootstrapConformance` in its own crate, with the paired
   factory rebuilt from its `*-common` protocol
-  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`); see
-  the [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
+  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`), or
+  the bootstrap crate runs it against its own factory with the source as a
+  dev-dependency (`drasi-bootstrap-provider-github`); see the
+  [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
   `declaration` and `coordinator_rules` need no external system; `session`
   and `handover` need the source's data.
 - **Examples.**

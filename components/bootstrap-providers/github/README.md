@@ -12,9 +12,9 @@ starts.
   assignees, the issues each pull request closes and each issue's parent;
   their comments and review comments, unless the source's `readComments` is
   off; the latest release; workflow runs; recent event nodes), read at the
-  source's journal head in one consistent view. The source's
-  [domain model](../../sources/github/DOMAIN-MODEL.md) lists what a whole
-  read covers and costs. While the source runs, it
+  source's journal head in one consistent view. The
+  [GitHub domain model](../../github-common/DOMAIN-MODEL.md) lists what a
+  whole read covers and costs. While the source runs, it
   first reads every served repository from GitHub's REST API again (within the
   source's `snapshotReadTimeoutMs`). What that read changes is journaled, so
   every other subscriber sees it too. The journal head is the subscriber's
@@ -34,12 +34,11 @@ provider follows the [bootstrap provider standard](../STANDARD.md).
 
 ## Source coordination
 
-Journal ownership and reader cleanup follow the merged source's
+Journal ownership and reader cleanup follow the source's
 [state ownership](../../sources/github/DESIGN.md#owned-and-borrowed-state) and
 [lifecycle](../../sources/github/DESIGN.md#lifecycle) contracts. Coordinator
-Stop retains unfinished cleanup for retry and joins readers before releasing
-their holds. Passing the conformance suite does not establish full component
-acceptance.
+Stop keeps unfinished cleanup for a retry and joins readers before releasing
+their holds.
 
 ## Tests
 
@@ -50,8 +49,6 @@ nonempty journal's all-label and Issue-only sessions, and handover. The
 source is a dev-dependency only; it has no dependency back on this crate.
 Seeding and reopening use the SDK kit's instance and graph scope, preserving
 the journal's ownership binding across the session.
-Production uses only the SDK and shared GitHub helpers, with no duplicated
-coordinator implementation or standalone simulator dependency.
 
 ## Consistency
 
@@ -103,7 +100,7 @@ itself is the source's: its token or identity provider, and its webhooks.
 
 - Each new subscriber's snapshot first reads every served repository from
   GitHub again, which costs REST and GraphQL requests
-  ([cost](../../sources/github/DOMAIN-MODEL.md#reads-and-their-cost)); a source serving many
+  ([cost](../../github-common/DOMAIN-MODEL.md#reads-and-their-cost)); a source serving many
   repositories pays it per new subscriber.
 - A snapshot holds the source's state as the journal keeps it: objects the
   source retired (closed past `closedRetentionMs`, events past

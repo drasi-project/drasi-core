@@ -500,7 +500,7 @@ scenarios and the rules a plugin's own tests cover:
 | Role | Kit | Scenarios and rules | Reference plugin |
 |---|---|---|---|
 | Source | `SourceConformance`, with a `SourceProbe` | [Sources: Tests](../../components/sources/STANDARD.md#tests) | `drasi-source-sqlite` |
-| Bootstrap provider | `BootstrapConformance` (unpaired); `PairedBootstrapConformance` (paired), run in the source's crate | [Bootstrap providers: Tests](../../components/bootstrap-providers/STANDARD.md#tests) | `drasi-bootstrap-provider-sqlite` (`sqlite-snapshot`) and `drasi-bootstrap-provider-http`; the paired kit in `drasi-source-sqlite` |
+| Bootstrap provider | `BootstrapConformance` (unpaired); `PairedBootstrapConformance` (paired), run in the source's crate or, against its own factory, in the bootstrap crate | [Bootstrap providers: Tests](../../components/bootstrap-providers/STANDARD.md#tests) | `drasi-bootstrap-provider-sqlite` (`sqlite-snapshot`) and `drasi-bootstrap-provider-http`; the paired kit in `drasi-source-sqlite` and `drasi-bootstrap-provider-github` |
 | Continuous model | `ContinuousModelConformance`, with a `ModelProbe` | [Continuous models: Tests](../../components/continuous-models/STANDARD.md#tests) | `drasi-continuous-model-arithmetic`; `drasi-continuous-model-query` for a stateful model |
 | Reaction | `ReactionConformance`, with a `ReactionProbe` | [Reactions: Tests](../../components/reactions/STANDARD.md#tests) | `drasi-reaction-http` |
 | Service | `ServiceConformance` | [Services: Tests](../../components/services/STANDARD.md#tests) | The kit's own test (`a_service_passes_the_kit`); this repository has no service plugin |

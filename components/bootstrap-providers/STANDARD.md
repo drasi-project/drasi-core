@@ -577,7 +577,10 @@ test keeps (`TestHost::with_progress`).
 
 **Paired kit.** A paired kind runs
 `testing::PairedBootstrapConformance::new(&paired, &SourceFactory, source_id)`
-in the source crate, where its coordinator lives. It binds no `TestHost`:
+in the source crate, where its coordinator lives, with `paired` built there
+by `PairedBootstrapFactory::new(kind, protocol)`; or in the bootstrap crate's
+tests against its own `coordinated_factory()`, with the source as a
+dev-dependency only (`github/tests/conformance.rs`). It binds no `TestHost`:
 the source's progress is a `TestSourceProgress` port view in the
 conformance graph.
 
@@ -740,7 +743,8 @@ Errors, packaging and documentation
   `refusals`, `relation_keys`, `session_requirements`, `snapshot`,
   `dropped_stream`, `changes`); a paired kind runs
   `PairedBootstrapConformance` (`declaration`, `coordinator_rules`,
-  `session`, `handover`) in its source crate; the rules no kit checks and
+  `session`, `handover`) in its source crate or, against its own factory,
+  in its bootstrap crate; the rules no kit checks and
   the other unit tests in Tests exist and pass, also with
   `--features dynamic-plugin`.
 - [ ] `README.md` and `CONFIGURATION.md` cover the listed topics.

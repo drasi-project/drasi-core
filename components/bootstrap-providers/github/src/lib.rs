@@ -7,7 +7,7 @@
 //! (`drasi-source-github`) whose bootstrap input it is connected to: a new
 //! subscriber's snapshot is the source's state of every served repository
 //! (the repository, its open issues and pull requests with what they link
-//! to, their comments, and its latest release; see the source's
+//! to, their comments, and its latest release; see `drasi-github-common`'s
 //! `DOMAIN-MODEL.md`), read again from GitHub while the source runs, at the
 //! source's journal
 //! head; its live stream starts after that head, so no delivery during the
