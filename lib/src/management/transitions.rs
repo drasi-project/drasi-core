@@ -204,7 +204,9 @@ impl RecoveryTransitionRequired {
         };
         let result: anyhow::Result<()> = async {
             if allow_pending {
-                let actual = control.desired_snapshot().select(crate::graph::GraphSelection::All)?;
+                let actual = control
+                    .desired_snapshot()
+                    .select(crate::graph::GraphSelection::All)?;
                 let mut resources = self.resources.clone();
                 let mut components = self.components.clone();
                 loop {
@@ -214,8 +216,10 @@ impl RecoveryTransitionRequired {
                         break;
                     }
                 }
-                anyhow::ensure!(resources == self.resources && components == self.components,
-                    "loss authorization cannot omit live users outside the managed recovery domain");
+                anyhow::ensure!(
+                    resources == self.resources && components == self.components,
+                    "loss authorization cannot omit live users outside the managed recovery domain"
+                );
             }
             let mut journals = Vec::new();
             let mut providers = Vec::new();
@@ -223,21 +227,26 @@ impl RecoveryTransitionRequired {
             // processing, or a checkpoint its owner does not hold) keeps its
             // data in those stores, which retire with the domain.
             let store_backed = |id: &ResourceId| {
-                previous.resource_dependencies.get(id).is_some_and(|stores| {
-                    !stores.is_empty()
-                        && stores.iter().all(|(store, purpose)| {
-                            *purpose == ResourcePurpose::StateStore
-                                && prepared.graph.resources.contains_key(store)
-                        })
-                })
+                previous
+                    .resource_dependencies
+                    .get(id)
+                    .is_some_and(|stores| {
+                        !stores.is_empty()
+                            && stores.iter().all(|(store, purpose)| {
+                                *purpose == ResourcePurpose::StateStore
+                                    && prepared.graph.resources.contains_key(store)
+                            })
+                    })
             };
             for (id, resource) in &prepared.graph.resources {
                 match resource.purpose() {
                     ResourcePurpose::StateStore => {
                         let provider = if resource.is::<DeliveryReactionResource>() {
                             let delivery_reaction = resource.get::<DeliveryReactionResource>()?;
-                            anyhow::ensure!(delivery_reaction.provider.transaction_group().is_none(),
-                                "delivery reaction retirement requires a standalone delivery owner");
+                            anyhow::ensure!(
+                                delivery_reaction.provider.transaction_group().is_none(),
+                                "delivery reaction retirement requires a standalone delivery owner"
+                            );
                             delivery_reaction.provider.clone()
                         } else {
                             resource.get::<QueryStateStoreResource>()?.0.clone()
@@ -246,12 +255,9 @@ impl RecoveryTransitionRequired {
                             prepared.groups.push(group.freeze_for_retirement()?);
                         } else if !providers
                             .iter()
-                            .any(|(actual, _)| std::sync::Arc::ptr_eq(actual, &provider))
+                            .any(|actual| std::sync::Arc::ptr_eq(actual, &provider))
                         {
-                            // A volatile store keeps nothing to retire, so it
-                            // needs no processing owner.
-                            let volatile = provider.durability().is_volatile();
-                            providers.push((provider, volatile));
+                            providers.push(provider);
                         }
                     }
                     ResourcePurpose::State if !resource.is::<QosChannel>() => {
@@ -271,18 +277,29 @@ impl RecoveryTransitionRequired {
                         }
                     }
                     ResourcePurpose::Component => {
-                        resource.get::<crate::graph::TransactionalContinuousModelRegistryResource>()?;
+                        resource
+                            .get::<crate::graph::TransactionalContinuousModelRegistryResource>()?;
                     }
                     ResourcePurpose::Bootstrap => {
                         let bootstrap = resource.get::<crate::graph::QueryBootstrapResource>()?;
-                        prepared.bootstraps.push(bootstrap.0.freeze_for_retirement()?);
+                        prepared
+                            .bootstraps
+                            .push(bootstrap.0.freeze_for_retirement()?);
                     }
                     ResourcePurpose::Checkpoint => {
-                        let progress = resource.get::<crate::graph::QuerySourceProgressResource>()?;
-                        anyhow::ensure!(prepared.graph.contracts.iter().any(|contract|
-                            contract.committed_progress.as_ref().is_some_and(|actual|
-                                std::sync::Arc::ptr_eq(actual, &progress.0))) || store_backed(id),
-                            "checkpoint resource requires its actual processing owner");
+                        let progress =
+                            resource.get::<crate::graph::QuerySourceProgressResource>()?;
+                        anyhow::ensure!(
+                            prepared
+                                .graph
+                                .contracts
+                                .iter()
+                                .any(|contract| contract.committed_progress.as_ref().is_some_and(
+                                    |actual| std::sync::Arc::ptr_eq(actual, &progress.0)
+                                ))
+                                || store_backed(id),
+                            "checkpoint resource requires its actual processing owner"
+                        );
                     }
                     ResourcePurpose::SecretStore => {
                         resource.get::<crate::graph::ConfigurationResolverResource>()?;
@@ -290,7 +307,12 @@ impl RecoveryTransitionRequired {
                     ResourcePurpose::Middleware => {
                         resource.get::<crate::graph::QueryMiddlewareResource>()?;
                     }
-                    _ => anyhow::bail!("resource does not support verified retirement"),
+                    // The outputs a component may read as snapshots, and the
+                    // reader limits: a policy with no state of its own.
+                    ResourcePurpose::OutputCatalogue => {}
+                    purpose => anyhow::bail!(
+                        "resource {id} ({purpose:?}) does not support verified retirement"
+                    ),
                 }
             }
             anyhow::ensure!(
@@ -314,29 +336,32 @@ impl RecoveryTransitionRequired {
             let mut producers = 0;
             for contract in &prepared.graph.contracts {
                 if let Some(delivery) = &contract.delivery {
-                    anyhow::ensure!(contract.output_bindings.is_none() && contract.publication.is_none(),
-                        "delivery reaction retirement cannot replace producer output proof");
+                    anyhow::ensure!(
+                        contract.output_bindings.is_none() && contract.publication.is_none(),
+                        "delivery reaction retirement cannot replace producer output proof"
+                    );
                     let mut matched = None;
-                    for (index, (provider, initialized)) in providers.iter_mut().enumerate() {
+                    for provider in &providers {
                         if let Some(delivery_reaction) = delivery.freeze(provider, allow_pending)? {
                             prepared.delivery_reactions.push(delivery_reaction);
-                            *initialized = true;
-                            matched = Some(index);
+                            matched = Some(provider);
                             break;
                         }
                     }
-                    let index = matched.ok_or_else(|| anyhow::anyhow!(
-                        "delivery owner is outside the declared storage domain"))?;
-                    if let Some(parent) = providers[index].0.state_store_dependency().cloned() {
-                        let (_, initialized) = providers.iter_mut()
-                            .find(|(provider, _)| std::sync::Arc::ptr_eq(provider, &parent))
-                            .ok_or_else(|| anyhow::anyhow!(
-                                "delivery provider prerequisite is outside the declared storage domain"))?;
-                        *initialized = true;
+                    let provider = matched.ok_or_else(|| {
+                        anyhow::anyhow!("delivery owner is outside the declared storage domain")
+                    })?;
+                    if let Some(parent) = provider.state_store_dependency() {
+                        anyhow::ensure!(
+                            providers
+                                .iter()
+                                .any(|provider| std::sync::Arc::ptr_eq(provider, parent)),
+                            "delivery provider prerequisite is outside the declared storage domain"
+                        );
                     }
                 } else if let Some(output) = &contract.output_bindings {
                     let mut standalone = false;
-                    for (provider, initialized) in &mut providers {
+                    for provider in &providers {
                         // A stopped owner closed its transaction: nothing
                         // can write, and the frozen generation cannot reopen
                         // it. One that closed cleanly with no scheduled work
@@ -345,13 +370,11 @@ impl RecoveryTransitionRequired {
                         if output.standalone_drained(provider)?
                             || allow_pending && output.standalone_closed(provider)?
                         {
-                            *initialized = true;
                             standalone = true;
                             break;
                         }
                         if let Some(owner) = output.freeze_standalone(provider)? {
                             prepared.standalone.push(owner);
-                            *initialized = true;
                             standalone = true;
                             break;
                         }
@@ -371,10 +394,12 @@ impl RecoveryTransitionRequired {
                     );
                 }
             }
-            anyhow::ensure!(
-                providers.iter().all(|(_, initialized)| *initialized),
-                "each standalone provider requires an initialized actual processing owner"
-            );
+            // A store no processing owner claims holds no processing state,
+            // and needs none: every atomic component of the domain claims its
+            // store above or is refused (it has output bindings, and one
+            // without a recorded owner fails the producer count below). Such
+            // a store keeps only journals, checkpoints and component
+            // progress, each checked here, and retires with the domain.
             for owner in &prepared.standalone {
                 anyhow::ensure!(
                     allow_pending || !owner.has_scheduled_work().await?,
@@ -390,7 +415,9 @@ impl RecoveryTransitionRequired {
                 "every live journal must participate in retirement"
             );
             for journal in journals {
-                journal.validate_retirement(&prepared.groups, allow_pending).await?;
+                journal
+                    .validate_retirement(&prepared.groups, allow_pending)
+                    .await?;
             }
             Ok(())
         }

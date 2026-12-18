@@ -134,6 +134,19 @@ pub(super) fn commit_desired(
     let recorded = crate::test_support::reconciliation::recorded(&graph.execution_scope)
         .then(|| graph.snapshot.select(GraphSelection::All))
         .transpose()?;
+    // What a verified drain retired, which this commit builds again.
+    #[cfg(feature = "test-support")]
+    let (drained, drained_resources): (BTreeSet<ComponentId>, BTreeSet<ResourceId>) = graph
+        .retirement
+        .as_ref()
+        .filter(|state| state.retired())
+        .map(|state| {
+            (
+                state.components.keys().cloned().collect(),
+                state.resources.keys().cloned().collect(),
+            )
+        })
+        .unwrap_or_default();
     let next_generation = graph
         .next_generation
         .checked_add(
@@ -405,10 +418,15 @@ pub(super) fn commit_desired(
                 new.reaction_batch = old.reaction_batch.take();
                 new.outputs = std::mem::take(&mut old.outputs);
                 new.bootstrap = old.bootstrap.clone();
+                // A component whose recovery domain a drain retired starts
+                // its outputs again from its new, empty state; its
+                // subscribers, in the same domain, are rebuilt with it.
+                let retired = graph.component_retired(&id);
                 new.sequences = std::mem::take(&mut old.sequences)
                     .into_iter()
                     .filter(|(port, _)| {
-                        node.output_streams.contains_key(port)
+                        !retired
+                            && node.output_streams.contains_key(port)
                             && graph.nodes[index].output_streams.get(port)
                                 == node.output_streams.get(port)
                     })
@@ -853,6 +871,8 @@ pub(super) fn commit_desired(
             unbind: plan.unbind.clone(),
             resources: plan.resources.clone(),
             remove_resources: plan.remove_resources.clone(),
+            retired: drained,
+            retired_resources: drained_resources,
             ..CommittedPlan::default()
         };
         committed.compare(&old, &plan.desired);

@@ -99,6 +99,11 @@ pub struct CommittedPlan {
     pub resources: BTreeSet<ResourceId>,
     /// Resources removed.
     pub remove_resources: BTreeSet<ResourceId>,
+    /// Components of a recovery domain a verified drain retired, which the
+    /// commit builds again.
+    pub retired: BTreeSet<ComponentId>,
+    /// Resources of a recovery domain a verified drain retired.
+    pub retired_resources: BTreeSet<ResourceId>,
 }
 
 impl CommittedPlan {
