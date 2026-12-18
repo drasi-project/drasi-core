@@ -1079,34 +1079,50 @@ async fn factory_lifecycle_crash_worker() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await??;
-    std::process::exit(89);
+    // Let the parent simulate a crash without running process-exit handlers
+    // while both instances still have live storage workers.
+    std::fs::write(root.join("pending-input.ready"), [])?;
+    std::future::pending().await
 }
 
 #[tokio::test]
 async fn process_restart_restores_bulk_factories_and_pending_input_without_resubmitting_configuration(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let worker = tokio::time::timeout(
-        Duration::from_secs(60),
-        tokio::process::Command::new(std::env::current_exe()?)
-            .args([
-                "--exact",
-                "factory_lifecycle_crash_worker",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("DRASI_FACTORY_LIFECYCLE_ROOT", directory.path())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await??;
-    assert_eq!(
-        worker.status.code(),
-        Some(89),
-        "{}\n{}",
-        String::from_utf8_lossy(&worker.stdout),
-        String::from_utf8_lossy(&worker.stderr)
-    );
+    let mut worker = tokio::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "factory_lifecycle_crash_worker",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("DRASI_FACTORY_LIFECYCLE_ROOT", directory.path())
+        .kill_on_drop(true)
+        .spawn()?;
+    let ready = directory.path().join("pending-input.ready");
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !ready.try_exists()? {
+            if let Some(status) = worker.try_wait()? {
+                anyhow::bail!("factory lifecycle worker exited before pending input: {status}");
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        worker.start_kill()?;
+        let status = worker.wait().await?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(status.signal(), Some(9), "expected SIGKILL, got {status}");
+        }
+        #[cfg(not(unix))]
+        assert!(
+            !status.success(),
+            "expected forced termination, got {status}"
+        );
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("factory lifecycle worker did not reach and exit at the crash boundary")??;
     let (core, resources) = open(directory.path(), false).await?;
     let right = open_instance(resources.clone(), "right", false).await?;
     for core in [&core, &right] {
