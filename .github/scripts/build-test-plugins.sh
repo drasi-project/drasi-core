@@ -18,7 +18,7 @@ else
 fi
 
 metadata="$(cargo metadata --locked --no-deps --format-version 1)"
-target_dir="$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"].replace("\\", "/"))')"
+target_dir="$(printf '%s' "$metadata" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["target_directory"].replace("\\", "/"))')"
 plugin_package_names="$(printf '%s' "$metadata" | python3 -c '
 import json,sys
 packages = json.load(sys.stdin)["packages"]
@@ -26,6 +26,8 @@ names = sorted(p["name"] for p in packages
                if "drasi-plugin" in (p.get("metadata") or {}))
 if not names:
     sys.exit("No plugins found in workspace metadata")
+# Git Bash reads LF-delimited names, including on Windows.
+sys.stdout.reconfigure(newline="\n")
 print("\n".join(names))
 ')"
 build_dir="$target_dir/debug"

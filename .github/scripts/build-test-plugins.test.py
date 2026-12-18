@@ -36,6 +36,7 @@ if args[0] == "metadata":
     }))
     sys.exit(0)
 assert args[0] == "build"
+assert all("\r" not in arg for arg in args), args
 package = args[args.index("-p") + 1] if "-p" in args else None
 if package is not None and package == os.environ.get("TEST_FAIL"):
     sys.exit(17)
@@ -89,6 +90,12 @@ class BuildTestPlugins(unittest.TestCase):
         for fixture in ("recovery_fixture", "instance_host_fixture"):
             (staged / "examples" / f"{prefix}{fixture}.{ext}").write_text("stale")
         env = os.environ.copy()
+        if ext == "dll":
+            # Simulate Windows Python's CRLF stdout even on Unix runners.
+            (binary / "sitecustomize.py").write_text(
+                'import sys\nsys.stdout.reconfigure(newline="\\r\\n")\n'
+            )
+            env["PYTHONPATH"] = str(binary)
         for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_PLUGINS"):
             env.pop(key, None)
         env.update(
