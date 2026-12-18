@@ -31,7 +31,7 @@ then declares the queries in order, in one call.
 | Continuous model | How it takes its control |
 |---|---|
 | A Continuous Query that `DrasiLib::add_continuous_model` declares | Through the query's own scheduler and future queue |
-| Any continuous model with host-owned processing, committed input progress, wakeups, continuations and an output replay reader that a graph definition or a later change adds: one built on the plugin SDK's continuous model runtime | The graph hands it the control by name at each start. Its processing context's physical time (`PHYSICAL_TIME`) reads the control's time, and its wakeups come only from the control's requests |
+| Any continuous model with host-owned processing, committed input progress, wakeups, continuations and an output replay reader that a graph definition or a later change adds: one built on the plugin SDK's continuous model runtime, such as the Continuous Scheduler (`drasi.continuous-model/scheduler`) | The graph hands it the control by name at each start. Its processing context's physical time (`PHYSICAL_TIME`) reads the control's time, and its wakeups come only from the control's requests |
 
 Any other continuous model cannot take a control, including one using the
 scheduled-processing service, which keeps the clock it was created with
@@ -40,14 +40,16 @@ fail with the reason, without replacing the model's production clock or
 wakeups. A snapshot reader alone does not provide the committed replay
 frontier a drain requires. The Host SDK's
 [generic clock tests](../../components/host-sdk/tests/scheduling/controlled.rs)
-attach a control to a minimal continuous model that a graph definition declares:
+cover a minimal continuous model. The Continuous Scheduler's
+[graph tests](../../components/host-sdk/tests/continuous_scheduler.rs)
+attach a control to a scheduler that a graph definition declares:
 
 ```rust,ignore
 let control = ContinuousModelTestControl::new(now);
 let lib = DrasiLib::builder()
     .with_component_factories(plugins.factory_registry()?)
     .with_management_resources(Arc::new(resources))
-    .with_continuous_model_test_control_by_name(ComponentName::try_new("clock")?, control.clone())
+    .with_continuous_model_test_control_by_name(ComponentName::try_new("scheduler")?, control.clone())
     .with_definition_yaml(definition)
     .build().await?;
 ```
@@ -104,7 +106,8 @@ Physical eligibility is independent of logical evaluation: a late wake at 9000
 can process a Continuous Query's entry due at 3000, but `datetime.realtime()`
 for that scheduled evaluation still observes 3000. Stale entries use the
 evaluator's normal validation and cannot consume a newer not-yet-due
-generation. Another continuous model applies its own rules to late work.
+generation. Another continuous model applies its own rules to late work; the
+Continuous Scheduler, for example, applies each schedule's catch-up policy.
 
 ## Lifecycle and scope
 
@@ -146,7 +149,9 @@ cadence; Tokio time pause alone does not change that clock.
 
 Focused regressions: `cargo test --locked -p drasi-lib --test queries query_test_control`,
 and for a continuous model a graph definition declares,
-`cargo test --locked -p drasi-host-sdk --test scheduling controlled`.
+`cargo test --locked -p drasi-host-sdk --test scheduling controlled`, plus
+`cargo test --locked -p drasi-host-sdk --test continuous_scheduler` for the
+Scheduler.
 DrasiLib's own tests always build with `test-support` (its dev-dependency on
 itself enables it); the module's
 `production_default_scheduler_uses_wall_clock_without_test_controls` checks

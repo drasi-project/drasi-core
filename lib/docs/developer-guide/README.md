@@ -2213,9 +2213,9 @@ cloned control. After the query has applied your input, `advance_to` moves its
 test clock forward and waits for due work and immediate output delivery;
 `wake` checks due work without advancing time. This avoids wall-clock sleeps in
 timer tests. It applies to queries that `add_continuous_model` declares and to
-continuous models with Host-owned scheduled work
-([Test controls](../../../docs/reference/test-controls.md) lists which),
-and it doesn't wait for downstream business effects or change logical
+continuous models with Host-owned scheduled work, such as the Continuous
+Scheduler ([Test controls](../../../docs/reference/test-controls.md) lists
+which), and it doesn't wait for downstream business effects or change logical
 event timestamps; the [query-control tests](../../tests/queries/query_test_control.rs)
 show it.
 
@@ -2411,10 +2411,11 @@ and each is configured like the HTTP and SSE plugins earlier in this chapter:
 | [Continuous Optimizer](../../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimizer` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
 | [Continuous Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
 | [Continuous View](../../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | A retractable projection of its input, described above |
+| [Continuous Scheduler](../../../components/continuous-models/scheduler/README.md) | `drasi.continuous-model/scheduler` | A fire record each time a schedule node's cron, one-time or delay schedule falls due in its time zone, and a status record per schedule |
 
 Use a query when the calculation is a pattern over graph data, and one of
 these when it is a decision, a model or a geometric relation over the current
-records.
+records, or work that must happen at a time of day.
 
 #### Bound expansion and scheduled work
 

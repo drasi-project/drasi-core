@@ -463,7 +463,7 @@ matched at the bootstrap edge.
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
 | `drasi.continuous-model/query` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slots `processing` and `indexes`), `stableComponentIds` |
-| `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slot `processing`), `stableComponentIds` |
+| `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/scheduler`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slot `processing`), `stableComponentIds` |
 | `drasi.continuous-model/middleware` | `outputIdentity(volatile)` (outputs) | `startingState` (`out`) | — | `keyValueState` (slot `input_progress`) |
 | `drasi.continuous-model/optimizer`, `drasi.continuous-model/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | `keyValueState` (slot `input_progress`) |
 | `drasi.continuous-model/arithmetic` | `outputIdentity(volatile)` (outputs) | — | — | `keyValueState` (slot `input_progress`) |

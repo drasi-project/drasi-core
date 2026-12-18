@@ -72,6 +72,7 @@ members = [
   "components/continuous-models/optimizer",
   "components/continuous-models/policy",
   "components/continuous-models/query",
+  "components/continuous-models/scheduler",
   "components/continuous-models/view",
 
   # Reactions
