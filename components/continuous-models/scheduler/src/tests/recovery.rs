@@ -101,7 +101,28 @@ async fn a_new_default_zone_applies_from_the_next_start() -> Result<()> {
     h.restart(with(json!({"defaultTimeZone": "America/New_York"})))
         .await?;
     // The schedule with no zone of its own is computed again in the new
-    // default zone; the one that names its zone keeps its time.
+    // default zone, and its status says so at once, before it fires; the
+    // one that names its zone keeps its time and its status.
+    assert_eq!(h.next_due(), Some(0), "a changed status is due at once");
+    // Restarting again before it is published (a crash) still publishes it:
+    // the stored record keeps the obligation, not memory.
+    h.restart(with(json!({"defaultTimeZone": "America/New_York"})))
+        .await?;
+    assert_eq!(h.next_due(), Some(0));
+    let changes = h.at(t("2026-12-08T08:30:00Z")).await?;
+    assert_eq!(summary(&changes), ["~ScheduleStatus s"]);
+    let status = h.status("s");
+    assert_eq!(text(&status, "timeZone"), "America/New_York");
+    assert_eq!(
+        time(&status, "nextFireAt").as_deref(),
+        Some("2026-12-08T09:00:00-05:00")
+    );
+    assert_eq!(text(&h.status("pinned"), "timeZone"), "UTC");
+    assert_eq!(h.next_due(), Some(t("2026-12-08T09:00:00Z")));
+    // A restart after the status was published publishes nothing again.
+    h.restart(with(json!({"defaultTimeZone": "America/New_York"})))
+        .await?;
+    assert_eq!(h.next_due(), Some(t("2026-12-08T09:00:00Z")));
     let changes = h.at(t("2026-12-08T09:00:00Z")).await?;
     assert_eq!(
         summary(&changes),
@@ -219,5 +240,27 @@ async fn a_rebuild_keeps_each_schedule_s_progress_and_its_latest_fire() -> Resul
         })
         .expect("status");
     assert_eq!(int(status, "fireCount"), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_restated_schedule_that_is_due_publishes_its_status_once() -> Result<()> {
+    let mut h = Harness::new(base())?;
+    h.send(vec![schedule(
+        "s",
+        "2026-12-08T08:00:00Z",
+        json!({"cron": "0 9 * * *"}),
+    )])
+    .await?;
+    h.restart(with(json!({"defaultTimeZone": "America/New_York"})))
+        .await?;
+    // First run after 09:00 in New York: the fire and its status, once.
+    let changes = h.at(t("2026-12-08T14:00:00Z")).await?;
+    assert_eq!(
+        summary(&changes),
+        ["+Fire s@2026-12-08T14:00:00Z", "~ScheduleStatus s"]
+    );
+    assert_eq!(text(&h.status("s"), "timeZone"), "America/New_York");
+    assert_eq!(h.next_due(), Some(t("2026-12-09T14:00:00Z")));
     Ok(())
 }

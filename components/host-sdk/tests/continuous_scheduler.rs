@@ -6,8 +6,8 @@
 //! (`ContinuousModelTestControl`). A plugin crate never depends on DrasiLib,
 //! so the scheduler's graph-level tests live here. A durable
 //! application source carries the schedules, and an application reaction
-//! with `completion: handled` reads the fires, as Agent Activator's
-//! commitment writer does, over a persistent `qos` pipe: the scheduler's
+//! with `completion: handled` reads the fires, as a writer that must act on
+//! every fire does, over a persistent `qos` pipe: the scheduler's
 //! output is appended to the pipe's journal before the scheduler is
 //! confirmed, and the writer's cursor advances only when it has handled an
 //! output, so after a crash the journal gives it again every output it had
@@ -450,6 +450,68 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
     assert_eq!(fires[3], "weekdays@2026-12-09T17:00:00Z");
     let fire = writer.fire("weekdays@2026-12-09T17:00:00Z");
     assert_eq!(integer(&fire, "missed"), 0);
+    tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+    Ok(())
+}
+
+/// A new `defaultTimeZone` at a restart computes again the next time of a
+/// schedule without its own zone, and the scheduler publishes its changed
+/// status at once, before the schedule fires.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_default_zone_publishes_each_changed_status_at_once() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let writer = Writer::default();
+    let mut first = Instance::start(
+        directory.path(),
+        &json!({}),
+        t("2026-12-08T08:00:00Z"),
+        &writer,
+    )
+    .await?;
+    first
+        .admit(vec![schedule(
+            "daily",
+            "2026-12-08T08:00:00Z",
+            json!({"cron": "0 9 * * *"}),
+        )])
+        .await?;
+    writer.wait(statuses(1)).await?;
+    tokio::time::timeout(WAIT, first.core.shutdown()).await??;
+    drop(first);
+
+    let second = Instance::start(
+        directory.path(),
+        &json!({"defaultTimeZone": "America/New_York"}),
+        t("2026-12-08T08:30:00Z"),
+        &writer,
+    )
+    .await?;
+    second.advance("2026-12-08T08:30:00Z").await?;
+    writer
+        .wait(|summary| {
+            summary
+                .iter()
+                .any(|change| change == "~ScheduleStatus daily")
+        })
+        .await?;
+    assert!(writer.fires().is_empty(), "nothing is due yet");
+    let status = writer
+        .changes
+        .lock()
+        .expect("changes")
+        .iter()
+        .rev()
+        .find_map(|change| match change {
+            SourceChange::Replace { element } if label(element) == "ScheduleStatus" => {
+                Some(element.clone())
+            }
+            _ => None,
+        })
+        .context("the replaced status")?;
+    assert_eq!(
+        status.properties().get("timeZone"),
+        Some(&ElementValue::String(Arc::from("America/New_York")))
+    );
     tokio::time::timeout(WAIT, second.core.shutdown()).await??;
     Ok(())
 }

@@ -57,7 +57,8 @@ empty, repeated or a fire property.
 - **runtime** (`defaultTimeZone`, `catchUp`, `missedAfter`, `maxCatchUp`):
   the scheduler is built again and keeps its retained state; the change
   applies to times that come due afterwards. A new `defaultTimeZone`
-  computes the next time again of each schedule without its own zone.
+  computes the next time again of each schedule without its own zone, and
+  the scheduler publishes each changed status row at once.
 - **state** (the labels, `publishStatus`, `carry`): they shape the output,
   so a change recreates the scheduler and rebuilds or resets its state. The
   retained state's identity covers only these settings.

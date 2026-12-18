@@ -106,6 +106,10 @@ pub(crate) struct Record {
     /// Times skipped since its latest fire; the next fire reports them.
     pub(crate) skipped: u64,
     pub(crate) state: Phase,
+    /// Its status changed without an output: a start computed it again in
+    /// another zone or zone database. The next scheduled output publishes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) restate: bool,
 }
 
 /// The output time of the latest output, kept so effective times never go
@@ -228,11 +232,17 @@ pub(crate) struct State {
     effective: u64,
     /// During a rebuild, the progress of the state it replaces.
     seeds: HashMap<Arc<str>, Progress>,
+    /// Schedules whose stored status the output does not show yet
+    /// ([`Record::restate`]).
+    restating: BTreeSet<Arc<str>>,
 }
 
 impl State {
-    /// The earliest due time.
+    /// The earliest due time: at once while a status waits to be published.
     pub(crate) fn next_due(&self) -> Option<u64> {
+        if !self.restating.is_empty() {
+            return Some(0);
+        }
         self.index.first().map(|(due, _)| *due)
     }
 
@@ -244,6 +254,7 @@ impl State {
     }
 
     fn set(&mut self, id: Arc<str>, progress: Option<Progress>) {
+        self.restating.remove(&id);
         if let Some(previous) = self.schedules.remove(&id) {
             if let Some(due) = previous.due.filter(|_| previous.phase == Phase::Waiting) {
                 self.index.remove(&(due, id.clone()));
@@ -284,6 +295,7 @@ impl State {
             if let Some(definition) = &record.definition {
                 let zone_name = definition.zone_name(engine.default_zone()).to_owned();
                 if record.zone.as_deref() != Some(zone_name.as_str()) || record.tzdb != version {
+                    let published = status_properties(&id, &record)?;
                     let zone = recurrence::zone(&zone_name)?;
                     if record.state == Phase::Waiting {
                         record.next = definition.first_after(
@@ -301,11 +313,17 @@ impl State {
                     }
                     record.zone = Some(zone_name);
                     record.tzdb = version.to_owned();
+                    record.restate |= engine.config.publish_status
+                        && status_properties(&id, &record)? != published;
                     set_value(store, SCHEDULES, &id, &record).await?;
                 }
             }
+            let id: Arc<str> = Arc::from(id.as_str());
             let progress = Progress::of(&record, engine);
-            state.set(Arc::from(id.as_str()), Some(progress));
+            state.set(id.clone(), Some(progress));
+            if record.restate {
+                state.restating.insert(id);
+            }
         }
         if state.schedules.is_empty() {
             if let Some(previous) = previous {
@@ -556,6 +574,7 @@ fn revise(
         missed_count: prior.map_or(0, |prior| prior.missed_count),
         skipped: prior.map_or(0, |prior| prior.skipped),
         state: Phase::Invalid,
+        restate: false,
     };
     if full && prior.is_none_or(|prior| prior.phase == Phase::Invalid) {
         return Ok(invalid(format!(
@@ -619,6 +638,7 @@ fn revise(
         missed_count: prior.map_or(0, |prior| prior.missed_count),
         skipped: prior.map_or(0, |prior| prior.skipped),
         state,
+        restate: false,
     })
 }
 
@@ -745,7 +765,9 @@ pub(crate) async fn apply<S: ModelState + ?Sized>(
                 if engine.config.publish_status {
                     let properties = status_properties(&id, &record)?;
                     let unchanged = match &stored {
-                        Some(stored) => status_properties(&id, stored)? == properties,
+                        Some(stored) => {
+                            !stored.restate && status_properties(&id, stored)? == properties
+                        }
                         None => false,
                     };
                     if !unchanged {
@@ -788,6 +810,8 @@ pub(crate) async fn apply<S: ModelState + ?Sized>(
 /// Fires the schedules due at `now`, earliest first, up to the configured
 /// fires per output. Each fire adds its row and deletes the schedule's
 /// previous one; each fired or advanced schedule's status row is replaced.
+/// A status a start changed ([`Record::restate`]) is published first, within
+/// the same limit of schedules per output.
 pub(crate) async fn fire<S: ModelState + ?Sized>(
     store: &S,
     state: &Mutex<State>,
@@ -795,7 +819,7 @@ pub(crate) async fn fire<S: ModelState + ?Sized>(
     now: u64,
 ) -> Result<Changes> {
     let limit = usize::try_from(engine.config.max_fires_per_output)?;
-    let (due, effective) = {
+    let (restate, due, effective) = {
         let state = lock(state)?;
         let due: Vec<Arc<str>> = state
             .index
@@ -804,11 +828,40 @@ pub(crate) async fn fire<S: ModelState + ?Sized>(
             .take(limit)
             .map(|(_, id)| id.clone())
             .collect();
-        (due, state.effective.max(now))
+        // A due schedule publishes its status as it fires.
+        let restate: Vec<Arc<str>> = state
+            .restating
+            .iter()
+            .filter(|id| !due.contains(id))
+            .take(limit - due.len().min(limit))
+            .cloned()
+            .collect();
+        (restate, due, state.effective.max(now))
     };
     let mut output = Vec::new();
     let mut updates: Vec<(Arc<str>, Option<Progress>)> = Vec::new();
-    let mut budget = limit;
+    for id in restate {
+        let record = match get_value::<Record, _>(store, SCHEDULES, &id).await? {
+            Some(mut record) if record.restate => {
+                record.restate = false;
+                set_value(store, SCHEDULES, &id, &record).await?;
+                output.push(SourceChange::Replace {
+                    element: Element::Node {
+                        metadata: engine.metadata(&id, &engine.status_label, effective),
+                        properties: status_properties(&id, &record)?,
+                    },
+                });
+                record
+            }
+            Some(record) => record,
+            None => {
+                updates.push((id, None));
+                continue;
+            }
+        };
+        updates.push((id, Some(Progress::of(&record, engine))));
+    }
+    let mut budget = limit - updates.len();
     for id in due {
         if budget == 0 {
             break;
@@ -885,9 +938,11 @@ pub(crate) async fn fire<S: ModelState + ?Sized>(
         if record.next.is_none() {
             record.state = Phase::Retired;
         }
+        record.restate = false;
         set_value(store, SCHEDULES, &id, &record).await?;
         if engine.config.publish_status
-            && status_properties(&id, &before)? != status_properties(&id, &record)?
+            && (before.restate
+                || status_properties(&id, &before)? != status_properties(&id, &record)?)
         {
             output.push(SourceChange::Replace {
                 element: Element::Node {

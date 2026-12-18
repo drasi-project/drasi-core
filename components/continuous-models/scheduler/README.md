@@ -39,12 +39,6 @@ only after its previous output is confirmed. It requires host-owned
 processing; use a persistent store (such as RocksDB) for schedules that
 survive a restart.
 
-## Review status
-
-The known default-time-zone update defect is unresolved: `ScheduleStatus`
-can remain stale after `defaultTimeZone` changes. Decomposition preserves
-the implementation and does not establish component acceptance.
-
 ## Schedules in
 
 A `Schedule` node (the label is `scheduleLabel`) is one schedule, and its
@@ -127,8 +121,8 @@ not when the subscriber has handled it, so:
   capacity ahead of a consumer, and a crash loses the fires the pipe accepted
   but the consumer had not handled (its next snapshot shows only each
   schedule's latest fire);
-- a consumer that must act on every fire, such as Agent Activator's
-  commitment writer, reads the output over a **persistent `qos` pipe**
+- a consumer that must act on every fire, such as an application reaction
+  that records each one, reads the output over a **persistent `qos` pipe**
   (`inputs: [{from: scheduler, pipe: {kind: qos, stateStore: <persistent>, capacity: N}}]`).
   Each output is appended to the pipe's journal before the scheduler is
   confirmed, the consumer's cursor advances only when it has handled an output
@@ -187,7 +181,10 @@ pass. `after` is an exact duration. The next time is computed from the exact
 previous nominal instant, which identifies the pass of a repeated hour. Each
 schedule records the zone database release its next time was computed with;
 a start with another release, or another `defaultTimeZone` for a schedule
-without its own zone, computes its next time again.
+without its own zone, computes its next time again, and the scheduler
+publishes the schedule's changed status at once, before anything else is
+due. The obligation is stored with the schedule, so a restart before the
+status is published still publishes it.
 
 ### Clock
 
