@@ -211,11 +211,10 @@ impl PluginSourceBootstrapResource {
             request.activation_credentials_bound == identity.is_some(),
             "source bootstrap identity binding does not match its creation request"
         );
-        let bytes = if identity.is_some() {
-            drasi_plugin_sdk::__host::activation_credentials::encode_bound_create_request(&request)?
-        } else {
-            bootstrap::encode(&request)?
-        };
+        // The source's own encoding, so the coordinator keeps the request the
+        // source is built with, update directive and credential binding
+        // included.
+        let bytes = drasi_plugin_sdk::wire::encode_create_request(&request)?;
         anyhow::ensure!(
             bytes.len() <= abi::bootstrap::MAX_CONTROL_BYTES,
             "source bootstrap request exceeds supported size"

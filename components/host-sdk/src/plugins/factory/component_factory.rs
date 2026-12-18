@@ -428,7 +428,7 @@ impl ComponentFactory for PluginComponentFactory {
                     // The coordinator receives pushed activation
                     // credentials only; on-demand credentials stay with
                     // the source.
-                    let coordinator = self.create_source_bootstrap(
+                    let coordinator = self.create_source_bootstrap_for(
                         context.component_id.clone(),
                         configuration.clone(),
                         scope.clone(),
@@ -436,6 +436,7 @@ impl ComponentFactory for PluginComponentFactory {
                         identity
                             .clone()
                             .filter(|_| self.metadata.capabilities.services.activation_credentials),
+                        directive.clone(),
                     )?;
                     let declared = description
                         .relations
