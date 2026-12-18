@@ -147,11 +147,12 @@ async fn main() -> Result<()> {
 
     // 5. Governance: stalls, tool policy and budgets.
     // Agents (and sub-agents) silent for `stall` seconds in the middle of a turn.
-    let stall: u64 = std::env::var("AHP_STALL_SECONDS").map_or(Ok(60), |s| s.parse())?;
+    // A chat waiting for your answer is not stalled; `waiting-on-me` shows it.
+    let stall: u64 = std::env::var("AHP_STALL_SECONDS").map_or(Ok(120), |s| s.parse())?;
     let stalled_agents = Query::cypher("stalled-agents")
         .query(format!(
             "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
-             WHERE {mine} AND c.activeTurnId IS NOT NULL
+             WHERE {mine} AND c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
                AND drasi.trueLater(
                  datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
                  datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))

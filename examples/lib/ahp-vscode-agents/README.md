@@ -146,7 +146,7 @@ INSERT INTO tasks (title, instructions, status) VALUES
   ('Wait for the build', 'Run the shell command `Start-Sleep -Seconds 240` and wait for it to finish, then reply "done". Do nothing else.', 'ready');
 ```
 
-With `AHP_STALL_SECONDS=30` (default 60), the console shows:
+With `AHP_STALL_SECONDS=30` (default 120), the console shows:
 
 ```
 [console]     [budget] Write notes is over budget: 7 tool calls (budget 3), 30439 tokens; steering it
@@ -174,7 +174,7 @@ and every tool call.
 |---|---|---|
 | `AHP_PROVIDER` | `copilotcli` | Agent: `copilotcli`, `claude`, or `codex` |
 | `AHP_APPROVALS` | `autoApprove` | `default` makes agents ask before editing files |
-| `AHP_STALL_SECONDS` | `60` | How long an agent may stay silent mid-turn before it counts as stalled |
+| `AHP_STALL_SECONDS` | `120` | How long an agent may stay silent mid-turn before it counts as stalled. Models can think for 30+ seconds without streaming anything, so keep it well above that |
 | `DASHBOARD_PORT` | `3000` | Port of the governance dashboard |
 | `PGPORT` | `5432` | Host port for Postgres (used by both `compose.yaml` and the demo) |
 | `AHP_URL` | VS Code's own host | Use another AHP endpoint, e.g. the `Local:` URL from `code agent host` |
@@ -288,11 +288,12 @@ sub-agents (chats a tool call spawned), with token usage and a throttled
 `lastActivityAt`. The Postgres tables join in through synthetic relations.
 
 ```rust
-// Agents and sub-agents silent for `stall` seconds in the middle of a turn.
+// Agents and sub-agents silent for `stall` seconds in the middle of a turn,
+// unless they are waiting for your answer.
 let stalled_agents = Query::cypher("stalled-agents")
     .query(format!(
         "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
-         WHERE {mine} AND c.activeTurnId IS NOT NULL
+         WHERE {mine} AND c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
            AND drasi.trueLater(
              datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
              datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
