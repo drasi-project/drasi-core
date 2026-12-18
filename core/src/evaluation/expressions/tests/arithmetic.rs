@@ -19,7 +19,9 @@ use crate::evaluation::functions::FunctionRegistry;
 use crate::evaluation::variable_value::float::Float;
 use crate::evaluation::variable_value::integer::Integer;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock};
+use crate::evaluation::{
+    EvaluationError, ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock,
+};
 
 use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
 
@@ -150,6 +152,51 @@ async fn evaluate_modulo() {
                 .unwrap(),
             VariableValue::Integer(Integer::from(1))
         );
+    }
+}
+
+#[tokio::test]
+async fn evaluate_float_modulo_by_zero() {
+    let evaluator = ExpressionEvaluator::new(
+        Arc::new(FunctionRegistry::new()),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for expression in ["5.0 % 0.0", "5 % 0.0", "5.0 % 0", "5.0 % -0.0", "5 % -0.0"] {
+        let expr = drasi_query_cypher::parse_expression(expression).unwrap();
+        let result = evaluator.evaluate_expression(&context, &expr).await;
+        assert!(
+            matches!(result, Err(EvaluationError::DivideByZero)),
+            "{expression}: {result:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn evaluate_float_modulo_nonzero() {
+    let evaluator = ExpressionEvaluator::new(
+        Arc::new(FunctionRegistry::new()),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for expression in ["5.0 % 2.0", "5 % 2.0", "5.0 % 2", "5.0 % -2.0"] {
+        let expr = drasi_query_cypher::parse_expression(expression).unwrap();
+        let result = evaluator
+            .evaluate_expression(&context, &expr)
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            VariableValue::Float(Float::from(1.0)),
+            "{expression}"
+        );
+        assert_eq!(serde_json::Value::from(result), serde_json::json!(1.0));
     }
 }
 
