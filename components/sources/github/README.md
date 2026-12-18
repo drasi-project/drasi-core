@@ -36,16 +36,6 @@ Authentication is a GitHub App, through the separately registered
 `drasi.identity-provider/github-app` identity provider, or a fixed token
 (`token`) for development.
 
-## Review status
-
-The source is under review. Two Stop/cleanup blockers remain unresolved:
-Abort can detach refresh tasks that write after successful Stop, and
-coordinator cleanup can swallow snapshot-reader Stop failures and lose
-retry ownership. Its journal/deduplication-state ownership and cancellation
-of in-flight reads during Drain are also **unapproved standards departures**.
-The [design](DESIGN.md#unresolved-review-findings) records these explicitly;
-passing tests do not establish component acceptance.
-
 ## Build and link
 
 As a dynamic plugin, which a host loads through the plugin ABI:

@@ -83,6 +83,7 @@ fn store(dir: &Path) -> Arc<crate::store::Store> {
     crate::store::Store::open(
         &dir.join("github.redb"),
         &id(SOURCE_ID),
+        &scope(),
         crate::config::DEFAULT_MAX_JOURNAL_BYTES,
     )
     .unwrap()

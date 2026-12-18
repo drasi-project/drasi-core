@@ -22,11 +22,15 @@ use drasi_github_common::{
     GitHubError, TokenScope,
 };
 use drasi_plugin_sdk::contracts::sync::MutexExt;
+use drasi_plugin_sdk::lifecycle::LifecycleError;
 use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     ops::ControlFlow,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -123,6 +127,7 @@ pub(crate) struct Engine {
     reading: tokio::sync::Mutex<()>,
     /// Whole-repository reads completed so far.
     reads_done: watch::Sender<u64>,
+    closed: AtomicBool,
 }
 
 impl std::fmt::Debug for Engine {
@@ -155,12 +160,17 @@ impl Engine {
             repositories_read: Mutex::new(HashSet::new()),
             reading: tokio::sync::Mutex::new(()),
             reads_done: watch::channel(0).0,
+            closed: AtomicBool::new(false),
         }
     }
 
     /// Follows the journal head.
     pub(crate) fn appended(&self) -> watch::Receiver<u64> {
         self.appended.subscribe()
+    }
+
+    pub(crate) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
     }
 
     pub(crate) fn retention(&self) -> Retention {
@@ -178,10 +188,15 @@ impl Engine {
         let now = crate::store::now();
         self.work
             .run(move || {
+                anyhow::ensure!(
+                    !engine.closed.load(Ordering::Acquire),
+                    LifecycleError::cancelled()
+                );
                 let applied = engine.store.apply(batch, now, engine.retention())?;
                 if let Some(sequence) = applied.sequence {
                     engine.appended.send_replace(sequence);
                 }
+                // A stopped dispatcher restores these durable pending rows at Start.
                 for (id, pending) in applied.pending.iter().zip(queued) {
                     let _ = engine.jobs.send(Job::Read {
                         ids: vec![*id],
@@ -487,13 +502,14 @@ impl Engine {
                             ..Batch::default()
                         },
                         started,
-                    ));
+                    )?);
                     waits.extend(self.read_repository(&repository).await?);
                 }
             }
         }
         for wait in waits {
-            let _ = wait.await;
+            wait.await
+                .context("the GitHub read dispatcher stopped before applying a listed state")?;
         }
         self.reads_done.send_modify(|done| *done += 1);
         log::info!(
@@ -505,15 +521,17 @@ impl Engine {
 
     /// Queues the write of what a whole read listed, read at `started`, and
     /// returns what tells when it was applied or skipped.
-    fn listed(&self, key: JobKey, batch: Batch, started: Instant) -> oneshot::Receiver<()> {
+    fn listed(&self, key: JobKey, batch: Batch, started: Instant) -> Result<oneshot::Receiver<()>> {
         let (done, wait) = oneshot::channel();
-        let _ = self.jobs.send(Job::Listed {
-            key,
-            batch: Box::new(batch),
-            started,
-            done,
-        });
-        wait
+        self.jobs
+            .send(Job::Listed {
+                key,
+                batch: Box::new(batch),
+                started,
+                done,
+            })
+            .map_err(|_| anyhow::anyhow!("the GitHub read dispatcher stopped"))?;
+        Ok(wait)
     }
 
     async fn read_repository(
@@ -537,7 +555,7 @@ impl Engine {
             };
             listed.insert((read.facts.kind.clone(), number));
             let key = JobKey::of(&read.facts.kind, repository, number);
-            waits.push(self.listed(key, single(read), started));
+            waits.push(self.listed(key, single(read), started)?);
         }
         for read in self.reader.open_milestones(repository).await? {
             let number = read.facts.number.unwrap_or_default();
@@ -545,10 +563,10 @@ impl Engine {
                 JobKey::Milestone(repository.id, number),
                 single(read),
                 started,
-            ));
+            )?);
         }
         if let Some(read) = self.reader.latest_release(repository).await? {
-            waits.push(self.listed(JobKey::Release(read.facts.id), single(read), started));
+            waits.push(self.listed(JobKey::Release(read.facts.id), single(read), started)?);
         }
         let links = self.reader.open_pull_request_links(repository).await?;
         for pull in &links {
@@ -560,7 +578,7 @@ impl Engine {
                 model::closes(pull.closing.pull_request, &pull.closing.issues),
                 read_at,
             );
-            waits.push(self.listed(JobKey::Closing(repository.id, pull.number), batch, started));
+            waits.push(self.listed(JobKey::Closing(repository.id, pull.number), batch, started)?);
         }
         for issue in self.reader.open_issue_parents(repository).await? {
             let mut batch = Batch::default();
@@ -575,7 +593,7 @@ impl Engine {
                     .collect(),
                 read_at,
             );
-            waits.push(self.listed(JobKey::Parent(repository.id, issue.number), batch, started));
+            waits.push(self.listed(JobKey::Parent(repository.id, issue.number), batch, started)?);
         }
         let mut missing: Vec<PendingRefresh> = Vec::new();
         if self.config.read_comments {
@@ -601,7 +619,7 @@ impl Engine {
                 .map(|(_, read)| read.facts.element_id())
                 .collect();
             for (key, read) in comments {
-                waits.push(self.listed(key, single(read), started));
+                waits.push(self.listed(key, single(read), started)?);
             }
             // A comment held but no longer listed is read on its own: it was
             // deleted.

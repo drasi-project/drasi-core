@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::tests::scope;
 use drasi_github_common::ids::ObjectKind;
 use drasi_github_common::model::{self, RepositoryRef};
 use drasi_plugin_sdk::types::models::SourceChange;
@@ -22,7 +23,7 @@ fn repository() -> RepositoryRef {
 }
 
 fn open(dir: &Path, max: u64) -> Arc<Store> {
-    Store::open(&dir.join("github.redb"), &source(), max).unwrap()
+    Store::open(&dir.join("github.redb"), &source(), &scope(), max).unwrap()
 }
 
 fn issue_json(number: u64, state: &str, title: &str) -> Value {
@@ -358,6 +359,47 @@ fn a_full_journal_refuses_writes_while_its_history_is_held() {
 }
 
 #[test]
+fn admission_metadata_and_records_commit_or_roll_back_together_across_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let max = 4 * 1024;
+    let admission = |title: &str| Batch {
+        delivery: Some("atomic-delivery".into()),
+        puts: vec![issue(1, "open", title)],
+        pending: vec![PendingRefresh {
+            refresh: Refresh::Issue {
+                repository: "acme/widgets".into(),
+                number: 1,
+            },
+            repository: repository(),
+            not_before: None,
+        }],
+        cursors: vec![("repository-log".into(), 7)],
+        ..Batch::default()
+    };
+    let store = open(dir.path(), max);
+    let error = store
+        .apply(admission(&"x".repeat(16 * 1024)), 10, RETENTION)
+        .unwrap_err();
+    assert!(error.to_string().contains("full"), "{error:#}");
+    drop(store);
+    let store = open(dir.path(), max);
+    assert_eq!(store.bounds().head, 0);
+    assert_eq!(store.element_count().unwrap(), 0);
+    assert!(!store.handled("atomic-delivery").unwrap());
+    assert!(store.pending().unwrap().is_empty());
+    assert_eq!(store.cursor("repository-log").unwrap(), None);
+    let applied = store.apply(admission("small"), 20, RETENTION).unwrap();
+    assert!(!applied.duplicate);
+    drop(store);
+    let store = open(dir.path(), max);
+    assert_eq!(store.bounds().head, 1);
+    assert!(store.element(&issue_id(1)).unwrap().is_some());
+    assert!(store.handled("atomic-delivery").unwrap());
+    assert_eq!(store.pending().unwrap().len(), 1);
+    assert_eq!(store.cursor("repository-log").unwrap(), Some(7));
+}
+
+#[test]
 fn closed_objects_and_events_expire_and_comments_follow_their_issue() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path(), LARGE);
@@ -516,15 +558,15 @@ fn the_journal_reopens_where_it_was_and_belongs_to_one_source() {
     assert_eq!(store.bounds(), bounds);
     assert_eq!(journal(&store, 1).len(), 1);
     let other = ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f").unwrap();
-    assert!(Store::open(&path, &other, LARGE).is_err());
+    assert!(Store::open(&path, &other, &scope(), LARGE).is_err());
     // A store this process has open is not erased.
-    assert!(erase(&path, &source(), Duration::ZERO).is_err());
+    assert!(erase(&path, &source(), &scope(), Duration::ZERO).is_err());
     drop(store);
-    assert!(Store::open(&path, &other, LARGE).is_err());
-    assert!(!erase(&path, &other, Duration::ZERO).unwrap());
-    assert!(erase(&path, &source(), Duration::ZERO).unwrap());
+    assert!(Store::open(&path, &other, &scope(), LARGE).is_err());
+    assert!(!erase(&path, &other, &scope(), Duration::ZERO).unwrap());
+    assert!(erase(&path, &source(), &scope(), Duration::ZERO).unwrap());
     assert!(!path.exists());
-    assert!(!erase(&path, &source(), Duration::ZERO).unwrap());
+    assert!(!erase(&path, &source(), &scope(), Duration::ZERO).unwrap());
 }
 
 #[test]
@@ -539,6 +581,34 @@ fn positions_order_within_one_journal() {
     assert!(policy.is_after(&other, &one).is_err());
     assert_eq!(position_of(&two).unwrap(), (epoch, 2));
     assert!(position_of(b"{}").is_err());
+}
+
+#[test]
+fn a_journal_cannot_be_opened_or_erased_by_another_graph_or_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("github.redb");
+    let store = open(dir.path(), LARGE);
+    let mut another_instance = scope();
+    another_instance.instance_id = "another".into();
+    let mut another_graph = scope();
+    another_graph.graph_id = "another".into();
+    for other in [&another_instance, &another_graph] {
+        assert!(Store::open(&path, &source(), other, LARGE).is_err());
+        assert!(!erase(&path, &source(), other, Duration::ZERO).unwrap());
+    }
+    let mut next_activation = scope();
+    next_activation.generation += 1;
+    assert!(Arc::ptr_eq(
+        &store,
+        &Store::open(&path, &source(), &next_activation, LARGE).unwrap()
+    ));
+    drop(store);
+    for other in [&another_instance, &another_graph] {
+        assert!(Store::open(&path, &source(), other, LARGE).is_err());
+        assert!(!erase(&path, &source(), other, Duration::ZERO).unwrap());
+        assert!(path.exists());
+    }
+    assert!(erase(&path, &source(), &scope(), Duration::ZERO).unwrap());
 }
 
 /// Writes run at once in a burst: admissions, the reads they call for, and
@@ -618,7 +688,7 @@ fn reopening_a_journal_waits_for_its_last_store_to_close() {
             let path = path.clone();
             std::thread::spawn(move || {
                 for _ in 0..100 {
-                    let store = Store::open(&path, &source(), LARGE).unwrap();
+                    let store = Store::open(&path, &source(), &scope(), LARGE).unwrap();
                     assert_eq!(store.bounds().head, 0);
                 }
             })
@@ -638,7 +708,7 @@ fn erasing_waits_for_the_last_holder_to_let_go() {
         std::thread::sleep(Duration::from_millis(100));
         drop(store);
     });
-    assert!(erase(&path, &source(), CLOSE_WAIT).unwrap());
+    assert!(erase(&path, &source(), &scope(), CLOSE_WAIT).unwrap());
     holder.join().unwrap();
     assert!(!path.exists());
 }

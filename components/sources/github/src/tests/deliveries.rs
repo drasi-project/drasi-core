@@ -687,6 +687,7 @@ async fn a_restart_resumes_after_what_subscribers_confirmed_and_rereads_when_ask
     let store = crate::store::Store::open(
         &dir.path().join("github.redb"),
         &id(SOURCE_ID),
+        &scope(),
         crate::config::DEFAULT_MAX_JOURNAL_BYTES,
     )
     .unwrap();
@@ -725,6 +726,7 @@ async fn a_restart_resumes_after_what_subscribers_confirmed_and_rereads_when_ask
     let store = crate::store::Store::open(
         &dir.path().join("github.redb"),
         &id(SOURCE_ID),
+        &scope(),
         crate::config::DEFAULT_MAX_JOURNAL_BYTES,
     )
     .unwrap();

@@ -174,12 +174,16 @@ pub(super) fn configuration(dir: &Path, fake: &FakeGitHub, port: u16, extra: Val
 
 pub(super) fn request(configuration: Value) -> CreateRequest {
     let mut request = create_request(&GitHubSourceFactory, &id(SOURCE_ID), configuration);
-    request.scope = Some(Scope {
+    request.scope = Some(scope());
+    request
+}
+
+pub(super) fn scope() -> Scope {
+    Scope {
         instance_id: "instance".into(),
         graph_id: GRAPH.into(),
         generation: 1,
-    });
-    request
+    }
 }
 
 pub(super) fn new_source(configuration: &Value, view: SourceProgressView) -> GitHubSource {
@@ -189,7 +193,7 @@ pub(super) fn new_source(configuration: &Value, view: SourceProgressView) -> Git
         view,
         None,
         drasi_plugin_sdk::ControlSender::default(),
-        Arc::default(),
+        Arc::new(component::Live::new(scope())),
         None,
     )
     .expect("source")
@@ -538,7 +542,7 @@ async fn each_configuration_declares_what_it_does() {
         view,
         None,
         drasi_plugin_sdk::ControlSender::default(),
-        Arc::default(),
+        Arc::new(component::Live::new(scope())),
         None,
     )
     .err()

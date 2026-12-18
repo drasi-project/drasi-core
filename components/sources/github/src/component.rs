@@ -21,8 +21,8 @@ use drasi_network_common::{gate::RequestGate, server};
 use drasi_plugin_sdk::contracts::runtime::{
     reconnect::Pacing,
     workers::{
-        cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully,
-        spawn_component_worker, Shutdown, StopRequest, StopSignal, WorkerCleanupError,
+        cancel_owned_worker, join_owned_worker_gracefully, spawn_component_worker, Shutdown,
+        StopRequest, StopSignal, WorkerCleanupError,
     },
 };
 use drasi_plugin_sdk::contracts::sync::MutexExt;
@@ -36,7 +36,9 @@ use drasi_plugin_sdk::lifecycle::{
     PauseControl, PauseGate, ResumeContext, StartContext, StopContext,
 };
 use drasi_plugin_sdk::types::interface::StorageDurability;
-use drasi_plugin_sdk::{ControlSender, CredentialService, PluginComponent, PluginSource};
+use drasi_plugin_sdk::{
+    wire::Scope, ControlSender, CredentialService, PluginComponent, PluginSource,
+};
 use std::{
     collections::VecDeque,
     future::Future,
@@ -53,6 +55,9 @@ use tokio::{
     time::Instant,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// Records read from the journal at once for output.
 const OUTPUT_PAGE: usize = 32;
 /// How often the progress view is consulted even without a change, so
@@ -66,13 +71,23 @@ const READ_RETRY: Pacing = Pacing::new(Duration::from_secs(1), Duration::from_se
 
 /// What a source shares with its coordinator: the store and the running
 /// engine.
-#[derive(Default)]
 pub(crate) struct Live {
     store: Mutex<Option<Arc<Store>>>,
     engine: Mutex<Option<Arc<Engine>>>,
+    work: StoreWork,
+    scope: Scope,
 }
 
 impl Live {
+    pub(crate) fn new(scope: Scope) -> Self {
+        Self {
+            store: Mutex::default(),
+            engine: Mutex::default(),
+            work: StoreWork::default(),
+            scope,
+        }
+    }
+
     pub(crate) fn store(&self) -> Option<Arc<Store>> {
         self.store.lock_recover().clone()
     }
@@ -95,9 +110,12 @@ impl Live {
             source.clone(),
             config.max_journal_bytes,
         );
-        let store = tokio::task::spawn_blocking(move || Store::open(&path, &source, limit))
+        let scope = self.scope.clone();
+        let store = self
+            .work
+            .run(move || Store::open(&path, &source, &scope, limit))
             .await
-            .context("the GitHub journal could not be opened")??;
+            .context("the GitHub journal could not be opened")?;
         self.set_store(Some(store.clone()));
         Ok(store)
     }
@@ -193,9 +211,6 @@ struct Activation {
 /// A worker the activation owns until Stop has joined it.
 struct Worker {
     name: &'static str,
-    /// Whether a draining Stop waits for it without aborting it at the
-    /// deadline: the listener, which finishes the deliveries being admitted.
-    graceful: bool,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -214,7 +229,6 @@ impl Activation {
     fn spawn(
         &mut self,
         name: &'static str,
-        graceful: bool,
         work: impl Future<Output = Result<()>> + Send + 'static,
     ) {
         let (fail, stop) = (self.fail(), self.stop.clone());
@@ -229,7 +243,6 @@ impl Activation {
         });
         self.workers.push(Worker {
             name,
-            graceful,
             handle: Some(handle),
         });
     }
@@ -249,10 +262,8 @@ impl Activation {
             });
             let joined = if shutdown == Shutdown::Abort {
                 cancel_owned_worker(&mut worker.handle, timeout).await
-            } else if worker.graceful {
-                join_owned_worker_gracefully(&mut worker.handle, timeout).await
             } else {
-                join_owned_worker(&mut worker.handle, timeout).await
+                join_owned_worker_gracefully(&mut worker.handle, timeout).await
             };
             match joined {
                 Ok(_) => {}
@@ -313,6 +324,7 @@ impl GitHubSource {
             )
         );
         let id = descriptor.id().clone();
+        let work = live.work.clone();
         Ok(Self {
             stream: config.stream.clone(),
             positions: store::position_policy(&id),
@@ -325,7 +337,7 @@ impl GitHubSource {
             binding,
             emission: Arc::default(),
             transport: Arc::default(),
-            work: StoreWork::default(),
+            work,
             stop: StopSignal::default(),
             activation: None,
         })
@@ -403,7 +415,7 @@ impl GitHubSource {
             let store = store.clone();
             self.work.run(move || store.pending()).await?
         };
-        let address: SocketAddr = format!("{}:{}", self.config.host, self.config.port).parse()?;
+        let address = SocketAddr::new(self.config.host.parse()?, self.config.port);
         let tcp = tokio::net::TcpListener::bind(address)
             .await
             .with_context(|| format!("the GitHub webhook listener cannot bind {address}"))?;
@@ -454,7 +466,7 @@ impl GitHubSource {
                 max_connections: usize::try_from(self.config.max_connections).unwrap_or(1),
                 header_read_timeout: Duration::from_millis(self.config.header_read_timeout_ms),
             };
-            activation.spawn("webhook listener", true, async move {
+            activation.spawn("webhook listener", async move {
                 let router = listener::router(
                     Arc::new(Listener {
                         engine,
@@ -480,7 +492,6 @@ impl GitHubSource {
         let dispatcher_gate = activation.pause.gate();
         activation.spawn(
             "read dispatcher",
-            false,
             dispatcher::run(
                 engine.clone(),
                 inbox,
@@ -497,7 +508,6 @@ impl GitHubSource {
         let reader_gate = activation.pause.gate();
         activation.spawn(
             "repository reader",
-            false,
             read_on_request(engine.clone(), gap_requests, reader_gate, stop.clone()),
         );
         // The delivery logs.
@@ -511,7 +521,6 @@ impl GitHubSource {
             let log_gate = activation.pause.gate();
             activation.spawn(
                 "delivery-log reader",
-                false,
                 periodically(
                     log_gate,
                     stop.clone(),
@@ -544,7 +553,6 @@ impl GitHubSource {
             let retention_gate = activation.pause.gate();
             activation.spawn(
                 "retention",
-                false,
                 periodically(
                     retention_gate,
                     stop.clone(),
@@ -579,7 +587,7 @@ impl GitHubSource {
                 limit,
                 snapshot.reread_generation,
             );
-            activation.spawn("progress follower", false, async move {
+            activation.spawn("progress follower", async move {
                 following
                     .await
                     .context("the GitHub source lost its subscribers' progress")
@@ -620,13 +628,21 @@ where
         }
         wait_first = true;
         tokio::select! {
-            _ = stop.requested() => return Ok(()),
-            _ = gate.pause_requested() => {
+            _ = stop.aborted() => return Ok(()),
+            _ = pause_in_flight(&mut gate) => {
                 journal.idle().await;
                 wait_first = false;
             }
             _ = work() => {}
         }
+    }
+}
+
+/// Closing a gate stops scheduling, not a unit already being drained.
+async fn pause_in_flight(gate: &mut PauseGate) {
+    gate.pause_requested().await;
+    if !gate.is_pause_requested() {
+        std::future::pending::<()>().await;
     }
 }
 
@@ -657,8 +673,8 @@ async fn read_on_request(
             while requests.try_recv().is_ok() {}
         }
         let failed = tokio::select! {
-            _ = stop.requested() => return Ok(()),
-            _ = gate.pause_requested() => {
+            _ = stop.aborted() => return Ok(()),
+            _ = pause_in_flight(&mut gate) => {
                 engine.work.idle().await;
                 continue;
             }
@@ -833,24 +849,24 @@ impl PluginComponent for GitHubSource {
     }
 
     /// Stops the listener and the workers. `Drain` lets the deliveries being
-    /// admitted finish; `Abort` stops at once. Background reads stop at once
-    /// either way: each stays owed in the journal until it is applied, and
-    /// the next activation runs it. A stopped worker dropped its wait for its
-    /// journal work, not the work, so Stop also waits for that. On expiry the
+    /// admitted and reads in flight finish; `Abort` cancels them. Each unapplied
+    /// read stays owed in the journal for the next activation. A stopped worker
+    /// dropped its wait for its journal work, not the work, so Stop also waits
+    /// for that. On expiry the
     /// error is retryable and the workers stay owned until a later Stop. A
     /// worker's earlier failure was reported through `next`, and is not
     /// reported again.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
-        let Some(activation) = &mut self.activation else {
-            return Ok(());
-        };
-        let shutdown = self.stop.stop(ctx.mode());
-        activation.pause.close();
-        activation.paused.send_replace(false);
-        activation.gate.resume();
-        ctx.scope()
-            .run(activation.join(shutdown, ctx.deadline()))
-            .await?;
+        if let Some(activation) = &mut self.activation {
+            let shutdown = self.stop.stop(ctx.mode());
+            activation.pause.close();
+            activation.paused.send_replace(false);
+            activation.gate.resume();
+            ctx.scope()
+                .run(activation.join(shutdown, ctx.deadline()))
+                .await?;
+            activation.engine.close();
+        }
         ctx.scope()
             .run(async {
                 self.work.idle().await;
@@ -875,6 +891,12 @@ impl PluginComponent for GitHubSource {
     /// the wait ends at the deadline). A missing file, or one another source
     /// created, is success.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
+        ctx.scope()
+            .run(async {
+                self.work.idle().await;
+                Ok::<_, LifecycleError>(())
+            })
+            .await?;
         self.live.set_engine(None);
         self.live.set_store(None);
         if !ctx.erases_owned_state() {
@@ -882,18 +904,19 @@ impl PluginComponent for GitHubSource {
         }
         let path = self.config.path.clone();
         let source = self.descriptor.id().clone();
+        let scope = self.live.scope.clone();
         // The journal's last holders, such as work a failed Start left, let
         // go in moments.
         let wait = ctx
             .scope()
             .remaining()
             .map_or(store::CLOSE_WAIT, |left| left.min(store::CLOSE_WAIT));
+        let work = self.work.clone();
         let erased = ctx
             .scope()
             .run(async move {
-                tokio::task::spawn_blocking(move || store::erase(&path, &source, wait))
+                work.run(move || store::erase(&path, &source, &scope, wait))
                     .await
-                    .map_err(|error| LifecycleError::retryable(anyhow::Error::new(error)))?
                     .map_err(|error| LifecycleError::new(FailureKind::Transient, error))
             })
             .await?;

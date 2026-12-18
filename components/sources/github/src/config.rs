@@ -278,6 +278,33 @@ impl GitHubSourceConfig {
     /// Returns an error for an unknown key or wrong type, or a
     /// [`ConfigurationRefusal`] naming the first invalid setting.
     pub fn from_value(value: &Value) -> Result<Self> {
+        let schema = definition();
+        schema.published().validate(value)?;
+        schema.details().validate(value)?;
+        if let Some(repositories) = value["repositories"].as_array() {
+            for (index, selector) in repositories.iter().enumerate() {
+                if let Some(selector) = selector.as_str() {
+                    RepositorySelector::parse(selector).map_err(|error| {
+                        ConfigurationRefusal::at(
+                            format!("repositories[{index}]"),
+                            error.to_string(),
+                        )
+                    })?;
+                }
+            }
+        }
+        if let Some(logs) = value["deliveryLogs"].as_array() {
+            for (index, log) in logs.iter().enumerate() {
+                if let Some(repository) = log["repository"].as_str() {
+                    RepositoryName::parse(repository).map_err(|error| {
+                        ConfigurationRefusal::at(
+                            format!("deliveryLogs[{index}].repository"),
+                            error.to_string(),
+                        )
+                    })?;
+                }
+            }
+        }
         let config: Self = serde_json::from_value(value.clone())?;
         config.validate()?;
         Ok(config)
@@ -515,30 +542,50 @@ mod tests {
 
     #[test]
     fn invalid_settings_are_refused_at_their_field() {
-        for (field, value) in [
-            ("repositories", json!([])),
-            ("repositories", json!(["nope"])),
-            ("apiUrl", json!("ftp://x/")),
-            ("host", json!("localhost")),
-            ("webhookPath", json!("hook")),
-            ("webhookPath", json!("/health")),
-            ("maxPayloadBytes", json!(30_000_000)),
-            ("readConcurrency", json!(0)),
-            ("maxJournalBytes", json!(10)),
-            ("deliveryLogs", json!([{"app": true, "hookId": 1}])),
-            ("deliveryLogs", json!([{"repository": "a/b"}])),
+        for (field, value, location) in [
+            ("repositories", json!([]), "repositories"),
+            ("repositories", json!(["nope"]), "repositories[0]"),
+            ("apiUrl", json!("ftp://x/"), "apiUrl"),
+            ("host", json!("localhost"), "host"),
+            ("webhookPath", json!("hook"), "webhookPath"),
+            ("webhookPath", json!("/health"), "webhookPath"),
+            ("maxPayloadBytes", json!(30_000_000), "maxPayloadBytes"),
+            ("readConcurrency", json!(0), "readConcurrency"),
+            ("maxJournalBytes", json!(10), "maxJournalBytes"),
+            (
+                "deliveryLogs",
+                json!([{"app": true, "hookId": 1}]),
+                "deliveryLogs[0].hookId",
+            ),
+            (
+                "deliveryLogs",
+                json!([{"repository": "a/b"}]),
+                "deliveryLogs[0].hookId",
+            ),
+            (
+                "deliveryLogs",
+                json!([{"repository": "a/b", "hookId": 0}]),
+                "deliveryLogs[0].hookId",
+            ),
+            (
+                "deliveryLogs",
+                json!([{"repository": "nope", "hookId": 1}]),
+                "deliveryLogs[0].repository",
+            ),
             (
                 "deliveryLogs",
                 json!([{"app": true, "repository": "a/b", "hookId": 1}]),
+                "deliveryLogs[0]",
             ),
-            ("tlsCertificatePem", json!("pem")),
-            ("unknown", json!(1)),
+            ("tlsCertificatePem", json!("pem"), "tlsCertificatePem"),
+            ("unknown", json!(1), "unknown"),
         ] {
             let mut config = minimal();
             config[field] = value.clone();
+            let error = GitHubSourceConfig::from_value(&config).unwrap_err();
             assert!(
-                GitHubSourceConfig::from_value(&config).is_err(),
-                "{field}: {value}"
+                format!("{error:#}").contains(location),
+                "{field}: {value}: {error:#}"
             );
         }
         let mut logs = minimal();

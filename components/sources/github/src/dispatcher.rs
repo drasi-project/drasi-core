@@ -16,29 +16,23 @@
 //! - A transient failure is retried with jittered backoff (or when GitHub
 //!   says, within an hour); a refusal drops the read, logged.
 //! - A Pause lets the reads in flight finish and their journal writes commit
-//!   before it is acknowledged. A Stop drops them: each stays owed in the
-//!   journal until it is applied, and the next activation runs it.
+//!   before it is acknowledged. Drain finishes those reads; Abort drops
+//!   them. An unapplied read stays owed in the journal for the next activation.
 
 use crate::{
     engine::Engine,
     store::{Batch, PendingRefresh},
 };
 use drasi_github_common::model::{Refresh, RepositoryRef};
-use drasi_plugin_sdk::contracts::runtime::{
-    reconnect,
-    workers::{spawn_scoped_worker, StopRequest},
-};
-use drasi_plugin_sdk::lifecycle::{LifecycleError, PauseGate};
+use drasi_plugin_sdk::contracts::runtime::{reconnect, workers::StopRequest};
+use drasi_plugin_sdk::lifecycle::PauseGate;
 use futures::stream::{FuturesUnordered, StreamExt};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{
-    sync::{mpsc, oneshot},
-    task::{JoinError, JoinHandle},
-};
+use tokio::sync::{mpsc, oneshot};
 
 /// The first retry delay after a transient failure.
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -147,19 +141,7 @@ struct Ledger {
 impl Ledger {
     /// Settles a finished read: records an applied one, and queues a retry
     /// with jittered backoff.
-    fn settle(&mut self, joined: Result<(JobKey, Outcome), JoinError>) -> anyhow::Result<()> {
-        let (key, outcome) = match joined {
-            Ok(joined) => joined,
-            Err(error) if error.is_cancelled() => return Ok(()),
-            // The same retryable failure the SDK reports for the panic,
-            // whichever the graph observes first.
-            Err(error) => {
-                return Err(LifecycleError::retryable(anyhow::anyhow!(
-                    "a GitHub read panicked: {error}"
-                ))
-                .into())
-            }
-        };
+    fn settle(&mut self, (key, outcome): (JobKey, Outcome)) {
         self.running.remove(&key);
         match outcome {
             Outcome::Applied(started) => {
@@ -187,7 +169,6 @@ impl Ledger {
                 });
             }
         }
-        Ok(())
     }
 }
 
@@ -213,27 +194,23 @@ pub(crate) async fn run(
             },
         );
     }
-    let mut tasks: FuturesUnordered<JoinHandle<(JobKey, Outcome)>> = FuturesUnordered::new();
-    let result = loop {
+    let mut tasks = FuturesUnordered::new();
+    loop {
         if gate.is_pause_requested() {
             // Nothing reads GitHub or writes the journal while paused: the
             // reads in flight finish, and their writes commit, first.
-            let drained = tokio::select! {
-                _ = stop.requested() => break Ok(()),
-                drained = async {
+            tokio::select! {
+                _ = stop.requested() => break,
+                _ = async {
                     while let Some(joined) = tasks.next().await {
-                        ledger.settle(joined)?;
+                        ledger.settle(joined);
                     }
                     engine.work.idle().await;
-                    anyhow::Ok(())
-                } => drained,
+                } => {},
             };
-            if let Err(error) = drained {
-                break Err(error);
-            }
         }
         if !gate.wait_running().await {
-            break Ok(());
+            break;
         }
         let now = Instant::now();
         let mut index = 0;
@@ -251,10 +228,10 @@ pub(crate) async fn run(
             let newer = ledger.applied.get(&queued.key).copied();
             let engine = engine.clone();
             let key = queued.key;
-            tasks.push(spawn_scoped_worker(async move {
+            tasks.push(async move {
                 let outcome = execute(&engine, queued.job, newer).await;
                 (key, outcome)
-            }));
+            });
         }
         let wake = ledger
             .queue
@@ -264,25 +241,33 @@ pub(crate) async fn run(
             .min();
         tokio::select! {
             biased;
-            _ = stop.requested() => break Ok(()),
+            _ = stop.requested() => break,
+            Some(joined) = tasks.next(), if !tasks.is_empty() => {
+                ledger.settle(joined);
+            }
             job = jobs.recv() => match job {
                 Some(job) => enqueue(&mut ledger.queue, job),
-                None => break Ok(()),
+                None => break,
             },
-            Some(joined) = tasks.next(), if !tasks.is_empty() => {
-                if let Err(error) = ledger.settle(joined) {
-                    break Err(error);
-                }
-            }
             _ = sleep_until(wake), if wake.is_some() => {}
             _ = gate.pause_requested() => {}
         }
-    };
-    for task in tasks.iter() {
-        task.abort();
     }
-    while tasks.next().await.is_some() {}
-    result
+    // Queued writes are not in flight. Refuse their acknowledgements before
+    // waiting for current reads, so a repository reader cannot wait on us.
+    jobs.close();
+    drop(jobs);
+    ledger.queue.clear();
+    tokio::select! {
+        biased;
+        _ = stop.aborted() => {},
+        _ = async {
+            while let Some(joined) = tasks.next().await {
+                ledger.settle(joined);
+            }
+        } => {},
+    }
+    Ok(())
 }
 
 async fn sleep_until(at: Option<Instant>) {

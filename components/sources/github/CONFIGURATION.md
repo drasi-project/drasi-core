@@ -122,8 +122,9 @@ resolved again whenever the source starts.
 The source has no in-place updates: a `runtime` change restarts it, and a
 `state` change rebuilds what its subscribers hold. Removing the source with
 erase deletes `path`, if this source created it. Removing it without erase
-keeps the file. A source created with the same ID resumes from it; a different
-source refuses it.
+keeps the file. The same instance, graph and source ID resume from it;
+a different owner refuses it and cannot erase it. Activation generations
+do not change journal ownership.
 
 ## Operations
 

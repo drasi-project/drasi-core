@@ -165,16 +165,10 @@ fn declaration(request: &DeclareRequest, config: &GitHubSourceConfig) -> Instanc
     declaration.with_relations(relations)
 }
 
-/// Parses and validates a request. No I/O. The crate's own checks run
-/// first, so a value out of range is refused at its setting; the schema's
-/// rules after them.
+/// Parses and validates a request without I/O, checking the schema before
+/// the source's additional rules so refusals name the invalid setting.
 fn parse(request: &CreateRequest) -> Result<GitHubSourceConfig> {
-    let config = GitHubSourceConfig::from_value(&request.configuration)?;
-    metadata().configuration.validate(&request.configuration)?;
-    config::definition()
-        .details()
-        .validate(&request.configuration)?;
-    Ok(config)
+    GitHubSourceConfig::from_value(&request.configuration)
 }
 
 impl SourceBootstrapCoordination for GitHubSourceFactory {
@@ -228,13 +222,12 @@ impl Factory for GitHubSourceFactory {
         let progress = services
             .source_progress
             .context("the GitHub source requires durable source progress from the Host")?;
-        let graph = &request
+        let scope = request
             .scope
             .as_ref()
-            .context("the GitHub source requires graph scope")?
-            .graph_id;
+            .context("the GitHub source requires graph scope")?;
         anyhow::ensure!(
-            graph == progress.reader().graph_id(),
+            scope.graph_id == progress.reader().graph_id(),
             "the GitHub source's progress belongs to another graph"
         );
         let source = GitHubSource::new(
@@ -243,7 +236,7 @@ impl Factory for GitHubSourceFactory {
             progress.reader(),
             services.credentials,
             control,
-            Arc::default(),
+            Arc::new(component::Live::new(scope.clone())),
             None,
         )?;
         Ok(Component::Source(Box::new(source)).into())

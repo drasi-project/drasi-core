@@ -178,19 +178,20 @@ against what it emits. Properties are in [DOMAIN-MODEL.md](DOMAIN-MODEL.md).
 
 ## Owned and borrowed state
 
-The source owns its redb file (`path`), which binds it to the source's ID; a
-file another source created is refused. It borrows GitHub, its credentials
-(the bound identity provider, or `token`), and its subscribers' progress, which
-the Host keeps durably.
+The source owns its redb file (`path`), bound to its instance, graph and
+component ID; another owner's file is refused, even if its component ID is
+the same. An activation generation is not a new owner. It borrows GitHub,
+its credentials (the bound identity provider, or `token`), and its
+subscribers' progress, which the Host keeps durably.
 
 The journal also holds what is not a replay position: the handled delivery
 IDs, each delivery log's cursor, the reads owed and each element's expiry.
-The source standard keeps such state in the Host's `component_state`; this
-source departs from it, because each of these changes in the same write as
-the journal records it explains. A delivery's ID, its event node and its owed
-reads commit together, so a crash never leaves a delivery handled without
-its reads, or a read applied without its record. A source without Host
-admission has no write that commits component state with its output.
+These satisfy the source standard's exception for metadata that must commit
+atomically with a source-owned replay journal. A delivery's ID, its event
+node and its owed reads commit together, so a crash never leaves a delivery
+handled without its reads, or a read applied without its record. A source
+without Host admission has no write that commits component state with its
+output.
 
 ## Lifecycle
 
@@ -200,13 +201,19 @@ admission has no write that commits component state with its output.
 | Start | Waits for the port view, opens the store, binds the listener (`host:port`, optionally TLS), and starts the workers: the listener, the read dispatcher, the repository reader, the delivery-log reader, retention and the progress follower. Each is registered in the component's telemetry scope (`spawn_component_worker`), so its logs are the source's and the SDK reports a panic when it happens. From the first worker on, the activation owns what it started: a Start that fails or is cancelled leaves it to the Stop the graph calls next, which joins it, and the store work it began ends before the next Start goes on. |
 | Pause | The listener answers 503 with `Retry-After`. Pause returns once the deliveries being admitted are committed, the dispatcher's reads in flight have finished, and every worker is at a boundary with the journal writes it started committed; nothing reads GitHub, writes the journal or is sent until Resume. The progress follower keeps running: it only retires and releases history as the subscribers' progress moves, like a database source's standby feedback. An expired or cancelled Pause leaves the source running. |
 | Resume | Reopens admission, the workers and the output. |
-| Stop | `Drain` lets the deliveries being admitted finish (the listener drains its connections); `Abort` stops at once. Background reads and checks stop at once either way: each owed read stays in the journal until it is applied, and the next activation runs it. The workers get a `StopSignal`, and are joined with the SDK's helpers within the deadline; one still running then keeps the source's ownership, and the retryable Stop is retried. A stopped worker stops waiting for its store work, which runs on: Stop returns only once that work has ended, so no write lands after it. A worker's earlier failure was reported through the output, and Stop does not report it again. |
+| Stop | `Drain` stops scheduling and finishes deliveries and reads in flight; `Abort` cancels them promptly. Queued or interrupted reads stay owed in the journal for the next activation. The dispatcher owns concurrent read futures directly, so cancelling it cannot detach a child task. Every draining worker stays owned, without aborting at a deadline; an expired Stop is retryable. Stop also waits for blocking store work, including a cancelled Start's opening work, and retires the engine before returning so an old coordinator read cannot write later. A worker's earlier processing failure is not reported again. |
 | Dispose | `Erase` deletes the journal file this source created, once the process's store of it has closed (waiting for its last holders, up to the deadline). A missing file, or another source's, is left alone. |
 
 A source created by its coordinator (when a paired provider is configured)
 shares the store with it; one source at a time owns the coordinator. The
 process keeps one store per file: a store keeps its place until its database
 has closed, and opening the file again waits for that.
+
+Coordinator Stop retires all providers, cancels their readers and retains
+strong ownership of unfinished cleanup for a retry. Catch-up holds are
+released only after their reader joins. Retirement cancels a snapshot's
+fresh read and is checked again before starting a snapshot or catch-up
+reader, so none can start after successful cleanup.
 
 ## Management
 
@@ -282,15 +289,18 @@ The kit's loaded-library target binds no Host service, so it cannot construct
 the source, which needs its progress binding. Declarations are tested
 through `KindDeclarations`. The crate's own tests cover the rules the kit
 does not check: workers gated while paused, `declare` and `create` without
-I/O, a draining Stop that finishes the delivery in flight, a Stop past its
+I/O, a draining Stop that finishes the delivery and object reads in flight,
+forced dispatcher cancellation without detached reads, a Stop past its
 deadline that is retryable and keeps its workers, a worker failure reported
 once, numbering above the port's floor, stable element keys, the history
 bound while unheld, catch-up or reset, `replay_retention`, credentials and
 secrets kept out of the journal, an Erase that removes only the journal, and
-for the paired provider a refused handover of another binding and a snapshot
-that fails once its read passes the deadline. Trace context does not apply:
-GitHub sends none, and the output is replayed from the journal. There is no
-GitHub container: the source's behaviour is tested against
+scoped journal ownership on both open and erase, cancelled Start's tracked
+store work, IPv6 listeners, and for the paired provider retryable reader
+cleanup, retirement during a fresh read, a refused handover of another
+binding and a snapshot that fails once its read passes the deadline. Trace
+context does not apply: GitHub sends none, and the output is replayed from
+the journal. There is no GitHub container: the source's behaviour is tested against
 `drasi-github-common`'s fake GitHub with signed deliveries (recorded
 payloads in `tests/fixtures`), redeliveries, out-of-order deliveries,
 delivery-log recovery, restarts and the pairing, and
@@ -300,21 +310,6 @@ the standalone `drasi-github-simulator` in
 Agent Activator's suites run the source against the simulator as a separate
 process. Source tests require neither that executable nor a test-infra
 checkout.
-
-## Unresolved review findings
-
-The decomposition preserves the implementation, including these blockers:
-
-- Abort can detach refresh tasks that write after a successful Stop. The
-  no-write-after-Stop guarantee described above is not met on that path.
-- Coordinator cleanup swallows snapshot-reader Stop failures and loses the
-  ability to retry cleanup.
-
-The journal/deduplication-state ownership explained above and cancelling
-in-flight reads during Drain are **unapproved standards departures**. Their
-rationales are not policy approval, and the normative source standard is
-unchanged. The shared foundation's commit-status pagination and same-name
-check/status findings can also affect the graph's derived CI status.
 
 ## Known limitations
 

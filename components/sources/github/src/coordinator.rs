@@ -33,6 +33,7 @@ use drasi_plugin_sdk::contracts::{
     BootstrapWatermark, ChangeEnvelope, ComponentId, GraphChangeCodec, SourceCatchUp,
     SourceProgressKey, SourceProgressView, StreamId,
 };
+use drasi_plugin_sdk::lifecycle::{CancellationToken, LifecycleError};
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
@@ -67,19 +68,19 @@ type Changes = Pin<Box<dyn futures::Stream<Item = Result<ChangeEnvelope>> + Send
 
 /// Set once the coordinator stops; every member then refuses work.
 #[derive(Clone, Default)]
-pub(crate) struct Retired(Arc<AtomicBool>);
+pub(crate) struct Retired(CancellationToken);
 
 impl Retired {
     pub(crate) fn ensure_active(&self) -> Result<()> {
         anyhow::ensure!(
-            !self.0.load(Ordering::Acquire),
+            !self.0.is_cancelled(),
             "the GitHub source/bootstrap binding is retired"
         );
         Ok(())
     }
 
     fn retire(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.cancel();
     }
 }
 
@@ -105,8 +106,10 @@ pub(crate) struct Coordinator {
     retired: Retired,
     /// Every subscriber's session, stopped with the coordinator.
     sessions: Mutex<Vec<Weak<Provider>>>,
+    stopping: tokio::sync::Mutex<Vec<Arc<Provider>>>,
     /// How long a snapshot or catch-up may take to be read.
     read_deadline: Duration,
+    reader_stop_wait: Duration,
 }
 
 impl Coordinator {
@@ -130,12 +133,14 @@ impl Coordinator {
             request: request.clone(),
             config,
             owner,
-            live: Arc::default(),
+            live: Arc::new(Live::new(scope.clone())),
             source_owner: Arc::new(Semaphore::new(1)),
             current_source: Arc::new(Mutex::new(Weak::new())),
             retired: Retired::default(),
             sessions: Mutex::new(Vec::new()),
+            stopping: tokio::sync::Mutex::new(Vec::new()),
             read_deadline: READ_DEADLINE,
+            reader_stop_wait: READER_STOP_WAIT,
         })
     }
 
@@ -164,7 +169,10 @@ impl Coordinator {
             "GitHub bootstrap requires the actual progress of a subscriber of the source"
         );
         let provider = Arc::new(Provider {
-            reader: Arc::new(SnapshotWorker::new("GitHub snapshot", READER_STOP_WAIT)),
+            reader: Arc::new(SnapshotWorker::new(
+                "GitHub snapshot",
+                self.reader_stop_wait,
+            )),
             runs: Arc::default(),
             config: self.config.clone(),
             source: self.request.id.clone(),
@@ -285,19 +293,23 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 
     async fn stop(&self) -> Result<()> {
         self.retired.retire();
-        let sessions: Vec<_> = self
-            .sessions
-            .lock_recover()
-            .drain(..)
-            .filter_map(|session| session.upgrade())
-            .collect();
-        for session in sessions {
-            if let Err(error) = session.stop_reader().await {
-                log::debug!(
-                    "GitHub: a snapshot reader did not stop with its coordinator: {error:#}"
-                );
-            }
+        let mut stopping = self.stopping.lock().await;
+        stopping.extend(
+            self.sessions
+                .lock_recover()
+                .drain(..)
+                .filter_map(|session| session.upgrade()),
+        );
+        for session in stopping.iter() {
+            session.reader.cancel();
+        }
+        while let Some(session) = stopping.last() {
+            session
+                .stop_reader()
+                .await
+                .map_err(LifecycleError::retryable)?;
             session.release().await;
+            stopping.pop();
         }
         Ok(())
     }
@@ -438,6 +450,7 @@ impl Provider {
             ),
         }
         let mut session = self.session.lock().await;
+        self.ensure_active()?;
         session.handover = handover;
         session.prepared = true;
         session.catch_up = None;
@@ -473,8 +486,9 @@ impl Provider {
             sequence == after.sequence,
             "the GitHub catch-up's position does not match its sequence"
         );
-        let store = self.store().await?;
         let mut session = self.session.lock().await;
+        self.ensure_active()?;
+        let store = self.store().await?;
         // A previous catch-up of this session lets its records go first.
         session.catch_up = None;
         let hold = (epoch == store.epoch())
@@ -497,8 +511,9 @@ impl Provider {
     /// The snapshot: what the source holds at its journal head, after a
     /// fresh read of GitHub while the source runs.
     async fn read_snapshot(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
-        let store = self.store().await?;
         let mut session = self.session.lock().await;
+        self.ensure_active()?;
+        let store = self.store().await?;
         anyhow::ensure!(session.prepared, "the GitHub snapshot was not prepared");
         let handover = match session.handover.clone() {
             Some(handover) => {
@@ -522,7 +537,12 @@ impl Provider {
             .await?;
         if let Some(engine) = self.live.engine() {
             let timeout = Duration::from_millis(self.config.snapshot_read_timeout_ms);
-            match tokio::time::timeout(timeout, engine.read_fresh()).await {
+            let read = tokio::select! {
+                biased;
+                _ = self.retired.0.cancelled() => return Err(LifecycleError::cancelled().into()),
+                read = tokio::time::timeout(timeout, engine.read_fresh()) => read,
+            };
+            match read {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => log::warn!(
                     "GitHub: the snapshot's read of the repositories failed; it holds what the \
@@ -538,6 +558,7 @@ impl Provider {
         // The reader streams the state at the journal head; the head is the
         // handover, known as soon as the reader's transaction begins.
         let _runs = self.runs.lock().await;
+        self.ensure_active()?;
         let (sender, receiver) = mpsc::channel(READ_AHEAD);
         let (head_sender, head) = oneshot::channel();
         let limit = self.read_deadline;
@@ -625,8 +646,9 @@ impl Provider {
     /// head when the catch-up was prepared, read page by page while they are
     /// held for it.
     async fn read_catch_up(&self) -> Result<BootstrapSnapshot> {
-        let store = self.store().await?;
         let mut session = self.session.lock().await;
+        self.ensure_active()?;
+        let store = self.store().await?;
         let catch_up = session
             .catch_up
             .as_ref()
@@ -641,6 +663,7 @@ impl Provider {
             .context("the GitHub catch-up was released")?;
         let (mut after, head) = (catch_up.after, catch_up.head);
         let _runs = self.runs.lock().await;
+        self.ensure_active()?;
         let (sender, receiver) = mpsc::channel(READ_AHEAD);
         let limit = self.read_deadline;
         let deadline = read_deadline(limit)?;
@@ -888,3 +911,6 @@ impl DurableBootstrapProvider for Provider {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

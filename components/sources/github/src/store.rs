@@ -36,6 +36,7 @@ use drasi_plugin_sdk::contracts::{
     SourceTransactionCodec, SourceTransactionLimits,
 };
 use drasi_plugin_sdk::types::models::SourceChange;
+use drasi_plugin_sdk::wire::Scope;
 use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -369,11 +370,24 @@ struct FragmentRecord {
     parent: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
     version: u32,
     source: String,
+    instance: String,
+    graph: String,
+}
+
+impl Binding {
+    fn new(source: &ComponentId, scope: &Scope) -> Self {
+        Self {
+            version: BINDING_VERSION,
+            source: source.as_str().to_owned(),
+            instance: scope.instance_id.clone(),
+            graph: scope.graph_id.clone(),
+        }
+    }
 }
 
 /// Stores open in this process, by file, so a source and its coordinator
@@ -421,6 +435,7 @@ pub(crate) struct Store {
     db: Database,
     path: PathBuf,
     source: ComponentId,
+    binding: Binding,
     epoch: Uuid,
     max_bytes: u64,
     bounds: Mutex<Bounds>,
@@ -531,7 +546,12 @@ impl Store {
     ///
     /// Returns an error if the file cannot be opened, belongs to another
     /// source, or is damaged.
-    pub(crate) fn open(path: &Path, source: &ComponentId, max_bytes: u64) -> Result<Arc<Self>> {
+    pub(crate) fn open(
+        path: &Path,
+        source: &ComponentId,
+        scope: &Scope,
+        max_bytes: u64,
+    ) -> Result<Arc<Self>> {
         let path = absolute(path)?;
         let registry = registry();
         let until = Instant::now() + CLOSE_WAIT;
@@ -544,9 +564,9 @@ impl Store {
                     // A store must not drop while the registry is locked.
                     drop(stores);
                     anyhow::ensure!(
-                        store.source == *source,
+                        store.binding == Binding::new(source, scope),
                         SourceFailure::Unsupported(format!(
-                            "GitHub journal {} belongs to source {}",
+                            "GitHub journal {} belongs to another instance, graph or source ({})",
                             path.display(),
                             store.source
                         ))
@@ -568,12 +588,12 @@ impl Store {
                 }
             }
         }
-        let store = Arc::new(Self::create(path.clone(), source, max_bytes)?);
+        let store = Arc::new(Self::create(path.clone(), source, scope, max_bytes)?);
         stores.insert(path, Arc::downgrade(&store));
         Ok(store)
     }
 
-    fn create(path: PathBuf, source: &ComponentId, max_bytes: u64) -> Result<Self> {
+    fn create(path: PathBuf, source: &ComponentId, scope: &Scope, max_bytes: u64) -> Result<Self> {
         if let Some(parent) = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -602,10 +622,7 @@ impl Store {
             transaction.open_table(CURSORS)?;
             transaction.open_table(HOLDERS)?;
             let mut meta = transaction.open_table(META)?;
-            let binding = Binding {
-                version: BINDING_VERSION,
-                source: source.as_str().to_owned(),
-            };
+            let binding = Binding::new(source, scope);
             let recorded = meta
                 .get("binding")?
                 .map(|value| decode::<Binding>(value.value(), "binding"))
@@ -621,9 +638,9 @@ impl Store {
                         ))
                     );
                     anyhow::ensure!(
-                        recorded.source == binding.source,
+                        recorded == binding,
                         SourceFailure::Unsupported(format!(
-                            "GitHub journal {} belongs to source {}",
+                            "GitHub journal {} belongs to another instance, graph or source ({})",
                             path.display(),
                             recorded.source
                         ))
@@ -655,6 +672,7 @@ impl Store {
             db,
             path: path.clone(),
             source: source.clone(),
+            binding: Binding::new(source, scope),
             epoch: bounds.epoch,
             max_bytes,
             bounds: Mutex::new(bounds),
@@ -1473,19 +1491,17 @@ impl<'t> Writer<'t> {
                     (Some(already.unwrap_or(closed)), None)
                 }
                 kind if is_comment(kind) => {
-                    let parent = facts
-                        .number
-                        .and_then(|number| {
-                            self.numbers
-                                .get(number_key(facts.repository.id, number).as_str())
-                                .ok()
-                                .flatten()
-                                .map(|key| key.value().to_owned())
-                        })
-                        // A review comment belongs to a pull request.
-                        .filter(|parent| {
-                            kind == "issue_comment" || parent.starts_with("pull_request:")
-                        });
+                    let parent = match facts.number {
+                        Some(number) => self
+                            .numbers
+                            .get(number_key(facts.repository.id, number).as_str())?
+                            .map(|key| key.value().to_owned()),
+                        None => None,
+                    }
+                    // A review comment belongs to a pull request.
+                    .filter(|parent| {
+                        kind == "issue_comment" || parent.starts_with("pull_request:")
+                    });
                     match parent {
                         Some(parent) => (None, Some(parent)),
                         None => (Some(closed), None),
@@ -1704,13 +1720,28 @@ fn absolute(path: &Path) -> Result<PathBuf> {
 ///
 /// Returns an error if the store is still open after `wait`, or the file
 /// exists but cannot be read or deleted.
-pub(crate) fn erase(path: &Path, source: &ComponentId, wait: Duration) -> Result<bool> {
+pub(crate) fn erase(
+    path: &Path,
+    source: &ComponentId,
+    scope: &Scope,
+    wait: Duration,
+) -> Result<bool> {
     let path = absolute(path)?;
     if !path.exists() {
         return Ok(false);
     }
     let registry = registry();
-    let stores = registry.stores.lock_recover();
+    let mut stores = registry.stores.lock_recover();
+    if let Some(active) = stores.get(&path).and_then(Weak::upgrade) {
+        let owned = active.binding == Binding::new(source, scope);
+        // Dropping the last store can take this lock to unregister it.
+        drop(stores);
+        drop(active);
+        if !owned {
+            return Ok(false);
+        }
+        stores = registry.stores.lock_recover();
+    }
     // Kept locked to the end, so no store opens the file meanwhile.
     let (stores, _) = registry
         .closed
@@ -1730,7 +1761,7 @@ pub(crate) fn erase(path: &Path, source: &ComponentId, wait: Duration) -> Result
                 .get("binding")?
                 .map(|value| decode::<Binding>(value.value(), "binding"))
                 .transpose()?
-                .is_some_and(|binding| binding.source == source.as_str()),
+                .is_some_and(|binding| binding == Binding::new(source, scope)),
             Err(redb::TableError::TableDoesNotExist(_)) => false,
             Err(error) => return Err(error.into()),
         }
