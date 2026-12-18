@@ -77,17 +77,17 @@ fn resource(name: &str) -> Result<ResourceId> {
 
 /// The query plugin's query factory.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()
 }
 
 fn arithmetic_factory() -> Result<Arc<PluginComponentFactory>> {
-    let plugin = PluginLibrary::from_definition(drasi_continuous_arithmetic::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_continuous_model_arithmetic::plugin()?)?;
     plugin
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_arithmetic::STANDARD_ARITHMETIC
+                == drasi_continuous_model_arithmetic::ARITHMETIC_KIND
         })
         .cloned()
         .context("demo Continuous Arithmetic factory")
@@ -216,7 +216,7 @@ async fn run(
         .find(|factory| {
             source == "http"
                 || factory.metadata().implementation.name.as_ref()
-                    == drasi_source_postgres::POSTGRES_CHANGES
+                    == drasi_source_postgres::POSTGRES_CHANGES_KIND
         })
         .context("demo source factory")?
         .clone();
@@ -236,7 +236,7 @@ async fn run(
             ComponentBatch::GRAPH_ID,
             id("postgres-query")?,
         )?);
-        for (name, role, handle) in [
+        for (name, purpose, handle) in [
             (
                 "postgres-settings",
                 ResourcePurpose::SecretStore,
@@ -257,7 +257,7 @@ async fn run(
             batch = batch
                 .declare_resource(ResourceSpecification {
                     id: resource(name)?,
-                    role,
+                    purpose,
                     ownership: ResourceOwnership::Borrowed,
                     binding: name.into(),
                 })?
@@ -311,9 +311,15 @@ async fn run(
                     factory.specification(id(CONTINUOUS_MODEL)?, arithmetic_configuration()?)?,
                     factory,
                 )
-                .bind_stream(endpoint(CONTINUOUS_MODEL, "out")?, stream(CONTINUOUS_MODEL)?)
+                .bind_stream(
+                    endpoint(CONTINUOUS_MODEL, "out")?,
+                    stream(CONTINUOUS_MODEL)?,
+                )
                 .connect(
-                    EdgeDefinition::new(endpoint(source, "out")?, endpoint(CONTINUOUS_MODEL, "in")?),
+                    EdgeDefinition::new(
+                        endpoint(source, "out")?,
+                        endpoint(CONTINUOUS_MODEL, "in")?,
+                    ),
                     Box::new(BoundedPipeConfig { capacity: 32 }),
                 );
             CONTINUOUS_MODEL
@@ -576,10 +582,13 @@ mod tests {
     async fn demo_model_doubles_values_and_preserves_input_context() -> Result<()> {
         let mut model = arithmetic_factory()?
             .create_component(id(CONTINUOUS_MODEL)?, arithmetic_configuration()?)?;
+        model.initialize(&InitializeContext::new(scope())).await?;
         model
-            .initialize(&InitializeContext::new(scope()))
+            .start(
+                &StartContext::new(scope())
+                    .with_output_incarnations([(PortId::try_new("out")?, 1)].into()),
+            )
             .await?;
-        model.start(&StartContext::new(scope())).await?;
         let input_context = ExecutionContext::from_w3c_headers(
             Some(b"00-11111111111111111111111111111111-2222222222222222-01"),
             None,
@@ -616,7 +625,10 @@ mod tests {
             "Continuous Arithmetic must emit one envelope"
         );
         assert_eq!(outputs[0].execution_context, input_context);
-        assert_eq!(outputs[0].envelope.system().stream(), &stream(CONTINUOUS_MODEL)?);
+        assert_eq!(
+            outputs[0].envelope.system().stream(),
+            &stream(CONTINUOUS_MODEL)?
+        );
         let changes = GraphChangeCodec::decode_changes(&outputs[0].envelope)?;
         let [SourceChange::Insert {
             element: Element::Node { properties, .. },

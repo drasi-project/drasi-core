@@ -85,7 +85,7 @@ async fn get_graph_with_components() {
     // whose node carries its query text.
     assert!(snapshot.nodes.iter().any(|n| {
         n.role == Some(ComponentRole::ContinuousModel)
-            && n.kind.as_deref() == Some(crate::graph::TEST_QUERY)
+            && n.kind.as_deref() == Some(crate::graph::TEST_QUERY_KIND)
             && n.metadata.contains_key("query")
     }));
 
@@ -138,7 +138,7 @@ async fn get_dependents_source_with_query() {
     assert_eq!(dependents[0].role, Some(ComponentRole::ContinuousModel));
     assert_eq!(
         dependents[0].kind.as_deref(),
-        Some(crate::graph::TEST_QUERY)
+        Some(crate::graph::TEST_QUERY_KIND)
     );
     assert!(dependents[0].metadata.contains_key("query"));
 }
@@ -317,4 +317,39 @@ async fn can_remove_component_unsafe_has_dependents() {
         err_msg.contains(&query_id),
         "Error should mention the dependent ID"
     );
+}
+
+#[tokio::test]
+async fn can_remove_component_refuses_an_unknown_uuid_as_the_removal_does() {
+    let core = DrasiLib::builder()
+        .with_query_factory(crate::graph::test_query_factory())
+        .with_id("remove-unknown")
+        .build()
+        .await
+        .unwrap();
+    let unknown = drasi_core_types::ComponentId::generate();
+
+    let checked = core
+        .can_remove_component_by_id(&unknown)
+        .await
+        .expect_err("no component has this UUID");
+    assert!(
+        matches!(
+            checked.classification(),
+            crate::DrasiError::ComponentNotFound { .. }
+        ),
+        "{checked:?}"
+    );
+    let removed = core
+        .remove_source_by_id(&unknown)
+        .await
+        .expect_err("no source has this UUID");
+    assert!(
+        matches!(
+            removed.classification(),
+            crate::DrasiError::ComponentNotFound { .. }
+        ),
+        "{removed:?}"
+    );
+    core.shutdown().await.unwrap();
 }

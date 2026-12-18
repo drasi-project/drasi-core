@@ -25,6 +25,7 @@ mod locate;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     Capability, Claim, ConfigurationRefusal, Incompatibility, InstanceClaims, Rule, Site, Wait,
     WaitEdge,
@@ -57,6 +58,8 @@ pub struct CheckContext<'a> {
     /// The declarations factories already gave, reused when a factory would
     /// be asked again with the same values.
     pub(crate) declarations: Option<&'a Declarations>,
+    /// Actual claims when a resource's stored recipe cannot describe them.
+    pub(crate) resources: Option<&'a BTreeMap<g::ResourceId, Vec<Claim>>>,
 }
 
 /// The declarations factories gave, by everything each was asked with: a
@@ -69,20 +72,20 @@ pub(crate) struct Declarations(
 );
 
 impl Declarations {
-    /// How many declarations are kept before the oldest are forgotten.
+    /// How many declarations are kept; at the limit every kept declaration
+    /// is forgotten.
     const LIMIT: usize = 4096;
 
     fn get(&self, key: &str) -> Option<drasi_contracts::InstanceDeclaration> {
-        self.0.lock().ok()?.get(key).cloned()
+        self.0.lock_recover().get(key).cloned()
     }
 
     fn insert(&self, key: String, declaration: drasi_contracts::InstanceDeclaration) {
-        if let Ok(mut kept) = self.0.lock() {
-            if kept.len() >= Self::LIMIT {
-                kept.clear();
-            }
-            kept.insert(key, declaration);
+        let mut kept = self.0.lock_recover();
+        if kept.len() >= Self::LIMIT {
+            kept.clear();
         }
+        kept.insert(key, declaration);
     }
 }
 
@@ -101,6 +104,7 @@ impl<'a> CheckContext<'a> {
             current: None,
             owner: None,
             declarations: None,
+            resources: None,
         }
     }
 
@@ -119,6 +123,14 @@ impl<'a> CheckContext<'a> {
     /// Reuses and keeps the declarations in `declarations`.
     pub(crate) fn with_declarations(mut self, declarations: &'a Declarations) -> Self {
         self.declarations = Some(declarations);
+        self
+    }
+
+    pub(crate) fn with_resources(
+        mut self,
+        resources: &'a BTreeMap<g::ResourceId, Vec<Claim>>,
+    ) -> Self {
+        self.resources = Some(resources);
         self
     }
 }
@@ -417,19 +429,24 @@ impl<'d, 'c> Matcher<'d, 'c> {
     /// services), an application store what its supplied object declares.
     fn providers(&mut self) {
         let descriptors = self.context.providers.descriptors();
+        let mut refused = Vec::new();
         for provider in &self.desired.providers {
             let claims = match provider.role {
-                ResourceRole::SecretStore => {
-                    Some(InstanceClaims::new().providing(Claim::component(Capability::Secrets)))
-                }
-                ResourceRole::IdentityProvider => {
-                    Some(InstanceClaims::new().providing(Claim::component(Capability::Identity)))
+                ResourceRole::SecretStore | ResourceRole::IdentityProvider => {
+                    // The kind's own rules, at the setting they name.
+                    self.checked_provider(provider, &descriptors, &mut refused, |_, _| Ok(()));
+                    let capability = if provider.role == ResourceRole::SecretStore {
+                        Capability::Secrets
+                    } else {
+                        Capability::Identity
+                    };
+                    Some(InstanceClaims::new().providing(Claim::component(capability)))
                 }
                 ResourceRole::StateStore if provider.temporary == Some(true) => {
                     // A temporary store is removed at shutdown: whatever its
                     // kind provides, it does not provide `persistence`.
                     let mut provides = self
-                        .store_claims(provider, &descriptors)
+                        .store_claims(provider, &descriptors, &mut refused)
                         .map(|claims| claims.provides)
                         .unwrap_or_default();
                     provides.retain(|claim| claim.capability != Capability::Persistence);
@@ -456,22 +473,50 @@ impl<'d, 'c> Matcher<'d, 'c> {
                         provides: claims.clone(),
                         requires: Vec::new(),
                     }),
-                ResourceRole::StateStore => self.store_claims(provider, &descriptors),
+                ResourceRole::StateStore => self.store_claims(provider, &descriptors, &mut refused),
             };
             self.providers.insert(provider.name.clone(), claims);
+        }
+        for (location, message) in refused {
+            self.issue(None, &location, message);
         }
     }
 
     /// What a store built by a provider factory provides for its
     /// configuration, resolved now: the factory's pure declaration, else what
-    /// its kind always provides.
+    /// its kind always provides. A refusal of the configuration (see
+    /// [`Self::checked_provider`]) leaves the store providing nothing.
     fn store_claims(
         &self,
         provider: &crate::management::DesiredProvider,
         descriptors: &[super::ProviderDescriptor],
+        refused: &mut Vec<(Location, String)>,
     ) -> Option<InstanceClaims> {
+        self.checked_provider(provider, descriptors, refused, |descriptor, values| {
+            descriptor.claims(values)
+        })
+        .map(|provides| InstanceClaims {
+            provides,
+            requires: Vec::new(),
+        })
+    }
+
+    /// The answer of `ask` for a provider a factory builds, from its kind's
+    /// own rules ([`super::ProviderDescriptor::validate`]) and then `ask`,
+    /// with values resolved now; none for a provider no registered factory
+    /// builds, or with a value unknown until it is built. A refusal of the
+    /// configuration goes to `refused` at the setting it names, or at
+    /// `config` (none for one named at a secret, whose value is a
+    /// placeholder now); any other error is a defect of the kind, at `kind`.
+    fn checked_provider<T>(
+        &self,
+        provider: &crate::management::DesiredProvider,
+        descriptors: &[super::ProviderDescriptor],
+        refused: &mut Vec<(Location, String)>,
+        ask: impl FnOnce(&super::ProviderDescriptor, &serde_json::Value) -> anyhow::Result<T>,
+    ) -> Option<T> {
         let descriptor = descriptors.iter().find(|descriptor| {
-            descriptor.role == ResourceRole::StateStore
+            descriptor.role == provider.role
                 && descriptor.implementation.name.as_ref() == provider.kind
                 && provider
                     .version
@@ -486,17 +531,42 @@ impl<'d, 'c> Matcher<'d, 'c> {
         let values = serde_json::Value::Object(
             checked
                 .values
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
                 .collect(),
         );
-        descriptor
-            .claims(&values)
-            .ok()
-            .map(|provides| InstanceClaims {
-                provides,
-                requires: Vec::new(),
-            })
+        let answer = descriptor
+            .validate(&values)
+            .and_then(|()| ask(descriptor, &values));
+        match answer {
+            Ok(answer) => Some(answer),
+            Err(error) => {
+                let location = Location::root()
+                    .key(provider.role.section())
+                    .key(&provider.name);
+                match ConfigurationRefusal::of(&error) {
+                    Some(refusal)
+                        if !crate::graph::refused_at_placeholder(refusal, &checked.unresolved) =>
+                    {
+                        let config = location.key("config");
+                        let at = match &refusal.field {
+                            Some(field) => config.key(field),
+                            None => config,
+                        };
+                        refused.push((at, format!("{} [R7]", message(refusal, &checked.resolved))));
+                    }
+                    Some(_) => {}
+                    None => refused.push((
+                        location.key("kind"),
+                        format!(
+                            "the kind's declaration is defective: {chain_error}",
+                            chain_error = drasi_contracts::ErrorChain(&error)
+                        ),
+                    )),
+                }
+                None
+            }
+        }
     }
 
     /// The environment of each scope: what the configuration store, DrasiLib's
@@ -590,9 +660,23 @@ impl<'d, 'c> Matcher<'d, 'c> {
             Some(claims.unwrap_or_default())
         };
         let application = |name: &str| self.context.host.application_stores.get(name).cloned();
+        let process_local = || {
+            self.context
+                .resources
+                .and_then(|resources| resources.get(id))
+                .cloned()
+        };
         let claims = match topology.resource_configurations.get(id) {
-            None => Some(Vec::new()),
+            None => process_local(),
             Some(entry) => match entry {
+                g::ResourceEntry::Custom { .. }
+                    if self.context.current.is_some_and(|current| {
+                        current.topology.resource_configurations.get(id) != Some(entry)
+                    }) =>
+                {
+                    None
+                }
+                g::ResourceEntry::Custom { .. } => process_local(),
                 g::ResourceEntry::MemoryStateStore { .. } => {
                     Some(drasi_contracts::state_services().to_vec())
                 }
@@ -684,6 +768,27 @@ impl<'d, 'c> Matcher<'d, 'c> {
                  program gave no temporary directory: give one \
                  (`DrasiLibBuilder::with_temporary_directory`), or name a store that is not \
                  temporary",
+            );
+        }
+        let shared: Vec<_> = self
+            .desired
+            .topology
+            .resource_configurations
+            .iter()
+            .filter_map(|(id, entry)| {
+                (matches!(entry, g::ResourceEntry::SharedStorage { .. })
+                    && self.resource_claims(id).is_some_and(|claims| {
+                        !claims.contains(&Claim::component(Capability::IndexedState))
+                    }))
+                .then_some(id.clone())
+            })
+            .collect();
+        for id in shared {
+            self.issue(
+                None,
+                &Location::root().key("resources").key(id.as_str()),
+                "shared storage requires `indexedState` of its store [M1.h]; \
+                 name a store that provides `indexedState`",
             );
         }
     }
@@ -839,7 +944,10 @@ impl<'d, 'c> Matcher<'d, 'c> {
                             self.issue(
                                 Some(&id),
                                 &location.key("kind"),
-                                format!("the kind's declaration is defective: {defect:#}"),
+                                format!(
+                                    "the kind's declaration is defective: {chain_defect}",
+                                    chain_defect = drasi_contracts::ErrorChain(&defect)
+                                ),
                             );
                         }
                     }
@@ -1171,9 +1279,14 @@ impl<'d, 'c> Matcher<'d, 'c> {
             {
                 rule = Rule::M1C;
             }
+            // A producer whose replay would serve the input, behind a pipe
+            // that can drop what it accepted: the pipe is what fails.
+            let lossy = matches!(incompatibility, Incompatibility::ConnectionReplay)
+                && connection_lossy(&relationship.pipe);
             let at = match rule {
                 Rule::M1D => location.key("initialState"),
                 Rule::R4 => location.key("pipe"),
+                _ if lossy => location.key("pipe"),
                 _ => location.key("from"),
             };
             let producer_name = self
@@ -1185,6 +1298,12 @@ impl<'d, 'c> Matcher<'d, 'c> {
                      `{producer_name}` relays its input's starting state, but {why}: remove \
                      `initialState: true`, or connect `{producer_name}` to a producer that \
                      gives starting state"
+                ),
+                _ if lossy => format!(
+                    "`{name}` requires `exactlyOnceDelivery` of its connection to \
+                     `{producer_name}` [M1.c]; the connection's pipe can drop entries it \
+                     accepted, which no replay restores: read `{producer_name}` through a \
+                     lossless pipe (`bounded`, or `qos` with `retention: backpressure`)"
                 ),
                 _ => input_message(&name, &producer_name, &incompatibility, rule, &claims),
             };
@@ -1478,6 +1597,14 @@ impl<'d, 'c> Matcher<'d, 'c> {
         let name = known.component.name.to_string();
         let location = known.location.clone();
         let store = self.store_name(known);
+        // The journal is kept in the store `admission` names.
+        let admission_store = self
+            .desired
+            .configuration
+            .components
+            .get(known.component.descriptor.id())
+            .and_then(|record| record.bindings.admission.as_ref())
+            .map(|admission| admission.state_store.clone());
         let mut refused = Vec::new();
         // A durable admission journal is kept in its store's indexes. The
         // journal uses the store, not the component, so the slot carries no
@@ -1534,13 +1661,18 @@ impl<'d, 'c> Matcher<'d, 'c> {
             {
                 continue;
             }
-            let (at, what) = match slot.as_str() {
-                "delivery" => (location.key("delivery"), "its delivery tracking".to_owned()),
+            let (at, what, store) = match slot.as_str() {
+                "delivery" => (
+                    location.key("delivery"),
+                    "its delivery tracking".to_owned(),
+                    &store,
+                ),
                 "admission" => (
                     location.key("admission").key("stateStore"),
                     "its admission journal".to_owned(),
+                    admission_store.as_ref().unwrap_or(&store),
                 ),
-                _ => (location.key("stateStore"), format!("its `{slot}`")),
+                _ => (location.key("stateStore"), format!("its `{slot}`"), &store),
             };
             refused.push((
                 at,
@@ -1566,12 +1698,13 @@ impl<'d, 'c> Matcher<'d, 'c> {
         )
     }
 
-    /// Whether `resource` is a durable journal (a `qos` channel or a retained
-    /// history) whose store is known not to provide `indexedState`.
+    /// Whether `resource` is a durable journal whose store is known not to
+    /// provide `indexedState`.
     fn journal_lacks_indexed_state(&self, resource: &g::ResourceId) -> bool {
         let durable = match self.desired.topology.resource_configurations.get(resource) {
             Some(g::ResourceEntry::Qos { channel, .. }) => channel.durable,
             Some(g::ResourceEntry::RetainedHistory { durable, .. }) => *durable,
+            Some(g::ResourceEntry::SharedQos(_)) => true,
             _ => false,
         };
         durable
@@ -2084,6 +2217,16 @@ pub(crate) fn starts_after_subscribers(
                         }
                 })
         })
+}
+
+/// Whether a connection's pipe can drop an entry it accepted: it applies no
+/// backpressure.
+fn connection_lossy(pipe: &g::DesiredPipe) -> bool {
+    pipe.capabilities().is_ok_and(|capabilities| {
+        !capabilities
+            .supported()
+            .contains(&drasi_contracts::PipeCapability::Backpressure)
+    })
 }
 
 /// A refusal of a subscriber's input, in the design's shape.

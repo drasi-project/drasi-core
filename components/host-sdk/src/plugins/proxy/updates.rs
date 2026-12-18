@@ -306,8 +306,10 @@ impl PluginComponentProxy {
                     Ok(operation) => update.operation = Some(operation),
                     Err(error) => {
                         // The native side never accepted this apply.
-                        update.result = Some(Err(Failure::failed(format!("{error:#}"))
-                            .with_data(serde_json::json!({ "apply": "failed" }))));
+                        update.result = Some(Err(Failure::failed(
+                            drasi_contracts::ErrorChain(&error).to_string(),
+                        )
+                        .with_data(serde_json::json!({ "apply": "failed" }))));
                     }
                 }
             }

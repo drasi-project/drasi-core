@@ -42,7 +42,10 @@ use std::{
     future::Future,
     net::{IpAddr, SocketAddr},
     panic::AssertUnwindSafe,
-    sync::{Arc, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock,
+    },
     time::Duration,
 };
 use tokio::{
@@ -54,7 +57,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 /// The capabilities of a network ingress source: management at every update
-/// mode, erasing its owned state, and Host source admission. Its outputs carry
+/// mode and Host source admission. It owns no state outside the Host, so it
+/// declares no `erases_owned_state`. Its outputs carry
 /// a producer identity that is new on every construction; bound admission
 /// publishes under its durable identity instead.
 pub fn source_capabilities() -> Capabilities {
@@ -62,7 +66,6 @@ pub fn source_capabilities() -> Capabilities {
     Capabilities {
         management: true,
         update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-        erases_owned_state: true,
         services: drasi_plugin_sdk::HostServices {
             source_admission: true,
             ..Default::default()
@@ -492,6 +495,9 @@ struct Running {
     ingress: Arc<Ingress>,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
     listener: RwLock<Option<JoinHandle<Result<()>>>>,
+    /// The listener's failure was already logged and, with durable
+    /// admission, reported to the graph.
+    reported: Arc<AtomicBool>,
     adaptive: Option<AdaptiveRead>,
     address: SocketAddr,
     addresses: Vec<SocketAddr>,
@@ -539,13 +545,26 @@ async fn receive_volatile(
 
 impl Running {
     /// Joins the listener, retaining ownership on timeout or cancellation.
-    async fn join(&mut self, budget: Duration) -> LifecycleResult {
+    /// `next` returns the listener's failure; Stop (`stopping`) does not
+    /// report a failure again that the listener already reported, nor a
+    /// panic the SDK reported when it happened.
+    async fn join(&mut self, budget: Duration, stopping: bool) -> LifecycleResult {
         match join_owned_worker_gracefully(self.listener.get_mut(), budget).await {
+            Ok(WorkerCompletion::Completed(Err(error)))
+                if stopping && self.reported.load(Ordering::Acquire) =>
+            {
+                log::debug!("listener had already failed: {error:#}");
+                Ok(())
+            }
             Ok(WorkerCompletion::Completed(result)) => {
                 result.context("listener failed")?;
                 Ok(())
             }
             Ok(WorkerCompletion::Absent | WorkerCompletion::Cancelled) => Ok(()),
+            Err(WorkerCleanupError::Join(error)) if stopping && error.is_panic() => {
+                log::debug!("listener had already panicked: {error}");
+                Ok(())
+            }
             Err(error @ WorkerCleanupError::TimedOut { .. }) => Err(anyhow::Error::new(error)
                 .context("listener is still draining")
                 .into()),
@@ -819,6 +838,8 @@ impl SourceRuntime {
             implicit: Mutex::new(None),
         });
         let stopped = shutdown.clone();
+        let reported = Arc::new(AtomicBool::new(false));
+        let report = reported.clone();
         let admission = ingress.durable().cloned();
         let work = serve(listeners, ingress.clone());
         let running = self.running.insert(Running {
@@ -826,6 +847,7 @@ impl SourceRuntime {
             ingress,
             receiver,
             listener: RwLock::new(None),
+            reported,
             adaptive: self.adaptive.clone().map(|config| AdaptiveRead {
                 monitor: ThroughputMonitor::new(config.throughput_window),
                 config,
@@ -864,6 +886,7 @@ impl SourceRuntime {
                         log::error!("listener failure could not reach graph: {error}");
                     }
                 }
+                report.store(true, Ordering::Release);
             }
             result
         })
@@ -916,13 +939,13 @@ impl SourceRuntime {
         tokio::select! {
             biased;
             _ = running.shutdown.cancelled() => {
-                running.join(Duration::MAX).await.map_err(LifecycleError::into_source)?;
+                running.join(Duration::MAX, false).await.map_err(LifecycleError::into_source)?;
                 anyhow::bail!("source listener closed");
             }
             envelope = receive_volatile(receiver, &mut running.adaptive) => match envelope {
                 Some(envelope) => Ok(Some(envelope)),
                 None => {
-                    running.join(Duration::MAX).await.map_err(LifecycleError::into_source)?;
+                    running.join(Duration::MAX, false).await.map_err(LifecycleError::into_source)?;
                     anyhow::bail!("ingress closed unexpectedly");
                 }
             },
@@ -960,7 +983,7 @@ impl SourceRuntime {
         );
         // Keep the handle on self until the join completes: a cancelled or
         // timed-out stop retains cleanup responsibility for the next attempt.
-        running.join(budget).await?;
+        running.join(budget, true).await?;
         let discarded_before = self.discarded.len();
         if let Some(batch) = running.adaptive.as_mut() {
             self.discarded.extend(batch.pending.drain(..));

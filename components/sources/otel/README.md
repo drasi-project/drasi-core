@@ -1,6 +1,6 @@
 # OpenTelemetry source
 
-`drasi-source-otel` provides `drasi.network/otel-source`
+`drasi-source-otel` provides `drasi.source/otel`
 (implementation `1`, configuration version `1`, plugin ABI 0.1). It receives
 OpenTelemetry Protocol (OTLP) exports over gRPC and/or HTTP (binary protobuf)
 and projects an allowlisted subset into a live service graph on its `out` port:

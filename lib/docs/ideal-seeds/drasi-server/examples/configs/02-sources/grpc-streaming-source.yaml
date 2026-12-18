@@ -6,21 +6,21 @@ instance:
   id: grpc-source-demo
 sources:
   grpc-stream:
-    kind: drasi.network/grpc-source
+    kind: drasi.source/grpc
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 50051
       timeoutMs: 10000
 continuousModels:
   stream-data:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [grpc-stream]
     config:
       query: |
         MATCH (m:Message)
         RETURN m.id AS MessageId, m.payload AS Payload, m.timestamp AS Timestamp
   stream-stats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [grpc-stream]
     config:
       query: |
@@ -28,7 +28,7 @@ continuousModels:
         RETURN count(m) AS MessageCount
 reactions:
   stream-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [stream-data, stream-stats]
     config:
       routes:

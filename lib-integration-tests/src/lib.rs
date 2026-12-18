@@ -12,7 +12,7 @@ fn query_plugin() -> &'static Arc<drasi_host_sdk::plugins::PluginLibrary> {
     static PLUGIN: OnceLock<Arc<drasi_host_sdk::plugins::PluginLibrary>> = OnceLock::new();
     PLUGIN.get_or_init(|| {
         drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_continuous_query::plugin().expect("query definition"),
+            drasi_continuous_model_query::plugin().expect("query definition"),
         )
         .expect("query ABI")
     })
@@ -153,11 +153,11 @@ pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
 /// plugin factory creates.
 pub fn rocksdb_indexes(
     path: impl Into<std::path::PathBuf>,
-) -> Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {
+) -> Arc<drasi_state_store_rocksdb::provider::RocksDbGraphStateStore> {
     Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+        drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
             path,
-            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+            drasi_state_store_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
     )
 }
@@ -169,7 +169,7 @@ pub async fn rocksdb_provider_instance(
 ) -> anyhow::Result<Arc<dyn drasi_core::graph::StateStore>> {
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &registry,
@@ -179,8 +179,8 @@ pub async fn rocksdb_provider_instance(
     .with_provider_instance(
         "indexes",
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_index_rocksdb::provider::ROCKSDB_INDEXES,
-            drasi_index_rocksdb::provider::CONFIGURATION_VERSION,
+            drasi_state_store_rocksdb::provider::ROCKSDB_KIND,
+            drasi_state_store_rocksdb::provider::CONFIGURATION_VERSION,
         ),
     )
     .await?;

@@ -142,7 +142,7 @@ impl PluginComponentFactory {
             .supports_port_format_overrides()
             .then(|| metadata.port_catalogue())
             .transpose()?;
-        Ok(Self {
+        let mut factory = Self {
             telemetry: None,
             shared_telemetry: None,
             timing_telemetry: None,
@@ -157,7 +157,18 @@ impl PluginComponentFactory {
             codec,
             schemas,
             extensions,
-        })
+        };
+        if factory.supports_query_authoring() {
+            // The declared-query face binds the store directly instead of
+            // through `processing`; both forms publish the same kind lists.
+            let claim =
+                drasi_contracts::Claim::slot(drasi_contracts::Capability::IndexedState, "indexes");
+            let lists = &mut factory.metadata.kind_capabilities;
+            if !lists.requires.contains(&claim) && !lists.may_require.contains(&claim) {
+                lists.may_require.push(claim);
+            }
+        }
+        Ok(factory)
     }
     pub fn metadata(&self) -> &FactoryMetadata {
         &self.metadata
@@ -188,9 +199,8 @@ impl PluginComponentFactory {
         anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
         if supported == 1 {
             anyhow::ensure!(
-                self.metadata.role == ComponentRole::ContinuousModel
-                    && self.metadata.is_continuous_query(),
-                "query instrumentation requires a Continuous Query"
+                self.metadata.role == ComponentRole::ContinuousModel,
+                "query instrumentation requires a continuous model"
             );
             self.query_telemetry = Some(table);
         }

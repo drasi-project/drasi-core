@@ -93,7 +93,7 @@ impl SourceMiddleware for Marker {
 fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     let mut registry = MiddlewareTypeRegistry::new();
     registry.register(Arc::new(MarkerFactory(AtomicU64::new(0))));
-    drasi_continuous_query::plugin_with_middleware_registry(Arc::new(registry))
+    drasi_continuous_model_query::plugin_with_middleware_registry(Arc::new(registry))
 }
 
 drasi_plugin_sdk::export_plugin!(plugin());

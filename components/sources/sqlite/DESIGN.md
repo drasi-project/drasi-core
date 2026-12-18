@@ -20,9 +20,9 @@ processes write: writes made by another connection are never captured (see
 
 | Factory | Output port schema | Journal | Progress binding | Recovery |
 |---|---|---|---|---|
-| `drasi.sqlite/changes` | `GraphChangeCodec` | none | none | volatile |
-| `drasi.sqlite/transactions` | `SourceTransactionCodec` | none | none | volatile, atomic per transaction |
-| `drasi.sqlite/replay-transactions` | `SourceTransactionCodec` | owned | any number of subscribers; its port view (`source_progress`) | process restart |
+| `drasi.source/sqlite-changes` | `GraphChangeCodec` | none | none | volatile |
+| `drasi.source/sqlite-transactions` | `SourceTransactionCodec` | none | none | volatile, atomic per transaction |
+| `drasi.source/sqlite-replay-transactions` | `SourceTransactionCodec` | owned | any number of subscribers; its port view (`source_progress`) | process restart |
 
 All factories use implementation and configuration version `1`. The output
 port is `out`.
@@ -232,7 +232,7 @@ from its catch-up, so only it takes a new snapshot (AutoReset) or fails
 ### Subscribers
 
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with
-`drasi.sqlite/coordinated-bootstrap` through the source's
+`drasi.bootstrap-provider/sqlite-coordinated` through the source's
 `PluginSourceBootstrapCoordinator`, which serves any number of subscribers,
 each through its own provider session. The coordinator holds the validated
 configuration of its source; a source whose request differs from its
@@ -358,8 +358,9 @@ source wrote into user tables; those are the application's data.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field is applied where the live object takes it, a
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field is applied where the live object takes it, a
 `runtime` field restarts or recreates the source keeping its state, and a
 `state` field recreates it as a new source is. `PluginManagement::assess` may
 only lower the boundary within that class, and `apply` checks it again.

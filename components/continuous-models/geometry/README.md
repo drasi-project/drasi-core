@@ -1,6 +1,6 @@
 # Continuous Geometry (planar)
 
-`drasi-continuous-geometry` provides `drasi.standard/geometry`
+`drasi-continuous-model-geometry` provides `drasi.continuous-model/geometry`
 (implementation `"1"`, configuration version `1`). It reads planar geometries
 from graph-change records and groups them into named **sets**. For every pair
 of members that satisfies a configured spatial **relation**, it maintains one
@@ -8,7 +8,7 @@ relation record. Both `in` and `out` use the standard `GraphChangeCodec`, so any
 source or query can feed it.
 
 ```sh
-cargo build -p drasi-continuous-geometry --features dynamic-plugin
+cargo build -p drasi-continuous-model-geometry --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /

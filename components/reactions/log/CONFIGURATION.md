@@ -1,6 +1,6 @@
 # Log reaction: configuration and management
 
-Implementation `drasi.standard/log`, version `1`, configuration version `1`.
+Implementation `drasi.reaction/log`, version `1`, configuration version `1`.
 For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh
@@ -15,7 +15,7 @@ the same descriptions, defaults and typed nested schemas.
 
 | Field | Type | Default | Allowed values / rule | Update |
 |---|---|---|---|---|
-| `outputs` | object | `{}` | Alias to `{component, port?}`. Each alias must select exactly one incoming edge. Unaliased outputs are named by their component UUID. | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in routes and the template context. A host building the configuration outside a definition supplies it; each entry must select exactly one incoming edge, and an output it leaves out is named after its producing component. | Replace |
 | `routes` | object | `{}` | Route name to [operation templates](#operation-templates). See [Routing](#routing). | Pause |
 | `defaultTemplate` | object | none | [Operation templates](#operation-templates) used when the output's route does not define the operation. | Pause |
 | `format` | string | `json` | `json`, `compact`. The representation of a change without a template, and of a failed render under `fallback`. | Pause |
@@ -81,7 +81,7 @@ body):
 | Key | Meaning |
 |---|---|
 | `operation` | `ADD`, `REPLACE`, `PATCH` or `DELETE` |
-| `output` | `{alias, component, port}`: the configured output that produced the change |
+| `output` | `{alias, component, port}`: the incoming output that produced the change, `alias` being its name |
 | `sequence` | The producing stream's sequence for the envelope |
 | `timestamp` | RFC 3339 event time, only when the envelope carries one |
 | `identity` | `{namespace, id}`: the element identity (for a query row, `id` is the row identity) |
@@ -136,6 +136,8 @@ place with backoff until it is written.
 
 ## Examples
 
+The examples show the reaction's `config`. Output names come from the
+reaction's inputs in the graph definition (`as`, or the producer's name).
 Log every change as JSON at `info` on target `drasi.log`:
 
 ```json
@@ -148,14 +150,11 @@ Compact output on stdout, with a header per input:
 { "output": "stdout", "format": "compact", "includeHeader": true }
 ```
 
-Per-output templates with a default and a last-segment route:
+Per-output templates with a default and a last-segment route, for the inputs
+`{from: orders-east, as: east.orders}` and `{from: sensors}`:
 
 ```json
 {
-  "outputs": {
-    "east.orders": { "component": "5c3e49cc-32f8-5b75-888d-30b75b572221", "port": "out" },
-    "sensors":     { "component": "7d2a1f0e-4c3b-4a59-8e6d-1f2a3b4c5d6e" }
-  },
   "routes": {
     "orders":  { "added":   { "template": "new order {{after.id}}: {{json after}}" },
                  "updated": { "template": "{{operation}} order {{identity.id}}" } },
@@ -173,7 +172,7 @@ Per-output templates with a default and a last-segment route:
 | Proposed change | Assessment |
 |---|---|
 | Any of `routes`, `defaultTemplate`, `format`, `includeHeader`, `level`, `target`, `output`, `renderFailurePolicy`; or no change | Pause (InPlace), data preserved |
-| `outputs`, `onPermanentFailure`, or the incoming bindings | Replace (Recreate) |
+| Input labels (`outputs`), `onPermanentFailure`, or the incoming bindings | Replace (Recreate) |
 | Invalid configuration: unknown field or value, syntax error, unknown helper, partial, unmatched route | Error (rejected) |
 
 An in-place update is applied inside a completed Pause and takes effect for the

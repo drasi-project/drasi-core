@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 use crate::support::definition::{self, id, Application};
 
-const KIND: &str = "test.continuous-model/reset-counter";
+const RESET_COUNTER_KIND: &str = "test.continuous-model/reset-counter";
 
 /// A source the test feeds, a counter reading it and a reaction reading the
 /// counter. The counter's `state` setting is a state setting.
@@ -37,7 +37,7 @@ sources:
   feed: {{kind: drasi.source/application}}
 continuousModels:
   counter:
-    kind: {KIND}
+    kind: {RESET_COUNTER_KIND}
     bootstrap: none
     inputs: [feed]
     config: {{state: {state}}}
@@ -67,7 +67,8 @@ impl CounterFactory {
     fn new(reconstructs: bool, owned: Arc<Owned>) -> Arc<Self> {
         Arc::new(Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(KIND, "1").expect("kind"),
+                implementation: ImplementationIdentity::try_new(RESET_COUNTER_KIND, "1")
+                    .expect("kind"),
                 role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {

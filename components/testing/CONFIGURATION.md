@@ -13,13 +13,13 @@ Every kind is implementation `1`, configuration version `1`.
 
 | Kind | Role | Ports |
 |---|---|---|
-| `drasi.test/sequence` | source | `out` |
-| `drasi.test/sequence-bootstrap` | bootstrap provider | `snapshot` |
-| `drasi.test/keyed-total` | continuous model, stateful | `in`, `out` |
-| `drasi.test/map-filter` | continuous model | `in`, `out` |
-| `drasi.test/recorder` | reaction | `in` |
-| `drasi.test/delivery-recorder` | reaction, delivery | `in` |
-| `drasi.test/results-view` | reaction | `in`, a snapshot input |
+| `drasi.source/test-sequence` | source | `out` |
+| `drasi.bootstrap-provider/test-sequence` | bootstrap provider | `snapshot` |
+| `drasi.continuous-model/test-keyed-total` | continuous model, stateful | `in`, `out` |
+| `drasi.continuous-model/test-map-filter` | continuous model | `in`, `out` |
+| `drasi.reaction/test-recorder` | reaction | `in` |
+| `drasi.reaction/test-delivery-recorder` | reaction, delivery | `in` |
+| `drasi.reaction/test-results-view` | reaction | `in`, a snapshot input |
 
 ## Fields
 
@@ -29,7 +29,7 @@ column gives each field's change mark
 `state` is the unmarked default. Every `stream` is derived: DrasiLib fills it
 with the `out` stream and refuses a definition that writes it.
 
-### `drasi.test/sequence`
+### `drasi.source/test-sequence`
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
@@ -39,9 +39,9 @@ with the `out` stream and refuses a definition that writes it.
 | `label` | string | required | live | Label of every row; applies to later steps |
 | `stream` | string, derived | the `out` stream | — | |
 
-`drasi.test/sequence-bootstrap` takes no configuration (`{}`).
+`drasi.bootstrap-provider/test-sequence` takes no configuration (`{}`).
 
-### `drasi.test/keyed-total`
+### `drasi.continuous-model/test-keyed-total`
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ with the `out` stream and refuses a definition that writes it.
 | `resetConfiguration` | boolean | `false` | runtime | |
 | `outboxCapacity` | integer | `1` | runtime | |
 
-### `drasi.test/map-filter`
+### `drasi.continuous-model/test-map-filter`
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ with the `out` stream and refuses a definition that writes it.
 | `label` | string | required | runtime | Label of every output element |
 | `stream` | string, derived | the `out` stream | — | |
 
-### `drasi.test/recorder`, `drasi.test/delivery-recorder` and `drasi.test/results-view`
+### `drasi.reaction/test-recorder`, `drasi.reaction/test-delivery-recorder` and `drasi.reaction/test-results-view`
 
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
@@ -79,19 +79,19 @@ with the `out` stream and refuses a definition that writes it.
 ```yaml
 sources:
   rows:
-    kind: drasi.test/sequence
+    kind: drasi.source/test-sequence
     bootstrap: {provider: rows-bootstrap}
     config: {seed: 7, keys: 10, groups: 3, label: Row}
 bootstrapProviders:
-  rows-bootstrap: {kind: drasi.test/sequence-bootstrap}
+  rows-bootstrap: {kind: drasi.bootstrap-provider/test-sequence}
 continuousModels:
   totals:
-    kind: drasi.test/keyed-total
+    kind: drasi.continuous-model/test-keyed-total
     inputs: [rows]
     config: {groupBy: group, sum: value, scale: 1, label: Total}
 reactions:
   seen:
-    kind: drasi.test/recorder
+    kind: drasi.reaction/test-recorder
     inputs: [totals]
 ```
 
@@ -99,11 +99,11 @@ reactions:
 
 | Kind | Provides | May provide | Requires or may require |
 |---|---|---|---|
-| `drasi.test/sequence` | volatile output identity | `persistence`; durable output identity, `restartableOutput` and `replay` on its output | may require `stableComponentIds` |
-| `drasi.test/keyed-total` | `startingState` on `out` | as every stateful continuous model | as every stateful continuous model |
-| `drasi.test/map-filter` | volatile output identity | none | none |
-| `drasi.test/recorder`, `drasi.test/results-view` | none | none | none |
-| `drasi.test/delivery-recorder` | none | none | requires `exactlyOnceDelivery` of its input |
+| `drasi.source/test-sequence` | volatile output identity | `persistence`; durable output identity, `restartableOutput` and `replay` on its output | may require `stableComponentIds` |
+| `drasi.continuous-model/test-keyed-total` | `startingState` on `out` | as every stateful continuous model | as every stateful continuous model |
+| `drasi.continuous-model/test-map-filter` | volatile output identity | none | none |
+| `drasi.reaction/test-recorder`, `drasi.reaction/test-results-view` | none | none | none |
+| `drasi.reaction/test-delivery-recorder` | none | none | requires `exactlyOnceDelivery` of its input |
 
 The sequence source declares the `source_admission` and `component_state`
 services; with `admission` it admits each step to its journal. Every kind

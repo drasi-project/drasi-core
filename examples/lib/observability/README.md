@@ -142,10 +142,14 @@ just for the demo. Component identities, operation timings and counts remain
 separate. Basic/Persistence have four spans, omitting Debug details.
 
 Click `continuous_model.process` to inspect `component_id=http-transform`,
-`component_kind=continuousModel` and `implementation=drasi.standard/arithmetic`.
+`role=continuousModel` and `component_kind=drasi.continuous-model/arithmetic`.
 The operation name stays stable across continuous model types; the host-owned
 registered implementation identifies which continuous model ran without putting
 instance IDs, configuration or payloads into the span name.
+
+Metrics use `component_role=continuousModel` and the same kind string in
+`component_kind`; queries share that role and carry their own query kind.
+Log-routing spans use `component_role`, while operation spans use `role`.
 
 The existing incoming-context command uses this same continuous model pipeline:
 
@@ -432,7 +436,7 @@ safe result-change counts.
 Query components use `query.process` for their complete input-processing
 callback; `query.evaluate` remains evaluator-only. Continuous models use
 `continuous_model.process`; bounded service work retains `component.process`.
-Debug output confirmation follows the producing component's semantic kind:
+Debug output confirmation follows the producing component's role and Continuous Query flag:
 `query.confirm_outputs` or `continuous_model.confirm_outputs`, retaining
 `component.confirm_outputs` only for unclassified components. These hooks run
 after outgoing acceptance, not after every downstream reaction finishes; the

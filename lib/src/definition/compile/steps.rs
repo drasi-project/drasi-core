@@ -180,7 +180,10 @@ impl Compiler<'_, '_> {
             {
                 Ok(specification) => specification,
                 Err(error) => {
-                    let message = format!("{error:#}");
+                    let message = format!(
+                        "{chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    );
                     let authored = entry.config.clone().unwrap_or_default();
                     issues.push(DefinitionIssue::new(
                         setting_location(&config_location, &authored, &message).as_str(),

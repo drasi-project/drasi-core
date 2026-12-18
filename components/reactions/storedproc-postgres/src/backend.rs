@@ -6,9 +6,9 @@
 //! connector and `$n` placeholders bound as JSON values.
 
 use crate::{
-    config::PostgresStoredProcConfig,
+    config::PostgresStoredProcReactionConfig,
     connection::{Login, PgConnector},
-    management, POSTGRES_STOREDPROC,
+    management, POSTGRES_STOREDPROC_KIND,
 };
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::ReactionOutputs;
@@ -23,24 +23,24 @@ use serde_json::Value;
 pub struct Postgres;
 
 impl StoredProcBackend for Postgres {
-    type Config = PostgresStoredProcConfig;
+    type Config = PostgresStoredProcReactionConfig;
     type Login = Login;
     type Session = PgSession;
     type Connector = PgConnector;
 
     const NAME: &'static str = "PostgreSQL reaction";
-    const IMPLEMENTATION: &'static str = POSTGRES_STOREDPROC;
+    const IMPLEMENTATION: &'static str = POSTGRES_STOREDPROC_KIND;
     const PLACEHOLDER: Placeholder = Placeholder::Dollar;
 
     fn definition() -> Schema {
-        PostgresStoredProcConfig::definition()
+        PostgresStoredProcReactionConfig::definition()
     }
 
-    fn parse(value: &Value, _credentials_bound: bool) -> Result<PostgresStoredProcConfig> {
-        PostgresStoredProcConfig::parse(value.clone())
+    fn parse(value: &Value, _credentials_bound: bool) -> Result<PostgresStoredProcReactionConfig> {
+        PostgresStoredProcReactionConfig::parse(value.clone())
     }
 
-    fn settings(config: &PostgresStoredProcConfig) -> Settings<'_> {
+    fn settings(config: &PostgresStoredProcReactionConfig) -> Settings<'_> {
         Settings {
             host: &config.host,
             port: config.port,
@@ -57,18 +57,18 @@ impl StoredProcBackend for Postgres {
     }
 
     fn validate_outputs(
-        config: &PostgresStoredProcConfig,
+        config: &PostgresStoredProcReactionConfig,
         outputs: &ReactionOutputs,
     ) -> Result<()> {
         config.validate_outputs(outputs)
     }
 
-    fn templates(config: &PostgresStoredProcConfig) -> Vec<(String, &str)> {
+    fn templates(config: &PostgresStoredProcReactionConfig) -> Vec<(String, &str)> {
         config.templates()
     }
 
     fn template<'a>(
-        config: &'a PostgresStoredProcConfig,
+        config: &'a PostgresStoredProcReactionConfig,
         alias: &str,
         operation: OperationType,
     ) -> Option<&'a str> {
@@ -82,7 +82,7 @@ impl StoredProcBackend for Postgres {
     /// Host activation credentials replace the configured login for one
     /// activation.
     fn login(
-        config: &PostgresStoredProcConfig,
+        config: &PostgresStoredProcReactionConfig,
         credentials: Option<Credentials>,
         _credentials_bound: bool,
     ) -> Result<Login> {
@@ -105,7 +105,7 @@ impl StoredProcBackend for Postgres {
     }
 
     fn connector(
-        config: &PostgresStoredProcConfig,
+        config: &PostgresStoredProcReactionConfig,
         login: &Login,
         owner: &str,
     ) -> Result<PgConnector> {
@@ -118,13 +118,13 @@ impl StoredProcBackend for Postgres {
 
     fn plan(
         planner: &mut BoundaryPlanner,
-        current: &PostgresStoredProcConfig,
-        proposed: &PostgresStoredProcConfig,
+        current: &PostgresStoredProcReactionConfig,
+        proposed: &PostgresStoredProcReactionConfig,
     ) {
         management::fields(planner, current, proposed);
     }
 
-    fn erase_statements(config: &PostgresStoredProcConfig, owner: &str) -> Result<String> {
+    fn erase_statements(config: &PostgresStoredProcReactionConfig, owner: &str) -> Result<String> {
         let table = config.table()?;
         Ok(format!(
             "DELETE FROM {} WHERE owner = '{owner}'; DELETE FROM {} WHERE owner = '{owner}';",
@@ -135,13 +135,16 @@ impl StoredProcBackend for Postgres {
 
     /// The statement bound is a session setting: the next operation
     /// reconnects with it.
-    fn reconnects(current: &PostgresStoredProcConfig, proposed: &PostgresStoredProcConfig) -> bool {
+    fn reconnects(
+        current: &PostgresStoredProcReactionConfig,
+        proposed: &PostgresStoredProcReactionConfig,
+    ) -> bool {
         current.command_timeout_ms != proposed.command_timeout_ms
     }
 
     fn reconfigure(
         connector: &mut PgConnector,
-        proposed: &PostgresStoredProcConfig,
+        proposed: &PostgresStoredProcReactionConfig,
         _login: &Login,
         _owner: &str,
     ) -> Result<()> {

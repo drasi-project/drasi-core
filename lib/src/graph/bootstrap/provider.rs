@@ -4,6 +4,7 @@
 //! `PipeBootstrapProvider`: bootstraps a subscriber over its bootstrap edges and hands over to live input.
 
 use super::*;
+use crate::graph::engine::is_after;
 
 /// A subscriber's bootstrap through its bootstrap edges.
 ///
@@ -148,9 +149,10 @@ impl PipeBootstrapProvider {
                         if is_catch_up_failure(&error, CatchUpFailure::PositionUnavailable) =>
                     {
                         log::warn!(
-                            "Subscriber {} cannot catch up with {}: {error:#}",
+                            "Subscriber {} cannot catch up with {}: {chain_error}",
                             self.component,
-                            endpoint.component
+                            endpoint.component,
+                            chain_error = drasi_contracts::ErrorChain(&error)
                         );
                         return Ok(BootstrapPreparation::ResetRequired);
                     }
@@ -284,23 +286,6 @@ impl PipeBootstrapProvider {
             .as_ref()
             .map(|prepared| prepared.collected.clone())
             .ok_or_else(|| anyhow::anyhow!("graph bootstrap was not prepared"))
-    }
-}
-
-/// Whether `event` is after `handled`: by the source's ordering rule when
-/// both have positions, otherwise by its numbering.
-pub(super) fn is_after(
-    policy: Option<&InputPositionPolicy>,
-    event: &SourceCheckpoint,
-    handled: &SourceCheckpoint,
-) -> anyhow::Result<bool> {
-    match (
-        policy,
-        event.source_position.as_deref(),
-        handled.source_position.as_deref(),
-    ) {
-        (Some(policy), Some(event), Some(handled)) => policy.is_after(event, handled),
-        _ => Ok(event.sequence > handled.sequence),
     }
 }
 

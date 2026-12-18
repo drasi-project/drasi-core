@@ -1,4 +1,4 @@
-"""Exercise the book's actual Stockroom binary and native network libraries."""
+"""Exercise the book's actual Stockroom binary and the network plugin libraries."""
 
 import argparse
 from contextlib import contextmanager
@@ -42,7 +42,9 @@ class Stockroom:
         self.arguments = arguments
 
     def __enter__(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="stockroom-network-")
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="stockroom-network-", dir=Path.cwd()
+        )
         self.directory = Path(self.temporary.name)
         self.save_inventory(8)
         self.save_destination(None)

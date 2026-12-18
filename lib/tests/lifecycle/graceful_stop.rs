@@ -404,7 +404,7 @@ mod durable {
     #[tokio::test]
     async fn stop_cannot_cancel_a_durable_continuation_between_output_and_its_checkpoint_commit() {
         let temp = tempfile::tempdir().unwrap();
-        let provider = Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
+        let provider = Arc::new(drasi_state_store_rocksdb::testing::provider(temp.path()));
         let functions = Arc::new(FunctionRegistry::new());
         let query = QueryExecution::try_build(
             QueryBuilder::new(

@@ -61,7 +61,13 @@ impl Runtime {
                     .map(|reader| reader.is_some())
                     .map_err(|error| format!("{error:?}")),
             ),
-            Err(error) => (None, Err(format!("{error:#}"))),
+            Err(error) => (
+                None,
+                Err(format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                )),
+            ),
         };
         test.observations
             .lock()
@@ -130,7 +136,7 @@ impl Runtime {
             // A query's own scheduled source is part of the query, not a
             // component of its own.
             if spec.implementation.name.as_ref()
-                == crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
+                == crate::graph::query::scheduling::QUERY_SCHEDULED_KIND
             {
                 return None;
             }
@@ -196,7 +202,7 @@ impl Runtime {
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
         kind: &'static str,
-    ) -> anyhow::Result<(String, HashMap<String, serde_json::Value>)> {
+    ) -> anyhow::Result<(Option<String>, HashMap<String, serde_json::Value>)> {
         self.component_observation_at(publication, id, kind)?;
         let component = id.clone();
         let configuration = publication
@@ -230,17 +236,7 @@ impl Runtime {
             .desired
             .specifications
             .get(&component)
-            .map(|spec| spec.implementation.name.to_string())
-            .or_else(|| {
-                publication
-                    .desired
-                    .nodes
-                    .iter()
-                    .find(|node| node.descriptor.id() == &component)
-                    .and_then(|node| node.descriptor.plugin_identity())
-                    .map(|plugin| plugin.id.to_string())
-            })
-            .unwrap_or_else(|| "plugin".into());
+            .map(|specification| specification.implementation.name.to_string());
         Ok((implementation, properties))
     }
 

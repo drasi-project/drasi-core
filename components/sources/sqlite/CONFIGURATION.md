@@ -16,9 +16,9 @@ resolved by the Host.
 
 | Factory | Mode fields |
 |---|---|
-| `drasi.sqlite/changes` | `stream` |
-| `drasi.sqlite/transactions` | `stream` |
-| `drasi.sqlite/replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes`, `stoppedHistoryLimitBytes` |
+| `drasi.source/sqlite-changes` | `stream` |
+| `drasi.source/sqlite-transactions` | `stream` |
+| `drasi.source/sqlite-replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes`, `stoppedHistoryLimitBytes` |
 
 The journal factory reads its own port view, which the graph keeps from its
 subscribers' saved progress, and needs a `path`. Its optional
@@ -41,7 +41,7 @@ equal.
 
 A journal source serves any number of subscribers.
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
-the paired provider (`drasi.sqlite/coordinated-bootstrap`): the first one
+the paired provider (`drasi.bootstrap-provider/sqlite-coordinated`): the first one
 before live writes are admitted, later ones at the journal head while the
 source runs. A later snapshot is read on the source's own connection, so
 writes and live output pause while it reads, for at most
@@ -177,7 +177,7 @@ In-memory source that creates its table and accepts SQL:
 ```
 
 Coordinated replay for any number of queries (pair with
-`drasi.sqlite/coordinated-bootstrap`, which takes no configuration, connected to this source's `bootstrap` input):
+`drasi.bootstrap-provider/sqlite-coordinated`, which takes no configuration, connected to this source's `bootstrap` input):
 
 ```json
 {

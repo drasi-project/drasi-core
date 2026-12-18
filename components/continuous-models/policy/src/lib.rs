@@ -42,7 +42,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_POLICY: &str = "drasi.continuous-model/policy";
+pub const POLICY_KIND: &str = "drasi.continuous-model/policy";
 
 /// The current decisions `out` gives a new subscriber.
 fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
@@ -113,7 +113,7 @@ impl Factory for ContinuousPolicyFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_POLICY, &PolicyConfig::definition())
+        FactoryMetadata::continuous_model(POLICY_KIND, &PolicyConfig::definition())
             .with_capabilities(Capabilities {
                 continuations: true,
                 // Decisions that changed while the object was stopped are
@@ -123,7 +123,6 @@ impl Factory for ContinuousPolicyFactory {
                 bootstrap_optional: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
-                erases_owned_state: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 ..Capabilities::default()

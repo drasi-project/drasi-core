@@ -6,7 +6,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::testing::network::{free_port, self_signed};
-use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
+use drasi_plugin_sdk::testing::{
+    contexts, create_source, Offer, OptionalService, SourceConformance, SourceProbe, TestHost,
+};
 use drasi_plugin_sdk::PluginSource;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -70,6 +72,8 @@ impl SourceProbe for Probe {
     }
 }
 
+// The kit's `dispose_after_failed_initialize` does not apply: `initialize`
+// does nothing, and the listener is bound at Start.
 fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&HttpSourceFactory, ID).expect("conformance")
 }
@@ -89,7 +93,11 @@ async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
     let metadata = HttpSourceFactory.metadata();
-    assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+    assert!(metadata.capabilities.management);
+    assert!(
+        !metadata.capabilities.erases_owned_state,
+        "the source owns no external state"
+    );
     Ok(())
 }
 
@@ -148,12 +156,16 @@ fn configuration_round_trips() -> Result<()> {
             base(9101),
             json!({"authToken": TOKEN, "rateLimitPerSecond": 10, "maxBatchSize": 5}),
         ),
-        with(
+        webhook_config(9103, Value::Null),
+    ])?;
+    // Adaptive prefetch is a volatile ingress option: a definition with it
+    // binds no admission journal.
+    conformance()
+        .with_host(TestHost::default().without(OptionalService::SourceAdmission))
+        .configuration_round_trip(&[with(
             base(9102),
             json!({"adaptive": {"minBatchSize": 10, "maxBatchSize": 50, "minWaitMs": 1, "maxWaitMs": 100, "windowMs": 5000}}),
-        ),
-        webhook_config(9103, Value::Null),
-    ])
+        )])
 }
 
 #[test]

@@ -8,14 +8,14 @@
 mod support;
 
 use super::{inputs, OUTPUT_COMPONENT_ID};
-use crate::{plugin, MySqlStoredProcFactory};
+use crate::{plugin, MySqlStoredProcReactionFactory};
 use drasi_plugin_sdk::contracts::{Capability, Claim, InstanceClaims, PortId};
 use drasi_plugin_sdk::testing::network::{TestCa, Usage};
 use serde_json::{json, Value};
 use support::{merged, Kind};
 
 fn kind() -> Kind<'static> {
-    Kind::of(plugin(), &MySqlStoredProcFactory).with_inputs(inputs())
+    Kind::of(plugin(), &MySqlStoredProcReactionFactory).with_inputs(inputs())
 }
 
 fn base() -> Value {
@@ -114,4 +114,9 @@ fn change_classes_move_their_fingerprints_and_agree_with_update_planning() {
             ("shutdownTimeoutMs", json!(3000)),
         ],
     );
+}
+
+#[test]
+fn outputs_is_the_derived_input_labels_setting() {
+    kind().assert_outputs_are_the_input_labels();
 }

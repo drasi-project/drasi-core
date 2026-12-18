@@ -17,15 +17,15 @@
 //! Atomic checkpoint persistence for source sequence tracking, opaque source
 //! position bytes (for resuming a source's own change stream), and config hashing.
 //!
-//! Implementations are paired with an index backend and share the same session
-//! state. [`CheckpointStore::stage_checkpoint`] and
-//! [`CheckpointStore::stage_clear_checkpoints`] write
-//! into the currently-active session transaction (opened by
-//! [`SessionControl::begin`](super::SessionControl)) and is committed by the
-//! session's outer commit alongside the index updates. All other methods operate
-//! outside a session transaction and commit independently.
+//! Implementations are paired with a state store's indexes and share the same session
+//! state. [`CheckpointStore::stage_checkpoint`],
+//! [`CheckpointStore::stage_clear_checkpoints`] and
+//! [`CheckpointStore::stage_result_sequence`] write into the currently-active
+//! session transaction (opened by [`SessionControl::begin`](super::SessionControl)),
+//! and the session's outer commit commits them alongside the index updates. All other
+//! methods operate outside a session transaction and commit independently.
 //!
-//! Index plugins implement this contract without depending on the evaluator.
+//! State store plugins implement this contract without depending on the evaluator.
 
 use std::collections::HashMap;
 
@@ -42,7 +42,8 @@ use super::{CheckpointKey, IndexError, OutputPartition, SourceCheckpoint};
 ///   `SessionControl::begin` and `SessionControl::commit` for persistent backends.
 ///   The write is staged into the active session transaction and persisted by the
 ///   outer commit. For volatile (in-memory) backends, it applies immediately.
-/// - `stage_clear_checkpoints` also participates in the active transaction.
+/// - `stage_clear_checkpoints` and `stage_result_sequence` also participate in the
+///   active transaction.
 /// - Other non-staging mutations operate independently of the session transaction and
 ///   commit on their own.
 ///

@@ -13,6 +13,7 @@ use drasi_contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark, ComponentId,
     GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
+use futures::future::BoxFuture;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
@@ -24,9 +25,20 @@ use tokio::sync::Mutex;
 /// [`super::snapshot::stop_deadline`] of its source's I/O timeouts.
 pub const DEFAULT_STOP_TIMEOUT_MS: u64 = 30_000;
 
-/// Supplies the credentials a snapshot connects with: the paired source's
-/// current activation credentials, or the standalone snapshot's literal ones.
-pub type CredentialSource = Arc<dyn Fn() -> Result<Authentication> + Send + Sync>;
+/// Supplies the credentials a snapshot or catch-up connects with, when it
+/// connects: the paired source's activation credentials (which the source
+/// may renew first through its identity), or the standalone snapshot's
+/// literal ones.
+pub type CredentialSource =
+    Arc<dyn Fn() -> BoxFuture<'static, Result<Authentication>> + Send + Sync>;
+
+/// A [`CredentialSource`] that always answers `authentication`.
+pub fn fixed_credentials(authentication: Authentication) -> CredentialSource {
+    Arc::new(move || {
+        let authentication = authentication.clone();
+        Box::pin(async move { Ok(authentication) })
+    })
+}
 
 /// One query's SQL Server snapshot.
 pub struct SnapshotProvider {
@@ -92,7 +104,7 @@ impl SnapshotProvider {
             settings,
             labels,
             None,
-            Arc::new(move || Ok(literal.clone())),
+            fixed_credentials(literal),
         ))
     }
 
@@ -182,7 +194,7 @@ impl SnapshotProvider {
             .warn_about_transport("SQL Server bootstrap");
         let (run, rows) = super::start_snapshot(
             self.settings.clone(),
-            (self.credentials)()?,
+            (self.credentials)().await?,
             self.source.to_string(),
             self.labels.clone(),
             self.requested.clone(),

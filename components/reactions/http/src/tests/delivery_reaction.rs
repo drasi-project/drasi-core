@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     delivery::{HttpDeliveryError, DELIVERY_PATH},
-    HttpDeliveryConfig, HttpDeliveryReactionFactory,
+    HttpDeliveryReactionConfig, HttpDeliveryReactionFactory,
 };
 use drasi_plugin_sdk::contracts::{
     DeliveryBatch, DeliveryScope, EnvelopeCodec, GraphProducerIdentity, GraphProducerProgress,
@@ -307,7 +307,8 @@ fn configuration_round_trips_and_validates() -> Result<()> {
     ] {
         assert!(delivery_reaction(invalid.clone()).is_err(), "{invalid}");
     }
-    let config = HttpDeliveryConfig::parse(json!({"url": "http://x/d", "token": "hidden-token"}))?;
+    let config =
+        HttpDeliveryReactionConfig::parse(json!({"url": "http://x/d", "token": "hidden-token"}))?;
     assert!(!format!("{config:?}").contains("hidden-token"));
     Ok(())
 }

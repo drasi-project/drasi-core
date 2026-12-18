@@ -85,6 +85,19 @@ pub const OUTPUT_PORT: &str = "out";
 ///
 /// The runtime calls these hooks inside host processing operations, so state
 /// changes commit atomically with the continuous model's output and input progress.
+///
+/// The one capability-gated hook is a typed handler, [`Self::updates`],
+/// present exactly when the factory declares management. Every other hook
+/// with a default is optional, because the stateful runtime declares and
+/// serves its capability for every logic and the default is the correct
+/// answer of logic that does not use it: `bind`, `reset`, `scope`,
+/// `bind_inputs` and `committed` have nothing private to bind, clear, scope,
+/// rebind or annotate; `take_schedule_change`, `next_due` and `due` say that
+/// nothing is scheduled; `decorate`, `verify` and `verify_owner` add and
+/// check no annotations of their own; `row_mutations`, `restore_row`,
+/// `difference` and `readers` use the shared output rows and readers; and
+/// `rebuild_supported` says that re-reading the single input reproduces the
+/// state.
 #[async_trait]
 pub trait ContinuousModelLogic: Send + Sync + Sized + 'static {
     /// Private state opened over the component's bound host stores, such as
@@ -251,29 +264,39 @@ pub trait ContinuousModelLogic: Send + Sync + Sized + 'static {
         readers
     }
 
-    /// Plans an update. `None` when the logic does not accept updates.
-    /// `state` is the open state, when the continuous model is running, for a
-    /// plan that depends on what it retains. [`update_plan`] applies the
-    /// shared rules.
-    fn plan_update(
-        &self,
-        _state: Option<&Self::State>,
-        _request: &UpdateRequest,
-    ) -> Option<Result<ComponentUpdatePlan>> {
+    /// Returns the logic's in-place updates. Present exactly when the
+    /// factory declares management ([`capabilities`]`(true)`); the
+    /// continuous model's management handler is present exactly when this
+    /// is, and construction refuses a difference from the declaration.
+    fn updates(&self) -> Option<&dyn ContinuousModelUpdates<Self::State>> {
         None
     }
+}
+
+/// In-place updates of a stateful continuous model's logic, for a factory
+/// that declares management ([`ContinuousModelLogic::updates`]).
+pub trait ContinuousModelUpdates<State>: Send + Sync {
+    /// Plans an update. `state` is the open state, when the continuous model
+    /// is running, for a plan that depends on what it retains.
+    /// [`update_plan`] applies the shared rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the update cannot be planned.
+    fn plan_update(
+        &self,
+        state: Option<&State>,
+        request: &UpdateRequest,
+    ) -> Result<ComponentUpdatePlan>;
 
     /// Applies an approved in-place update, returning the retained output
     /// capacity the new configuration requires.
-    fn apply_update(&self, _request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {
-        anyhow::bail!("this continuous model does not accept updates")
-    }
-
-    /// Returns whether the logic accepts updates. Must agree with the factory's
-    /// declared management capability.
-    fn manages_updates(&self) -> bool {
-        false
-    }
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the update cannot be applied; the logic is
+    /// then unchanged.
+    fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize>;
 }
 
 /// What the logic declares about its output when the continuous model is created.
@@ -388,15 +411,50 @@ impl Options {
     }
 }
 
+/// How a continuous model retains committed output: the `outboxCapacity`
+/// it publishes ([`configuration_fields`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputRetention {
+    /// The retained outputs when `outboxCapacity` is unset; the factory's
+    /// parsing of the setting uses the same default.
+    pub default: NonZeroUsize,
+    /// Whether an in-place update can raise it (`live`); otherwise a change
+    /// rebuilds the component and keeps its state (`runtime`).
+    pub live: bool,
+}
+
+impl Default for OutputRetention {
+    /// One retained output ([`output_capacity`]'s default), changed by a
+    /// rebuild.
+    fn default() -> Self {
+        Self {
+            default: NonZeroUsize::MIN,
+            live: false,
+        }
+    }
+}
+
+/// The names of the runtime's shared options ([`configuration_fields`]),
+/// which a factory's own configuration parsing skips.
+pub const OPTION_FIELDS: [&str; 6] = [
+    "bootstrap",
+    "volatile",
+    "publication",
+    "recovery",
+    "resetConfiguration",
+    "outboxCapacity",
+];
+
 /// Returns the runtime's optional configuration fields, for a factory's schema.
 /// `bootstrap`, `volatile` and `publication` are derived settings: DrasiLib
 /// fills them from the component's bootstrap, store and publication.
 /// `recovery` and `resetConfiguration` decide only what happens to retained
-/// state that cannot be reused, and `outboxCapacity` only how much output is
-/// retained (a restart keeps the newest), so a change of either rebuilds the
-/// component and keeps its state (`runtime`). A continuous model that applies an
-/// output retention change in place marks `outboxCapacity` `live`.
-pub fn configuration_fields() -> [Field; 6] {
+/// state that cannot be reused, so a change of either rebuilds the component
+/// and keeps its state (`runtime`). `outboxCapacity` decides only how much
+/// output is retained (a restart keeps the newest); `retention` gives its
+/// published default and whether an in-place update can raise it (`live`)
+/// or a change rebuilds the component and keeps its state (`runtime`).
+pub fn configuration_fields(retention: OutputRetention) -> [Field; 6] {
     use drasi_contracts::definition::DerivedSetting;
     use drasi_contracts::ChangeClass;
     [
@@ -439,9 +497,15 @@ pub fn configuration_fields() -> [Field; 6] {
             "outboxCapacity",
             ValueType::Integer,
             false,
-            "Committed outputs retained for replay and restart delivery (default 1).",
+            "Committed outputs retained for replay and restart delivery.",
         )
-        .change(ChangeClass::Runtime),
+        .minimum(1)
+        .default(serde_json::json!(retention.default.get()))
+        .change(if retention.live {
+            ChangeClass::Live
+        } else {
+            ChangeClass::Runtime
+        }),
     ]
 }
 

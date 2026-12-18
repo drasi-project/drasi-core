@@ -21,8 +21,8 @@ sysinfo = "0.30.12"
 drasi-core-types.workspace = true
 drasi-lib.workspace = true
 drasi-host-sdk.workspace = true
-drasi-continuous-query = { path = "../../components/continuous-models/query" }
-drasi-index-rocksdb.workspace = true
+drasi-continuous-model-query = { path = "../../components/continuous-models/query" }
+drasi-state-store-rocksdb.workspace = true
 anyhow = "1"
 async-trait = "0.1"
 bytes = "1"

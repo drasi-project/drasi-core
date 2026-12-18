@@ -35,7 +35,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// The statically linked continuous query plugin's `QueryConfig` factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     PluginLibrary::from_definition(
-        drasi_continuous_query::plugin().expect("query plugin definition"),
+        drasi_continuous_model_query::plugin().expect("query plugin definition"),
     )
     .expect("query plugin")
     .query_factory()

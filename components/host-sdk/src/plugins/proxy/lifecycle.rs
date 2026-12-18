@@ -706,8 +706,9 @@ impl PluginComponentProxy {
                 drasi_lib::graph::ResourceCleanup::shutdown(source.coordinator.as_ref()).await
             {
                 log::warn!(
-                    "Source {} bootstrap coordinator stopped with a failed session: {error:#}",
-                    self.descriptor.id()
+                    "Source {} bootstrap coordinator stopped with a failed session: {chain_error}",
+                    self.descriptor.id(),
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
         }

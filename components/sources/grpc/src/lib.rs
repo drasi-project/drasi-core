@@ -56,9 +56,9 @@ pub mod proto {
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.source/grpc`.
-pub const NETWORK_GRPC_SOURCE: &str = "drasi.source/grpc";
+pub const GRPC_KIND: &str = "drasi.source/grpc";
 
-/// Creates [`NETWORK_GRPC_SOURCE`] sources.
+/// Creates [`GRPC_KIND`] sources.
 pub struct GrpcSourceFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -100,7 +100,7 @@ impl Factory for GrpcSourceFactory {
         GrpcSourceConfig::definition()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_GRPC_SOURCE, &GrpcSourceConfig::definition())
+        FactoryMetadata::source(GRPC_KIND, &GrpcSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,

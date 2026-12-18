@@ -16,7 +16,7 @@ pub(super) unsafe extern "C" fn bootstrap_factories(state: *mut c_void) -> Reply
 /// Returns the factory's declared output for one configuration, validated against
 /// its metadata before the host sees it.
 pub(crate) fn bootstrap_description(
-    factory: &dyn crate::BootstrapFactory,
+    factory: &crate::BootstrapFactoryEntry,
     metadata: &crate::BootstrapFactoryMetadata,
     configuration: &serde_json::Value,
 ) -> anyhow::Result<crate::BootstrapOutputDescription> {
@@ -47,7 +47,7 @@ pub(super) unsafe extern "C" fn describe_bootstrap(
         })
         .map_err(Failure::from)?;
         let description = bootstrap_description(
-            state.definition.bootstrap_factories[index as usize].as_ref(),
+            &state.definition.bootstrap_factories[index as usize],
             metadata,
             &configuration,
         )
@@ -86,8 +86,13 @@ pub(super) unsafe extern "C" fn create_bootstrap(
                 "bootstrap factory requires its actual source pairing",
             ));
         }
-        let factory = state.definition.bootstrap_factories[index as usize].as_ref();
-        let description = bootstrap_description(factory, metadata, &request.configuration)
+        let entry = &state.definition.bootstrap_factories[index as usize];
+        let crate::BootstrapFactoryEntry::Unpaired(factory) = entry else {
+            return Err(Failure::protocol(
+                "bootstrap factory requires its actual source pairing",
+            ));
+        };
+        let description = bootstrap_description(entry, metadata, &request.configuration)
             .map_err(Failure::from)?;
         if description.namespace == crate::ElementNamespace::ServedSource
             && session.served.is_none()

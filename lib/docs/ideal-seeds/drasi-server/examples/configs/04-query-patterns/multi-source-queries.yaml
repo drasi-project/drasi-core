@@ -6,26 +6,26 @@ instance:
   id: multi-source-demo
 sources:
   customer-service:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 3000
   order-service:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2000
   inventory-service:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2500
 continuousModels:
   customer-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [customer-service, order-service]
     config:
       query: |
@@ -35,7 +35,7 @@ continuousModels:
                o.id AS OrderId,
                o.total AS OrderTotal
   order-inventory:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [order-service, inventory-service]
     config:
       query: |
@@ -46,7 +46,7 @@ continuousModels:
                i.quantity AS InStock,
                o.quantity AS Ordered
   stock-shortage-alert:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [order-service, inventory-service]
     config:
       query: |
@@ -58,7 +58,7 @@ continuousModels:
                i.quantity AS Available,
                'STOCK_SHORTAGE' AS AlertType
   full-order-view:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [customer-service, order-service, inventory-service]
     config:
       query: |
@@ -71,7 +71,7 @@ continuousModels:
                i.quantity AS InStock
 reactions:
   multi-source-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [customer-orders, order-inventory, stock-shortage-alert, full-order-view]
     config:
       routes:

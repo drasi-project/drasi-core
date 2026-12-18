@@ -11,10 +11,10 @@
 //! `drasi.source/mysql-transactions`), and positional (`@N`) rows
 //! ([`MySqlPositionalChangesFactory`], `drasi.source/mysql-positional-changes`).
 //! Every factory takes one flat camelCase configuration (shared with the
-//! MySQL bootstrap providers in `drasi-bootstrap-mysql`), pauses at
+//! MySQL bootstrap providers in `drasi-bootstrap-provider-mysql`), pauses at
 //! transaction boundaries, reconnects after transport failures, supports
-//! managed updates, and declares an idempotent no-op erase because it owns
-//! no server-side state.
+//! managed updates, and completes an erasing disposal as a no-op because it
+//! owns no server-side state.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
@@ -59,21 +59,21 @@ pub use drasi_mysql_common::capture::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the untracked row-change source.
-pub const MYSQL_CHANGES: &str = "drasi.source/mysql-changes";
+pub const MYSQL_CHANGES_KIND: &str = "drasi.source/mysql-changes";
 /// Factory kind of the untracked whole-transaction source.
-pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.source/mysql-untracked-transactions";
+pub const MYSQL_UNTRACKED_TRANSACTIONS_KIND: &str = "drasi.source/mysql-untracked-transactions";
 /// Factory kind of the whole-transaction source with query-owned progress.
-pub const MYSQL_TRANSACTIONS: &str = "drasi.source/mysql-transactions";
+pub const MYSQL_TRANSACTIONS_KIND: &str = "drasi.source/mysql-transactions";
 /// Factory kind of the untracked positional (`@N`) row source.
-pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.source/mysql-positional-changes";
+pub const MYSQL_POSITIONAL_CHANGES_KIND: &str = "drasi.source/mysql-positional-changes";
 
-/// Creates [`MYSQL_CHANGES`] sources.
+/// Creates [`MYSQL_CHANGES_KIND`] sources.
 pub struct MySqlChangesFactory;
-/// Creates [`MYSQL_UNTRACKED_TRANSACTIONS`] sources.
+/// Creates [`MYSQL_UNTRACKED_TRANSACTIONS_KIND`] sources.
 pub struct MySqlUntrackedTransactionsFactory;
-/// Creates [`MYSQL_TRANSACTIONS`] sources.
+/// Creates [`MYSQL_TRANSACTIONS_KIND`] sources.
 pub struct MySqlTransactionsFactory;
-/// Creates [`MYSQL_POSITIONAL_CHANGES`] sources.
+/// Creates [`MYSQL_POSITIONAL_CHANGES_KIND`] sources.
 pub struct MySqlPositionalChangesFactory;
 
 /// Returns the plugin definition with the four factories, linked statically
@@ -105,7 +105,6 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-            erases_owned_state: true,
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {

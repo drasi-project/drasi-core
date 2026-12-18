@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::GraphChangeBatch;
 use drasi_host_sdk::plugins::{OutputSelector, PluginOutputSnapshotsResource};
-use drasi_reaction_sse::NETWORK_SSE_REACTION;
+use drasi_reaction_sse::SSE_KIND;
 use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
@@ -24,7 +24,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
             config,
         )?
     } else {
-        component(NETWORK_SSE_REACTION, NETWORK_REACTION_ID, config)?
+        component(SSE_KIND, NETWORK_REACTION_ID, config)?
     };
     assert_eq!(reaction.completion(), ReactionCompletion::Accepted);
     assert!(reaction.handle(result_input(1)?).await.is_err());
@@ -158,7 +158,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
                 config,
             )?
         } else {
-            component(NETWORK_SSE_REACTION, NETWORK_REACTION_ID, config)?
+            component(SSE_KIND, NETWORK_REACTION_ID, config)?
         };
         reaction.initialize(&crate::hooks::initialize()).await?;
         reaction.start(&crate::hooks::start()).await?;
@@ -302,12 +302,12 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
-            plugin(NETWORK_HTTP_SOURCE)?
+            plugin(drasi_source_http::HTTP_KIND)?
         };
         let sse_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(NETWORK_SSE_REACTION)?
+            plugin(SSE_KIND)?
         };
         let source = source_plugin.factories()[0].clone();
         let reaction = sse_plugin.factories()[0].clone();
@@ -675,12 +675,12 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
-            plugin(NETWORK_HTTP_SOURCE)?
+            plugin(drasi_source_http::HTTP_KIND)?
         };
         let reaction_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(NETWORK_SSE_REACTION)?
+            plugin(SSE_KIND)?
         };
         let source = source_plugin.factories()[0].clone();
         let reaction = reaction_plugin.factories()[0].clone();

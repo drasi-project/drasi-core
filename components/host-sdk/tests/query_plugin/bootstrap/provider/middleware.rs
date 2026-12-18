@@ -18,7 +18,8 @@ fn source(path: &Path, rest_port: u16) -> Result<ComponentAddition> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_sqlite::SQLITE_CHANGES_KIND
         })
         .context("existing SQLite changes factory missing")?
         .clone();
@@ -67,7 +68,7 @@ async fn transformed_bootstrap(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
         })
         .context("missing file bootstrap")?
         .create_subscriber_provider(
@@ -236,7 +237,7 @@ fn relabel() -> serde_json::Value {
 
 fn middleware() -> (&'static str, &'static str, serde_json::Value) {
     (
-        "drasi_continuous_middleware",
+        "drasi_continuous_model_middleware",
         "drasi.continuous-model/stateful-middleware",
         relabel(),
     )
@@ -244,7 +245,7 @@ fn middleware() -> (&'static str, &'static str, serde_json::Value) {
 
 fn view() -> (&'static str, &'static str, serde_json::Value) {
     (
-        "drasi_continuous_view",
+        "drasi_continuous_model_view",
         "drasi.continuous-model/view",
         relabel(),
     )
@@ -255,7 +256,7 @@ fn view() -> (&'static str, &'static str, serde_json::Value) {
 fn geometry() -> (&'static str, &'static str, serde_json::Value) {
     let point = json!({"type":"point","x":"amount","y":"id"});
     (
-        "drasi_continuous_geometry",
+        "drasi_continuous_model_geometry",
         "drasi.continuous-model/geometry",
         json!({
             "sets":[{"name":"left","label":"items","geometry":point},

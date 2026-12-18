@@ -411,7 +411,7 @@ fn remove_stale_sockets(share: &IsolatedShare) {
         else {
             continue;
         };
-        if specification.implementation.name.as_ref() != drasi_bridge_common::BRIDGE_SOURCE {
+        if specification.implementation.name.as_ref() != drasi_bridge::BRIDGE_SOURCE_KIND {
             continue;
         }
         let Some(transport) = specification

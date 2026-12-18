@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use crate::evaluation::variable_value::float::Float;
+use crate::evaluation::variable_value::integer::Integer;
 use crate::evaluation::variable_value::VariableValue;
 use serde_json::json;
 
@@ -47,13 +48,19 @@ fn test_integer_is_i64() {
     assert!(value.is_i64());
 }
 
+/// A float deserializes as an `Integer` only when it is a whole number in the
+/// integer range; any other float is an error, not a panic.
 #[test]
 fn test_integer_float_input() {
-    let num: f64 = 1234.0;
-    let value = VariableValue::Integer(num.into());
-    assert_eq!(1234, value.as_i64().unwrap());
-    let num: f64 = 1234.1;
-    assert!(std::panic::catch_unwind(|| VariableValue::Integer(num.into())).is_err());
+    for (text, want) in [
+        ("1234.0", Some(Integer::from(1234))),
+        ("-3.0", Some(Integer::from(-3))),
+        ("1234.1", None),
+        ("-0.5", None),
+        ("1e20", None),
+    ] {
+        assert_eq!(serde_json::from_str::<Integer>(text).ok(), want, "{text}");
+    }
 }
 
 #[test]

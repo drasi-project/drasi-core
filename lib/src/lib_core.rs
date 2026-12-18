@@ -285,7 +285,7 @@ impl DrasiLib {
         &self,
         name: &str,
         constructor: impl crate::application::ApplicationConstructor,
-    ) -> Result<()> {
+    ) -> crate::error::Result<()> {
         crate::ComponentName::try_new(name).map_err(|error| {
             DrasiError::invalid_config(format!("invalid application component name: {error}"))
         })?;
@@ -836,7 +836,10 @@ impl DrasiLib {
                 Ok(())
             }
             Err(e) => {
-                warn!("drasi-lib stopped with errors; stop() again to retry: {e:#}");
+                warn!(
+                    "drasi-lib stopped with errors; stop() again to retry: {chain_e}",
+                    chain_e = drasi_contracts::ErrorChain(&e)
+                );
                 Err(DrasiError::Internal(e))
             }
         }
@@ -846,8 +849,8 @@ impl DrasiLib {
     ///
     /// Unlike [`stop()`](Self::stop), which allows the instance to be restarted,
     /// `shutdown()` performs a full teardown: it stops all components, awaits
-    /// graph-owned tasks, and releases the persistent index-backend
-    /// handles held by queries. After `shutdown()`, the instance cannot
+    /// graph-owned tasks, and releases the state store handles held by
+    /// queries. After `shutdown()`, the instance cannot
     /// be restarted — create a new `DrasiLib` instance instead.
     ///
     /// Releasing the index handles is non-destructive: on-disk data is left intact,
@@ -1088,7 +1091,10 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns an error if the instance is not initialized or the graph state
-    /// cannot be read.
+    /// or stored configuration cannot be read, and
+    /// [`DrasiError::InvalidConfig`](crate::DrasiError::InvalidConfig) when a
+    /// continuous model's stored configuration cannot be written as a
+    /// definition entry, such as one whose kind is not registered.
     ///
     /// # Example
     /// ```no_run
@@ -1109,8 +1115,12 @@ impl DrasiLib {
             {
                 continue;
             }
-            // An object the program supplied has no entry.
-            if let Ok(entry) = self.export_component(&model.id) {
+            // A definition has no entry for an object the program supplied
+            // or a component outside the author's configuration; any other
+            // failure to read an entry is returned.
+            if let crate::definition::ComponentExport::Entry(entry) =
+                self.export_component(&model.id)?
+            {
                 config.continuous_models.push(
                     crate::config::ContinuousModelEntry {
                         name: model.name,

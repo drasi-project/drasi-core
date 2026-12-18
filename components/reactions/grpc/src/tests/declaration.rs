@@ -116,3 +116,8 @@ fn change_classes_move_their_fingerprints_and_agree_with_update_planning() {
     reaction().assert_changes(&base, &changes);
     delivery().assert_changes(&base, &shared);
 }
+
+#[test]
+fn outputs_is_the_derived_input_labels_setting() {
+    reaction().assert_outputs_are_the_input_labels();
+}

@@ -66,8 +66,8 @@ fn builder(
     let mut plugins = PluginRegistry::new();
     for definition in [
         drasi_test_components::plugin(),
-        drasi_index_rocksdb::provider::plugin(),
-        drasi_continuous_query::plugin(),
+        drasi_state_store_rocksdb::provider::plugin(),
+        drasi_continuous_model_query::plugin(),
         drasi_reaction_log::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
@@ -103,7 +103,7 @@ async fn stored_owners(directory: &std::path::Path) -> anyhow::Result<BTreeSet<C
     let mut pending = vec![directory.join("storage")];
     while let Some(path) = pending.pop() {
         if path.join(".drasi-rocksdb-identity-format").is_file() {
-            let provider = drasi_index_rocksdb::testing::provider(&path);
+            let provider = drasi_state_store_rocksdb::testing::provider(&path);
             if let StoreInventory::Listed { owners: listed, .. } = provider.inventory().await? {
                 owners.extend(listed.into_iter().map(|entry| entry.owner));
             }

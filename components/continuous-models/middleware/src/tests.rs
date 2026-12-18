@@ -5,10 +5,7 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{Capability, Claim, FingerprintChange, IdentityGrade};
-use drasi_plugin_sdk::testing::{
-    assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks, claim_sets,
-    KindDeclarations,
-};
+use drasi_plugin_sdk::testing::{claim_sets, ContinuousModelConformance, KindDeclarations};
 use serde_json::{json, Value};
 
 fn base() -> Value {
@@ -60,11 +57,24 @@ fn stateless_middleware_relays_its_inputs_starting_state_unless_it_maps_events()
 }
 
 #[test]
-fn stateful_middleware_declares_the_claims_of_its_storage_profile() {
-    let factory = StatefulContinuousMiddlewareFactory;
-    let declarations = KindDeclarations::new(&factory);
-    assert_stateful_continuous_model_claims(&declarations, &base());
-    assert_stateful_continuous_model_marks(&declarations, &base(), false);
+fn stateful_middleware_declares_the_stateful_runtime() -> anyhow::Result<()> {
+    let suite = ContinuousModelConformance::new(
+        &StatefulContinuousMiddlewareFactory,
+        "2f0c8d1e-5a4b-4c3d-9e2f-1a0b9c8d7e6f",
+        Vec::new(),
+    )?;
+    suite.stateful_declaration(&base(), false)?;
+    let mut streamed = base();
+    streamed["stream"] = json!("other/out");
+    let mut undeclared = base();
+    undeclared["pipeline"] = json!(["missing"]);
+    suite.change_matrix(
+        &base(),
+        &[
+            (streamed, Some(FingerprintChange::None)),
+            (undeclared, None),
+        ],
+    )
 }
 
 #[test]
@@ -132,4 +142,51 @@ fn both_kinds_refuse_a_pipeline_at_the_step_or_declaration_it_names() {
             .as_deref(),
         Some("recovery")
     );
+}
+
+#[test]
+fn both_kinds_publish_camel_case_keys() -> anyhow::Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(&config::definition().published())?;
+    drasi_plugin_sdk::config::ensure_camel_case(&config::stateful_definition().published())
+}
+
+/// A reconstruction keeps the configured startup: with `bootstrap` it
+/// initializes from its input again, so it refuses a directive to reset.
+#[test]
+fn stateful_middleware_refuses_a_reconstruction_that_contradicts_its_startup() -> anyhow::Result<()>
+{
+    use drasi_plugin_sdk::contracts::{
+        ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
+    };
+    let id =
+        drasi_plugin_sdk::contracts::ComponentId::try_new("2f0c8d1e-5a4b-4c3d-9e2f-1a0b9c8d7e6f")?;
+    let mut configuration = base();
+    configuration["bootstrap"] = json!(true);
+    let mut request = drasi_plugin_sdk::testing::create_request(
+        &StatefulContinuousMiddlewareFactory,
+        &id,
+        configuration,
+    );
+    request.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
+        operation_id: "update-1".into(),
+        plan: ComponentUpdatePlan {
+            mode: ComponentUpdateMode::Recreate,
+            data: ComponentUpdateData::Reset,
+        },
+    });
+    let refused = StatefulContinuousMiddlewareFactory
+        .create(
+            &request,
+            drasi_plugin_sdk::ControlSender::default(),
+            drasi_plugin_sdk::ServiceBindings::none(),
+        )
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        refused
+            .as_deref()
+            .is_some_and(|error| error.contains("reconstruction")),
+        "{refused:?}"
+    );
+    Ok(())
 }

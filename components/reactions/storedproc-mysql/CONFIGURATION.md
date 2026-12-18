@@ -1,6 +1,6 @@
 # MySQL stored-procedure reaction: configuration and management
 
-Implementation `drasi.mysql/storedproc`, version `1`, configuration version
+Implementation `drasi.reaction/mysql-storedproc`, version `1`, configuration version
 `1`. The configuration is one flat camelCase object; unknown fields are
 rejected. The factory publishes every field with its default through its
 configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for the delivery model.
@@ -19,7 +19,7 @@ configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for 
 | `tlsCaPem` | string | none | PEM, at most 256 KiB; requires `sslMode: require` | no | Restart |
 | `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS, at most 256 KiB; requires `tlsClientPrivateKeyPem` and `sslMode: require` | no | Restart |
 | `tlsClientPrivateKeyPem` | string | none | PEM private key (PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem` | **yes** | Restart |
-| `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in routes and the template context. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?}`; each `{template}`; keys must match an output | no | In place |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?}` | no | In place |
 | `progressTable` | string | `drasi_delivery_progress` | `table` (in `database`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | State |
@@ -74,6 +74,8 @@ identity, or that declare none, are refused under either guarantee.
 
 ## Examples
 
+The examples show the reaction's `config`. Output names come from the
+reaction's inputs in the graph definition (`as`, or the producer's name).
 Literal credentials (resolve `password` through a secret reference):
 
 ```json
@@ -82,7 +84,6 @@ Literal credentials (resolve `password` through a secret reference):
   "database": "application",
   "user": "drasi_procedures",
   "password": "<secret reference>",
-  "outputs": {"people": {"component": "people-query", "port": "out"}},
   "defaultTemplate": {
     "added":   {"template": "CALL add_person({{param after.id}}, {{param after.name}})"},
     "updated": {"template": "CALL update_person({{param after.id}}, {{param after.name}})"},
@@ -222,7 +223,7 @@ outside MySQL.
 |---|---|
 | In place (Pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
 | Restart (Stop) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `maxProtocolBytes` |
-| Replace | `outputs`, changed incoming edges, `onPermanentFailure` (declared in the description) |
+| Replace | Input labels (`outputs`), changed incoming edges, `onPermanentFailure` (declared in the description) |
 | State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` (they decide or locate the receipts; the reaction is built as a new one is; with work in flight, remove with Erase and add again) |
 
 An unchanged configuration is an in-place no-op. A proposed configuration that

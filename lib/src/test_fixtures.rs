@@ -68,8 +68,8 @@ pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) 
 /// A RocksDB state store at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(
     path: impl Into<std::path::PathBuf>,
-) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {
-    std::sync::Arc::new(drasi_index_rocksdb::testing::provider(path))
+) -> std::sync::Arc<drasi_state_store_rocksdb::provider::RocksDbGraphStateStore> {
+    std::sync::Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 
 /// Stable fixture UUID selected independently of the component's name.

@@ -4,7 +4,7 @@
 #   starts it, waits up to 30 s for management_status to converge and runs for <run-seconds>.
 # Note: the file is a stored DesiredInstance (version 3) that DrasiLib generated: each component's full
 #   descriptor, factory recipe and connection policy. The seed keeps the graph: names, kinds, inputs and
-#   plugin settings. Plugin libraries (libdrasi_source_counter, libdrasi_continuous_query,
+#   plugin settings. Plugin libraries (libdrasi_source_counter, libdrasi_continuous_model_query,
 #   libdrasi_reaction_log) are named on the command line; which are loaded is the host's choice.
 # Note: the stored component UUIDs (numbers 00000000-0000-4000-8000-000000000001, evens ...0002, printer
 #   ...0003) are not pinned; only the graph refers to them.
@@ -17,14 +17,14 @@ instance:
   id: yaml-pipeline
 sources:
   numbers:
-    kind: drasi.standard/volatile-counter
+    kind: drasi.source/counter
     config:
       start: 1
       count: 10
       intervalMs: 500
 continuousModels:
   evens:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [numbers]
     bootstrap: none
     config:
@@ -33,7 +33,7 @@ continuousModels:
       outboxCapacity: 1000
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: evens
       pipe: {capacity: 64}

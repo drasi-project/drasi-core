@@ -161,3 +161,22 @@ async fn timed_merge_preserves_untimed_arrival_barriers_across_batch_boundaries(
         "timed heads before an untimed barrier still sort by event time"
     );
 }
+
+/// A permanent failure whose layers restate their causes is recorded with
+/// each message once.
+#[test]
+fn an_undeliverable_input_is_recorded_without_repeating_its_causes() {
+    let cause = anyhow::anyhow!("error 3: No such file or directory (os error 2)")
+        .context("error 3: No such file or directory (os error 2)");
+    let error = anyhow::Error::new(drasi_contracts::DeliveryFailure::permanent(
+        anyhow::Error::new(drasi_contracts::DeliveryFailure::permanent(cause)),
+    ));
+    let id = crate::test_fixtures::component_id(7);
+    assert_eq!(
+        undeliverable(&id, "skipped", &error),
+        format!(
+            "Reaction {id} skipped an input that can never be delivered: permanent delivery \
+             failure: error 3: No such file or directory (os error 2)"
+        )
+    );
+}

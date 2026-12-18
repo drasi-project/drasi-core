@@ -13,9 +13,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_host_sdk::plugins::{PluginComponentProxy, PluginLibrary, PluginServices};
-use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};
+use drasi_state_store_rocksdb::{provider::RocksDbGraphStateStore, RocksIndexOptions};
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -128,8 +128,8 @@ impl sdk::PluginReaction for TestReaction {
     }
 }
 
-fn provider(directory: &Path) -> RocksDbGraphIndexProvider {
-    RocksDbGraphIndexProvider::new(
+fn provider(directory: &Path) -> RocksDbGraphStateStore {
+    RocksDbGraphStateStore::new(
         directory,
         RocksIndexOptions::new(false, false, Default::default()),
     )

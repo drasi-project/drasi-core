@@ -95,6 +95,39 @@ async fn add_continuous_model_missing_source_is_retained_as_waiting() {
 // ========================================================================
 
 #[tokio::test]
+async fn add_continuous_model_invalid_declaration_keeps_its_cause() {
+    let core = build_core_with_source().await;
+    // A query that reads its own output is refused before it is added.
+    let config = Query::cypher(name("q-self"))
+        .query("MATCH (n) RETURN n")
+        .with_input_by_name(name("q-self"))
+        .auto_start(false)
+        .build();
+
+    let error = core
+        .add_continuous_model_with_handle(config)
+        .await
+        .expect_err("a self input is refused");
+    assert!(
+        matches!(error.classification(), DrasiError::Validation { .. }),
+        "{error:?}"
+    );
+    // The declaration check's own InvalidConfig error stays the cause.
+    let mut causes =
+        std::iter::successors(std::error::Error::source(&error), |cause| cause.source());
+    assert!(
+        causes.any(|cause| cause
+            .downcast_ref::<DrasiError>()
+            .is_some_and(|cause| matches!(
+                cause.classification(),
+                DrasiError::InvalidConfig { .. }
+            ))),
+        "{error:?}"
+    );
+    core.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn remove_continuous_model_happy_path() {
     let core = build_core_with_source().await;
 
@@ -425,14 +458,14 @@ async fn every_kind_of_continuous_model_shares_one_collection() {
         .get_continuous_model_info_by_name(&name("q1"))
         .await
         .unwrap();
-    assert_eq!(query.kind, crate::graph::TEST_QUERY);
+    assert_eq!(query.kind.as_deref(), Some(crate::graph::TEST_QUERY_KIND));
     let model = core
         .get_continuous_model_info_by_id(handle.id())
         .await
         .unwrap();
     assert_eq!(
-        model.kind,
-        "drasi.continuous-model/transactional-middleware"
+        model.kind.as_deref(),
+        Some("drasi.continuous-model/transactional-middleware")
     );
     assert_eq!(
         model.inputs,
@@ -545,7 +578,7 @@ async fn sources_and_reactions_are_not_continuous_models() {
         .and(core.add_continuous_model(middleware_entry("taken")).await)
         .unwrap_err();
     assert!(
-        matches!(error.classification(), DrasiError::OperationFailed { component_type, .. } if component_type == "continuousModel"),
+        matches!(error.classification(), DrasiError::OperationFailed { role, .. } if role == "continuousModel"),
         "{error:?}"
     );
 }

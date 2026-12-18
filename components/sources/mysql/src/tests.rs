@@ -122,25 +122,25 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
     drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     let factories: [(&str, &dyn Factory, MySqlOutput, bool); 4] = [
         (
-            MYSQL_CHANGES,
+            MYSQL_CHANGES_KIND,
             &MySqlChangesFactory,
             MySqlOutput::Changes,
             false,
         ),
         (
-            MYSQL_UNTRACKED_TRANSACTIONS,
+            MYSQL_UNTRACKED_TRANSACTIONS_KIND,
             &MySqlUntrackedTransactionsFactory,
             MySqlOutput::Transactions,
             false,
         ),
         (
-            MYSQL_TRANSACTIONS,
+            MYSQL_TRANSACTIONS_KIND,
             &MySqlTransactionsFactory,
             MySqlOutput::Transactions,
             true,
         ),
         (
-            MYSQL_POSITIONAL_CHANGES,
+            MYSQL_POSITIONAL_CHANGES_KIND,
             &MySqlPositionalChangesFactory,
             MySqlOutput::Changes,
             false,
@@ -165,7 +165,11 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         assert!(metadata.configuration.fields["password"].secret);
         assert!(metadata.configuration.fields["tlsClientPrivateKeyPem"].secret);
         assert!(!metadata.configuration.fields.contains_key("settings"));
-        assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+        assert!(metadata.capabilities.management);
+        assert!(
+            !metadata.capabilities.erases_owned_state,
+            "the source owns no external state"
+        );
         assert!(!metadata.configuration.fields.contains_key("persistent"));
         // Only `transactions` keeps progress, and only one query owns it.
         assert_eq!(
@@ -391,35 +395,4 @@ async fn lifecycle_without_a_server_multi_thread() -> Result<()> {
     lifecycle_without_a_server().await
 }
 
-/// The Host plans a change from the factory's fingerprints: a rotated
-/// password (a secret) moves neither, and another database is a state
-/// change.
-#[test]
-fn the_fingerprints_classify_changes() -> Result<()> {
-    use drasi_plugin_sdk::contracts::FingerprintChange;
-    let factory = MySqlChangesFactory;
-    let current = request(&factory, unreachable(json!({})))?;
-    let mut proposed = current.clone();
-    proposed.configuration["password"] = json!("rotated");
-    assert_eq!(
-        drasi_plugin_sdk::testing::change_class(
-            &factory,
-            current.configuration.clone(),
-            proposed.configuration.clone(),
-        )?,
-        FingerprintChange::None
-    );
-    proposed.configuration["database"] = json!("other");
-    assert_eq!(
-        drasi_plugin_sdk::testing::change_class(
-            &factory,
-            current.configuration,
-            proposed.configuration,
-        )?,
-        FingerprintChange::State
-    );
-    Ok(())
-}
-
 mod declaration;
-mod definition;

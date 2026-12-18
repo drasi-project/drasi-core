@@ -36,7 +36,7 @@ use drasi_contracts::{
     source_failure, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceFailure, SourceProgressView, StreamId,
 };
-use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::DurableBootstrapProvider;
 use std::{
     cmp::Ordering,
     collections::VecDeque,
@@ -75,7 +75,6 @@ pub struct CatchUp {
     prepared: tokio::sync::Mutex<Option<Prepared>>,
     reached: Arc<Mutex<Option<Reached>>>,
     stop: watch::Sender<bool>,
-    scope: Option<SubscriberScope>,
 }
 
 impl CatchUp {
@@ -106,15 +105,7 @@ impl CatchUp {
             prepared: tokio::sync::Mutex::new(None),
             reached: Arc::default(),
             stop: watch::channel(false).0,
-            scope: None,
         })
-    }
-
-    /// Serve only the subscriber `scope`. Without it any instance is
-    /// accepted.
-    pub fn with_scope(mut self, scope: SubscriberScope) -> Self {
-        self.scope = Some(scope);
-        self
     }
 
     fn stopped(&self) -> Result<()> {
@@ -150,7 +141,7 @@ impl CatchUp {
     /// Connects, reads the catalog and checks that the saved position is
     /// still retained. `Ok(None)` means the history is gone.
     async fn open(&self, after: &Cursor) -> Result<Option<Prepared>> {
-        let authentication = (self.credentials)()?;
+        let authentication = (self.credentials)().await?;
         let connector = (self.connectors)(&self.settings, &authentication);
         let mut session = connector.connect().await?;
         let mut poller =
@@ -181,24 +172,6 @@ impl CatchUp {
 
 #[async_trait]
 impl DurableBootstrapProvider for CatchUp {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .clone()
-            .unwrap_or_else(|| {
-                SubscriberScope::new(
-                    instance,
-                    self.progress.graph_id(),
-                    self.progress.component_id().clone(),
-                )
-            })
-            .validate(instance, graph, query, "SQL Server catch-up")
-    }
-
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }

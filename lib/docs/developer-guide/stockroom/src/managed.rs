@@ -10,7 +10,7 @@ struct AlertFactory(FactoryDescriptor);
 
 fn file_factory() -> anyhow::Result<Arc<FileFactory>> {
     Ok(Arc::new(FileFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("stockroom/file", "1")?,
+        implementation: ImplementationIdentity::try_new("stockroom.source/file", "1")?,
         role: ComponentRole::Source,
         configuration_version: 1,
         configuration: ConfigurationSchema {
@@ -44,7 +44,7 @@ fn file_factory() -> anyhow::Result<Arc<FileFactory>> {
 
 fn alert_factory() -> anyhow::Result<Arc<AlertFactory>> {
     Ok(Arc::new(AlertFactory(FactoryDescriptor {
-        implementation: ImplementationIdentity::try_new("stockroom/alerts", "1")?,
+        implementation: ImplementationIdentity::try_new("stockroom.reaction/alerts", "1")?,
         role: ComponentRole::Reaction,
         configuration_version: 1,
         configuration: ConfigurationSchema {
@@ -245,21 +245,21 @@ fn definition(path: &Path, query: &str) -> anyhow::Result<String> {
     Ok(format!(
         r#"
 version: 1
-storage:
-  query-state: {{kind: memory}}
+stateStores:
+  query-state: {{kind: drasi.state-store/memory}}
 sources:
   inventory:
-    kind: stockroom/file
+    kind: stockroom.source/file
     config: {{path: {path}}}
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
-    storage: query-state
+    kind: drasi.continuous-model/query
+    stateStore: query-state
     inputs: [inventory]
     config: {{query: {query}}}
 reactions:
   alerts:
-    kind: stockroom/alerts
+    kind: stockroom.reaction/alerts
     inputs: [low-stock]
     config: {{label: low-stock}}
 "#,
@@ -307,7 +307,7 @@ async fn open(
                     .components
                     .iter()
                     .find(|component| {
-                        component.descriptor.semantic_kind() == Some(ComponentSemanticKind::ContinuousQuery)
+                        component.descriptor.is_continuous_query()
                     })
                     .context("saved Stockroom definition has no query")?;
                 let ComponentConstruction::Factory(spec) = &saved.construction else {
@@ -387,6 +387,7 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::configuration_change::ConfigurationOperation;
     use drasi_lib::definition::ExportOptions;
     use drasi_lib::management::ApplyOptions;
 
@@ -514,6 +515,27 @@ mod tests {
                 .receipt;
             ensure!(receipt.revision == reopened.revision + 1);
             ensure!(core.desired_configuration()?.revision == receipt.revision);
+            // The text is part of the query's state, and the file source gives
+            // no starting state to rebuild it from, so the query is recreated
+            // and reset: it starts empty and follows only later changes.
+            let query = core.component_by_name(&ComponentName::try_new("low-stock")?)?;
+            for update in receipt.updates()? {
+                let name = if &update.component_id == query.id() {
+                    "low-stock"
+                } else {
+                    "another component"
+                };
+                println!(
+                    "Query text change: {name} gets a {:?} update with {:?} data.",
+                    update.plan.mode, update.plan.data
+                );
+            }
+            ensure!(
+                receipt.updates()?.iter().any(|update| &update.component_id == query.id()
+                    && update.plan.mode == ComponentUpdateMode::Recreate
+                    && update.plan.data == ComponentUpdateData::Reset),
+                "a query text change without a starting state is a reset"
+            );
             Ok(())
         }
         .await;
@@ -599,7 +621,7 @@ mod tests {
         use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
         for entry in [
             r#"{"kind": "secretStore", "provider": "secrets"}"#,
-            r#"{"kind": "identity", "provider": "warehouse-identity", "context": {"audience": "warehouse"}}"#,
+            r#"{"kind": "identityProvider", "provider": "warehouse-identity", "context": {"audience": "warehouse"}}"#,
         ] {
             serde_json::from_str::<drasi_lib::graph::ResourceEntry>(entry)?;
         }
@@ -610,21 +632,21 @@ mod tests {
         let shown = GraphDefinition::from_yaml(
             r#"
 version: 1
-storage:
-  query-state: {kind: memory}
+stateStores:
+  query-state: {kind: drasi.state-store/memory}
 sources:
   inventory:
-    kind: stockroom/file
+    kind: stockroom.source/file
     config: {path: "/home/you/stockroom/inventory.json"}
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
-    storage: query-state
+    kind: drasi.continuous-model/query
+    stateStore: query-state
     inputs: [inventory]
     config: {query: "MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity"}
 reactions:
   alerts:
-    kind: stockroom/alerts
+    kind: stockroom.reaction/alerts
     inputs: [low-stock]
     config: {label: low-stock}
 "#,
@@ -635,10 +657,10 @@ reactions:
 version: 1
 sources:
   configuration:
-    kind: drasi.lib/configuration-changes
+    kind: drasi.source/configuration-changes
 reactions:
   configuration-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [configuration]
 "#,
         )?;
@@ -649,17 +671,17 @@ isolation:
   gpu: {description: Heavy calculation in its own process}
 sources:
   input:
-    kind: drasi.standard/counter
+    kind: drasi.source/counter
     config: {count: 100000, intervalMs: 20}
 continuousModels:
   arithmetic:
-    kind: drasi.standard/arithmetic
+    kind: drasi.continuous-model/arithmetic
     isolation: gpu
     inputs: [input]
     config: {add: 10}
 reactions:
   capture:
-    kind: drasi.standard/capture
+    kind: drasi.reaction/capture
     inputs: [arithmetic]
     config: {path: /absolute/results.jsonl}
 "#,
@@ -761,6 +783,21 @@ reactions:
                 .config
                 .get_or_insert_default()
                 .insert("label".into(), serde_json::json!("reorder"));
+            // ANCHOR_END: relabel-alerts
+            // ANCHOR: preview-relabel
+            let preview = core
+                .preview_definition(&definition, &ApplyOptions::default())
+                .await?;
+            for operation in &preview.operations {
+                if let ConfigurationOperation::Updated {
+                    plan: Some(plan), ..
+                } = operation
+                {
+                    println!("Preview: {:?} update with {:?} data.", plan.mode, plan.data);
+                }
+            }
+            // ANCHOR_END: preview-relabel
+            // ANCHOR: apply-relabel
             let receipt = core
                 .apply_definition(
                     &definition,
@@ -772,7 +809,7 @@ reactions:
                 )
                 .await?
                 .receipt;
-            // ANCHOR_END: relabel-alerts
+            // ANCHOR_END: apply-relabel
             let updates = receipt.updates()?;
             let [update] = updates.as_slice() else {
                 anyhow::bail!("expected one accepted update: {updates:?}");

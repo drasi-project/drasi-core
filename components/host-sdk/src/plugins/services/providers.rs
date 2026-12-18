@@ -142,7 +142,7 @@ impl ProviderFactoryProxy {
         let proxy = Arc::new(ProviderProxy {
             owner,
             permits: Arc::new(tokio::sync::Semaphore::new(
-                self.metadata.max_concurrency as usize,
+                self.metadata.max_concurrency() as usize
             )),
             metadata: self.metadata.clone(),
             scope: request.scope,
@@ -151,7 +151,11 @@ impl ProviderFactoryProxy {
         });
         if let Err(failure) = proxy.operation(operation::OPEN, &[]).await {
             if let Err(error) = proxy.close().await {
-                log::debug!(target: LOG_TARGET, "closing a provider that failed to open: {error:#}");
+                log::debug!(
+                    target: LOG_TARGET,
+                    "closing a provider that failed to open: {}",
+                    drasi_contracts::ErrorChain(&error)
+                );
             }
             return Err(open_failure(&proxy.metadata, failure));
         }
@@ -369,7 +373,7 @@ impl ProviderProxy {
         }
         let _all = self
             .permits
-            .acquire_many(self.metadata.max_concurrency)
+            .acquire_many(self.metadata.max_concurrency())
             .await;
         *closed = true;
         self.operation(operation::CLOSE, &[])
@@ -610,6 +614,25 @@ impl ProviderRegistry {
                     }
                     ProviderEntry::Plugin(_) => None,
                 },
+                validate: Some({
+                    let entry = entry.clone();
+                    let implementation = metadata.implementation.clone();
+                    let configuration_version = metadata.configuration_version;
+                    // The plugin's own rules, refused at the setting they name
+                    // (`ConfigurationRefusal`, carried typed across the ABI).
+                    drasi_lib::definition::ProviderValidate::new(move |configuration| {
+                        entry.validate(&ProviderCreateRequest {
+                            implementation: implementation.clone(),
+                            configuration_version,
+                            configuration: configuration.clone(),
+                            scope: ProviderScope {
+                                instance: "validation".into(),
+                                graph: None,
+                                resource: "provider".into(),
+                            },
+                        })
+                    })
+                }),
             })?;
         }
         Ok(())

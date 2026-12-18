@@ -73,8 +73,10 @@ pub struct SourceRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// The source's kind, such as `drasi.source/postgres-changes`.
-    pub kind: String,
+    /// The source's kind, such as `drasi.source/postgres-changes`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Current status of the source
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place
@@ -111,7 +113,7 @@ pub struct SourceRuntime {
 /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("order_webhook")?).await?;
 /// println!("Reaction {} ({}) is {:?}",
 ///     reaction_info.id,
-///     reaction_info.kind,
+///     reaction_info.kind.as_deref().unwrap_or("none"),
 ///     reaction_info.status
 /// );
 /// println!("Inputs: {:?}", reaction_info.inputs);
@@ -128,8 +130,10 @@ pub struct ReactionRuntime {
     pub id: ComponentId,
     /// Current graph-owned name.
     pub name: ComponentName,
-    /// The reaction's kind, such as `drasi.reaction/http`.
-    pub kind: String,
+    /// The reaction's kind, such as `drasi.reaction/http`; `None` for a
+    /// component a program built without a factory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Current status of the reaction
     pub status: ComponentStatus,
     /// The error when status is Error, the last error of a retry in place

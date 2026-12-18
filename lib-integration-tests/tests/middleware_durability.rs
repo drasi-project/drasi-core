@@ -118,13 +118,15 @@ async fn persistent_query_named(
     id: ComponentId,
     output_stream: StreamId,
 ) -> Result<Query> {
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = factory.create_component_with_processing(
@@ -208,7 +210,7 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
     let directory = tempfile::tempdir()?;
     let mut middleware = MiddlewareModel::new(
         definition()?,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?;
     middleware.start(&lifecycle_contexts::start()).await?;
     let mut query = persistent_query(directory.path()).await?;
@@ -247,7 +249,7 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
 
 #[tokio::test]
 async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery() -> Result<()> {
-    let registry = drasi_continuous_query::default_middleware_registry();
+    let registry = drasi_continuous_model_query::default_middleware_registry();
     for raw_metadata in [false, true] {
         for delivered_before_restart in [false, true] {
             let directory = tempfile::tempdir()?;
@@ -322,7 +324,7 @@ async fn full_middleware_retention_preserves_input_for_retry_after_durable_confi
     let directory = tempfile::tempdir()?;
     let mut middleware = durable_middleware(
         &directory.path().join("middleware"),
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
         1,
     )
     .await?;
@@ -359,7 +361,7 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
     let raw_metadata = std::env::var("DRASI_MIDDLEWARE_CRASH_RAW")? == "true";
     let mut middleware = durable_middleware(
         &root.join("middleware"),
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
         8,
     )
     .await?;

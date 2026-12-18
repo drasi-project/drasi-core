@@ -2,9 +2,9 @@
 # Not in the seed (Drasi Server settings): apiVersion, corsAllowedOrigins, enableUi, host, persistConfig, port, verifyPlugins;
 #   launcher flags (--plugins-dir, --skip-verification)
 # Runtime-only (not in the seed): scene commands through the scene plugin's API on 8423; the browser UI
-# App plugin (built by the demo): move-a-wall/scene
+# App plugin (built by the demo): move-a-wall.source/scene
 # Note: the example's explicit connections are written as each subscriber's inputs.
-# Note: memoryIndexes/nativeProcessing resources become `storage: memory`; the geometry
+# Note: memoryIndexes/nativeProcessing resources become `stateStore: memory`; the geometry
 #   continuous model's `volatile: true` and every `stream` setting follow from that and from names.
 # Note: the queryCatalog resource and the query-results outlet only publish query results to
 #   Drasi Server's results API; reading a continuous model's current results needs nothing in the seed.
@@ -18,7 +18,7 @@ instance:
   id: move-a-wall
   allowExternalComponentIds: true
 defaults:
-  storage: memory
+  stateStore: memory
   pipeCapacity: 32
   snapshots:
     maxReaders: 16
@@ -26,11 +26,11 @@ defaults:
     outputs: [scene-inputs, journey-footprints, obstacle-footprints, obstructions, affected-journeys, scene-status]
 sources:
   scene:
-    kind: move-a-wall/scene
+    kind: move-a-wall.source/scene
     version: "1"
 continuousModels:
   scene-inputs:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     bootstrap: none
     config:
@@ -44,7 +44,7 @@ continuousModels:
       outboxCapacity: 128
   # Footprint queries: active journeys with their cart's reach, and active obstacle polygons.
   journey-footprints:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     bootstrap: none
     config:
@@ -61,7 +61,7 @@ continuousModels:
       result: {label: JourneyFootprint}
       outboxCapacity: 128
   obstacle-footprints:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     bootstrap: none
     config:
@@ -73,7 +73,7 @@ continuousModels:
       outboxCapacity: 128
   # Journey paths within cart radius + clearance of an obstacle polygon are obstructions.
   geometry:
-    kind: drasi.standard/geometry
+    kind: drasi.continuous-model/geometry
     version: "1"
     id: 00000000-0000-4000-8000-000000000002
     inputs: [journey-footprints, obstacle-footprints]
@@ -102,7 +102,7 @@ continuousModels:
           threshold: required_m
         copyLeft: {cart_id: cart_id}
   obstructions:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [geometry]
     config:
       query: |
@@ -113,7 +113,7 @@ continuousModels:
       outboxCapacity: 128
   # Joins geometry's Obstruction nodes back to the scene's typed nodes.
   affected-journeys:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - {from: scene, bootstrap: false}
     - geometry
@@ -149,7 +149,7 @@ continuousModels:
       outboxCapacity: 128
   # The source's last accepted command and revision.
   scene-status:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     bootstrap: none
     config:
@@ -161,7 +161,7 @@ continuousModels:
 reactions:
   # Sends each query's changes to the browser over SSE; events and snapshot URLs use the input names.
   wall-ui:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     version: "1"
     inputs: [scene-inputs, journey-footprints, obstacle-footprints, obstructions, affected-journeys, scene-status]
     config:

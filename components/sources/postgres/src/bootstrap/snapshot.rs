@@ -23,7 +23,7 @@ use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentId, GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::types::models::SourceChange;
-use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
+use drasi_plugin_sdk::DurableBootstrapProvider;
 use drasi_postgres_common::capture::changes::{change_checkpoint, change_position, ChangePosition};
 use drasi_postgres_common::capture::schema::table_label;
 use drasi_postgres_common::{
@@ -103,9 +103,6 @@ pub struct PostgresCoordinatedBootstrap {
     shared: Arc<Shared>,
     /// The source's own port view, whose positions name the main slot.
     source_view: Option<SourceProgressView>,
-    /// The subscriber's scope; without it (constructed outside the
-    /// coordinator) any instance is accepted.
-    scope: Option<SubscriberScope>,
 }
 
 impl PostgresCoordinatedBootstrap {
@@ -135,7 +132,6 @@ impl PostgresCoordinatedBootstrap {
             activation: None,
             shared: Arc::default(),
             source_view: None,
-            scope: None,
         })
     }
 
@@ -161,12 +157,6 @@ impl PostgresCoordinatedBootstrap {
         } else {
             read_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
         })
-    }
-
-    /// Serves only the subscriber `scope`.
-    pub(crate) fn with_scope(mut self, scope: SubscriberScope) -> Self {
-        self.scope = Some(scope);
-        self
     }
 
     /// Reads only the published tables whose label the query declares.
@@ -386,24 +376,6 @@ impl PostgresCoordinatedBootstrap {
 impl DurableBootstrapProvider for PostgresCoordinatedBootstrap {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
-    }
-
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .clone()
-            .unwrap_or_else(|| {
-                SubscriberScope::new(
-                    instance_id,
-                    self.progress.graph_id(),
-                    self.progress.component_id().clone(),
-                )
-            })
-            .validate(instance_id, graph_id, component_id, "PostgreSQL snapshot")
     }
 
     fn has_pending_snapshot(&self) -> Result<bool> {

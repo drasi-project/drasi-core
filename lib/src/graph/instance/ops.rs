@@ -173,7 +173,8 @@ impl DrasiLib {
                 Ok(instance) => instance,
                 Err(error) if !root.same_configuration_as(&control.registry_snapshot()) => {
                     log::debug!(
-                        "Retrying instance configuration after concurrent change: {error:#}"
+                        "Retrying instance configuration after concurrent change: {chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
                     );
                     continue;
                 }
@@ -459,7 +460,6 @@ impl DrasiLib {
             std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
             self.config.state_stores.clone(),
-            crate::RecoveryPolicy::default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
         )
         .map(|builder| match self.graph_runtime.query_factory() {

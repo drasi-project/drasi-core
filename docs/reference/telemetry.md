@@ -41,7 +41,7 @@ host gives in `TelemetryOptions` win over the stored `instance.telemetry`.
 | `sampling` | `with_sampling(RootSampling)` | `always` | `always`, `never` or a ratio from 0 to 1, for new root spans only; a child follows its parent. Metrics are never sampled. |
 | `requireDistributedTracing` | `require_distributed_tracing()` | `false` | Refuses construction without a `TraceContextAdapter` |
 | `requirePluginMetrics` | `require_plugin_metrics()` | `false` | Refuses a plugin without metric support; needs metrics on |
-| `requirePluginQueryObservations` | `require_plugin_query_observations()` | `false` | Refuses a query plugin without query observations; needs tracing or metrics on |
+| `requirePluginQueryObservations` | `require_plugin_query_observations()` | `false` | Refuses a Continuous Query plugin without query observations; needs tracing or metrics on. Any continuous model may declare query instrumentation (`supports_query_instrumentation`) and report query observations; only a Continuous Query's missing ones are refused, or, when this is off and tracing or metrics are on, logged as a warning |
 | `handledBranchLatency` | `with_handled_branch_latency(HandledBranchLimits)` | absent | Turns on [handled-branch latency](#handled-branch-latency); `maxRecords` 16,384, `maxBytes` 8 MiB |
 | `traceDirectives` | `TelemetryOptions::with_trace_directives` | none | `EnvFilter` directives for the operation-span layer |
 | `linkLimits` | `TelemetryOptions::with_trace_link_limits` | `maxLinks` 128, `maxBytes` 64 KiB | Bounds on the links one batch span carries |
@@ -78,8 +78,7 @@ the table:
 |---|---|
 | `instance_id`, `graph_id` | The DrasiLib instance and its graph |
 | `component_id` | The component's UUID |
-| `component_kind` | `ComponentSemanticKind`: `source`, `continuousModel`, `continuousQuery`, `reaction`, `service`, `bootstrapProvider` |
-| `implementation` | The factory kind (for example `drasi.standard/arithmetic`); absent for a component built without a registered factory |
+| `component_kind` | The factory kind (for example `drasi.continuous-model/arithmetic`); absent for a component built without a registered factory |
 | `role` | The execution role |
 | `generation` | The component generation |
 | `operation` | The `operation` value of the [metric labels](#label-values) |
@@ -96,13 +95,13 @@ the table:
 | `reaction.handle_batch` | Basic | One batch handler call; excludes batch collection | `input_port`, `input_count`, `change_count`, `completion`, `links_truncated` |
 | `reaction.process` | Basic | Handling of one dequeued result by a reaction worker | `input_count`, `change_count`, `completion` |
 | `reaction.process_batch` | Basic | Handling of one batch by a reaction worker; excludes collection | `input_count`, `change_count`, `completion`, `links_truncated` |
-| `query.bootstrap` | Basic | One aggregate bootstrap run, linked to the start that began it; no span per row | `source_count`, `input_count`, `change_count` |
-| `bootstrap.snapshot` | Basic | One bounded provider snapshot run within a bootstrap | `source_count`, `input_count`, `change_count` |
+| `query.bootstrap` | Basic | One aggregate bootstrap run, linked to the start that began it; no span per row | `input_count`, `change_count` |
+| `bootstrap.snapshot` | Basic | One bounded provider snapshot run within a bootstrap | `input_count`, `change_count` |
 | `component.scheduled` | Basic | One unit of due work: `work_kind` `future_queue`, `input_replay` or `output_replay`; idle wake-ups make none | `work_kind`, `output_count` |
 | `component.start` | Basic | One start call, with awaited initialization | — |
 | `component.stop` | Basic | One stop call | — |
 | `component.reconfigure` | Basic | One reconfiguration call, without the configuration | — |
-| `control.apply` | Basic | One control request to its response boundary | `target_count` |
+| `control.apply` | Basic | One control request to its response boundary | — |
 | `query.prepare_input` | Debug | Input decoding, progress and checkpoint checks and output-capacity reservation, waits included | — |
 | `query.evaluate` | Debug | Evaluation only; excludes result hooks and commit, and never runs for output-only replay | `change_count`, `result_change_count` |
 | `query.prepare_output` | Debug | Result projection, serialization and staging before commit, once per result batch | — |
@@ -133,7 +132,7 @@ UCUM metadata (`MetricUnit::as_str`). The host appends identity labels:
 
 | Scope | Labels |
 |---|---|
-| Component metric | `instance_id`, `graph_id`, `component_id`, `component_kind` |
+| Component metric | `instance_id`, `graph_id`, `component_id`, `component_role`, `component_kind` |
 | Graph metric (queues) | `instance_id`, `graph_id` |
 
 `generation`, trace and span IDs, sequences and error messages are never metric
@@ -178,13 +177,15 @@ when their binding ends.
 
 | Label | Values |
 |---|---|
+| `component_role` | `source`, `bootstrapProvider`, `continuousModel`, `reaction`, `service`; queries use `continuousModel` |
+| `component_kind` | The implementation kind (`<publisher>.<role>/<name>`), or `none` for a component constructed without a factory |
 | `phase` | `bootstrap`, `steady` |
 | `change_kind` | `add`, `update`, `delete` |
 | `outcome` | `success`, `error`, `cancelled` |
 | `completion` | `accepted`, `handled`, `transformed` |
 | `operation` | `next`, `publish`, `transform`, `continue_transform`, `handle`, `handle_batch`, `scheduled`, `start`, `stop`, `reconfigure`, `run`, `confirm_outputs`, `acknowledge`, `reaction`, `reaction_batch`, `service_work` |
 | `error_kind` | `configuration`, `dependency`, `processing`, `storage`, `transport`, `timeout`, `cancelled`, `other` |
-| `policy` | `strict`, `autoReset`, `autoSkipGap` |
+| `policy` | `strict`, `autoReset`, `autoSkipGap`: the values `drasi.reaction.recovery_triggers` accepts; nothing records that metric |
 
 ### Plugin metrics
 
@@ -198,7 +199,7 @@ drasi.plugin.<namespace>.<leaf>
 
 `<namespace>` is the factory kind with ASCII letters lowercased and every
 character other than a letter, digit, `-` or `_` replaced by `-`
-(`drasi.network/http-source` gives `drasi-network-http-source`). `<leaf>`
+(`drasi.source/http` gives `drasi-source-http`). `<leaf>`
 starts with a lowercase letter and uses lowercase letters, digits, `_`, `-`
 and `.`. The labels are the component labels, `plugin_kind`, and the plugin's
 own labels, which may not use a reserved name. No plugin in this repository
@@ -263,10 +264,13 @@ the process's default logging unless the host supplies a composed
 
 A record made inside a component's task is routed to that component: each
 component runs in a `graph_component` span carrying `instance_id`,
-`component_id`, `component_type` and `generation`, and the log layer keeps the
+`component_id`, `component_role` and `generation`, and the log layer keeps the
 record for the component. Read them with `subscribe_source_logs_by_name`,
 `subscribe_continuous_model_logs_by_name` and `subscribe_reaction_logs_by_name`
-(and the `_by_id` forms), which return the recent history and a live receiver.
+(and the `_by_id` forms), or with `subscribe_component_logs_by_name` and
+`subscribe_component_logs_by_id`, which take the component's `ComponentRole`
+(a Continuous Query's is `ContinuousModel`) and refuse another role. Each
+returns the recent history and a live receiver.
 
 | `LogMessage` field | Meaning |
 |---|---|
@@ -275,7 +279,7 @@ record for the component. Read them with `subscribe_source_logs_by_name`,
 | `message` | The text |
 | `instance_id` | The owning DrasiLib instance |
 | `component_id` | The component's UUID |
-| `semantic_kind` | The component kind |
+| `role` | The component's `ComponentRole`; a Continuous Query uses `ContinuousModel` |
 | `metadata` | `LogMetadata`, for a record a plugin library forwards: `graph_id`, `plugin_kind`, `generation`, `target`, `attributes`, `context` (its trace context) |
 
 | Limit | Default |
@@ -307,18 +311,25 @@ Drasi crates log under their module paths (for example
 
 | Target | Level | Written by | Meaning |
 |---|---|---|---|
-| `drasi::telemetry` | — | DrasiLib | The [operation spans](#spans); no log events |
+| `drasi::telemetry` | warn | DrasiLib, `drasi_contracts::telemetry` | The [operation spans](#spans), and one warning: "Ignoring malformed incoming trace context; starting a fresh trace: …" for malformed incoming W3C trace headers |
 | `drasi::telemetry_loss` | warn | Telemetry bindings | `Telemetry records rejected: reason=<reason>, total=<n>`, at most once a second per reason. Reasons: `full`, `invalid`, `closed`, `shutdown_timeout`, `capture`, `metric`, `unattributed`, `exporter`. `PluginSpanCollector::losses()` returns the counts. |
-| `drasi::providers` | debug | Host SDK | Secret-store, identity and index provider operations; never resolved values |
-| `drasi_plugin` | — | — | Excluded from component routing |
-| `drasi.log` | per record | Log reaction (`drasi.standard/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
+| `drasi::providers` | debug | Host SDK | Secret-store, identity-provider and state-store operations; never resolved values |
+| `drasi_plugin` (`PLUGIN_LOG_TARGET`) | — | — | Excluded from component routing |
+| `drasi.log` | per record | Log reaction (`drasi.reaction/log`) | The default target of the reaction's output lines; its `target` setting replaces it |
 | `drasi.profiler` | info | Profiler reaction | Profiling reports, one line per statistic, prefixed `[<component>]` |
 
-A plugin library logs through the `log` facade; the Host installs a forwarding
-logger in each loaded library, so its records reach the host's logger and the
-component's log stream. The policy applied to them supports target and level
+A plugin library logs through the `log` facade. A record it writes while one
+of its components runs, inside that component's telemetry scope (which covers
+the workers it starts with `ActivationScope::spawn`), goes only to that
+component's log history in DrasiLib (`subscribe_*_logs_*`, with
+`LogMetadata`); it is not written to the host's subscriber or logger, or to
+standard error. Records written outside any component's scope reach the
+host's logger. The policy applied to plugin records supports target and level
 directives only; a policy with span or field directives is refused for plugin
-records.
+records. A plugin record is filtered by its own target, normally its module
+path: a `log` record that reaches the plugin's capture through the `tracing`
+bridge keeps its `log.target` rather than the bridge's `log`, so a directive
+such as `drasi_source_counter=info` selects it.
 
 ## Trace context
 

@@ -193,6 +193,48 @@ pub(super) fn construct_pipe(
     Ok(async move { joined.await? }.boxed())
 }
 
+/// Whether the producer of `edge` confirms each output only once the
+/// subscriber has handled it: a continuous model whose output provides
+/// `replay`, which sends an unconfirmed output again after a restart, into
+/// a `Handled` reaction's exactly-once input, over a lossless volatile pipe.
+/// The producer's replay then covers what the reaction had not completed
+/// when its process stopped; a durable pipe keeps that itself.
+fn confirms_on_handling(graph: &Graph, edge: &EdgeSnapshot) -> GraphResult<bool> {
+    let producer = graph.ids[&edge.definition.from.component];
+    let subscriber = graph.ids[&edge.definition.to.component];
+    let lossless = match &edge.pipe {
+        super::super::DesiredPipe::Bounded { .. } | super::super::DesiredPipe::ByteBounded(_) => {
+            true
+        }
+        super::super::DesiredPipe::Ranked(pipe) => !pipe.drop_when_full,
+        _ => false,
+    };
+    if !lossless
+        || graph.nodes[producer].role != crate::graph::ComponentRole::ContinuousModel
+        || graph.nodes[subscriber].role != crate::graph::ComponentRole::Reaction
+        || graph.nodes[subscriber].completion != Some(crate::graph::ReactionCompletion::Handled)
+    {
+        return Ok(false);
+    }
+    let replays = graph.components[producer]
+        .declaration()?
+        .is_some_and(|declaration| {
+            declaration.claims().provides(
+                drasi_contracts::Capability::Replay,
+                &drasi_contracts::Site::Output(edge.definition.from.port.clone()),
+            )
+        });
+    let exactly_once = graph.components[subscriber]
+        .declaration()?
+        .is_some_and(|declaration| {
+            declaration
+                .claims()
+                .input_guarantee(&edge.definition.to.port)
+                == Some(drasi_contracts::DeliveryGuarantee::ExactlyOnce)
+        });
+    Ok(replays && exactly_once)
+}
+
 pub(super) fn install_pipe(
     graph: &Graph,
     controls: &mut PipeGuard,
@@ -237,6 +279,7 @@ pub(super) fn install_pipe(
         }
         _ => return Err(topology("cannot bind an unconstructed endpoint")),
     };
+    let confirms_on_handling = confirms_on_handling(graph, edge)?;
     let mut from = from.take()?;
     let mut to = to.take()?;
     // INVARIANT: owned pipe control; owned pipe output; owned pipe input
@@ -284,6 +327,9 @@ pub(super) fn install_pipe(
     crate::test_support::reconciliation::note(&graph.execution_scope, || {
         crate::test_support::reconciliation::Step::Bound(edge.definition.clone())
     });
+    if confirms_on_handling && outgoing.delivery.is_some() && outgoing.multicast.is_none() {
+        outgoing.progress.confirm_on_handling();
+    }
     if let Some(delivery) = &outgoing.delivery {
         let contract = to.slot.recovery_contract()?;
         delivery.bind_subscriber(

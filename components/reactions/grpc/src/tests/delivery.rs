@@ -65,13 +65,13 @@ fn class(error: &anyhow::Error) -> Option<DeliveryFailureClass> {
 #[test]
 fn metadata_declares_delivery_tracking_without_host_batching() -> Result<()> {
     let metadata = GrpcDeliveryReactionFactory.metadata();
-    assert_eq!(metadata.implementation.name.as_ref(), NETWORK_GRPC_DELIVERY);
+    assert_eq!(metadata.implementation.name.as_ref(), GRPC_DELIVERY_KIND);
     assert_eq!(
         metadata.capabilities.services.delivery_reaction,
         Some(DeliveryReactionMode::External)
     );
     assert!(!metadata.capabilities.services.reaction_batching);
-    assert!(metadata.capabilities.binds_inputs && metadata.capabilities.erases_owned_state);
+    assert!(metadata.capabilities.binds_inputs && !metadata.capabilities.erases_owned_state);
     for field in config::BATCHING_FIELDS {
         assert!(
             !metadata.configuration.fields.contains_key(field),
@@ -86,7 +86,7 @@ fn metadata_declares_delivery_tracking_without_host_batching() -> Result<()> {
 fn configuration_refuses_batching_and_round_trips() -> Result<()> {
     for field in config::BATCHING_FIELDS {
         let value = with(base("grpc://127.0.0.1:50052"), json!({ field: 1 }));
-        assert!(GrpcDeliveryConfig::parse(value).is_err(), "{field}");
+        assert!(GrpcDeliveryReactionConfig::parse(value).is_err(), "{field}");
     }
     let value = with(
         base("grpc://127.0.0.1:50052"),
@@ -98,8 +98,8 @@ fn configuration_refuses_batching_and_round_trips() -> Result<()> {
         assert!(exposed.get(field).is_none(), "{field}");
     }
     assert_eq!(
-        GrpcDeliveryConfig::parse(exposed)?,
-        GrpcDeliveryConfig::parse(value)?
+        GrpcDeliveryReactionConfig::parse(exposed)?,
+        GrpcDeliveryReactionConfig::parse(value)?
     );
     Ok(())
 }

@@ -19,18 +19,15 @@ pub(crate) const NAMESPACE_PROPERTY: &str = "$namespace";
 /// Output element ids owned by the status and scenario elements.
 const RESERVED_IDS: [&str; 2] = ["status", "scenario"];
 
-/// Configuration of `drasi.continuous-model/optimization`. Unknown keys are rejected.
+/// Configuration of `drasi.continuous-model/optimizer`. Unknown keys are rejected.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct OptimizationConfig {
+pub(crate) struct OptimizerConfig {
     /// Stream identifier of this continuous model's own volatile output.
     pub stream: StreamId,
     /// Whether an input gives a starting state; DrasiLib derives it.
     #[serde(default)]
     pub bootstrap: bool,
-    /// Namespace of emitted elements; the component id when omitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
     #[serde(default = "default_debounce_ms")]
     pub debounce_ms: u64,
     #[serde(default = "default_max_delay_ms")]
@@ -367,7 +364,7 @@ pub(crate) struct NotInSet {
     pub matches: BTreeMap<String, String>,
 }
 
-impl OptimizationConfig {
+impl OptimizerConfig {
     pub(crate) fn parse(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
@@ -387,13 +384,6 @@ impl OptimizationConfig {
     /// at its index.
     fn validate(&self) -> Result<()> {
         use drasi_plugin_sdk::contracts::{ConfigurationRefusal as Refusal, RefusesSetting};
-        if let Some(namespace) = &self.namespace {
-            Refusal::ensure(
-                !namespace.is_empty(),
-                "namespace",
-                "namespace must be nonempty",
-            )?;
-        }
         Refusal::ensure(
             self.max_delay_ms >= self.debounce_ms,
             "maxDelayMs",
@@ -673,13 +663,6 @@ impl OptimizationConfig {
             )
             .default(false)
             .derived(DerivedSetting::Bootstrap),
-            Field::new(
-                "namespace",
-                String,
-                false,
-                "Namespace of emitted solution, status and scenario elements.",
-            )
-            .default_description("the component id"),
             Field::new(
                 "debounceMs",
                 Integer,

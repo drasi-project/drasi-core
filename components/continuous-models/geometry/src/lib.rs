@@ -46,7 +46,7 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_GEOMETRY: &str = "drasi.continuous-model/geometry";
+pub const GEOMETRY_KIND: &str = "drasi.continuous-model/geometry";
 
 /// Constructs Continuous Geometry components.
 pub struct ContinuousGeometryFactory;
@@ -93,7 +93,7 @@ impl Factory for ContinuousGeometryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_GEOMETRY, &config::definition())
+        FactoryMetadata::continuous_model(GEOMETRY_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 ..continuous_model::capabilities(true)

@@ -1,6 +1,6 @@
 # SSE reaction: configuration and management
 
-Implementation `drasi.network/sse-reaction`, version `1`, configuration version
+Implementation `drasi.reaction/sse`, version `1`, configuration version
 `1`. For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh
@@ -16,7 +16,7 @@ persistence hook).
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|
-| `outputs` | object | `{}` | Alias → `{component, port?}`. Optional names for incoming outputs; an unaliased output is named after its producing component. Aliases name routes and snapshot URLs. | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in routes and snapshot URLs. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | Replace |
 | `host` | string | `127.0.0.1` | Literal IP address. A non-loopback address needs `authToken` or `allowUnauthenticated: true` (see [Exposure](#exposure)). | Stop |
 | `port` | integer | `8080` | `0..=65535`. `0` picks a free port, shown only in the log. | Stop |
 | `ssePath` | string | `/events` | Absolute path; no `?`, `#` or control characters; not `/snapshot` or below it. | Stop |
@@ -47,11 +47,12 @@ that are already connected keep their old interval until they reconnect.
 
 ## Examples
 
+The examples show the reaction's `config`, for an input
+`{from: warehouse.alerts, as: alerts}`, whose output is named `alerts`.
 Local development (loopback, no authentication):
 
 ```json
 {
-  "outputs": {"alerts": {"component": "warehouse.alerts", "port": "out"}},
   "port": 8080
 }
 ```
@@ -60,7 +61,6 @@ A browser dashboard on another origin, exposed on the network:
 
 ```json
 {
-  "outputs": {"alerts": {"component": "warehouse.alerts", "port": "out"}},
   "host": "0.0.0.0",
   "port": 8443,
   "authToken": "<secret reference>",
@@ -122,7 +122,6 @@ from `drasi-reaction-common`:
 
 ```json
 {
-  "outputs": {"alerts": {"component": "warehouse.alerts", "port": "out"}},
   "routes": {
     "alerts": {
       "added": {"template": "{{json after}}", "path": "zones/{{after.zone}}"},
@@ -225,7 +224,7 @@ sees the proxy's address.
 |---|---|
 | Pause (InPlace) | `routes`, `defaultTemplate`, `heartbeatIntervalMs`, `keepAliveIntervalMs`, `eventIds`, `authToken`, `authTokenSecondary`, `allowQueryToken`, `allowUnauthenticated`, `corsAllowedOrigins`, `rateLimitPerSecond`, `rateLimitBurst`, `maxSubscribers` |
 | Stop (Restart) | `host`, `port`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `ssePath`, `broadcastCapacity`, `maxPaths`, `maxConnections`, `headerReadTimeoutMs` |
-| Replace (Recreate) | `outputs`, `onPermanentFailure`, or a change to the incoming edges |
+| Replace (Recreate) | Input labels (`outputs`), `onPermanentFailure`, or a change to the incoming edges |
 
 The strongest boundary of any changed field wins. An invalid proposal (for
 example, a route that names no incoming output, or unsafe exposure) is an

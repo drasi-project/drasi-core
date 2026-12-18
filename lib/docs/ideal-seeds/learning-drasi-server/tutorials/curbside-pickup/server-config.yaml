@@ -1,76 +1,64 @@
 # Seed for learning-drasi-server/tutorials/curbside-pickup/server-config.yaml (instance curbside-pickup-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, port
-# No plugin yet: drasi.network/dashboard
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: curbside-pickup-server
-  allowExternalComponentIds: true
 defaults:
-  storage:
-    continuousModels: indexes
-storage:
-  indexes:
-    kind: drasi.rocksdb/indexes
+  stateStore:
+    continuousModels: durable
+stateStores:
+  durable:
+    kind: drasi.state-store/rocksdb
     config:
-      path: ./data/curbside-pickup-server/index
+      path: ./data/durable
 sources:
   retail-ops:
-    kind: drasi.postgres/changes
-    id: 8ec619dc-7515-4721-929a-be905090ded2
+    kind: drasi.source/postgres-changes
+    stateStore: durable
     bootstrap:
       provider: retail-ops-bootstrap
     config:
-      host: ${env:POSTGRES_HOST:-localhost}
+      host: ${env:POSTGRES_HOST:-127.0.0.1}
       port: ${env:POSTGRES_PORT:-5742}
-      database: ${env:POSTGRES_DATABASE:-RetailOperations}
-      user: ${env:POSTGRES_USER:-drasi_user}
-      password: ${env:POSTGRES_PASSWORD:-drasi_password}
-      sslMode: prefer
+      database: RetailOperations
+      user: drasi_user
+      password: ${env:POSTGRES_PASSWORD}
+      sslMode: disable
+      publication: drasi_curbside_pub
+      coordinatedSnapshot: true
+      persistent: true
       tables: [orders]
-      slotName: drasi_curbside_slot
-      publicationName: drasi_curbside_pub
       tableKeys:
       - table: orders
         keyColumns: [id]
   physical-ops:
-    kind: drasi.mysql/changes
-    id: a0eeaced-9965-47f4-b6c4-20080fb188a9
+    kind: drasi.source/mysql-transactions
+    stateStore: durable
     bootstrap:
       provider: physical-ops-bootstrap
     config:
-      host: ${env:MYSQL_HOST:-localhost}
+      host: ${env:MYSQL_HOST:-127.0.0.1}
       port: ${env:MYSQL_PORT:-3309}
-      database: ${env:MYSQL_DATABASE:-PhysicalOperations}
-      user: ${env:MYSQL_USER:-drasi_user}
-      password: ${env:MYSQL_PASSWORD:-drasi_password}
-      sslMode: disabled
+      database: PhysicalOperations
+      user: drasi_user
+      password: ${env:MYSQL_PASSWORD}
+      sslMode: disable
+      startFrom: snapshot
       tables: [vehicles]
       tableKeys:
       - table: vehicles
         keyColumns: [plate]
 bootstrapProviders:
   retail-ops-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
   physical-ops-bootstrap:
-    kind: drasi.mysql/snapshot
-    config:
-      host: ${env:MYSQL_HOST:-localhost}
-      port: ${env:MYSQL_PORT:-3309}
-      database: ${env:MYSQL_DATABASE:-PhysicalOperations}
-      user: ${env:MYSQL_USER:-drasi_user}
-      password: ${env:MYSQL_PASSWORD:-drasi_password}
-      tables: [vehicles]
-      tableKeys:
-      - table: vehicles
-        keyColumns: [plate]
+    kind: drasi.bootstrap-provider/mysql-coordinated
 continuousModels:
   orders-preparing:
-    kind: drasi.query/indexed
-    id: 06d6824e-99a3-4c61-9961-78d59d6da38a
-    inputs:
-    - from: retail-ops
-      nodes: [orders]
+    kind: drasi.continuous-model/query
+    inputs: [retail-ops]
     config:
       query: |
         MATCH
@@ -84,11 +72,8 @@ continuousModels:
           o.plate AS plate,
           o.status AS status
   orders-ready:
-    kind: drasi.query/indexed
-    id: 56a7465f-c326-4827-a270-8411277a8012
-    inputs:
-    - from: retail-ops
-      nodes: [orders]
+    kind: drasi.continuous-model/query
+    inputs: [retail-ops]
     config:
       query: |
         MATCH
@@ -102,11 +87,8 @@ continuousModels:
           o.plate AS plate,
           o.status AS status
   vehicles-parking:
-    kind: drasi.query/indexed
-    id: ad563c5b-aa09-440d-8900-ed99bebd5ab5
-    inputs:
-    - from: physical-ops
-      nodes: [vehicles]
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops]
     config:
       query: |
         MATCH
@@ -120,11 +102,8 @@ continuousModels:
           v.color AS color,
           v.location AS location
   vehicles-curbside:
-    kind: drasi.query/indexed
-    id: 33aec50d-09b2-49e0-9738-496ce44e6406
-    inputs:
-    - from: physical-ops
-      nodes: [vehicles]
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops]
     config:
       query: |
         MATCH
@@ -138,14 +117,16 @@ continuousModels:
           v.color AS color,
           v.location AS location
   pickup-state:
-    kind: drasi.query/indexed
-    id: 5bc81ea8-a74d-426a-a148-b0817a4dd0f4
-    inputs:
-    - from: physical-ops
-      nodes: [vehicles]
-    - from: retail-ops
-      nodes: [orders]
+    kind: drasi.continuous-model/query
+    inputs: [physical-ops, retail-ops]
     config:
+      joins:
+      - id: PICKUP_BY
+        keys:
+        - label: vehicles
+          property: plate
+        - label: orders
+          property: plate
       query: |
         MATCH
           (o:orders)-[:PICKUP_BY]->(v:vehicles)
@@ -162,18 +143,10 @@ continuousModels:
           v.location AS vehicleLocation,
           drasi.changeDateTime(v) AS waitingSinceTimestamp,
           drasi.listMax([drasi.changeDateTime(o), drasi.changeDateTime(v)]) AS readyTimestamp
-      joins:
-      - id: PICKUP_BY
-        keys:
-        - label: vehicles
-          property: plate
-        - label: orders
-          property: plate
       result:
         label: Pickup
   delivery:
-    kind: drasi.query/indexed
-    id: e0061b93-c241-40f8-8610-dba59d35461a
+    kind: drasi.continuous-model/query
     inputs: [pickup-state]
     config:
       query: |
@@ -191,8 +164,7 @@ continuousModels:
           p.vehicleLocation AS vehicleLocation,
           p.readyTimestamp AS readyTimestamp
   delay:
-    kind: drasi.query/indexed
-    id: 4f1542af-b5af-42a6-9766-f51bf484810e
+    kind: drasi.continuous-model/query
     inputs: [pickup-state]
     config:
       query: |
@@ -205,9 +177,8 @@ continuousModels:
           p.customerName AS customerName,
           p.waitingSinceTimestamp AS waitingSinceTimestamp
 reactions:
-  curbside-dashboard:
-    kind: drasi.network/dashboard
-    id: 680cbd42-cb8f-4570-8417-e02823e55753
+  dashboard:
+    kind: drasi.reaction/sse
     inputs:
     - orders-preparing
     - orders-ready
@@ -216,122 +187,8 @@ reactions:
     - delivery
     - delay
     config:
-      host: ${env:DASHBOARD_HOST:-127.0.0.1}
-      port: ${env:DASHBOARD_PORT:-3000}
+      host: 127.0.0.1
+      port: ${env:DASHBOARD_SSE_PORT:-8481}
       heartbeatIntervalMs: 15000
-      predefinedDashboards:
-      - id: curbside-pickup
-        name: Curbside Pickup
-        gridOptions:
-          columns: 12
-          rowHeight: 60
-          margin: 10
-        widgets:
-        - id: orders-preparing
-          type: text
-          title: 🍕 Orders · Preparing
-          grid:
-            x: 0
-            y: 0
-            w: 3
-            h: 4
-          config:
-            queryId: 06d6824e-99a3-4c61-9961-78d59d6da38a
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - 🍕 Order **{{this.orderId}}** — {{this.customerName}} — plate `{{this.plate}}`
-              {{/each}}
-              {{else}}
-              _No orders being prepared._
-              {{/if}}
-        - id: orders-ready
-          type: text
-          title: 🍕 Orders · Ready
-          grid:
-            x: 3
-            y: 0
-            w: 3
-            h: 4
-          config:
-            queryId: 56a7465f-c326-4827-a270-8411277a8012
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - ✅ Order **{{this.orderId}}** — {{this.customerName}} — plate `{{this.plate}}`
-              {{/each}}
-              {{else}}
-              _No orders ready for pickup._
-              {{/if}}
-        - id: vehicles-parking
-          type: text
-          title: 🚗 Vehicles · Parking
-          grid:
-            x: 6
-            y: 0
-            w: 3
-            h: 4
-          config:
-            queryId: ad563c5b-aa09-440d-8900-ed99bebd5ab5
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - 🚗 `{{this.plate}}` — {{this.color}} {{this.make}} {{this.model}}
-              {{/each}}
-              {{else}}
-              _No vehicles in the parking lot._
-              {{/if}}
-        - id: vehicles-curbside
-          type: text
-          title: 🚗 Vehicles · Curbside
-          grid:
-            x: 9
-            y: 0
-            w: 3
-            h: 4
-          config:
-            queryId: 33aec50d-09b2-49e0-9738-496ce44e6406
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - 🚙 `{{this.plate}}` — {{this.color}} {{this.make}} {{this.model}}
-              {{/each}}
-              {{else}}
-              _No vehicles at the curb._
-              {{/if}}
-        - id: matched-orders
-          type: text
-          title: 📦 Matched Orders (ready + at curbside)
-          grid:
-            x: 0
-            y: 4
-            w: 6
-            h: 4
-          config:
-            queryId: e0061b93-c241-40f8-8610-dba59d35461a
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - 📦 Order **{{this.orderId}}** — driver **{{this.driverName}}** — {{this.vehicleColor}} {{this.vehicleMake}} {{this.vehicleModel}} (`{{this.vehicleId}}`) at the **Curbside**
-              {{/each}}
-              {{else}}
-              ⏳ _No orders ready with a driver at the curbside._
-              {{/if}}
-        - id: delayed-orders
-          type: text
-          title: ⚠️ Delayed Orders (waiting > 10s, not ready)
-          grid:
-            x: 6
-            y: 4
-            w: 6
-            h: 4
-          config:
-            queryId: 4f1542af-b5af-42a6-9766-f51bf484810e
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - ⚠️ Order **{{this.orderId}}** — **{{this.customerName}}** — waiting since {{this.waitingSinceTimestamp}}
-              {{/each}}
-              {{else}}
-              ✅ _No delayed orders._
-              {{/if}}
+      corsAllowedOrigins:
+      - ${env:DASHBOARD_ORIGIN:-http://127.0.0.1:3000}

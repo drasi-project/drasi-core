@@ -1,15 +1,19 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The profiler reaction component: the sample window, the report worker and
+//! the lifecycle.
+
 use anyhow::{ensure, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, DeliveryFailure, InputEnvelope, QueryChangeCodec, ReactionCompletion,
 };
 use drasi_plugin_sdk::lifecycle::{
-    nothing_to_do, ActivationScope, LifecycleResult, PauseContext, ResumeContext, StartContext,
-    StopContext,
+    nothing_to_do, ActivationScope, LifecycleError, LifecycleResult, PauseContext, ResumeContext,
+    StartContext, StopContext,
 };
+use drasi_plugin_sdk::log;
 use drasi_plugin_sdk::types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 use std::{collections::VecDeque, sync::Arc, time::Duration};
@@ -68,6 +72,8 @@ impl Samples {
         ))
     }
 
+    /// Logs one report. The report worker runs outside the component's
+    /// telemetry scope, so each record names the component.
     fn report(&self, component: &str) {
         if self.values.is_empty() {
             log::info!(target: REPORT_TARGET, "[{component}] no profiling data collected");
@@ -100,6 +106,8 @@ impl Samples {
     }
 }
 
+/// Keeps a bounded window of profiling samples and reports their latencies
+/// from a worker it owns while started.
 pub(super) struct ProfilerReaction {
     descriptor: ComponentDescriptor,
     config: ProfilerReactionConfig,
@@ -127,8 +135,14 @@ impl PluginComponent for ProfilerReaction {
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
+    // Construction checked the configuration; nothing runs before Start.
     drasi_plugin_sdk::passive_lifecycle!(initialize);
+    /// Starts the report worker. A pre-cancelled Start starts nothing and
+    /// leaves the reaction startable.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        if ctx.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
         Ok(self.start_activation(ctx)?)
     }
     /// Pauses the report worker; the host stops calling `handle` while
@@ -145,6 +159,8 @@ impl PluginComponent for ProfilerReaction {
         }
         nothing_to_do()
     }
+    /// Stops and joins the report worker; on expiry the worker is kept for
+    /// the next Stop. The worker reports nothing at Stop.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         if let Some(activation) = &mut self.activation {
             activation.stop(ctx).await?;
@@ -152,6 +168,7 @@ impl PluginComponent for ProfilerReaction {
         self.activation = None;
         nothing_to_do()
     }
+    // The samples live in memory only: Erase removes nothing.
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
@@ -162,6 +179,8 @@ impl ProfilerReaction {
             "profiler reaction already started"
         );
         let mut activation = ctx.activation_scope();
+        // The worker never fails: `ActivationScope::stop` would report a
+        // worker error as a Stop failure.
         let mut gate = activation.gate();
         let samples = self.samples.clone();
         let component = self.descriptor.id().to_string();
@@ -190,6 +209,10 @@ impl PluginReaction for ProfilerReaction {
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+        ensure!(
+            self.activation.is_some(),
+            "profiler reaction is not running"
+        );
         ensure!(input.port.as_str() == "in", "unknown profiler input port");
         // An envelope without query output metadata never gains it.
         let metadata =

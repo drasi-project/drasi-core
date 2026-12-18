@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum StateStoreSpec {
-    /// Volatile in-process indexes owned by the query.
-    #[serde(rename = "memory")]
+    /// The memory state store (`drasi.state-store/memory`): volatile
+    /// in-process indexes owned by the query.
+    #[serde(rename = "drasi.state-store/memory")]
     Memory {
         /// Keep element history for time-travel functions.
         #[serde(default)]
@@ -43,7 +44,7 @@ mod tests {
     #[test]
     fn named_and_inline_memory_storage_round_trip() {
         let memory: StateStoreRef =
-            yaml_serde::from_str("kind: memory\nenableArchive: true").unwrap();
+            yaml_serde::from_str("kind: drasi.state-store/memory\nenableArchive: true").unwrap();
         assert_eq!(
             memory,
             StateStoreRef::Inline(StateStoreSpec::Memory {
@@ -52,7 +53,11 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(&memory).unwrap(),
-            serde_json::json!({"kind": "memory", "enableArchive": true})
+            serde_json::json!({
+                // The tag is the memory store's kind, the one spelling.
+                "kind": drasi_contracts::definition::MEMORY_STATE_STORE_KIND,
+                "enableArchive": true
+            })
         );
         let named: StateStoreRef = serde_json::from_value(serde_json::json!("rocks")).unwrap();
         assert_eq!(named, StateStoreRef::Named("rocks".into()));

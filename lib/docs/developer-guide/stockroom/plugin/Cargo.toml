@@ -18,7 +18,7 @@ persistence = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0" # the value of drasi_plugin_abi::ABI_VERSION
-kind = "stockroom-plugins"
+name = "stockroom-plugins"
 
 [dependencies]
 anyhow = "1"
@@ -28,3 +28,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
 drasi-plugin-sdk = { path = "../../drasi-core/components/plugin-sdk" }
+
+[dev-dependencies]
+# The conformance kit (`drasi_plugin_sdk::testing`) that `cargo test` runs on the plugin.
+drasi-plugin-sdk = { path = "../../drasi-core/components/plugin-sdk", features = ["test-support"] }
+tempfile = "3.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

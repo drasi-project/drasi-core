@@ -1,6 +1,6 @@
 # OpenTelemetry source: design
 
-`drasi.network/otel-source` turns OTLP exports into graph changes. This
+`drasi.source/otel` turns OTLP exports into graph changes. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and how to operate the source.
 

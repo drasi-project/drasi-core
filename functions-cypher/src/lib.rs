@@ -53,7 +53,7 @@ impl CypherFunctionSet for Arc<FunctionRegistry> {
 }
 
 /// Registers every default Cypher function name in `registry`.
-pub fn register_default_cypher_functions(registry: &FunctionRegistry) {
+pub fn register_default_cypher_functions(registry: &Arc<FunctionRegistry>) {
     register_text_functions(registry);
     register_numeric_functions(registry);
     register_trigonometric_functions(registry);
@@ -135,8 +135,12 @@ fn register_cypher_scalar_functions(registry: &FunctionRegistry) {
     registry.register_function("timestamp", Function::Scalar(Arc::new(Timestamp {})));
 }
 
-fn register_list_functions(registry: &FunctionRegistry) {
-    registry.register_function("reduce", Function::LazyScalar(Arc::new(Reduce::new())));
+fn register_list_functions(registry: &Arc<FunctionRegistry>) {
+    // `reduce` calls the functions of the registry it is in.
+    registry.register_function(
+        "reduce",
+        Function::LazyScalar(Arc::new(Reduce::new(Arc::downgrade(registry)))),
+    );
     registry.register_function("tail", Function::Scalar(Arc::new(Tail {})));
     registry.register_function("range", Function::Scalar(Arc::new(Range {})));
     registry.register_function("coll.distinct", Function::Scalar(Arc::new(Distinct {})));

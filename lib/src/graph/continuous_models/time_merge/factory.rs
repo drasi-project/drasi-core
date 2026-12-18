@@ -4,7 +4,8 @@
 use super::*;
 
 /// The source time-merge model's kind.
-pub(in crate::graph) const LIB_SOURCE_TIME_MERGE: &str = "drasi.continuous-model/source-time-merge";
+pub(in crate::graph) const SOURCE_TIME_MERGE_KIND: &str =
+    "drasi.continuous-model/source-time-merge";
 
 /// What happens to an event older than the last one sent on `out`, as a
 /// definition writes it.
@@ -134,7 +135,7 @@ impl SourceTimeMergeDefinition {
             descriptor: self.descriptor(&GraphChangeCodec::schema(), persistent)?,
             role: ComponentRole::ContinuousModel,
             completion: None,
-            implementation: ImplementationIdentity::try_new(LIB_SOURCE_TIME_MERGE, "1")?,
+            implementation: ImplementationIdentity::try_new(SOURCE_TIME_MERGE_KIND, "1")?,
             configuration_version: 1,
             configuration: Settings::of(self, persistent).configuration()?,
             dependencies: storage
@@ -277,7 +278,7 @@ impl Default for SourceTimeMergeFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(LIB_SOURCE_TIME_MERGE, "1")
+                implementation: ImplementationIdentity::try_new(SOURCE_TIME_MERGE_KIND, "1")
                     .expect("fixed time merge identity"),
                 role: ComponentRole::ContinuousModel,
                 configuration_version: 1,

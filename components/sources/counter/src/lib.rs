@@ -9,8 +9,8 @@
 //! `intervalMs` apart, and the source then reports the end of its output.
 //! It owns no state, so a reconstructed source starts again from `start`. The
 //! `drasi.counter.pause` and `drasi.counter.resume` custom controls hold and
-//! release the output; `intervalMs` can be updated in place. See `README.md`
-//! in this crate.
+//! release the output; `intervalMs` can be updated in place. See `DESIGN.md`
+//! and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -39,9 +39,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_COUNTER: &str = "drasi.source/counter";
+pub const COUNTER_KIND: &str = "drasi.source/counter";
 
-/// Creates [`STANDARD_COUNTER`] sources.
+/// Creates [`COUNTER_KIND`] sources.
 pub struct CounterSourceFactory;
 
 /// Returns the plugin definition, for static registration or the dynamic
@@ -65,7 +65,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 impl CounterSourceFactory {
     /// The factory's own rules that its schema cannot express.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        config::Configuration::parse(request.request.configuration.clone()).map(drop)
+        config::CounterSourceConfig::parse(request.request.configuration.clone()).map(drop)
     }
 }
 
@@ -86,7 +86,7 @@ impl Factory for CounterSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_COUNTER, &config::definition())
+        FactoryMetadata::source(COUNTER_KIND, &config::definition())
             .with_capabilities(Capabilities {
                 control: true,
                 management: true,

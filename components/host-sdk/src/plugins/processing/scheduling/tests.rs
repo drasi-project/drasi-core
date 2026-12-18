@@ -15,8 +15,8 @@ use drasi_core::{
     graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
-use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use drasi_plugin_sdk as sdk;
+use drasi_state_store_rocksdb::provider::RocksDbGraphStateStore;
 use futures::FutureExt;
 use tokio::sync::oneshot;
 
@@ -31,9 +31,9 @@ impl PhysicalClock for Clock {
 
 fn binding(path: &Path, clock: Arc<Clock>) -> anyhow::Result<ProcessingBinding> {
     ProcessingBinding::new(
-        Arc::new(RocksDbGraphIndexProvider::new(
+        Arc::new(RocksDbGraphStateStore::new(
             path,
-            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+            drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
         )),
         "scheduled-contract".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
@@ -282,9 +282,9 @@ async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() 
 
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        Arc::new(RocksDbGraphIndexProvider::new(
+        Arc::new(RocksDbGraphStateStore::new(
             directory.path(),
-            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+            drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
         )),
         "unnegotiated".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")

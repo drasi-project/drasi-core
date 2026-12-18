@@ -98,7 +98,7 @@ pub trait Factory: Send + Sync + 'static {
     ///
     /// A source whose bootstrap coordinator is bound is constructed by that
     /// coordinator (`PluginSourceBootstrapCoordinator::create_source`) with
-    /// the same progress binding, not by this method.
+    /// the same bound services, not by this method.
     fn create(
         &self,
         request: &CreateRequest,
@@ -198,11 +198,6 @@ impl ServiceBindings {
         self.source_progress = Some(progress);
         self
     }
-    /// Sets the source admission service.
-    pub fn with_admission(mut self, admission: crate::HostAdmission) -> Self {
-        self.admission = Some(admission);
-        self
-    }
     /// Sets the output snapshot read service.
     pub fn with_output_snapshots(mut self, snapshots: crate::HostOutputSnapshots) -> Self {
         self.output_snapshots = Some(snapshots);
@@ -226,7 +221,8 @@ impl ServiceBindings {
         self.state = Some(state);
         self
     }
-    /// Returns the declared services this binding set uses.
+    /// Refuses a bound service the factory does not declare, and a processing
+    /// binding that differs from the declaration.
     pub(crate) fn check(
         &self,
         services: &crate::HostServices,
@@ -301,13 +297,6 @@ impl Component {
             Self::Service(value) => value.as_mut(),
         }
     }
-    pub(crate) fn continuous_model(&self) -> Option<&dyn PluginContinuousModel> {
-        match self {
-            Self::ContinuousModel(value) => Some(value.as_ref()),
-            Self::Transactional(value) => Some(value.as_ref()),
-            _ => None,
-        }
-    }
     pub(crate) fn continuous_model_mut(
         &mut self,
     ) -> anyhow::Result<&mut dyn PluginContinuousModel> {
@@ -344,7 +333,7 @@ pub struct PluginDefinition {
     pub(crate) metadata: PluginMetadata,
     pub(crate) factories: Vec<Arc<dyn Factory>>,
     pub(crate) schemas: Vec<Arc<Schema>>,
-    pub(crate) bootstrap_factories: Vec<Arc<dyn crate::BootstrapFactory>>,
+    pub(crate) bootstrap_factories: Vec<crate::BootstrapFactoryEntry>,
     pub(crate) bootstrap_metadata: Vec<crate::BootstrapFactoryMetadata>,
     pub(crate) providers: Vec<crate::providers::ProviderFactory>,
     pub(crate) provider_metadata: Vec<crate::metadata::ProviderFactoryMetadata>,
@@ -368,16 +357,24 @@ impl PluginDefinition {
         factories: Vec<Arc<dyn Factory>>,
         schemas: Vec<Arc<Schema>>,
     ) -> anyhow::Result<Self> {
-        Self::new_with_bootstrap(id, version, factories, Vec::new(), schemas)
+        Self::new_with_bootstrap(
+            id,
+            version,
+            factories,
+            Vec::<crate::BootstrapFactoryEntry>::new(),
+            schemas,
+        )
     }
 
     /// Constructs a complete library, including bootstrap-only libraries without
-    /// a dummy processing component.
-    pub fn new_with_bootstrap(
+    /// a dummy processing component. Each bootstrap factory is an unpaired
+    /// [`crate::BootstrapFactory`] or a [`crate::PairedBootstrapFactory`]
+    /// ([`crate::BootstrapFactoryEntry`]).
+    pub fn new_with_bootstrap<B: Into<crate::BootstrapFactoryEntry>>(
         id: impl Into<Arc<str>>,
         version: impl Into<Arc<str>>,
         factories: Vec<Arc<dyn Factory>>,
-        bootstrap_factories: Vec<Arc<dyn crate::BootstrapFactory>>,
+        bootstrap_factories: Vec<B>,
         schemas: Vec<Arc<Schema>>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
@@ -505,10 +502,12 @@ impl PluginDefinition {
     /// Returns an error when the library would publish no factories at all, a
     /// declaration is invalid or names another plugin, or two bootstrap
     /// factories share an identity.
-    pub fn with_bootstrap_factories(
+    pub fn with_bootstrap_factories<B: Into<crate::BootstrapFactoryEntry>>(
         mut self,
-        factories: Vec<Arc<dyn crate::BootstrapFactory>>,
+        factories: Vec<B>,
     ) -> anyhow::Result<Self> {
+        let factories: Vec<crate::BootstrapFactoryEntry> =
+            factories.into_iter().map(Into::into).collect();
         anyhow::ensure!(
             !self.factories.is_empty() || !factories.is_empty() || !self.providers.is_empty(),
             "plugin has no component or bootstrap factories"
@@ -528,6 +527,12 @@ impl PluginDefinition {
                 );
                 metadata.implementation.plugin = Some(self.metadata.plugin.clone());
                 metadata.validate(&self.metadata.plugin)?;
+                anyhow::ensure!(
+                    matches!(factory, crate::BootstrapFactoryEntry::Paired(_))
+                        == metadata.pairing.is_some(),
+                    "bootstrap factory {} declares a pairing only a PairedBootstrapFactory serves",
+                    metadata.implementation.name
+                );
                 anyhow::ensure!(
                     identities.insert((
                         metadata.implementation.name.clone(),

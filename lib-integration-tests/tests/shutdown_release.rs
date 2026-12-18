@@ -16,12 +16,12 @@ use async_trait::async_trait;
 use drasi_contracts::component::lifecycle::LifecycleError;
 use drasi_core::graph::StateStore;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
-use drasi_index_rocksdb::{
-    open_unified_db, provider::RocksDbGraphIndexProvider, IndexDb, RocksIndexOptions,
-};
 use drasi_lib::application::ApplicationSource;
 use drasi_lib::graph::*;
 use drasi_lib::DrasiLib;
+use drasi_state_store_rocksdb::{
+    open_unified_db, provider::RocksDbGraphStateStore, IndexDb, RocksIndexOptions,
+};
 use std::future::{poll_fn, Future};
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -137,7 +137,7 @@ fn options() -> RocksIndexOptions {
 
 /// The persistent journal at `path`, and a weak handle to its database.
 async fn journal(path: &Path) -> Result<(Arc<QosChannel>, Weak<IndexDb>)> {
-    let provider = RocksDbGraphIndexProvider::new(path, options());
+    let provider = RocksDbGraphStateStore::new(path, options());
     let channel = QosChannel::persistent(
         definition(),
         provider.create_indexes("journal", &id(JOURNAL)).await?,

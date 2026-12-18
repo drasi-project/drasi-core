@@ -572,7 +572,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
         role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY.into()),
+        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -638,7 +638,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
         id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
         role: Some(crate::ComponentRole::ContinuousModel),
-        kind: Some(crate::graph::TEST_QUERY.into()),
+        kind: Some(crate::graph::TEST_QUERY_KIND.into()),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -3404,4 +3404,41 @@ async fn query_quiescence_multi_thread() {
     )
     .await
     .expect("query quiescence and resume must complete on multi_thread");
+}
+
+struct NoCreationCheck;
+
+impl crate::graph::CreationCheck for NoCreationCheck {
+    fn check(
+        &self,
+        _component: &ComponentId,
+        _declared: &drasi_contracts::InstanceDeclaration,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn installing_a_creation_check_in_a_poisoned_slot_fails() {
+    let runtime = Runtime::new(
+        Arc::new(RuntimeConfig::new(
+            crate::config::DrasiLibConfig::default(),
+            Default::default(),
+        )),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        Arc::new(crate::observability::ComponentLogRegistry::default()),
+        Default::default(),
+    );
+    runtime
+        .set_creation_check(Arc::new(NoCreationCheck))
+        .expect("an unpoisoned slot takes the check");
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _slot = runtime.creation_check.write().unwrap();
+        panic!("injected creation-check failure");
+    }))
+    .is_err());
+    let error = runtime
+        .set_creation_check(Arc::new(NoCreationCheck))
+        .expect_err("a poisoned slot is reported");
+    assert_eq!(error.what, "creation check");
 }

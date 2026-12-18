@@ -84,31 +84,6 @@ pub fn target_triple_to_oci_platform(triple: &str) -> Option<OciPlatform> {
     })
 }
 
-/// Map an OCI platform back to a Rust target triple.
-///
-/// Returns the most common target triple for the given platform.
-/// For ambiguous mappings (e.g., linux/amd64 could be gnu or musl),
-/// the gnu variant is preferred.
-pub fn oci_platform_to_target_triple(platform: &OciPlatform) -> Option<String> {
-    let triple = match (platform.os.as_str(), platform.architecture.as_str()) {
-        ("linux", "amd64") => "x86_64-unknown-linux-gnu",
-        ("linux", "arm64") => "aarch64-unknown-linux-gnu",
-        ("linux", "arm") => "armv7-unknown-linux-gnueabihf",
-        ("linux", "386") => "i686-unknown-linux-gnu",
-        ("linux", "riscv64") => "riscv64gc-unknown-linux-gnu",
-        ("linux", "s390x") => "s390x-unknown-linux-gnu",
-        ("linux", "ppc64le") => "powerpc64le-unknown-linux-gnu",
-        ("windows", "amd64") => "x86_64-pc-windows-gnu",
-        ("windows", "arm64") => "aarch64-pc-windows-gnullvm",
-        ("darwin", "amd64") => "x86_64-apple-darwin",
-        ("darwin", "arm64") => "aarch64-apple-darwin",
-        ("freebsd", "amd64") => "x86_64-unknown-freebsd",
-        _ => return None,
-    };
-
-    Some(triple.to_string())
-}
-
 /// Convert a Rust target triple to the `{os}-{arch}` suffix used in OCI tags.
 ///
 /// For example:
@@ -126,19 +101,6 @@ pub fn target_triple_to_arch_suffix(triple: &str) -> Option<String> {
     } else {
         Some(format!("{}-{}", platform.os, platform.architecture))
     }
-}
-
-/// Return fallback arch suffixes for a target triple.
-///
-/// For MSVC targets, `windows-amd64` (GNU) is a usable fallback when
-/// `windows-msvc-amd64` tags are not yet published.
-pub fn fallback_arch_suffixes(triple: &str) -> Vec<String> {
-    if triple.contains("msvc") {
-        if let Some(platform) = target_triple_to_oci_platform(triple) {
-            return vec![format!("{}-{}", platform.os, platform.architecture)];
-        }
-    }
-    vec![]
 }
 
 /// Strip a known `{os}-{arch}` suffix from a tag and return `(version, suffix)`.
@@ -200,29 +162,6 @@ mod tests {
     }
 
     #[test]
-    fn test_oci_to_target_triple() {
-        let p = OciPlatform {
-            os: "linux".to_string(),
-            architecture: "amd64".to_string(),
-            variant: None,
-        };
-        assert_eq!(
-            oci_platform_to_target_triple(&p),
-            Some("x86_64-unknown-linux-gnu".to_string())
-        );
-
-        let p = OciPlatform {
-            os: "windows".to_string(),
-            architecture: "amd64".to_string(),
-            variant: None,
-        };
-        assert_eq!(
-            oci_platform_to_target_triple(&p),
-            Some("x86_64-pc-windows-gnu".to_string())
-        );
-    }
-
-    #[test]
     fn test_platform_display() {
         let p = OciPlatform {
             os: "linux".to_string(),
@@ -237,27 +176,6 @@ mod tests {
             variant: Some("v7".to_string()),
         };
         assert_eq!(p.to_string(), "linux/arm/v7");
-    }
-
-    #[test]
-    fn test_roundtrip() {
-        let triples = vec![
-            "x86_64-unknown-linux-gnu",
-            "aarch64-unknown-linux-gnu",
-            "x86_64-pc-windows-gnu",
-            "aarch64-apple-darwin",
-            "x86_64-apple-darwin",
-        ];
-
-        for triple in triples {
-            let platform = target_triple_to_oci_platform(triple).unwrap();
-            let back = oci_platform_to_target_triple(&platform).unwrap();
-            // Note: roundtrip may normalize (e.g., musl → gnu)
-            assert!(
-                !back.is_empty(),
-                "roundtrip failed for {triple}: {platform:?}"
-            );
-        }
     }
 
     #[test]
@@ -317,15 +235,5 @@ mod tests {
         );
         assert_eq!(strip_arch_suffix("0.1.8"), None);
         assert_eq!(strip_arch_suffix("latest"), None);
-    }
-
-    #[test]
-    fn test_fallback_arch_suffixes() {
-        assert_eq!(
-            fallback_arch_suffixes("x86_64-pc-windows-msvc"),
-            vec!["windows-amd64"]
-        );
-        assert!(fallback_arch_suffixes("x86_64-pc-windows-gnu").is_empty());
-        assert!(fallback_arch_suffixes("x86_64-unknown-linux-gnu").is_empty());
     }
 }

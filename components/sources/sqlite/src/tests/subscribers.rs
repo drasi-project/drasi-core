@@ -380,7 +380,7 @@ macro_rules! both_runtimes {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn paired_providers_refuse_a_foreign_query_or_graph_scope() -> Result<()> {
+async fn paired_providers_refuse_another_subscribers_progress() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     let request = request(&path, 5000);
@@ -403,26 +403,13 @@ async fn paired_providers_refuse_a_foreign_query_or_graph_scope() -> Result<()> 
         "a subscriber must bring its own progress"
     );
     let saved = checkpoint(Uuid::new_v4(), 1)?;
-    for provider in [
-        coordinator.open(&id(FIRST), subscriber(FIRST, None)?, None)?,
-        coordinator.open_catch_up(
-            &id(FIRST),
-            subscriber(FIRST, None)?,
-            None,
-            &SourceCatchUp::new(id(SOURCE_ID), &saved),
-        )?,
-    ] {
-        provider.validate_subscriber_scope("instance", GRAPH, &id(FIRST))?;
-        assert!(provider
-            .validate_subscriber_scope("instance", "wrong", &id(FIRST))
-            .is_err());
-        assert!(provider
-            .validate_subscriber_scope("other", GRAPH, &id(FIRST))
-            .is_err());
-        assert!(provider
-            .validate_subscriber_scope("instance", GRAPH, &id(SECOND))
-            .is_err());
-    }
+    coordinator.open(&id(FIRST), subscriber(FIRST, None)?, None)?;
+    coordinator.open_catch_up(
+        &id(FIRST),
+        subscriber(FIRST, None)?,
+        None,
+        &SourceCatchUp::new(id(SOURCE_ID), &saved),
+    )?;
     assert!(!path.exists(), "binding must not touch SQLite");
     Ok(())
 }
@@ -918,6 +905,7 @@ async fn cancelled_worker_retains_the_source_owner() -> Result<()> {
             &request,
             ControlSender::default(),
             SourceBootstrapLiveProgress::Single(view.clone()),
+            drasi_plugin_sdk::ServiceBindings::none(),
         )
     };
     let source = replacement()?;

@@ -807,15 +807,15 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         management::{HostManagementResources, ProviderSelector},
         PluginRegistry,
     };
-    use drasi_identity_test_fixture::TEST_IDENTITY;
+    use drasi_identity_provider_test_fixture::TEST_KIND;
     use drasi_lib::management::ManagementResourceResolver;
-    use drasi_secret_store_file::FILE_SECRET_STORE;
+    use drasi_secret_store_file::FILE_KIND;
     let directory = tempfile::tempdir()?;
     let secrets_path = directory.path().join("secrets.json");
     std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
     let mut registry = PluginRegistry::new();
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_identity_test_fixture::plugin()?,
+        drasi_identity_provider_test_fixture::plugin()?,
     )?)?;
     registry.register_plugin(PluginLibrary::from_definition(
         drasi_secret_store_file::plugin()?,
@@ -826,13 +826,13 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     )?
     .with_provider_instance(
         "secrets",
-        ProviderSelector::new(FILE_SECRET_STORE, 1)
+        ProviderSelector::new(FILE_KIND, 1)
             .with_literal("path", secrets_path.to_string_lossy().as_ref()),
     )
     .await?
     .with_provider_instance(
         "test-identity",
-        ProviderSelector::new(TEST_IDENTITY, 1).with_reference(
+        ProviderSelector::new(TEST_KIND, 1).with_reference(
             "username",
             "secrets",
             "secret:database-user",
@@ -853,7 +853,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         binding: "database-identity".into(),
     };
     let recipe = entry(json!({"kind":"identityProvider","provider":{
-        "kind":TEST_IDENTITY,"configurationVersion":1,
+        "kind":TEST_KIND,"configurationVersion":1,
         "configuration":{"username":{"Reference":{
             "resource":"store","key":"secret:database-user","secret":true}}}
     }}));
@@ -986,14 +986,14 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         oversized.insert(format!("key{index}"), json!("value"));
     }
     for (declaration, recipe) in [
-        (&wrong_role, selector(TEST_IDENTITY, 1)),
-        (&borrowed, selector(TEST_IDENTITY, 1)),
+        (&wrong_role, selector(TEST_KIND, 1)),
+        (&borrowed, selector(TEST_KIND, 1)),
         (
             &specification,
             selector("drasi.identity-provider/test-unknown", 1),
         ),
-        (&specification, selector(TEST_IDENTITY, 2)),
-        (&specification, selector(FILE_SECRET_STORE, 1)),
+        (&specification, selector(TEST_KIND, 2)),
+        (&specification, selector(FILE_KIND, 1)),
         (
             &specification,
             json!({"kind":"identityProvider","provider":"missing"}),
@@ -1008,7 +1008,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         ),
         (
             &specification,
-            json!({"kind":"retiredIdentity","provider":{"kind":TEST_IDENTITY,
+            json!({"kind":"retiredIdentity","provider":{"kind":TEST_KIND,
                 "config_version":"1","config":{}}}),
         ),
     ] {
@@ -1021,7 +1021,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         assert!(refused, "{recipe}");
     }
     let selector: ProviderSelector = serde_json::from_value(json!({
-        "kind":TEST_IDENTITY,"configurationVersion":1,
+        "kind":TEST_KIND,"configurationVersion":1,
         "configuration":{"username":{"Literal":"must-not-print"}}
     }))?;
     assert!(!format!("{selector:?}").contains("must-not-print"));
@@ -1034,7 +1034,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 /// limited in flight.
 async fn on_demand_matrix() -> anyhow::Result<()> {
     use futures::FutureExt as _;
-    let identity = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
+    let identity = PluginLibrary::from_definition(drasi_identity_provider_test_fixture::plugin()?)?;
     for fixture in fixtures()? {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];

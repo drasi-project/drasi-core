@@ -1,15 +1,16 @@
-# Seed for drasi-server/examples/observability/postgres-config.yaml (instance ${DRASI_DEMO_INSTANCE})
+# Seed for drasi-server/examples/observability/postgres-config.yaml (instance drasi-demo)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port, telemetry (except its profile), verifyPlugins
+# Note: Instance host settings not in the seed: predictableComponentIds
 # Note: Only the telemetry profile is DrasiLib's; exporters, inspection and sampling stay with the host.
 
 version: 1
 instance:
-  id: ${env:DRASI_DEMO_INSTANCE}
+  id: drasi-demo
   telemetry:
     profile: ${env:DRASI_DEMO_PROFILE:-persistence}
 sources:
   observations:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     config:
       host: ${env:DRASI_DEMO_PG_HOST}
       port: ${env:DRASI_DEMO_PG_PORT:-5432}
@@ -18,19 +19,18 @@ sources:
       password: ${env:DRASI_DEMO_PG_PASSWORD}
       sslMode: prefer
       tables: [observation]
-      slotName: ${env:DRASI_DEMO_PG_SLOT:-drasi_observability_slot}
-      publicationName: ${env:DRASI_DEMO_PG_PUBLICATION:-drasi_observability_pub}
+      publication: ${env:DRASI_DEMO_PG_PUBLICATION:-drasi_observability_pub}
       tableKeys:
       - table: observation
         keyColumns: [id]
 continuousModels:
   observed-values:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [observations]
     bootstrap: none
     config:
       query: MATCH (n:observation) RETURN n.id AS id, n.value AS value
 reactions:
   observed-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [observed-values]

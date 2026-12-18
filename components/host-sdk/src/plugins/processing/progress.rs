@@ -342,6 +342,12 @@ impl Progress {
             .context("missing input checkpoint store")
     }
 
+    /// Whether this progress adopted `owner`: a start that failed before it
+    /// did leaves nothing to quiesce.
+    pub(super) fn is_bound_to(&self, owner: &Arc<Transaction>) -> Result<bool> {
+        self.publication.is_bound_to(owner)
+    }
+
     pub(super) fn reset_after_quiesce(&self, owner: &Arc<Transaction>) -> Result<()> {
         self.suspend()?;
         self.publication.reset_after_quiesce(owner)?;

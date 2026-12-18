@@ -13,12 +13,12 @@ instance:
   id: stockroom
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     config:
       capacity: 8
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -28,7 +28,7 @@ continuousModels:
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     inputs:
     - from: low-stock
       pipe: {capacity: 8}

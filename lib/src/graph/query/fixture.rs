@@ -195,13 +195,28 @@ pub(crate) struct ContinuousQueryModel {
 }
 
 impl ContinuousQueryModel {
-    /// What this query declares for its state store.
+    /// What this query declares for its state store, and the labels it
+    /// reads, as its factory declares them.
     fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
-        super::indexed_declaration(
+        let mut declaration = super::indexed_declaration(
             self.descriptor(),
             Some(!self.provider.durability().is_volatile()),
             self.options.publication == QueryPublicationMode::Atomic,
+        );
+        declaration.relations.bootstrap_labels = self.bootstrap_labels();
+        declaration
+    }
+
+    /// The labels the query reads; none, which asks for everything, when it
+    /// cannot bound them.
+    fn bootstrap_labels(&self) -> Option<drasi_contracts::BootstrapLabels> {
+        crate::graph::query::configuration::bootstrap_labels(
+            &self.execution,
+            &self.definition.query,
+            self.definition.language,
         )
+        .ok()
+        .flatten()
     }
 
     pub(crate) async fn new(
@@ -438,10 +453,7 @@ impl ContinuousQueryModel {
             self.bootstrap_ports.clone(),
             control,
             self.source_progress.clone(),
-            crate::graph::query::configuration::bootstrap_labels(
-                &self.execution,
-                &self.definition,
-            )?,
+            self.bootstrap_labels(),
         )?;
         if self.bootstrap_complete.load(Ordering::Acquire) {
             edges.mark_completed();
@@ -1422,7 +1434,10 @@ impl Component for ContinuousQueryModel {
         let config = match self.api_configuration() {
             Ok(config) => config,
             Err(error) => {
-                log::error!("Query configuration has unresolved component identities: {error:#}");
+                log::error!(
+                    "Query configuration has unresolved component identities: {chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
                 return None;
             }
         };
@@ -2030,12 +2045,12 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
 }
 
 /// The implementation identity of [`test_query_factory`].
-pub(crate) const TEST_QUERY: &str = "drasi.continuous-model/test-query";
+pub(crate) const TEST_QUERY_KIND: &str = "drasi.continuous-model/test-query";
 
 /// A query factory for DrasiLib's unit tests, evaluating in process.
 pub(crate) fn test_query_factory() -> Arc<dyn ComponentFactory> {
     Arc::new(ContinuousQueryFactory::with_constructor(
-        ImplementationIdentity::try_new(TEST_QUERY, "1").expect("implementation"),
+        ImplementationIdentity::try_new(TEST_QUERY_KIND, "1").expect("implementation"),
         Arc::new(EvaluatorConstructor),
     ))
 }

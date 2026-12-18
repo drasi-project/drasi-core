@@ -8,9 +8,9 @@ configuration version `1`:
 
 | Factory | Output | Recovery |
 |---|---|---|
-| `drasi.sqlite/changes` | Graph changes per commit | Volatile |
-| `drasi.sqlite/transactions` | Complete source transactions | Volatile |
-| `drasi.sqlite/replay-transactions` | Complete transactions from a source-owned journal | Any number of subscribers; process restart |
+| `drasi.source/sqlite-changes` | Graph changes per commit | Volatile |
+| `drasi.source/sqlite-transactions` | Complete source transactions | Volatile |
+| `drasi.source/sqlite-replay-transactions` | Complete transactions from a source-owned journal | Any number of subscribers; process restart |
 
 ```sh
 cargo build -p drasi-source-sqlite --features dynamic-plugin
@@ -50,8 +50,8 @@ worker.
 
 For coordinated initialization set `coordinatedSnapshot: true` and add one
 paired bootstrap provider node
-from [`drasi-bootstrap-sqlite`](../../bootstrap/sqlite)
-(`drasi.sqlite/coordinated-bootstrap`), and connect its `snapshot` output to
+from [`drasi-bootstrap-provider-sqlite`](../../bootstrap-providers/sqlite)
+(`drasi.bootstrap-provider/sqlite-coordinated`), and connect its `snapshot` output to
 the source's `bootstrap` input. The paired factory takes no configuration
 (`{}`) and no `source_progress` binding. The source creates its own
 coordinator from its port view; there is no coordinator resource to declare.
@@ -59,7 +59,7 @@ Connect the source's `snapshot` output to each query's `bootstrap` input; the
 source relays each query's session from the provider, with that query's own
 progress, and adds its handover boundary. See the
 [Host contracts](../../host-sdk/README.md#source-bootstrap-coordination).
-For memory-backed queries, `drasi.sqlite/snapshot` reads the file
+For memory-backed queries, `drasi.bootstrap-provider/sqlite-snapshot` reads the file
 directly; keep writers quiescent until the queries finish loading.
 
 ## Subscribers
@@ -98,7 +98,7 @@ schema through the source's schema reader while it runs.
 make test-sqlite-plugins
 # or, without rebuilding every test plugin:
 cargo build --locked --lib -p drasi-source-sqlite --features drasi-source-sqlite/dynamic-plugin
-cargo build --locked --lib -p drasi-bootstrap-sqlite --features drasi-bootstrap-sqlite/dynamic-plugin
+cargo build --locked --lib -p drasi-bootstrap-provider-sqlite --features drasi-bootstrap-provider-sqlite/dynamic-plugin
 # copy both libraries into <target>/debug/plugins, then:
 cargo test --locked -p drasi-source-sqlite --lib
 cargo test --locked -p drasi-host-sdk --test sqlite_components -- --test-threads=1

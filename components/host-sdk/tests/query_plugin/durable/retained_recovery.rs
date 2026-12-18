@@ -15,7 +15,7 @@ struct CleanupGate {
 }
 
 struct GatedProvider {
-    inner: Arc<RocksDbGraphIndexProvider>,
+    inner: Arc<RocksDbGraphStateStore>,
     gate: Arc<CleanupGate>,
 }
 

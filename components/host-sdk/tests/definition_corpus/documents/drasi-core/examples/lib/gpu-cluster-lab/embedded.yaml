@@ -333,7 +333,7 @@ continuousModels:
   # The policy-filtered placement model: minimum movement from the saved plan, then minimum peak utilisation,
   # plus worker and region loss scenarios.
   solver:
-    kind: drasi.continuous-model/optimization
+    kind: drasi.continuous-model/optimizer
     inputs:
     - from: tables
       pipe: {capacity: 32}
@@ -457,7 +457,7 @@ continuousModels:
         properties: [fleet_id, config_revision, plan_version, capacities, policy]
   # The same resource model without policy: a read-only capacity diagnostic.
   capacity-check:
-    kind: drasi.continuous-model/optimization
+    kind: drasi.continuous-model/optimizer
     inputs:
     - from: tables
       pipe: {capacity: 32}

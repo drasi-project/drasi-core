@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use priority_queue::PriorityQueue;
@@ -27,8 +27,19 @@ struct FutureQueueState {
     // [(position_in_query, fut_element_ref)] -> due_time
     queue: PriorityQueue<(usize, FutureElementRef), i64>,
 
-    // (position_in_query, group_signature) -> (due_time, (original_time, element_ref))
-    map: HashMap<(usize, u64), BTreeMap<ElementTimestamp, (ElementTimestamp, ElementReference)>>,
+    // (position_in_query, group_signature) -> every queued entry of the group
+    map: HashMap<(usize, u64), HashSet<FutureElementRef>>,
+}
+
+impl FutureQueueState {
+    /// Removes every queued entry of the function and group.
+    fn remove_group(&mut self, position_in_query: usize, group_signature: u64) {
+        if let Some(group) = self.map.remove(&(position_in_query, group_signature)) {
+            for fut_element_ref in group {
+                self.queue.remove(&(position_in_query, fut_element_ref));
+            }
+        }
+    }
 }
 
 pub struct InMemoryFutureQueue {
@@ -74,20 +85,7 @@ impl FutureQueue for InMemoryFutureQueue {
                 }
             }
             PushType::Overwrite => {
-                if let Some(map) = data.map.remove(&(position_in_query, group_signature)) {
-                    for (due_time, (original_time, element_ref)) in map {
-                        data.queue.remove(&(
-                            position_in_query,
-                            FutureElementRef {
-                                element_ref: element_ref.clone(),
-                                original_time,
-                                due_time,
-                                group_signature,
-                            },
-                        ));
-                    }
-                };
-
+                data.remove_group(position_in_query, group_signature);
                 true
             }
         };
@@ -99,13 +97,12 @@ impl FutureQueue for InMemoryFutureQueue {
                 due_time,
                 group_signature,
             };
-            data.queue
-                .push((position_in_query, fut_element_ref), -(due_time as i64));
-
             data.map
                 .entry((position_in_query, group_signature))
                 .or_default()
-                .insert(due_time, (original_time, element_ref.clone()));
+                .insert(fut_element_ref.clone());
+            data.queue
+                .push((position_in_query, fut_element_ref), -(due_time as i64));
         }
 
         Ok(should_push)
@@ -117,35 +114,22 @@ impl FutureQueue for InMemoryFutureQueue {
         group_signature: u64,
     ) -> Result<(), IndexError> {
         let mut data = self.data.write().await;
-        if let Some(map) = data.map.remove(&(position_in_query, group_signature)) {
-            for (due_time, (original_time, element_ref)) in map {
-                data.queue.remove(&(
-                    position_in_query,
-                    FutureElementRef {
-                        element_ref: element_ref.clone(),
-                        original_time,
-                        due_time,
-                        group_signature,
-                    },
-                ));
-            }
-        };
+        data.remove_group(position_in_query, group_signature);
         Ok(())
     }
 
     async fn pop(&self) -> Result<Option<FutureElementRef>, IndexError> {
         let mut data = self.data.write().await;
         match data.queue.pop() {
-            Some((key, due_time)) => {
-                let due_time = -due_time as u64;
-                let map_key = (key.0, key.1.group_signature);
-                if let Some(map) = data.map.get_mut(&map_key) {
-                    map.remove(&due_time);
-                    if map.is_empty() {
+            Some(((position_in_query, fut_element_ref), _)) => {
+                let map_key = (position_in_query, fut_element_ref.group_signature);
+                if let Some(group) = data.map.get_mut(&map_key) {
+                    group.remove(&fut_element_ref);
+                    if group.is_empty() {
                         data.map.remove(&map_key);
                     }
                 }
-                Ok(Some(key.1))
+                Ok(Some(fut_element_ref))
             }
             None => Ok(None),
         }

@@ -36,7 +36,7 @@ fn library() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
         .join(format!(
-            "{}drasi_continuous_query{}",
+            "{}drasi_continuous_model_query{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX,
         ))
@@ -141,7 +141,8 @@ fn create_with_text(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory was not exported")?;
     execution.in_scope(|| {
@@ -328,7 +329,8 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing(
@@ -482,11 +484,11 @@ async fn scheduled_work_is_distinct_from_input_and_empty_probes_multi_thread() -
 }
 
 async fn replay_does_not_evaluate(instance: &str) -> Result<()> {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    use drasi_state_store_rocksdb::{
+        provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -551,11 +553,11 @@ async fn retained_output_replay_does_not_count_fresh_work_multi_thread() -> Resu
 
 #[tokio::test(flavor = "current_thread")]
 async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count() -> Result<()> {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    use drasi_state_store_rocksdb::{
+        provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider = Arc::new(RocksDbGraphStateStore::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -571,7 +573,8 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing_resource(
@@ -685,7 +688,8 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")?;
@@ -823,7 +827,7 @@ mod traces {
                 .with_context(ExecutionContext::new(TraceContext::new([41; 16], [42; 8], 1, None)?));
             let plugin = plugin()?;
             let factory = plugin.factories().iter()
-                .find(|factory| factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED)
+                .find(|factory| factory.metadata().implementation.name.as_ref() == drasi_continuous_model_query::QUERY_KIND)
                 .context("indexed query factory")?;
             let mut query = execution.in_scope(|| factory.create_component_with_processing(
                 ComponentId::try_new(QUERY_ID)?,
@@ -945,7 +949,7 @@ mod traces {
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_continuous_query::QUERY_INDEXED
+                        == drasi_continuous_model_query::QUERY_KIND
                 })
                 .context("indexed query factory")?
                 .clone();
@@ -1203,7 +1207,7 @@ mod traces {
     /// (`query.commit`) still reach the host's OpenTelemetry layer.
     #[tokio::test(flavor = "current_thread")]
     async fn linked_plugin_evaluation_commit_and_phases_preserve_parentage() -> Result<()> {
-        let plugin = PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?;
         tokio::time::timeout(
             Duration::from_secs(20),
             phase_parentage("linked-parentage", true, plugin),

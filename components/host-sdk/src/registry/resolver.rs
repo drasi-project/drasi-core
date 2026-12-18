@@ -16,9 +16,7 @@
 
 use crate::loader::supported_plugin_abi;
 use crate::registry::oci::OciRegistryClient;
-use crate::registry::platform::{
-    fallback_arch_suffixes, target_triple_to_arch_suffix, target_triple_to_oci_platform,
-};
+use crate::registry::platform::{target_triple_to_arch_suffix, target_triple_to_oci_platform};
 use crate::registry::types::{annotations, HostVersionInfo, PluginReference, ResolvedPlugin};
 use anyhow::{bail, Context, Result};
 use log::{debug, info, warn};
@@ -67,39 +65,18 @@ impl<'a> PluginResolver<'a> {
     async fn resolve_exact(&self, parsed: &PluginReference, tag: &str) -> Result<ResolvedPlugin> {
         let arch_suffix = target_triple_to_arch_suffix(&self.host_info.target_triple)
             .context("unsupported platform — cannot determine architecture suffix")?;
+        let platform_tag = format!("{tag}-{arch_suffix}");
+        let full_ref = format!("{}/{}:{}", parsed.registry, parsed.repository, platform_tag);
 
-        // Build list of suffixes to try: primary first, then fallbacks
-        let mut suffixes = vec![arch_suffix];
-        suffixes.extend(fallback_arch_suffixes(&self.host_info.target_triple));
+        debug!("Resolving exact version: {tag} (platform tag: {platform_tag})");
 
-        let mut last_err = None;
-        for suffix in &suffixes {
-            let platform_tag = format!("{tag}-{suffix}");
-            let full_ref = format!("{}/{}:{}", parsed.registry, parsed.repository, platform_tag);
-
-            debug!("Resolving exact version: {tag} (platform tag: {platform_tag})");
-
-            match self
-                .client
-                .fetch_manifest_annotations_with_digest(&full_ref)
-                .await
-            {
-                Ok((annotations, digest)) => {
-                    self.check_compatibility(&annotations, &full_ref)?;
-                    return self.resolved(parsed, tag, &annotations, digest);
-                }
-                Err(e) => {
-                    if suffixes.len() > 1 {
-                        debug!("Tag {platform_tag} not found, trying next suffix...");
-                    }
-                    last_err = Some(e);
-                }
-            }
-        }
-
-        Err(last_err
-            .unwrap_or_else(|| anyhow::anyhow!("no matching platform tag found"))
-            .context("failed to fetch manifest annotations"))
+        let (annotations, digest) = self
+            .client
+            .fetch_manifest_annotations_with_digest(&full_ref)
+            .await
+            .context("failed to fetch manifest annotations")?;
+        self.check_compatibility(&annotations, &full_ref)?;
+        self.resolved(parsed, tag, &annotations, digest)
     }
 
     /// Resolve the latest compatible version by listing tags and checking each.
@@ -110,10 +87,6 @@ impl<'a> PluginResolver<'a> {
 
         let arch_suffix = target_triple_to_arch_suffix(&self.host_info.target_triple)
             .context("unsupported platform — cannot determine architecture suffix")?;
-
-        // Build list of suffixes to try: primary first, then fallbacks
-        let mut suffixes = vec![arch_suffix.clone()];
-        suffixes.extend(fallback_arch_suffixes(&self.host_info.target_triple));
 
         // List all tags
         let ref_for_tags = parsed.to_oci_reference();
@@ -127,73 +100,63 @@ impl<'a> PluginResolver<'a> {
             bail!("no tags found for {base_ref}");
         }
 
-        // Try each suffix in order
-        for suffix in &suffixes {
-            let expected_suffix = format!("-{suffix}");
-            let mut semver_tags: Vec<(Version, String)> = tags
-                .iter()
-                .filter_map(|tag| {
-                    let version_str = tag.strip_suffix(&expected_suffix)?;
-                    Version::parse(version_str).ok().and_then(|v| {
-                        if v.pre.is_empty() {
-                            Some((v, version_str.to_string()))
-                        } else {
-                            debug!("  Skipping pre-release tag: {version_str}");
-                            None
-                        }
-                    })
+        let expected_suffix = format!("-{arch_suffix}");
+        let mut semver_tags: Vec<(Version, String)> = tags
+            .iter()
+            .filter_map(|tag| {
+                let version_str = tag.strip_suffix(&expected_suffix)?;
+                Version::parse(version_str).ok().and_then(|v| {
+                    if v.pre.is_empty() {
+                        Some((v, version_str.to_string()))
+                    } else {
+                        debug!("  Skipping pre-release tag: {version_str}");
+                        None
+                    }
                 })
-                .collect();
+            })
+            .collect();
 
-            semver_tags.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+        semver_tags.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
 
-            if semver_tags.is_empty() {
-                if suffixes.len() > 1 {
-                    debug!("No tags found for suffix {suffix}, trying next...");
+        debug!(
+            "Found {} semver tags for {}, checking compatibility (newest first)...",
+            semver_tags.len(),
+            arch_suffix
+        );
+
+        // Check each tag for compatibility
+        for (_version, version_str) in &semver_tags {
+            let platform_tag = format!("{version_str}-{arch_suffix}");
+            let full_ref = format!("{base_ref}:{platform_tag}");
+
+            // The digest returned with the checked annotations is the one
+            // resolved: a tag moved after the check cannot substitute
+            // another manifest.
+            match self
+                .client
+                .fetch_manifest_annotations_with_digest(&full_ref)
+                .await
+            {
+                Ok((ann, digest)) => {
+                    let mismatches = self.compatibility_mismatches(&ann);
+                    if mismatches.is_empty() {
+                        info!("Found compatible version: {version_str} ({full_ref})");
+                        return self.resolved(parsed, version_str, &ann, digest);
+                    }
+                    debug!("  {version_str} — incompatible:\n{}", mismatches.join("\n"));
                 }
-                continue;
-            }
-
-            debug!(
-                "Found {} semver tags for {}, checking compatibility (newest first)...",
-                semver_tags.len(),
-                suffix
-            );
-
-            // Check each tag for compatibility
-            for (_version, version_str) in &semver_tags {
-                let platform_tag = format!("{version_str}-{suffix}");
-                let full_ref = format!("{base_ref}:{platform_tag}");
-
-                // The digest returned with the checked annotations is the one
-                // resolved: a tag moved after the check cannot substitute
-                // another manifest.
-                match self
-                    .client
-                    .fetch_manifest_annotations_with_digest(&full_ref)
-                    .await
-                {
-                    Ok((ann, digest)) => {
-                        let mismatches = self.compatibility_mismatches(&ann);
-                        if mismatches.is_empty() {
-                            info!("Found compatible version: {version_str} ({full_ref})");
-                            return self.resolved(parsed, version_str, &ann, digest);
-                        }
-                        debug!("  {version_str} — incompatible:\n{}", mismatches.join("\n"));
-                    }
-                    Err(e) => {
-                        warn!("Failed to check {full_ref}: {e}");
-                    }
+                Err(e) => {
+                    warn!("Failed to check {full_ref}: {e}");
                 }
             }
         }
 
         bail!(
-            "no compatible version found for {} on platform {}\n  Host plugin ABI: {}\n  Checked tags across {} platform suffix(es). Every candidate must declare its ABI version; artifacts without it must be republished with validated metadata.",
+            "no compatible version found for {} on platform {}\n  Host plugin ABI: {}\n  Checked {} release tag(s) for that platform. Every candidate must declare its ABI version; artifacts without it must be republished with validated metadata.",
             base_ref,
             arch_suffix,
             self.host_info.abi_version(),
-            suffixes.len()
+            semver_tags.len()
         )
     }
 

@@ -3,11 +3,12 @@
 
 //! Opens the activation's PostgreSQL sessions.
 
-use crate::config::{PostgresStoredProcConfig, TlsMode};
+use crate::config::{PostgresStoredProcReactionConfig, TlsMode};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_network_common::client_tls::ServerVerification;
 use drasi_plugin_sdk::contracts::{runtime::workers::spawn_component_worker, SecretString};
+use drasi_plugin_sdk::log;
 pub use drasi_postgres_common::storedproc::session::ConnectError;
 use drasi_postgres_common::storedproc::session::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;
@@ -30,13 +31,13 @@ pub struct Login {
 /// Opens sessions for one activation: the configuration's endpoint with
 /// the activation's login, bound to this reaction's owner and progress table.
 pub struct PgConnector {
-    config: PostgresStoredProcConfig,
+    config: PostgresStoredProcReactionConfig,
     login: Login,
     owner: String,
 }
 
 impl PgConnector {
-    pub fn new(config: PostgresStoredProcConfig, login: Login, owner: String) -> Self {
+    pub fn new(config: PostgresStoredProcReactionConfig, login: Login, owner: String) -> Self {
         Self {
             config,
             login,
@@ -45,7 +46,7 @@ impl PgConnector {
     }
 
     /// Replaces the settings read per connection (in-place updates).
-    pub fn set_config(&mut self, config: PostgresStoredProcConfig) {
+    pub fn set_config(&mut self, config: PostgresStoredProcReactionConfig) {
         self.config = config;
     }
 
@@ -117,7 +118,7 @@ impl Connector for PgConnector {
 /// Builds the TLS connector: rustls with the ring provider, verifying the
 /// server against the system roots plus `tlsCaPem` and presenting the
 /// configured client identity.
-fn tls_connector(config: &PostgresStoredProcConfig) -> anyhow::Result<MakeRustlsConnect> {
+fn tls_connector(config: &PostgresStoredProcReactionConfig) -> anyhow::Result<MakeRustlsConnect> {
     Ok(MakeRustlsConnect::new(
         config
             .client_tls()

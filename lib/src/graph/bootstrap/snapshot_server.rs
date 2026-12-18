@@ -79,9 +79,10 @@ impl ControlHandler for BootstrapSnapshotServer {
         if let Some(request) = accept_request(&message) {
             if let Err(error) = self.serve(request).await {
                 log::warn!(
-                    "Bootstrap session {} for {} failed: {error:#}",
+                    "Bootstrap session {} for {} failed: {chain_error}",
                     request.session,
-                    request.subscriber
+                    request.subscriber,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
         }

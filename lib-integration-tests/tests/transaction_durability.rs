@@ -258,13 +258,15 @@ async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
 
 /// A persistent query from the continuous query plugin.
 async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     factory.create_component_with_processing(

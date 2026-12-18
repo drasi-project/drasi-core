@@ -1,6 +1,6 @@
 # HTTP source: design
 
-`drasi.network/http-source` turns HTTP requests into graph changes. This
+`drasi.source/http` turns HTTP requests into graph changes. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and how to operate the source.
 

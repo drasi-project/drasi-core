@@ -548,7 +548,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name"),
-            kind: "postgres".to_string(),
+            kind: Some("postgres".to_string()),
             status: ComponentStatus::Running,
             error_message: None,
             properties: HashMap::new(),
@@ -560,7 +560,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name")
         );
-        assert_eq!(source_runtime.kind, "postgres");
+        assert_eq!(source_runtime.kind.as_deref(), Some("postgres"));
         assert!(matches!(source_runtime.status, ComponentStatus::Running));
         assert!(source_runtime.error_message.is_none());
     }
@@ -571,7 +571,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("failing_source")
                 .expect("fixture component name"),
-            kind: "http".to_string(),
+            kind: Some("http".to_string()),
             status: ComponentStatus::Error,
             error_message: Some("Connection timeout".to_string()),
             properties: HashMap::new(),
@@ -601,7 +601,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name"),
-            kind: "postgres".to_string(),
+            kind: Some("postgres".to_string()),
             status: ComponentStatus::Running,
             error_message: None,
             properties,
@@ -636,7 +636,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_source")
                 .expect("fixture component name")
         );
-        assert_eq!(source_runtime.kind, "mock");
+        assert_eq!(source_runtime.kind.as_deref(), Some("mock"));
         assert!(source_runtime.error_message.is_none());
     }
 
@@ -646,7 +646,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name"),
-            kind: "http".to_string(),
+            kind: Some("http".to_string()),
             status: ComponentStatus::Running,
             error_message: None,
             inputs: vec![
@@ -668,7 +668,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name")
         );
-        assert_eq!(reaction_runtime.kind, "http");
+        assert_eq!(reaction_runtime.kind.as_deref(), Some("http"));
         assert_eq!(reaction_runtime.inputs.len(), 2);
         assert!(matches!(reaction_runtime.status, ComponentStatus::Running));
     }
@@ -679,7 +679,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("failing_reaction")
                 .expect("fixture component name"),
-            kind: "grpc".to_string(),
+            kind: Some("grpc".to_string()),
             status: ComponentStatus::Error,
             error_message: Some("Failed to connect to endpoint".to_string()),
             inputs: vec![crate::config::ComponentReference::by_name(
@@ -704,7 +704,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("webhook")
                 .expect("fixture component name"),
-            kind: "http".to_string(),
+            kind: Some("http".to_string()),
             status: ComponentStatus::Stopped,
             error_message: None,
             inputs: vec![crate::config::ComponentReference::by_name(
@@ -744,7 +744,7 @@ mod runtime_tests {
             drasi_core_types::ComponentName::try_new("test_reaction")
                 .expect("fixture component name")
         );
-        assert_eq!(reaction_runtime.kind, "log");
+        assert_eq!(reaction_runtime.kind.as_deref(), Some("log"));
         assert_eq!(reaction_runtime.inputs.len(), 2);
     }
 
@@ -754,7 +754,7 @@ mod runtime_tests {
                 .expect("fixture UUID"),
             name: drasi_core_types::ComponentName::try_new("test_query")
                 .expect("fixture component name"),
-            kind: "drasi.continuous-model/query".to_string(),
+            kind: Some("drasi.continuous-model/query".to_string()),
             status: ComponentStatus::Running,
             error_message: None,
             inputs: vec![],
@@ -793,7 +793,7 @@ mod runtime_tests {
             drasi_core_types::ComponentId::try_new("00000000-0000-4000-8000-000000000001")
                 .expect("fixture UUID")
         );
-        assert_eq!(runtime.kind, "drasi.continuous-model/view");
+        assert_eq!(runtime.kind.as_deref(), Some("drasi.continuous-model/view"));
         assert!(runtime.error_message.is_none());
     }
 
@@ -845,7 +845,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("cloneable")
                 .expect("fixture component name"),
-            kind: "mock".to_string(),
+            kind: Some("mock".to_string()),
             status: ComponentStatus::Running,
             error_message: None,
             properties: HashMap::new(),
@@ -862,7 +862,7 @@ mod runtime_tests {
             id: crate::config::ComponentId::generate().clone(),
             name: drasi_core_types::ComponentName::try_new("cloneable")
                 .expect("fixture component name"),
-            kind: "log".to_string(),
+            kind: Some("log".to_string()),
             status: ComponentStatus::Stopped,
             error_message: None,
             inputs: vec![crate::config::ComponentReference::by_name(

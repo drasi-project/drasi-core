@@ -60,9 +60,9 @@ pub use projection::{SOURCE_ORIGIN_ATTRIBUTE, SOURCE_ORIGIN_DERIVED};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.source/otel`.
-pub const NETWORK_OTEL_SOURCE: &str = "drasi.source/otel";
+pub const OTEL_KIND: &str = "drasi.source/otel";
 
-/// Creates [`NETWORK_OTEL_SOURCE`] sources.
+/// Creates [`OTEL_KIND`] sources.
 pub struct OtelSourceFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -106,7 +106,7 @@ impl Factory for OtelSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_OTEL_SOURCE, &OtelSourceConfig::definition())
+        FactoryMetadata::source(OTEL_KIND, &OtelSourceConfig::definition())
             .with_capabilities({
                 let mut capabilities = drasi_network_common::ingress::source_capabilities();
                 capabilities.services.component_state = true;

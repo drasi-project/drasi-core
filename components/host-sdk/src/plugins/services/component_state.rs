@@ -108,7 +108,10 @@ fn failure(kind: StateFailureKind, error: anyhow::Error) -> StateFailure {
             kind
         },
         refusal,
-        message: format!("{error:#}"),
+        message: format!(
+            "{chain_error}",
+            chain_error = drasi_contracts::ErrorChain(&error)
+        ),
     }
 }
 

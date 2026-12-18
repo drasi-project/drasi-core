@@ -77,7 +77,7 @@ impl QueryReader {
                 execution: Default::default(),
                 output_stream: stream,
                 outbox_capacity: NonZeroUsize::new(
-                    request.configuration["outbox_capacity"].as_u64().unwrap() as usize,
+                    request.configuration["outboxCapacity"].as_u64().unwrap() as usize,
                 )
                 .unwrap(),
                 bootstrap: false,
@@ -181,7 +181,7 @@ struct QueryFactory(Mutation);
 impl Factory for QueryFactory {
     fn configuration(&self) -> crate::config::Schema {
         crate::config::Schema::new([crate::config::Field::new(
-            "outbox_capacity",
+            "outboxCapacity",
             crate::config::ValueType::Integer,
             true,
             "Retained output capacity.",
@@ -246,8 +246,8 @@ impl Factory for QueryFactory {
 
 fn assess_capacity(request: &UpdateRequest) -> anyhow::Result<Assessment> {
     anyhow::ensure!(
-        request.proposed.configuration["outbox_capacity"].as_u64()
-            > request.current.configuration["outbox_capacity"].as_u64(),
+        request.proposed.configuration["outboxCapacity"].as_u64()
+            > request.current.configuration["outboxCapacity"].as_u64(),
         "only capacity increases are supported"
     );
     Ok(Assessment::supported(
@@ -297,7 +297,7 @@ impl PluginManagement for QueryComponent {
         }
         self.configuration = update.request.proposed.configuration.clone();
         self.reader.0.lock().unwrap().description.outbox_capacity =
-            NonZeroUsize::new(self.configuration["outbox_capacity"].as_u64().unwrap() as usize)
+            NonZeroUsize::new(self.configuration["outboxCapacity"].as_u64().unwrap() as usize)
                 .unwrap();
         match self.mutation {
             Mutation::Capacity => {}
@@ -352,7 +352,7 @@ impl Fixture {
                 .implementation
                 .clone(),
             configuration_version: 1,
-            configuration: serde_json::json!({"outbox_capacity": 2}),
+            configuration: serde_json::json!({"outboxCapacity": 2}),
             scope: Some(crate::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
@@ -451,7 +451,7 @@ impl Fixture {
 
     fn approved(&self) -> anyhow::Result<ApplyUpdateRequest> {
         let mut proposed = self.request.clone();
-        proposed.configuration = serde_json::json!({"outbox_capacity": 8});
+        proposed.configuration = serde_json::json!({"outboxCapacity": 8});
         let request = UpdateRequest {
             current: self.request.clone(),
             proposed,

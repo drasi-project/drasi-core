@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
         ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContext,
         TraceContextAdapter,
     },
-    PluginComponent, PluginContinuousModel, PluginReaction, PluginSource,
+    PluginComponent, PluginContinuousModel, PluginReaction, PluginReactionBatching, PluginSource,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
@@ -414,7 +414,18 @@ impl PluginReaction for Probe {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
-    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.handle_batch(vec![input]).await
+    }
+
+    fn batching(&mut self) -> Option<&mut dyn PluginReactionBatching> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginReactionBatching for Probe {
+    fn policy(&self) -> anyhow::Result<Option<ReactionBatching>> {
         Ok(Some(ReactionBatching {
             max_inputs: 8,
             max_operations: 8,
@@ -422,9 +433,7 @@ impl PluginReaction for Probe {
             max_delay_ms: 10,
         }))
     }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.handle_batch(vec![input]).await
-    }
+
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
         anyhow::ensure!(self.running, "reaction stopped");
         let operation = ExecutionContext::current();

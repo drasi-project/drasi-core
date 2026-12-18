@@ -131,7 +131,8 @@ impl IndependentStateProvider for ProviderServer {
                 let message = match &stopped {
                     Ok(()) => result,
                     Err(e) => Err(OutputReadError::Failed(anyhow::anyhow!(
-                        "current-state provider cleanup: {e:#}"
+                        "current-state provider cleanup: {chain_e}",
+                        chain_e = drasi_contracts::ErrorChain(e)
                     ))),
                 };
                 let _ = terminal.send(message);
@@ -209,9 +210,10 @@ impl ProviderServer {
                 run_provider(&mut reply, &request, provider.as_ref(), stopping).await?
             {
                 log::warn!(
-                    "Bootstrap session {} for {} failed: {error:#}",
+                    "Bootstrap session {} for {} failed: {chain_error}",
                     request.session,
-                    request.subscriber
+                    request.subscriber,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
             Ok(())
@@ -249,9 +251,10 @@ impl ControlHandler for ProviderServer {
         if let Some(request) = accept_request(&message) {
             if let Err(error) = self.serve(request).await {
                 log::warn!(
-                    "Bootstrap session {} for {} failed: {error:#}",
+                    "Bootstrap session {} for {} failed: {chain_error}",
                     request.session,
-                    request.subscriber
+                    request.subscriber,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
             }
         }

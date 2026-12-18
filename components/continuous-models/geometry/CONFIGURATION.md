@@ -1,6 +1,6 @@
 # Continuous Geometry: configuration
 
-`drasi-continuous-geometry` reads planar geometries from graph-change records,
+`drasi-continuous-model-geometry` reads planar geometries from graph-change records,
 groups them into named sets, and maintains one relation record for every pair
 of members that satisfies a configured spatial relation. It is a stateful
 continuous model. What it does is in the [README](README.md); the checklist
@@ -10,7 +10,7 @@ it meets is the [continuous model standard](../STANDARD.md).
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.standard/geometry` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/geometry` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -30,7 +30,7 @@ One flat object. Keys are camelCase and unknown keys are refused. The
 | `errorLabel` | string | `GeometryError` | state | Label of the error records `report` emits |
 | `limits` | `{maxElements, maxVertices, maxOutputs}` | `{10000, 4096, 100000}` | live | Resource bounds, each `1..=10000000`. Applied in place unless retained state already exceeds them |
 | `bootstrap` | boolean, derived | — | — | True when the component's `bootstrap` names a provider or an input supplies starting state |
-| `volatile` | boolean, derived | — | — | True when the component's `storage` is volatile (`memory`) |
+| `volatile` | boolean, derived | — | — | True when the component's `stateStore` is volatile (`memory`) |
 | `publication` | `atomic` or `nonAtomic`, derived | `atomic` | — | The component's `publication` |
 | `recovery` | `strict` or `autoReset` | `strict` | runtime | What happens to retained state that cannot be reused. `autoReset` requires `bootstrap` |
 | `resetConfiguration` | boolean | `false` | runtime | Reset retained state when the configuration changed |
@@ -93,22 +93,22 @@ Every output property name is unique.
 
 ```yaml
 sources:
-  scene: {kind: drasi.sqlite/changes, config: {path: data/scene.db, tables: [Journey, Obstacle]}}
+  scene: {kind: drasi.source/sqlite-changes, config: {path: data/scene.db, tables: [Journey, Obstacle]}}
 continuousModels:
   journey-footprints:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     config:
       query: "MATCH (j:Journey) WHERE j.active RETURN j.id AS journey_id, j.points AS points, j.radius AS radius, j.clearance AS clearance"
       result: {label: JourneyFootprint}
   obstacle-footprints:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [scene]
     config:
       query: "MATCH (o:Obstacle) WHERE o.active RETURN o.id AS obstacle_id, o.vertices AS vertices"
       result: {label: ObstacleFootprint}
   obstructions:
-    kind: drasi.standard/geometry
+    kind: drasi.continuous-model/geometry
     inputs: [journey-footprints, obstacle-footprints]
     config:
       sets:
@@ -130,7 +130,7 @@ continuousModels:
 
 | Kind | Provides | May provide | May require | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.standard/geometry` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | the component's ID | in place: `limits`, `fail`/`skip`, `outboxCapacity` growth |
+| `drasi.continuous-model/geometry` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | the component's ID | in place: `limits`, `fail`/`skip`, `outboxCapacity` growth |
 
 In memory its output has a volatile identity; on a persistent store it has a
 durable identity with `replay` (and `atomicCommit` under atomic publication).

@@ -1,6 +1,6 @@
 # MySQL stored procedures
 
-`drasi-reaction-storedproc-mysql` provides `drasi.mysql/storedproc`
+`drasi-reaction-storedproc-mysql` provides `drasi.reaction/mysql-storedproc`
 (implementation `1`, configuration version `1`, plugin ABI 0.1): it calls a
 MySQL stored procedure for each standard graph change from a source,
 continuous model or query ([reaction input contract](../REACTION-INPUT.md)).

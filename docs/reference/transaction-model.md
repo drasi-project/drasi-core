@@ -4,7 +4,8 @@
 [Developer guide](../../lib/docs/developer-guide/README.md) |
 [Middleware](middleware-model.md)
 
-`TransactionModel` owns a linear sequence of transactional steps.
+`TransactionModel`, the built-in kind `drasi.continuous-model/transaction`,
+owns a linear sequence of transactional steps.
 It is one component in the graph, not a nested graph:
 
 ```text
@@ -18,18 +19,19 @@ The output event from one step is passed directly to the next.
 
 DrasiLib queries require an explicitly registered query factory from the query
 plugin. The plugin uses `drasi-query-common` and the reusable
-`QueryEvaluator`, which contains
-the existing matching, change detection, projection, aggregation and middleware
-algorithms. The standalone `ContinuousQuery` API also uses that same evaluator;
-the graph does not construct a nested standalone runtime or copy query semantics.
+`QueryEvaluator` (in `drasi-core`), which contains the matching, change
+detection, projection, aggregation and middleware algorithms. The standalone
+`ContinuousQuery` API also uses that same evaluator; the graph does not
+construct a nested standalone runtime or copy query semantics.
 
 A query body owns the full index bundle, materialized rows, source checkpoints,
 result journal and scheduling state. It is not squeezed through the linear
-steps' limited key/value interface. Existing per-query middleware remains in
-that same query transaction. Memory-only query execution remains supported;
+steps' limited key/value interface. A query's own middleware runs in that same
+query transaction. Memory-only query execution is supported;
 persistent atomic recovery requires a complete atomic storage bundle.
 The query also supports an explicitly selected persistent non-atomic
-publication protocol, which must not be described as one atomic commit.
+publication protocol (`publication: nonAtomic`), which must not be described
+as one atomic commit.
 
 For the atomic profile, query state, input position, result sequence, live rows and output commit
 together. Forwarding confirmation is separate. A crash after commit but before
@@ -47,12 +49,15 @@ result commit together. Notifications never destructively remove scheduled work.
 The query factory enables pending-output tracking and replay. A query is not an ordinary linear step and cannot be nested
 into a transaction container.
 
-Continuous models other than Continuous Queries may negotiate `scheduled_processing` through
-their existing indexed-processing resource. Request/replace/cancel and explicit
-claim/completion enlist in that actual transaction; deadline observations
-publish only after commit. Its qualified RocksDB profile requires persistent
-checkpoints and process-restart durability, rejects no-op/non-atomic storage,
-and does not create another transaction owner or scheduler task. See the
+A plugin continuous model other than a Continuous Query may declare
+`Capabilities::scheduled_processing` (with `indexed_processing`, committed
+input progress and `wakeups`; refused with volatile processing or non-atomic
+publication) to schedule work through its indexed processing service. The Host requires
+persistent atomic checkpoints and input progress for it ("scheduled
+processing requires persistent atomic checkpoints").
+Request/replace/cancel and explicit claim/completion enlist in that
+transaction; deadline observations publish only after commit. It does not
+create another transaction owner or scheduler task. See the
 [plugin SDK](../../components/plugin-sdk/README.md).
 
 ## Transaction behaviour
@@ -79,7 +84,7 @@ transaction.
 
 ## Shared storage foundation
 
-Core now provides an opt-in `TransactionGroup`: one storage owner,
+Core provides an opt-in `TransactionGroup`: one storage owner,
 one processor and up to 256 active journal members using the same actual
 transaction. Live and scheduled query hooks can return journal mutations to
 commit with processing. Rejected staging rolls back all participating writes;
@@ -92,14 +97,14 @@ Each member's outbox keys are isolated, so clearing producer output or
 checkpoints need not erase journal records or metadata stored in that journal's
 outbox. Groups require a dedicated store; standalone output is not migrated.
 
-Library `SharedStorageGroup` now exposes this to the continuous-query, durable
-middleware and linear-transaction factories. Its index-provider resource is
-graph-owned; each participating QoS pipe also declares that resource using
+The library's `SharedStorageGroup` exposes this to the continuous-query,
+durable middleware and linear-transaction factories. Its state store resource
+is graph-owned; each participating QoS pipe also declares that resource using
 `with_shared_storage`. Capacity reservations happen before processing and never
 hold the storage transaction while waiting. Journal appends and receipts join
-the existing producer commit; subsequent forwarding reuses the receipts.
+the producer's commit; subsequent forwarding reuses the receipts.
 Transaction participants inside that host container use the same commit
-through their existing state mailbox; no ABI extension or plugin storage handle
+through their state mailbox; no ABI extension or plugin storage handle
 is needed. This does not upgrade standalone continuous models or external reactions.
 See [construction and limits](pipe-qos.md#shared-produceroutput-commits).
 
@@ -108,7 +113,9 @@ instead fences all members until cleanup/reconstruction, with explicit errors
 for waiting publishers and receivers. This does not support multiple query
 processors in a group or make external effects transactional. Ordinary
 separate-store configurations retain the forwarding confirmation described
-above. Plugin services and packaged Server configuration remain separate work.
+above. A graph definition cannot declare a shared storage group: it is
+available through the low-level API and the stored resource entries
+`sharedStorage` and `sharedQos`.
 
 ## Which continuous models can participate
 
@@ -143,9 +150,14 @@ ports, and independently scheduled work. Sources and reactions are not members.
 The container itself does not implement the participation trait, so transaction
 containers cannot be nested.
 
-`MiddlewareModel` implements the new trait and is in the standard
-transactional registry. Its ordinary and independently durable modes remain
-available. Other continuous models are **not automatically transactional participants**. Query
+`MiddlewareModel` implements `TransactionalContinuousModel` and is in the
+standard transactional registry (`TransactionalContinuousModelRegistry::standard`).
+Its ordinary and independently durable modes remain available. A plugin
+continuous model takes part when its factory declares
+`Capabilities::transactional` (the SDK's `TransactionalComponent`); the Host
+SDK adds every such factory to the registry it builds
+(`PluginRegistry::transactional_continuous_model_registry`). Other continuous
+models are **not automatically transactional participants**. Query
 execution uses the dedicated body described above, not the linear participation
 trait.
 
@@ -177,17 +189,21 @@ application.
 ## Configure a sequence
 
 The definition contains the sequence and output settings; the storage provider
-is supplied separately. Enable the middleware features used by the steps;
-ComputationGraph itself is always available. This example uses
-`middleware-decoder` and `middleware-parse-json`.
+is supplied separately. Register the middleware kinds the steps use; this
+example needs the `drasi-middleware` crate's `decoder` and `parse_json`
+features (the query plugin's `middleware-decoder` and `middleware-parse-json`).
 
 ```rust,ignore
 use std::{num::NonZeroUsize, sync::Arc};
+use drasi_core::middleware::MiddlewareTypeRegistry;
 use drasi_lib::graph::*;
 
-let registry = Arc::new(TransactionalContinuousModelRegistry::standard(
-    drasi.middleware_registry(),
-));
+let mut middleware = MiddlewareTypeRegistry::new();
+middleware.register(Arc::new(drasi_middleware::decoder::DecoderFactory::new()));
+middleware.register(Arc::new(drasi_middleware::parse_json::ParseJsonFactory::new()));
+let registry = Arc::new(TransactionalContinuousModelRegistry::standard(Arc::new(
+    middleware,
+)));
 
 let transaction_id = ComponentId::generate();
 let definition = TransactionModelDefinition {
@@ -199,17 +215,17 @@ let definition = TransactionModelDefinition {
         TransactionStepDefinition {
             name: "decode".into(),
             id: ComponentId::derive_owned(&transaction_id, "decode")?,
-            implementation: ImplementationIdentity::try_new("drasi.lib/middleware", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.continuous-model/transactional-middleware", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{
                     "name": "decode-value",
                     "kind": "decoder",
                     "config": {
-                        "encoding_type": "base64",
-                        "target_property": "encoded",
-                        "output_property": "decoded",
-                        "on_error": "fail"
+                        "encodingType": "base64",
+                        "targetProperty": "encoded",
+                        "outputProperty": "decoded",
+                        "onError": "fail"
                     }
                 }],
                 "pipeline": ["decode-value"]
@@ -218,16 +234,16 @@ let definition = TransactionModelDefinition {
         TransactionStepDefinition {
             name: "parse".into(),
             id: ComponentId::derive_owned(&transaction_id, "parse")?,
-            implementation: ImplementationIdentity::try_new("drasi.lib/middleware", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.continuous-model/transactional-middleware", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{
                     "name": "parse-value",
-                    "kind": "parse_json",
+                    "kind": "parseJson",
                     "config": {
-                        "target_property": "decoded",
-                        "output_property": "parsed",
-                        "on_error": "fail"
+                        "targetProperty": "decoded",
+                        "outputProperty": "parsed",
+                        "onError": "fail"
                     }
                 }],
                 "pipeline": ["parse-value"]
@@ -239,7 +255,7 @@ let definition = TransactionModelDefinition {
 let model = TransactionModel::new(
     definition,
     registry,
-    provider, // Arc<dyn IndexProvider>
+    provider, // Arc<dyn StateStore>
 ).await?;
 ```
 
@@ -250,7 +266,8 @@ a boolean configuration flag cannot turn an ordinary continuous model into one.
 ## Storage, connections and recovery
 
 The linear-step implementation requires **persistent storage with a complete atomic
-transaction**, such as the RocksDB computation provider. All steps use one index bundle
+transaction**, such as the RocksDB state store; a volatile provider is refused
+("transaction model requires persistent atomic storage"). All steps use one index bundle
 and session. Separate providers or sessions are not combined into a distributed
 transaction.
 
@@ -270,8 +287,8 @@ replay-capable streaming source reads through its own port view. As with
 durable middleware, this is replay-only source wiring, not a new bootstrap API.
 
 For query-result inputs, the container checks the persistent query's identity,
-reset generation and result sequence rather than an inherited raw-source cursor
-or a replay delivery number. Volatile query results and snapshot/skip control
+reset generation and result sequence rather than an inherited raw source
+position or a replay delivery number. Volatile query results and snapshot/skip control
 batches are rejected. Generic producers must supply stable stream identities and
 sequences across restart. A preceding durable continuous model instead supplies its
 verified logical output position.
@@ -280,12 +297,13 @@ Reopen with the same graph/component identity, ordered step IDs, implementations
 versions, configuration, schemas and capacity. A changed definition is rejected,
 not silently applied to saved state. Use a separate storage scope for an unrelated
 pipeline. Each input, intermediate batch and final output is limited to the
-existing 64 MiB envelope encoding limit.
+64 MiB envelope encoding limit.
 
 ## Declarative graph construction
 
-`TransactionModelFactory` is registered in `FactoryRegistry::standard()`.
-Use:
+`TransactionModelFactory` is registered in `FactoryRegistry::standard()`, kind
+`drasi.continuous-model/transaction`, implementation version `"1"` and
+configuration version `1`. Use:
 
 ```rust,ignore
 let specification = definition.specification(
@@ -295,27 +313,75 @@ let specification = definition.specification(
 )?;
 ```
 
-Provide `TransactionalContinuousModelRegistryResource` with role `Component` and
-`QueryIndexProviderResource` with role `IndexBackend`. The latter is the existing
-provider wrapper; no hidden query is created. An optional `source_progress`
-dependency can supply the container's `QuerySourceProgressResource`.
+| Slot | Resource | Purpose | Count |
+|---|---|---|---|
+| `continuous_models` | `TransactionalContinuousModelRegistryResource` | `Component` | exactly one |
+| `indexes` | `QueryStateStoreResource` (persistent and atomic) | `StateStore` | exactly one |
+| `source_progress` | `QuerySourceProgressResource` | `Checkpoint` | optional |
+
+`QueryStateStoreResource` is the state store wrapper; no hidden query is
+created. The optional `source_progress` dependency supplies the container's
+own `QuerySourceProgressResource`.
 
 The specification stores the flat settings a graph definition writes:
-`steps` (each with its `name`, `id`, implementation, configuration and the
-record schemas of its input and output) and `outboxCapacity`, and the derived
-`componentId`, `graphId` and `stream`. In a graph definition each step names a
-registered `kind` that declares it can take part in a transaction; DrasiLib
-learns the step's ports from that kind's factory. The registry constructs
-configuration-only steps to validate the declared ports. Factory construction must not perform I/O or side effects.
-`step_descriptors()` exposes the step names and interfaces for inspection without
-pretending they are independently running graph nodes.
+`steps` (each with its `name`, `id`, `implementation`, `configurationVersion`,
+`configuration` and the record schemas of its `input` and `output`) and
+`outboxCapacity` (required, at least 1), and the derived `componentId`,
+`graphId` and `stream`. The registry constructs configuration-only steps to
+validate the declared ports. Factory construction must not perform I/O or side
+effects. `step_descriptors()` exposes the step names and interfaces for
+inspection without pretending they are independently running graph nodes.
+
+A graph definition declares the model as a continuous model on a durable store.
+Each step has a unique `name`, a `kind` that can take part in a transaction, an
+optional `version` and `id`, and that kind's `config`; DrasiLib learns the
+step's ports from that kind's factory:
+
+```yaml
+continuousModels:
+  normalize:
+    kind: drasi.continuous-model/transaction
+    inputs: [orders]
+    stateStore: main
+    config:
+      outboxCapacity: 1024
+      steps:
+        - name: decode
+          kind: drasi.continuous-model/transactional-middleware
+          config:
+            middleware:
+              - {kind: decoder, name: decode-value, config: {encodingType: base64, targetProperty: encoded, outputProperty: decoded}}
+            pipeline: [decode-value]
+        - name: parse
+          kind: drasi.continuous-model/transactional-middleware
+          config:
+            middleware:
+              - {kind: parseJson, name: parse-value, config: {targetProperty: decoded, outputProperty: parsed}}
+            pipeline: [parse-value]
+reactions:
+  audit:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs: [{from: normalize, pipe: {kind: qos, stateStore: main, capacity: 64}}]
+```
+
+DrasiLib binds `continuous_models` to the graph's transactional registry (a
+`transactionalContinuousModels` resource entry; the Host SDK builds it with
+`PluginRegistry::transactional_continuous_model_registry`), and `indexes` and
+`source_progress` on the component's store. A step keeps its ID while its name
+stays in the list; renaming a step in place takes its `id`, and a removed step
+added again is a new step with a fresh ID. The definition is refused at the
+step for two steps with one name, a kind that "cannot take part in a
+transaction", a step that "does not take what step `…` gives", a step setting
+its kind refuses, and a step's derived setting; and at `stateStore` for a store
+without `persistence` ([M1.h]).
 
 ## Checks
 
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib --features test-support --test transactions transaction_model
+cargo test --locked -p drasi-lib --test transactions transaction_model
 ```
 
 The tests cover one shared commit, isolated state, failure and cancellation

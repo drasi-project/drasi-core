@@ -7,6 +7,7 @@
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::{ConfigurationConstraint, OutputAliases, PermanentFailurePolicy};
+use drasi_plugin_sdk::log;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -134,7 +135,9 @@ fn default_target() -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LogReactionConfig {
-    /// Aliases for incoming outputs: alias to `{component, port}`.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default)]
     pub outputs: OutputAliases,
     /// Per-output templates keyed by output alias, or by a dotted suffix of
@@ -227,7 +230,7 @@ impl LogReactionConfig {
                 "outputs",
                 Object,
                 false,
-                "Aliases for incoming outputs: alias to {component, port}. Unaliased outputs are named by their component UUID.",
+                "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in routes and the template context.",
             )
             .constraint(ConfigurationConstraint::output_aliases())
             .default(json!({})),

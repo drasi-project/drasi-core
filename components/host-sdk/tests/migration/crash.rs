@@ -86,7 +86,9 @@ impl ConfigurationSession for ExitSession {
             .commit(expected, id, definition, creation, change)
             .await?;
         if id == REQUEST {
-            std::process::exit(EXIT);
+            // SAFETY: `_exit` takes no pointers and bypasses native exit
+            // handlers while the graph's workers still use RocksDB.
+            unsafe { libc::_exit(EXIT) }
         }
         Ok(receipt)
     }

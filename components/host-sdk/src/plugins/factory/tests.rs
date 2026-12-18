@@ -130,7 +130,7 @@ fn sqlite_replay_factory() -> Result<Arc<PluginComponentFactory>> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
         })
         .cloned()
         .context("missing replaying SQLite source factory")
@@ -173,7 +173,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                 generation: 1,
             },
             &crate::plugins::PluginProcessingResource::new(Arc::new(
-                drasi_index_rocksdb::testing::provider(path.join("query")),
+                drasi_state_store_rocksdb::testing::provider(path.join("query")),
             )),
             Some(progress),
         )
@@ -966,7 +966,7 @@ fn update_planning_compares_secret_references_instead_of_refusing_them() -> Resu
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_reaction_http::NETWORK_HTTP_DELIVERY
+                == drasi_reaction_http::HTTP_DELIVERY_KIND
         })
         .context("delivery reaction factory")?
         .clone();

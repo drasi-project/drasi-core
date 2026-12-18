@@ -38,7 +38,7 @@ use std::sync::Arc;
 use crate::script;
 
 /// The continuous model's factory kind.
-pub const TEST_MAP_FILTER: &str = "drasi.continuous-model/test-map-filter";
+pub const TEST_MAP_FILTER_KIND: &str = "drasi.continuous-model/test-map-filter";
 
 pub(crate) fn definition() -> Schema {
     use ValueType::*;
@@ -308,10 +308,10 @@ impl PluginContinuousModel for MapFilter {
     }
 }
 
-/// Creates [`TEST_MAP_FILTER`] continuous models.
-pub struct MapFilterModelFactory;
+/// Creates [`TEST_MAP_FILTER_KIND`] continuous models.
+pub struct ContinuousMapFilterFactory;
 
-impl Factory for MapFilterModelFactory {
+impl Factory for ContinuousMapFilterFactory {
     /// Outputs carry a producer identity that is new on every construction.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         MapFilterConfig::parse(&request.request.configuration)?;
@@ -323,7 +323,7 @@ impl Factory for MapFilterModelFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(TEST_MAP_FILTER, &definition())
+        FactoryMetadata::continuous_model(TEST_MAP_FILTER_KIND, &definition())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],

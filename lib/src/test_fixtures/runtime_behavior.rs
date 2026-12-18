@@ -98,7 +98,7 @@ async fn pipeline(
         assert!(specification.descriptor.is_continuous_query());
         assert_eq!(
             specification.implementation.name.as_ref(),
-            crate::graph::TEST_QUERY
+            crate::graph::TEST_QUERY_KIND
         );
         assert_eq!(
             snapshot.observed.components[&id].realization,

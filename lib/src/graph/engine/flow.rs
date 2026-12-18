@@ -398,9 +398,52 @@ pub(super) fn admission_channel(
 pub(super) struct FlowProgress {
     pub(super) in_flight: AtomicUsize,
     pub(super) notify: tokio::sync::Notify,
+    handling: HandlingProgress,
+}
+
+/// The handling of what a producer sent on an edge whose producer confirms
+/// each output only once its subscriber has handled it
+/// ([`FlowProgress::confirm_on_handling`]). Only the producer sends on an
+/// edge, and its subscriber takes the pipe's deliveries in order, so the
+/// `n`th send is handled once `n` deliveries have finished.
+#[derive(Default)]
+struct HandlingProgress {
+    confirms: std::sync::atomic::AtomicBool,
+    sent: std::sync::atomic::AtomicU64,
+    finished: std::sync::atomic::AtomicU64,
+    changed: tokio::sync::Notify,
 }
 
 impl FlowProgress {
+    /// The edge's producer confirms each output only once the subscriber
+    /// has handled it. Set when the pipe is installed, before any delivery.
+    pub(super) fn confirm_on_handling(&self) {
+        self.handling.confirms.store(true, Ordering::Release);
+    }
+
+    /// Record one accepted send: on an edge that confirms on handling, the
+    /// ticket [`Self::handled`] waits for.
+    pub(super) fn sent(&self) -> Option<u64> {
+        self.handling
+            .confirms
+            .load(Ordering::Acquire)
+            .then(|| self.handling.sent.fetch_add(1, Ordering::AcqRel) + 1)
+    }
+
+    /// Completes once the subscriber has finished the delivery of `ticket`:
+    /// handled it, or let it go with its instance.
+    pub(super) async fn handled(&self, ticket: u64) {
+        loop {
+            let notified = self.handling.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.handling.finished.load(Ordering::Acquire) >= ticket {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     pub(super) async fn drained(&self, edge: usize, control: &dyn PipeControl) -> GraphResult<()> {
         loop {
             let notified = self.notify.notified();
@@ -444,6 +487,11 @@ impl Drop for DeliveryWork {
     fn drop(&mut self) {
         self.progress.in_flight.fetch_sub(1, Ordering::AcqRel);
         self.progress.notify.notify_one();
+        let handling = &self.progress.handling;
+        if handling.confirms.load(Ordering::Acquire) {
+            handling.finished.fetch_add(1, Ordering::AcqRel);
+            handling.changed.notify_waiters();
+        }
     }
 }
 

@@ -52,7 +52,7 @@ impl sdk::Factory for Factory {
             configuration_version: 1,
             configuration: sdk::config::PublishedSchema {
                 fields: [(
-                    "state_file".into(),
+                    "stateFile".into(),
                     sdk::config::PublishedField {
                         constraint: None,
                         properties: None,
@@ -99,7 +99,7 @@ impl sdk::Factory for Factory {
     ) -> anyhow::Result<sdk::CreatedComponent> {
         let state_file = request
             .configuration
-            .get("state_file")
+            .get("stateFile")
             .and_then(serde_json::Value::as_str)
             .context("missing state file")?;
         Ok(sdk::Component::ContinuousModel(Box::new(ContinuousModel {

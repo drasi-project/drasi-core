@@ -324,7 +324,7 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
     )?
     .with_application_provider(
         "main",
-        ApplicationProvider::StateStore(Arc::new(drasi_index_rocksdb::testing::provider(
+        ApplicationProvider::StateStore(Arc::new(drasi_state_store_rocksdb::testing::provider(
             directory.path(),
         ))),
     )?;
@@ -577,7 +577,7 @@ continuousModels:
     let host = definition::host_resources().with_application_provider(
         "main",
         drasi_host_sdk::management::ApplicationProvider::StateStore(Arc::new(
-            drasi_index_rocksdb::testing::provider(hosts.path()),
+            drasi_state_store_rocksdb::testing::provider(hosts.path()),
         )),
     )?;
     let core = application
@@ -585,7 +585,9 @@ continuousModels:
         .with_management_resources(Arc::new(host))
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(builders.path())),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(
+                builders.path(),
+            )),
         )
         .build()
         .await?;

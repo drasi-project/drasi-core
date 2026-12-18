@@ -8,7 +8,7 @@ are scoped to the binding and generation; updates call the host recorder directl
 and never enter the droppable span queue. Log records use the selected
 component-log destination once.
 
-Configure collection through the [library telemetry options](../../lib/README.md#shared-telemetry).
+Configure collection through the [telemetry settings reference](../../docs/reference/telemetry.md#profiles-and-settings).
 Deferred graph resource construction also supplies an owned resource scope.
 Direct constructor/provider callers outside graph construction must enter an
 explicit `ExecutionScope::with_plugin_telemetry` binding. No factory guesses a
@@ -64,28 +64,30 @@ hot-swapping its library.
 See the [plugin SDK guide](../plugin-sdk/README.md) for plugin hooks,
 capability declarations, and update request types.
 
-## Provider plugins: secret stores, identity providers and index providers
+<a id="provider-plugins-secret-stores-identity-providers-and-index-providers"></a>
+
+## Resource plugins: secret stores, identity providers and state stores
 
 Next to component and bootstrap factories, a plugin can publish
 **provider factories** (`PluginDefinition::with_providers`). Each has an
-`ImplementationIdentity` (its kind, such as `drasi.file/secret-store`), a
-category (`secretStore`, `identity` or `indexes`), a configuration version and
+`ImplementationIdentity` (its kind, such as `drasi.secret-store/file`), a
+`ResourceRole` (`secretStore`, `identityProvider` or `stateStore`), a configuration version and
 a described configuration schema. The loader reads secret-store and identity
 factories from the `drasi_plugin_providers` extension, for a
-loaded library and for `PluginLibrary::from_definition` alike. Index providers
+loaded library and for `PluginLibrary::from_definition` alike. State stores
 are in-process only: `from_definition` links them directly and a loaded
 library cannot publish them.
 
 `PluginRegistry::register_plugin` registers providers atomically
 and refuses a provider identity another plugin already publishes; it lists
-them as `PluginKindEntry`s of category `SecretStore`, `IdentityProvider` or
-`IndexProvider`. `provider_registry()` returns the `plugins::ProviderRegistry`
-(lookup by category, kind and optional version; several versions of one kind
+them as `PluginKindEntry`s with `role` set to `SecretStore`, `IdentityProvider` or
+`StateStore`. `provider_registry()` returns the `plugins::ProviderRegistry`
+(lookup by resource role, kind and optional version; several versions of one kind
 require a version), `provider_metadata()` their declarations and
 `provider_configuration_schema` the JSON Schema for discovery.
 
 `plugins::ProviderFactoryProxy::create` constructs and opens a provider;
-`ProviderProxy` bounds every request by its category, limits concurrency to
+`ProviderProxy` bounds every request by its resource role, limits concurrency to
 the factory's declaration (BUSY beyond it), applies a 30-second deadline and
 closes once (`ResourceCleanup`). Provider messages are logged only at debug
 level on target `drasi::providers`; Host errors name the resource, the secret
@@ -102,15 +104,15 @@ resolves the shared kinds and refuses any other kind by name with
 know, and the kinds DrasiLib resolves itself (`inspection`,
 `configurationJournal`, `scheduling`).
 
-Three provider entries name their provider as a host instance or as a factory
+Three resource entries name their implementation as a host instance or as a factory
 the graph constructs:
 
 ```json
 {"kind":"secretStore","provider":"secrets"}
-{"kind":"secretStore","provider":{"kind":"drasi.file/secret-store","configurationVersion":1,
+{"kind":"secretStore","provider":{"kind":"drasi.secret-store/file","configurationVersion":1,
   "configuration":{"path":{"Reference":{"resource":"env","key":"env:SECRETS_FILE","secret":false}}}}}
-{"kind":"identity","provider":"database-identity","context":{"scope":"https://database.windows.net/.default"}}
-{"kind":"indexes","provider":{"kind":"drasi.rocksdb/indexes","configurationVersion":1,
+{"kind":"identityProvider","provider":"database-identity","context":{"scope":"https://database.windows.net/.default"}}
+{"kind":"stateStore","provider":{"kind":"drasi.state-store/rocksdb","configurationVersion":1,
   "configuration":{"path":{"Literal":"query"}}}}
 ```
 
@@ -123,24 +125,25 @@ the graph constructs:
   `secret:NAME` and `secret-json:NAME`; the Host caches nothing. An instance can
   have any number of named stores. A store's own configuration may reference
   only the environment (`env:`/`env-json:`), so stores never depend on stores.
-- `identity` resources are `plugins::IdentityResource`s. The entry's
+- `identityProvider` resources are `plugins::IdentityResource`s. The entry's
   fixed `context` overrides properties components supply. A provider lives as
   long as its resource; rotating its own secrets takes an entry change
   (recreate) or a provider that re-reads its source.
-- `indexes` resources take a factory form or a host instance; only the instance
+- `stateStore` resources take a factory form or a host instance; only the instance
   form accepts the `implementation`/`configurationVersion` pins. Factory-form
-  indexes are protected recovery domains unless the kind's lists never
-  provide `persistence`. `with_storage_root(root)` gives file-backed providers
+  stores are protected recovery domains unless the kind's lists never
+  provide `persistence`. `with_storage_root(root)` gives file-backed stores
   `root/<instance name>` for host instances and
   `root/<instance>/<graph>/<resource>` for graph-owned ones. A `temporary`
   store is built in the location DrasiLib fills from its temporary directory.
-- Every binding of a provider carries what the provider provides (its
+- Every binding of a resource carries what it provides (its
   claims): a secret store `secrets`, an identity provider `identity` (its
-  kind's `provides`, or the category's for an application object), and a
-  store `persistence` exactly when its declared durability guarantees that
+  kind's `provides`, or the resource role's for an application object), and a
+  state store `indexedState` and `keyValueState`, plus `persistence` exactly
+  when its declared durability guarantees that
   committed data survives a process restart; a `temporary` store provides
-  none.
-- Changing a `secretStore` or `identity` entry recreates the resource and
+  both storage services but no `persistence`.
+- Changing a `secretStore` or `identityProvider` entry recreates the resource and
   keeps its users' state (`plan_update`).
 
 `HostManagementResources::with_provider_instance(name, ProviderSelector)`
@@ -148,18 +151,47 @@ constructs a named host instance eagerly. Instance configuration may
 reference the reserved `environment` resolver and, except for secret stores,
 secret stores registered earlier by name.
 `with_application_provider(name, ApplicationProvider)` registers an object the
-program built itself (index provider, secret store or identity provider) under
+program built itself (state store, secret store or identity provider) under
 a name; an entry whose provider names it resolves to that object, which the
-program keeps owning. `with_index_provider` and
-`with_versioned_index_provider` register index providers the same way.
+program keeps owning. `with_state_store` and
+`with_versioned_state_store` register state stores the same way.
 
 Entries built over a component's store take that store as their single
-`IndexBackend` dependency: `{"kind":"processing","publication":"atomic"}` is a
-stateful plugin's `PluginProcessingResource` (`processing` slot, `StateStore`
-role). `memoryIndexes`
+`ResourcePurpose::StateStore` dependency: `{"kind":"processing","publication":"atomic"}` is a
+stateful plugin's `PluginProcessingResource` (`processing` slot,
+`ResourcePurpose::State`). `memoryStateStore`
 takes `enableArchive` (keep element history for past-value functions). A `qos`
 entry's `channel` restates the QoS channel definition plus `maxEntryBytes`, the
 journal entry limit (default 64 MiB).
+
+`ResourceRole` describes the three resource roles; `ResourcePurpose`
+describes how any bound resource is used (thirteen values, including
+`StateStore` for the store and `State` for state kept in it). Deliberate
+`ProviderFactory`, `ProviderEntry`, `ProviderHandle` and `ProviderRegistry`
+API names, the `provider` selector field and the ABI `providers` extension
+are unchanged. Definitions declare `stateStores` and select them with
+`stateStore`; resource IDs use `state-store/<name>`, `secret-store/<name>`
+and `identity-provider/<name>`.
+
+Every current state store provides `indexedState` and `keyValueState`.
+The Host adds the storage service it uses to each kind's lists and bound-slot
+declaration: `indexedState` for `processing`; `keyValueState` for `state`,
+`source_progress`, `input_progress` and `delivery`. Delivery additionally
+requires `persistence`. Admission binds a journal whose store DrasiLib
+checks instead. A temporary store keeps both services, losing only
+`persistence`. See the [complete M1.h mapping](../../docs/reference/capabilities.md#state-store-services-and-slot-requirements).
+
+A caller building a handle by hand must include the store's claims:
+
+```rust,ignore
+let resource = ResourceHandle::new(
+    ResourcePurpose::State,
+    Arc::new(PluginProcessingResource::new(provider.clone())),
+)
+.with_claims(drasi_lib::graph::state_store_claims(provider.as_ref()));
+```
+
+`QueryStateStoreResource::handle` already supplies these claims.
 
 The `configuration` entry has no settings and resolves environment values
 only, so stored state never holds a secret value. Reference a `secretStore`
@@ -198,7 +230,7 @@ Unpaired bootstrap providers receive no identity.
 Delivery-reaction factories use the Host's existing `DeliveryRunner`, not a
 plugin-owned progress store. Programmatic construction uses
 `PluginComponentFactory::create_delivery_reaction`; graph factory specifications require exactly
-one `delivery` dependency, an `IndexBackend` resource whose handle contains
+one `delivery` dependency, a `ResourcePurpose::StateStore` resource whose handle contains
 `DeliveryReactionResource { provider, options }`. Scope comes from the graph.
 External completion and transactional state/completion are distinct persisted
 modes; neither upgrades acceptance-only reactions or promises external exactly-once
@@ -206,10 +238,10 @@ effects. Ordinary factories require no delivery resource and acquire no ledger.
 See the [delivery-reaction contract](../plugin-sdk/README.md#optional-host-owned-delivery-reaction-completion)
 for lifecycle, storage, retry and handler restrictions.
 
-Managed construction uses a graph-owned `IndexBackend` entry:
+Managed construction uses a graph-owned state entry:
 `{"kind":"deliveryReaction","maxStreams":16,"receiptsPerStream":64}`; its
 ledger survives a process restart. Its `resource_dependencies` must name exactly one actual
-index-provider resource. The runner makes one attempt per delivery; a failed
+state-store resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
 under the reaction delivery-failure model. The entry reuses the
 declared provider while isolating delivery storage by instance and graph. It
@@ -252,7 +284,7 @@ for any factory that declares `source_progress`, the Host creates the source's
 own port view (`QuerySourceProgress::port_view`), which the graph keeps from
 the progress its subscribers save (the oldest saved position of the running
 ones, and reserved change numbers). The source's optional `source_progress`
-binding names an IndexBackend resource (`QueryIndexProviderResource`) that keeps
+binding names a state-store resource (`QueryStateStoreResource`) that keeps
 the view across a crash; without one, the view lasts for the process.
 
 Handled-branch latency uses the telemetry table's timing callback. The Host retains
@@ -459,7 +491,7 @@ cargo test -p drasi-host-sdk --lib bootstrap_coordination
 ## Integrated desired-state management
 
 Managed graphs support shared QoS channels as well as component factories.
-`HostManagementResources::with_index_provider` registers external processing
+`HostManagementResources::with_state_store` registers external processing
 storage for `qos` entries. Factories expose their executable record
 schemas so persistent channels use the same validators when replaying data.
 See [pipe QoS](../../docs/reference/pipe-qos.md) for profiles, subscription
@@ -478,9 +510,9 @@ disabling or restoring an unrequested service. Plain volatile entries retain
 their ordinary path without receipt machinery.
 
 Shared transactions use `{"kind":"sharedStorage","provider":"disk","component":"query"}`
-for the producer's graph-owned `IndexBackend`, and `{"kind":"sharedQos",
+for the producer's graph-owned `ResourcePurpose::StateStore`, and `{"kind":"sharedQos",
 "channel":{...},"recovery":{"kind":"replay","receiptCapacity":64}}` for each graph-owned journal. The latter has exactly one
-`IndexBackend` entry in `DesiredTopology.resource_dependencies`. The graph passes
+`StateStore` entry in `DesiredTopology.resource_dependencies`. The graph passes
 the actual group handle into its constructor and releases journals before storage.
 Its pipe also names the group in `shared_storage`. Same-named independent providers
 cannot substitute for that group. The resolver protects persistent recovery
@@ -508,23 +540,23 @@ not load library paths from stored definitions.
 memory indexes, query-result catalogs, source progress, middleware, transactional
 factories and configuration references.
 It also resolves `sourceTimeMergeStorage`: a version-pinned, graph-owned
-`SourceTimeMergeStorage` for one merger with exactly one declared `IndexBackend`
-dependency. Bind that resource to the `drasi.lib/source-time-merge` factory's
+`SourceTimeMergeStorage` for one merger with exactly one declared `StateStore`
+dependency. Bind that resource to the `drasi.continuous-model/source-time-merge` factory's
 `storage` slot. The owner derives its scope from the constructing instance and
 graph, retains acquired transactions through failed/cancelled construction, and
 awaits cleanup before releasing them. It requires an independent persistent
 atomic provider, not a volatile provider or another producer's shared
 transaction. See [source-time recipes](../../docs/reference/time-merge.md#factory-owned-construction).
 
-Index providers are provider plugins (see above). `index_provider(name)`
-returns a host instance's provider, for example to register it on a DrasiLib
-instance with `DrasiLibBuilder::with_index_provider` for query storage. A host
+State stores are resource plugins (see above). `state_store(name)`
+returns a host instance's store, for example to register it on a DrasiLib
+instance with `DrasiLibBuilder::with_state_store` for query storage. A host
 instance created by `with_provider_instance` records its actual implementation and configuration
-version, so an `indexes` entry can pin `implementation` and
+version, so a `stateStore` entry can pin `implementation` and
 `configurationVersion` alongside `provider`. Both pins are required together,
 and mismatches remain resource-construction failures. The test helpers
-`with_index_provider` (unversioned) and `with_versioned_index_provider` register
-an in-process provider directly.
+`with_state_store` (unversioned) and `with_versioned_state_store` register
+an in-process store directly.
 
 Use `GraphConfigurationSnapshot::reconstructible_topology()` to extract a
 factory-only definition with explicit resource entries. Captured object
@@ -533,7 +565,7 @@ resolved secret values are never substituted into exported references. Restoring
 configuration selects the same declared resource scope; it does not restore an
 earlier processing position.
 
-The `{"kind":"sourceProgress","component":"query","indexes":"query-indexes"}`
+The `{"kind":"sourceProgress","component":"query","stateStore":"query-indexes"}`
 entry creates a checkpoint resource for the named subscriber in the current graph.
 Declare the query's own index resource (`indexes`) as its only dependency: the
 query commits its checkpoints there, so the progress resource declares exactly
@@ -564,8 +596,9 @@ Use `ComponentAddition::from_specification(specification, factory)` to supply
 the implementation, or `ComponentAddition::declaration(specification)` followed
 by `register_component_factory(factory)` when the implementation arrives later.
 Declare output streams and connections explicitly. Sources use the
-`Source` role or an explicitly source-labelled service; reactions must declare
-`ComponentSemanticKind::Reaction` on a reaction or service descriptor.
+`Source` role; reactions use `Reaction`. Events, logs and inspection report
+the role and implementation kind, not a second semantic kind. A query is a
+`ContinuousModel` with its descriptor's `continuous_query` flag set.
 
 The returned handle acknowledges declaration, not readiness. A failed source
 constructor can leave its reaction waiting for the input connection; retry the
@@ -585,13 +618,13 @@ with `RedbConfigurationStore::initialize_if_absent`, builds the instance from
 that store, and runs it for the given number of seconds:
 
 ```sh
-for p in drasi-source-counter drasi-continuous-query drasi-reaction-log; do
+for p in drasi-source-counter drasi-continuous-model-query drasi-reaction-log; do
   cargo build --offline --lib -p $p --features $p/dynamic-plugin
 done
 cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
   components/host-sdk/examples/source-query-reaction.yaml 8 \
   target/debug/libdrasi_source_counter.dylib \
-  target/debug/libdrasi_continuous_query.dylib \
+  target/debug/libdrasi_continuous_model_query.dylib \
   target/debug/libdrasi_reaction_log.dylib
 ```
 
@@ -609,8 +642,8 @@ enabled. Each output is checked; 2,048 warmup events precede measurement.
 ```sh
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
 cargo build --offline -p drasi-host-sdk --example plugin_fast_path --release
-cargo build --offline -p drasi-continuous-arithmetic --features dynamic-plugin --release
-DRASI_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_continuous_arithmetic.dylib" \
+cargo build --offline -p drasi-continuous-model-arithmetic --features dynamic-plugin --release
+DRASI_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_continuous_model_arithmetic.dylib" \
   target/release/examples/plugin_fast_path 300000 32
 ```
 
@@ -673,7 +706,7 @@ minor are rejected before any plugin callback.
 
 Optional recovery-v1 source progress is the source's own port view, created by
 the Host; the optional `source_progress` binding names only the
-`QueryIndexProviderResource` that keeps it. It is mutually exclusive with the
+`QueryStateStoreResource` that keeps it. It is mutually exclusive with the
 source's optional `admission` binding. The proxy retains the real local
 owner for recovery assertions while the plugin receives a bounded, revocable
 read-only capability. Progress support is an explicit capability, not a
@@ -719,7 +752,7 @@ that build them from registered plugins (`query_factory`, `factory_registry`,
 `bootstrap_factories`, `provider_registry`, `provider_configuration_schema`,
 `transactional_continuous_model_registry`).
 
-A query factory is registered once, under its own kind (`drasi.query/indexed`),
+A query factory is registered once, under its own kind (`drasi.continuous-model/query`),
 and accepts declared queries and their graph resources, including the result
 catalog, so exported query specifications reconstruct through the same factory
 registry. Declared and directly bound queries take the plugin's one camelCase
@@ -763,8 +796,8 @@ the loaded plugins and preserves reported loading failures; a library without
 the plugin ABI is reported as an unsupported plugin ABI.
 Verification/allowlisting must happen before this call.
 
-`PluginRegistry::register_plugin` retains factories under a
-family/version-qualified registration identity. The graph factory registry and
+`PluginRegistry::register_plugin` retains factories under the plugin's
+`<plugin-id>@<version>` registration identity. The graph factory registry and
 optional transactional continuous model registry can then be obtained from that
 same host registry. Metadata exposes each factory's role, ports, schemas,
 configuration version and actual capabilities.
@@ -810,8 +843,17 @@ inferred from a package version, plugin type or missing field.
 
 | OCI annotation | Meaning |
 |---|---|
+| `io.drasi.plugin.name` | Published plugin name (Cargo package without `drasi-`), not a factory kind |
 | `io.drasi.plugin.abi-version` | The plugin ABI, read from the binary's marker at build time |
 | `io.drasi.plugin.sdk-version` / `core-version` / `lib-version` | Cargo package versions |
+
+Published `metadata.json` carries `package` (Cargo package name) and `name`
+(published name). Cargo declares the latter as
+`[package.metadata.drasi-plugin].name`; xtask refuses `kind` there.
+Registry paths are `<registry>/plugin/<name>`, directory tags `plugin.<name>`.
+A role-specific package may register only that role's kinds; a multi-role
+package such as `drasi-mock` carries no role in its name. Kinds themselves
+are always `<publisher>.<role>/<name>` and checked against the factory role.
 
 `PluginResolver` rejects an artifact before download when its ABI is
 missing or incompatible, using the same rule as the binary loader
@@ -844,6 +886,15 @@ Plugin shared libraries must follow the naming convention `lib<plugin_name>.<ext
 - **Only cdylib extensions are loaded**: `.dylib` (macOS), `.so` (Linux), `.dll` (Windows)
 - **Non-cdylib artifacts are ignored**: `.rlib`, `.rmeta`, `.d` files produced by Cargo alongside the cdylib are silently skipped
 - **One cdylib per plugin**: If both `.dylib` and `.so` exist for the same plugin base name, the loader reports an ambiguity error and skips the plugin
+
+`plugin_reference_from_filename` derives a canonical `plugin/<metadata.name>`
+repository reference, preserving the complete package suffix:
+`libdrasi_mock.dylib` becomes `plugin/mock`,
+`libdrasi_bootstrap_provider_postgres.so` becomes `plugin/bootstrap-provider-postgres`,
+and `drasi_continuous_model_query.dll` becomes `plugin/continuous-model-query`.
+`LocalDirRegistry::search` and `resolve` use these references, not component
+kinds. In particular, `plugin/source-*` does not match the multi-role
+`plugin/mock` library, even though that library registers a source kind.
 
 ## Integration Tests
 

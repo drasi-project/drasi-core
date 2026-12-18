@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/stored-priority`: the reorder-priority model on the plugin
+//! `stockroom.continuous-model/stored-priority`: the reorder-priority model on the plugin
 //! SDK's stateful continuous model runtime. Its products and reorders live in
 //! the store its definition names, so on a persistent store they survive a
 //! restart, and the runtime gives its subscribers starting state and replays
@@ -20,8 +20,8 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     continuous_model::{
-        self, derive_output, ContinuousModelLogic, HostState, Observations, QueryObservationPhase,
-        StateStore, StatefulContinuousModel,
+        self, derive_output, ContinuousModelLogic, HostState, ModelState, Observations,
+        OutputRetention, QueryObservationPhase, StatefulContinuousModel,
     },
     wire::{CreateRequest, DeclareRequest},
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostProcessingContext,
@@ -30,7 +30,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-const STORED_PRIORITY: &str = "stockroom/stored-priority";
+const STORED_PRIORITY: &str = "stockroom.continuous-model/stored-priority";
 
 /// The table of current reorders, keyed by SKU.
 const REORDERS: &str = "stored-priority/reorders";
@@ -63,7 +63,9 @@ fn schema() -> Schema {
             .maximum(100),
         ]
         .into_iter()
-        .chain(continuous_model::configuration_fields()),
+        .chain(continuous_model::configuration_fields(
+            OutputRetention::default(),
+        )),
     )
 }
 // ANCHOR_END: stored-configuration
@@ -76,6 +78,7 @@ struct Configuration {
     urgent_percent: i64,
 }
 
+// ANCHOR: stored-parse
 impl Configuration {
     /// The model's own settings; the runtime parses its shared ones.
     fn parse(configuration: &serde_json::Value) -> anyhow::Result<Self> {
@@ -83,8 +86,8 @@ impl Configuration {
             .as_object()
             .context("the configuration must be an object")?
             .clone();
-        for field in continuous_model::configuration_fields() {
-            fields.remove(field.name());
+        for field in continuous_model::OPTION_FIELDS {
+            fields.remove(field);
         }
         let configuration: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
         ConfigurationRefusal::ensure(
@@ -95,6 +98,7 @@ impl Configuration {
         Ok(configuration)
     }
 }
+// ANCHOR_END: stored-parse
 
 // ANCHOR: stored-factory
 pub(crate) struct StoredPriorityFactory;

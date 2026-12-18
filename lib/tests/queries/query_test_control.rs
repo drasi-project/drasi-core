@@ -262,10 +262,10 @@ mod controlled {
             FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
         },
     };
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use drasi_lib::{graph::QueryPublicationMode, test_support::QueryTestControl, StateStoreRef};
+    use drasi_state_store_rocksdb::{
+        provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
+    };
     use std::sync::atomic::{AtomicU8, Ordering};
     use tokio::sync::Notify;
 
@@ -638,14 +638,14 @@ datetime.realtime().epochMillis AS logicalTime";
         release: Notify,
     }
     struct Storage {
-        inner: RocksDbGraphIndexProvider,
+        inner: RocksDbGraphStateStore,
         fault: Arc<Fault>,
     }
 
     impl Storage {
         fn new(path: &std::path::Path, fault: Arc<Fault>) -> Result<Arc<Self>> {
             Ok(Arc::new(Self {
-                inner: RocksDbGraphIndexProvider::new(
+                inner: RocksDbGraphStateStore::new(
                     path,
                     RocksIndexOptions::new(
                         false,

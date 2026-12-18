@@ -2,7 +2,7 @@
 
 `drasi-source-mssql` streams SQL Server change data capture
 (CDC) into a ComputationGraph. It is a plugin (ABI 0.1) with one
-factory, `drasi.mssql/changes`, at implementation and configuration version
+factory, `drasi.source/mssql-changes`, at implementation and configuration version
 `1`. The CDC engine (settings, catalog and binding, value mapping, paging,
 snapshots and owned markers) lives in `drasi-mssql-common::cdc`, shared
 with the SQL Server bootstrap providers; the SQL Server client (TLS, trust,
@@ -27,7 +27,7 @@ One envelope per CDC row change (`GraphChangeCodec`), replayed from the
 source's port view (`source_progress`): the oldest committed cursor of its
 running subscribers. Initial data comes from the
 paired providers in
-[`drasi-bootstrap-mssql`](../../bootstrap/mssql), which take
+[`drasi-bootstrap-provider-mssql`](../../bootstrap-providers/mssql), which take
 the same settings.
 
 ## Architecture
@@ -237,7 +237,7 @@ source and its other subscribers are not restarted, delayed or renumbered.
   its provider starts a new subscriber with the live stream, without a
   snapshot (`LiveStartProvider`), and catches it up the same way when it
   returns. A committed-progress subscriber must reach the paired
-  `drasi.mssql/coordinated-bootstrap` provider on its bootstrap lane, or the graph
+  `drasi.bootstrap-provider/mssql-coordinated` provider on its bootstrap lane, or the graph
   refuses its edge (`CatchUpUnavailable`).
 - Catch-up replays every selected table's changes, as the live stream does;
   the subscriber ignores labels it does not read.
@@ -345,8 +345,9 @@ instead. Typed failures (`SchemaChanged`, `PositionUnavailable`,
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field is applied where the live object takes it, a
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field is applied where the live object takes it, a
 `runtime` field restarts or recreates the source keeping its state, and a
 `state` field recreates it as a new source is. `PluginManagement::assess` may
 only lower the boundary within that class, and `apply` checks it again.
@@ -380,7 +381,18 @@ changed, the proposal is invalid, or the boundary was not established.
   Activation credentials replace the literal login per activation:
   username/password as SQL authentication, a token as a Microsoft Entra ID
   access token (`AADToken`). A provider-bound source never falls back
-  to literals.
+  to literals. The factory declares `HostServices::credentials`, and the
+  coordinator passes the bound identity's on-demand credentials to the
+  source it builds (`MsSqlSource::with_credential_renewal`,
+  `src/credentials.rs`, `ActivationIdentity`). Each later connection of the
+  activation (a reconnection, a schema read, a paired snapshot or
+  catch-up) asks for new credentials, unless the token in use has a known
+  expiry more than five minutes away; every connection then uses the
+  renewed credentials. A busy or unavailable identity is retried within
+  `reconnectBudgetMs`, and a refusal fails the source as an authentication
+  failure. The on-demand service closes with the activation: after Stop a
+  paired provider reuses the last credentials. Without an identity bound
+  the source uses its literal login and renews nothing.
 - All values are bound parameters; object names come from the catalog or
   validated configuration and are bracket-quoted.
 - The login needs read access only: catalog views, `cdc.change_tables`, the

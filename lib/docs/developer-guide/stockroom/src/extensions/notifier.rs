@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-notifier`: a reaction that writes one reorder line per
+//! `stockroom.reaction/reorder-notifier`: a reaction that writes one reorder line per
 //! change to a supplier's order file.
 
 use async_trait::async_trait;
@@ -9,7 +9,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ConfigurationRefusal, DeliveryFailure, GraphChange, GraphChangeBatch,
     InputEnvelope, PermanentFailurePolicy, ReactionCompletion,
 };
-use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::lifecycle::{LifecycleError, LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{
     wire::{CreateRequest, DeclareRequest},
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
-const REORDER_NOTIFIER: &str = "stockroom/reorder-notifier";
+const REORDER_NOTIFIER: &str = "stockroom.reaction/reorder-notifier";
 
 // ANCHOR: notifier-configuration
 pub(super) fn schema() -> drasi_plugin_sdk::config::Schema {
@@ -115,7 +115,11 @@ impl PluginComponent for ReorderNotifier {
 
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
-    async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A Start cancelled before it runs starts nothing, so input stays refused.
+        if context.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
         // A second start while running is a host error, not a no-op.
         if self.running {
             return Err(anyhow::anyhow!("the reorder notifier is already running").into());

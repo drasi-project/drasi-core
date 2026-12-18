@@ -276,19 +276,6 @@ impl Drop for Reader {
 }
 
 impl MySqlSnapshot {
-    pub fn validate_subscriber_scope(
-        &self,
-        _instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph_id && self.progress.component_id() == component_id,
-            "MySQL bootstrap belongs to another graph or query"
-        );
-        Ok(())
-    }
-
     pub fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }
@@ -483,13 +470,11 @@ impl MySqlSnapshot {
     }
     pub async fn stop(&self) -> Result<()> {
         let _guard = self.shared.lifecycle.lock().await;
-        self.shared.snapshot.cancel();
         *self.shared.prepared.lock_checked("MySQL preparation")? = false;
         self.shared
             .snapshot
-            .join_within(super::session::stop_deadline(self.config.timeout()))
-            .await?;
-        Ok(())
+            .stop_within(super::session::stop_deadline(self.config.timeout()))
+            .await
     }
 }
 

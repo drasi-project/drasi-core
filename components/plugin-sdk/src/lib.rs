@@ -141,6 +141,7 @@ macro_rules! checked_table {
 mod bootstrap;
 mod component;
 pub mod config;
+pub mod continuous_model;
 mod definition;
 pub mod diagnostics;
 mod export;
@@ -157,7 +158,6 @@ pub mod settings;
 /// Shared scoped telemetry APIs for static and components.
 pub mod telemetry;
 // Test support: a failed expectation is an assertion that fails the test.
-pub mod continuous_model;
 #[cfg(feature = "test-support")]
 #[allow(clippy::expect_used, clippy::panic, clippy::unreachable)]
 pub mod testing;
@@ -243,7 +243,7 @@ pub use bootstrap::coordination::{
     SourceBootstrapPairing, SourceBootstrapProgress,
 };
 pub use bootstrap::{
-    validate_subscriber_scope, BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory,
+    BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryEntry,
     BootstrapFactoryMetadata, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
     BootstrapSession, DurableBootstrapProvider, ElementIdentity, ElementNamespace,
     PairedBootstrapFactory, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
@@ -257,9 +257,10 @@ pub use component::delivery_reaction::{
     DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
 };
 pub use component::{
-    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginContinuousModel,
-    PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings, PluginManagement,
-    PluginReaction, PluginService, PluginSource, SourceRereadCheck,
+    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginContinuations,
+    PluginContinuousModel, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
+    PluginManagement, PluginReaction, PluginReactionBatching, PluginService, PluginSource,
+    PluginWakeups, SourceRereadCheck,
 };
 pub use definition::{
     checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,

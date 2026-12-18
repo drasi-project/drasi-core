@@ -5,12 +5,15 @@ instance, including a parent, child or grandchild, embeds the **same normal
 DrasiLib**. There is no child evaluator, remote continuous model, `next` RPC, or
 cross-process Rust resource interface.
 
-A component that names an isolation group (`isolation: <group>`, spec 4.6)
+A component that names an [isolation group](../../docs/reference/graph-definition.md#isolation-groups)
+(`isolation: <group>`)
 runs in the group's **child instance**: this executable in its own local
-process, started and supervised by the parent. The `drasi.bridge/source` and
-`drasi.bridge/reaction` plugins are linked statically
-(`PluginLibrary::from_definition`) and carry the data that crosses an
-isolation boundary. Supervision relationships do not define the data-flow graph.
+process, started and supervised by the parent. The host links DrasiLib's
+built-in [bridge](../bridge/README.md) (`drasi.source/bridge` and
+`drasi.reaction/bridge`, registered from `drasi_bridge::built_in`), which
+carries the data that crosses an isolation boundary; it is internal
+infrastructure, not a plugin from the allowlist. Supervision relationships do
+not define the data-flow graph.
 
 ## Configuration and persistent identity
 
@@ -50,7 +53,7 @@ Additional fields:
 | `temporaryDirectory` | Optional absolute directory for the instance's temporary content: its temporary stores and, for isolated components, the generated bridge sockets and each child instance's temporary directory beneath it. Isolated components need it, and its socket paths must stay within 100 bytes. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configurationStore` | Optional `{"keyFile":"/absolute/private/key"}`. Uses existing encrypted redb management, at `stateDir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
-| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Resource entries name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
+| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB state store `drasi.state-store/rocksdb` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Resource entries name instances, e.g. `{"kind":"stateStore","provider":"local"}`. |
 | `runtime` | Host executor, child count, control framing, diagnostics, deadline and shared RocksDB budgets described below. |
 | `stopStages` | Explicit ordered composition cuts, described below. |
 
@@ -75,7 +78,7 @@ different things.
 ### Bridge TLS and durable resources
 
 The bridge endpoints take TLS from their own `tls` configuration value (the
-bridge package's `bridgeTls` recipe; a source requires `server` credentials and
+bridge's `bridgeTls` recipe; a source requires `server` credentials and
 a reaction `client` credentials), resolved by the endpoint at Start against the
 process working directory. Absolute paths are recommended. There is no second
 certificate parser or plaintext fallback. For example:
@@ -98,14 +101,14 @@ Durable ingress uses the existing `QosChannel` **`StateStore`** resource in
 `InstanceResources`, which forwards every recipe and retains weak access to the
 resolved QoS journals, so composition shutdown can read a durable ingress
 journal's subscriber progress. Use one resolver per instance/graph. See the
-[bridge contract](../bridge-common/README.md).
+[bridge contract](../bridge/README.md).
 
 ### Isolated components and child instances
 
 A component runs in an isolation group's child instance when its entry names
 the group (`isolation: gpu`); the definition's top-level `isolation` section
 holds each group's settings (a `description` for now). The parent is in total
-control (spec 4.6):
+control:
 
 - It compiles the whole definition, assigns every name and ID, stores one
   configuration and journals one change. Connections across an isolation
@@ -136,7 +139,7 @@ control (spec 4.6):
   backoff, doubling to 5 s while it fails to become ready) and receives its
   share again; meanwhile its components are reported failed in the parent's
   status. A volatile generated bridge carries on after either end starts
-  again (see the [bridge contract](../bridge-common/README.md)); what was in
+  again (see the [bridge design](../bridge/DESIGN.md)); what was in
   flight is lost, and the subscribers that start again start from the
   producer's contents as they are then.
 
@@ -331,7 +334,7 @@ graceful completion. Normal executable exit closes lifetime pipes too.
 - 30-second startup/operation budgets, 500-ms peer round trips,
   250-ms health polling;
 - 64 MiB shared RocksDB cache/write-buffer budget across this host's registered
-  index providers.
+  state stores.
 
 Runtime worker budgets are enforced by the executable. Library `run` users
 must supply a runtime honoring them. Plugin-owned runtimes, native allocations,

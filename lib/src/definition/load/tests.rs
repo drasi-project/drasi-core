@@ -159,3 +159,28 @@ fn a_definition_written_as_yaml_reads_back_unchanged() {
     );
     assert_eq!(GraphDefinition::from_yaml(&built.to_yaml()).unwrap(), built);
 }
+
+#[test]
+fn an_isolation_section_survives_writing_as_yaml() {
+    let definition = load_text(
+        r#"
+version: 1
+isolation:
+  gpu: {description: GPU-bound work}
+sources:
+  orders: {kind: drasi.source/application}
+reactions:
+  audit:
+    kind: drasi.reaction/log
+    isolation: gpu
+    inputs: [orders]
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        definition.isolation["gpu"].description.as_deref(),
+        Some("GPU-bound work")
+    );
+    let text = definition.to_yaml();
+    assert_eq!(GraphDefinition::from_yaml(&text).unwrap(), definition);
+}

@@ -56,7 +56,7 @@ impl GqlFunctionSet for Arc<FunctionRegistry> {
 }
 
 /// Registers every default GQL function name in `registry`.
-pub fn register_default_gql_functions(registry: &FunctionRegistry) {
+pub fn register_default_gql_functions(registry: &Arc<FunctionRegistry>) {
     register_text_functions(registry);
     register_numeric_functions(registry);
     register_trigonometric_functions(registry);
@@ -109,8 +109,12 @@ fn register_gql_scalar_functions(registry: &FunctionRegistry) {
     registry.register_function("cast", Function::Scalar(Arc::new(Cast {})));
 }
 
-fn register_list_functions(registry: &FunctionRegistry) {
-    registry.register_function("reduce", Function::LazyScalar(Arc::new(Reduce::new())));
+fn register_list_functions(registry: &Arc<FunctionRegistry>) {
+    // `reduce` calls the functions of the registry it is in.
+    registry.register_function(
+        "reduce",
+        Function::LazyScalar(Arc::new(Reduce::new(Arc::downgrade(registry)))),
+    );
 }
 
 fn register_metadata_functions(registry: &FunctionRegistry) {

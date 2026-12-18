@@ -304,7 +304,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         factories.register(input.clone())?;
         let mut plugins = drasi_host_sdk::PluginRegistry::new();
         plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_index_rocksdb::provider::plugin()?,
+            drasi_state_store_rocksdb::provider::plugin()?,
         )?)?;
         let resources = drasi_host_sdk::management::HostManagementResources::new(
             &plugins,
@@ -533,7 +533,7 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
         factories.register(input.clone())?;
         let mut plugins = drasi_host_sdk::PluginRegistry::new();
         plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_index_rocksdb::provider::plugin()?,
+            drasi_state_store_rocksdb::provider::plugin()?,
         )?)?;
         let resources = drasi_host_sdk::management::HostManagementResources::new(
             &plugins,
@@ -690,7 +690,7 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
     factories.register(input.clone())?;
     let mut plugins = drasi_host_sdk::PluginRegistry::new();
     plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
@@ -839,7 +839,7 @@ reactions:
         factories.register(input.clone())?;
         let mut plugins = drasi_host_sdk::PluginRegistry::new();
         plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_index_rocksdb::provider::plugin()?,
+            drasi_state_store_rocksdb::provider::plugin()?,
         )?)?;
         let resources = drasi_host_sdk::management::HostManagementResources::new(
             &plugins,
@@ -1065,7 +1065,7 @@ async fn positions_if_stored(
         .parent()
         .ok_or_else(|| anyhow::anyhow!("a database has a parent"))?;
     let databases = std::fs::read_dir(base)?.count();
-    let provider = drasi_index_rocksdb::testing::provider(base);
+    let provider = drasi_state_store_rocksdb::testing::provider(base);
     let bundle = provider.create_indexes(graph, query).await?;
     let checkpoints = bundle
         .checkpoint_store()
@@ -1098,7 +1098,7 @@ fn two_queries(
     factories.register(Arc::new(FedInputFactory::stateful()?))?;
     let mut plugins = drasi_host_sdk::PluginRegistry::new();
     plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
@@ -3849,7 +3849,7 @@ reactions:
         factories.register(input.clone())?;
         let mut plugins = drasi_host_sdk::PluginRegistry::new();
         plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-            drasi_index_rocksdb::provider::plugin()?,
+            drasi_state_store_rocksdb::provider::plugin()?,
         )?)?;
         let resources = drasi_host_sdk::management::HostManagementResources::new(
             &plugins,

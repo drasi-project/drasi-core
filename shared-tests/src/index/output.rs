@@ -10,7 +10,11 @@
 
 #![allow(clippy::unwrap_used)]
 
-use drasi_core::interface::{LiveResultsWriter, OutboxWriter, OutputPartition, RowMutation};
+use std::num::NonZeroUsize;
+
+use drasi_core::interface::{
+    LiveResultsWriter, OutboxPageLimits, OutboxWriter, OutputPartition, RowMutation,
+};
 use drasi_core_types::ComponentId;
 
 /// The query of a backend whose store is not bound to one.
@@ -242,4 +246,51 @@ pub async fn live_results_isolation_between_queries(
     first.clear(first_query).await.unwrap();
     assert_eq!(first.row_count(first_query).await.unwrap(), 0);
     assert_eq!(second.row_count(second_query).await.unwrap(), 1);
+}
+
+/// Pages hold rows in increasing signature order after the exclusive cursor
+/// (`None` includes signature zero), within the outbox page limits: a lone
+/// first row may exceed the byte budget.
+pub async fn live_results_read_page(writer: &dyn LiveResultsWriter, query: &ComponentId) {
+    let row = |signature: u64| (signature, format!("row-{signature}").into_bytes());
+    let rows: Vec<_> = [30, 0, 10, 20].into_iter().map(row).collect();
+    let mutations: Vec<_> = rows
+        .iter()
+        .map(|(signature, data)| RowMutation {
+            row_signature: *signature,
+            data: Some(data.as_slice()),
+        })
+        .collect();
+    writer.apply_mutations(query, &mutations).await.unwrap();
+
+    let limits = |records, bytes| OutboxPageLimits {
+        max_records: NonZeroUsize::new(records).unwrap(),
+        max_bytes: NonZeroUsize::new(bytes).unwrap(),
+    };
+    assert_eq!(
+        writer
+            .read_page(query, None, limits(2, 1024))
+            .await
+            .unwrap(),
+        [row(0), row(10)]
+    );
+    assert_eq!(
+        writer
+            .read_page(query, Some(10), limits(2, 1024))
+            .await
+            .unwrap(),
+        [row(20), row(30)]
+    );
+    assert!(writer
+        .read_page(query, Some(30), limits(2, 1024))
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        writer
+            .read_page(query, Some(0), limits(4, 1))
+            .await
+            .unwrap(),
+        [row(10)]
+    );
 }

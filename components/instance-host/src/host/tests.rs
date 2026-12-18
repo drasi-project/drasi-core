@@ -75,7 +75,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         "version": crate::config::MANIFEST_VERSION, "instanceId": "providers",
         "stateDir": directory.path().join("state"), "definition": {"version": 1},
         "providers": {
-            "local": {"kind": drasi_index_rocksdb::provider::ROCKSDB_INDEXES, "configurationVersion": 1},
+            "local": {"kind": drasi_state_store_rocksdb::provider::ROCKSDB_KIND, "configurationVersion": 1},
             "identity": {"kind": "drasi.identity-provider/test", "configurationVersion": 1,
                 "configuration": {
                     "credentials": {"Literal": "token"},
@@ -88,7 +88,10 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let config: HostConfig = serde_json::from_value(manifest)?;
     config.validate()?;
     let mut plugins = PluginRegistry::new();
-    for package in ["drasi-secret-store-file", "drasi-identity-test-fixture"] {
+    for package in [
+        "drasi-secret-store-file",
+        "drasi-identity-provider-test-fixture",
+    ] {
         plugins.register_plugin(drasi_host_sdk::plugins::load(staged(package))?)?;
     }
     let resources = provider_resources(

@@ -39,7 +39,7 @@ const TEXT: &str = "MATCH (n:Item) RETURN n.key AS key, n.value AS value";
 const MARKER: (&str, &str) = ("marker", "0");
 
 fn provider(path: &std::path::Path) -> Arc<dyn StateStore> {
-    Arc::new(drasi_index_rocksdb::testing::provider(path))
+    Arc::new(drasi_state_store_rocksdb::testing::provider(path))
 }
 
 fn metadata(source: &str, id: &str, time: u64) -> ElementMetadata {

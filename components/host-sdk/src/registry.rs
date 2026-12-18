@@ -59,8 +59,7 @@ pub use cosign::{
 pub use local_dir::{LocalDirRegistry, LocalPluginInfo};
 pub use oci::{DownloadResult, OciRegistryClient, PluginSearchResult, PluginVersionInfo};
 pub use platform::{
-    fallback_arch_suffixes, oci_platform_to_target_triple, strip_arch_suffix,
-    target_triple_to_arch_suffix, target_triple_to_oci_platform, OciPlatform,
+    strip_arch_suffix, target_triple_to_arch_suffix, target_triple_to_oci_platform, OciPlatform,
 };
 pub use resolver::PluginResolver;
 pub use types::{

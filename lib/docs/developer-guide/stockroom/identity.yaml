@@ -3,22 +3,22 @@
 version: 1
 secretStores:
   stockroom-secrets:
-    kind: stockroom/secrets-file
+    kind: stockroom.secret-store/secrets-file
     config:
       path: secrets.env
 identityProviders:
   warehouse:
-    kind: stockroom/warehouse-identity
+    kind: stockroom.identity-provider/warehouse-identity
     config:
       token: ${secret:warehouse-token}
 sources:
   inventory:
-    kind: stockroom/warehouse-feed
+    kind: stockroom.source/warehouse-feed
     config:
       path: inventory.json
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     config:
       query: >-
@@ -26,14 +26,14 @@ continuousModels:
         RETURN p.sku AS sku, p.quantity AS quantity
 reactions:
   supplier:
-    kind: stockroom/reorder-notifier
+    kind: stockroom.reaction/reorder-notifier
     inputs: [low-stock]
     config:
       path: reorders.txt
       onPermanentFailure: stall
 services:
   summary:
-    kind: stockroom/reorder-summary
+    kind: stockroom.service/reorder-summary
     identity: warehouse
     config:
       path: reorders.txt

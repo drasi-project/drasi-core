@@ -89,25 +89,16 @@ unsafe fn copy_input(input: BorrowedBytes) -> Result<Vec<u8>, Failure> {
 #[cfg(test)]
 mod definition_tests {
     use super::*;
-    use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
+    use drasi_contracts::GraphChangeCodec;
 
     struct SnapshotFactory;
 
     impl crate::BootstrapFactory for SnapshotFactory {
         fn metadata(&self) -> crate::BootstrapFactoryMetadata {
-            crate::BootstrapFactoryMetadata {
-                implementation: ImplementationIdentity::try_new(
-                    "test.bootstrap-provider/snapshot",
-                    "1",
-                )
-                .expect("constant identity"),
-                configuration_version: 1,
-                configuration: crate::config::PublishedSchema::default(),
-                source_progress: false,
-                independent_state: false,
-                pairing: None,
-                fingerprint_version: 1,
-            }
+            crate::BootstrapFactoryMetadata::new(
+                "test.bootstrap-provider/snapshot",
+                &crate::config::Schema::new([]),
+            )
         }
 
         fn describe(
@@ -149,7 +140,7 @@ mod definition_tests {
             "test/empty",
             "1",
             Vec::new(),
-            Vec::new(),
+            Vec::<crate::BootstrapFactoryEntry>::new(),
             Vec::new(),
         )
         .is_err());
@@ -159,11 +150,92 @@ mod definition_tests {
         definition.bootstrap_metadata[0].validate(&definition.metadata.plugin)?;
         ExportedPlugin::new(definition)?;
         assert!(bootstrap_only()?
-            .with_bootstrap_factories(Vec::new())
+            .with_bootstrap_factories(Vec::<crate::BootstrapFactoryEntry>::new())
             .is_err());
         assert!(bootstrap_only()?
             .with_bootstrap_factories(vec![Arc::new(SnapshotFactory), Arc::new(SnapshotFactory),])
             .is_err());
+        Ok(())
+    }
+
+    /// An unpaired factory whose metadata says something else.
+    struct Declared(crate::BootstrapFactoryMetadata);
+
+    impl crate::BootstrapFactory for Declared {
+        fn metadata(&self) -> crate::BootstrapFactoryMetadata {
+            self.0.clone()
+        }
+        fn describe(
+            &self,
+            configuration: &serde_json::Value,
+        ) -> anyhow::Result<crate::BootstrapOutputDescription> {
+            SnapshotFactory.describe(configuration)
+        }
+        fn create(
+            &self,
+            request: &CreateRequest,
+            session: &crate::BootstrapSession,
+            progress: Option<crate::HostSourceProgress>,
+        ) -> anyhow::Result<crate::PluginBootstrapProvider> {
+            SnapshotFactory.create(request, session, progress)
+        }
+    }
+
+    fn defined(metadata: crate::BootstrapFactoryMetadata) -> anyhow::Result<PluginDefinition> {
+        PluginDefinition::new_with_bootstrap(
+            "test/bootstrap-only",
+            "1",
+            Vec::new(),
+            vec![Arc::new(Declared(metadata))],
+            vec![GraphChangeCodec::schema()],
+        )
+    }
+
+    #[test]
+    fn bootstrap_schemas_and_pairing_are_checked_when_defined() -> anyhow::Result<()> {
+        use crate::config::{Field, Schema, ValueType};
+        let field =
+            |name: &str, description: &str| Field::new(name, ValueType::String, false, description);
+        let metadata = |schema: &Schema| {
+            crate::BootstrapFactoryMetadata::new("test.bootstrap-provider/snapshot", schema)
+        };
+        defined(metadata(&Schema::new([field("tableName", "The table.")])))?;
+        for (schema, refusal) in [
+            (
+                Schema::new([field("table_name", "The table.")]),
+                "lowerCamelCase",
+            ),
+            (Schema::new([field("tableName", "")]), "description"),
+        ] {
+            let error = defined(metadata(&schema))
+                .err()
+                .expect("refused when defined");
+            assert!(format!("{error:#}").contains(refusal), "{error:#}");
+        }
+        // A pairing is served only by a PairedBootstrapFactory.
+        let protocol = crate::BootstrapProtocol::new("drasi.protocol.test.paired", 1);
+        let error = defined(crate::BootstrapFactoryMetadata {
+            source_progress: true,
+            pairing: Some(protocol.clone()),
+            ..metadata(&Schema::new([]))
+        })
+        .err()
+        .expect("an unpaired factory declaring a pairing is refused");
+        assert!(
+            format!("{error:#}").contains("PairedBootstrapFactory"),
+            "{error:#}"
+        );
+        let paired = PluginDefinition::new_with_bootstrap(
+            "test/bootstrap-only",
+            "1",
+            Vec::new(),
+            vec![crate::PairedBootstrapFactory::new(
+                "test.bootstrap-provider/paired",
+                protocol,
+            )],
+            vec![GraphChangeCodec::schema()],
+        )?;
+        assert!(paired.bootstrap_metadata[0].pairing.is_some());
         Ok(())
     }
 }

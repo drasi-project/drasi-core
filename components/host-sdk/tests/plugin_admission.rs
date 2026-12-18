@@ -188,9 +188,9 @@ fn only_declared_admission_grants_its_resource() -> Result<()> {
 async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+        drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
             directory.path(),
-            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+            drasi_state_store_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
     );
     let definition = QosChannelDefinition {

@@ -1,18 +1,19 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/warehouse-feed`: a source that polls a warehouse's stock file
+//! `stockroom.source/warehouse-feed`: a source that polls a warehouse's stock file
 //! and publishes the difference since its last read as Product changes.
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     definition::RecordNamespace, ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec,
-    OutputEnvelope, PortId, StreamId,
+    OutputEnvelope, PortId, SourceSchemaReader, StreamId,
 };
-use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::lifecycle::{LifecycleError, LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
+use drasi_plugin_sdk::types::schema::{NodeSchema, PropertySchema, PropertyType, SourceSchema};
 use drasi_plugin_sdk::{
     wire::{CreateRequest, DeclareRequest},
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
@@ -25,7 +26,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const WAREHOUSE_FEED: &str = "stockroom/warehouse-feed";
+const WAREHOUSE_FEED: &str = "stockroom.source/warehouse-feed";
 
 // ANCHOR: feed-configuration
 fn poll_interval_ms() -> u64 {
@@ -53,7 +54,7 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
             false,
             "Publish only this warehouse's products.",
         )
-        .default_description("Every warehouse."),
+        .default_description("every warehouse"),
         Field::new(
             "pollIntervalMs",
             Integer,
@@ -148,6 +149,39 @@ pub(super) struct Product {
     warehouse: String,
 }
 
+// ANCHOR: feed-schema
+/// The feed's data schema: the `Product` nodes it publishes, with a property
+/// for each field of a product in the stock file.
+struct ProductSchema;
+
+#[async_trait]
+impl SourceSchemaReader for ProductSchema {
+    async fn describe_schema(&self) -> anyhow::Result<Option<SourceSchema>> {
+        let property = |name: &str, data_type, description: &str| PropertySchema {
+            name: name.into(),
+            data_type: Some(data_type),
+            description: Some(description.into()),
+        };
+        Ok(Some(SourceSchema {
+            nodes: vec![NodeSchema {
+                label: "Product".into(),
+                properties: vec![
+                    property("sku", PropertyType::String, "The stock-keeping unit."),
+                    property("quantity", PropertyType::Integer, "Units on hand."),
+                    property("minimum", PropertyType::Integer, "Units to keep on hand."),
+                    property(
+                        "warehouse",
+                        PropertyType::String,
+                        "The warehouse that holds it.",
+                    ),
+                ],
+            }],
+            relations: Vec::new(),
+        }))
+    }
+}
+// ANCHOR_END: feed-schema
+
 /// Reads the stock file's products, by SKU, keeping only `warehouse`'s when
 /// it is given.
 pub(super) async fn read_products(
@@ -217,12 +251,25 @@ impl PluginComponent for WarehouseFeed {
 
     drasi_plugin_sdk::passive_lifecycle!(initialize);
 
-    async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A Start cancelled before it runs starts nothing.
+        if context.cancellation().is_cancelled() {
+            return Err(LifecycleError::cancelled());
+        }
+        // A second start while running is a host error, not a no-op.
+        if self.running {
+            return Err(anyhow::anyhow!("the warehouse feed is already running").into());
+        }
+        // A feed built again in a running host continues the numbering its
+        // output carried: the graph refuses an output at or below the floor.
+        if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {
+            self.sequence = self.sequence.max(*floor);
+        }
         self.running = true;
         Ok(())
     }
 
-    // The host pulls `next`; the feed runs no work of its own to pause.
+    // The Host pulls `next`; the feed runs no work of its own to pause.
     drasi_plugin_sdk::passive_lifecycle!(pause, resume);
 
     async fn stop(&mut self, _context: &StopContext) -> LifecycleResult {
@@ -260,6 +307,12 @@ impl PluginSource for WarehouseFeed {
             let interval = Duration::from_millis(self.configuration.poll_interval_ms);
             tokio::time::sleep(interval).await;
         }
+    }
+
+    /// The feed's data schema; reading it does no I/O and never waits for
+    /// `next`.
+    fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
+        Some(Arc::new(ProductSchema))
     }
 }
 // ANCHOR_END: feed-next

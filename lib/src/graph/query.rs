@@ -100,19 +100,17 @@ impl QueryStateStoreResource {
     }
 }
 
-/// The declaration of a query whose state and outputs follow what its index
-/// provider provides, the same claims as the query plugin's own form
+/// The declaration of a query whose state and outputs follow what its state
+/// store provides, the same claims as the query plugin's own form
 /// (`drasi_plugin_sdk::continuous_model::declare`): its output always gives a new
-/// subscriber its current results (`startingState`); on a provider with
+/// subscriber its current results (`startingState`); on a store with
 /// `persistence`, it provides `persistence` and its outputs a durable
 /// identity with `replay` (and `atomicCommit` under `atomic` publication),
 /// and it requires `restartableOutput` of each producer it reads and
 /// `stableComponentIds`; on another, its outputs a volatile identity; with
-/// no provider known, no storage. It states no storage service of its
-/// `indexes` slot: that slot takes only a state store object of this
-/// process ([`QueryStateStoreResource`]), which keeps indexes by its type,
-/// and a store supplied with a process-local batch has no claims to match
-/// at check point 1. A query reads durable or quiescent initialization on
+/// no store known, no storage. A bound `indexes` slot requires
+/// `indexedState`, including a store supplied with a process-local batch.
+/// A query reads durable or quiescent initialization on
 /// its bootstrap input and serves its committed output snapshot on its
 /// bootstrap output.
 pub(super) fn indexed_declaration(
@@ -129,6 +127,11 @@ pub(super) fn indexed_declaration(
         ),
     )
     .providing_on_outputs(descriptor, Capability::StartingState);
+    let declaration = if persistence.is_some() {
+        declaration.requiring(Claim::slot(Capability::IndexedState, "indexes"))
+    } else {
+        declaration
+    };
     match persistence {
         Some(true) => {
             let declaration = declaration
@@ -171,15 +174,17 @@ pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
         .with_may_provide(Claim::any_output(Capability::AtomicCommit))
         .with_may_require(Claim::slot(Capability::Persistence, "processing"))
         .with_may_require(Claim::slot(Capability::IndexedState, "processing"))
+        .with_may_require(Claim::slot(Capability::IndexedState, "indexes"))
         .with_may_require(Claim::any_input(Capability::RestartableOutput))
         .with_may_require(Claim::component(Capability::StableComponentIds))
 }
 
 /// A query's declaration: [`indexed_declaration`] for its bound index
-/// provider and its publication. A bound `bootstrap` resource is the query's
+/// store and its publication. A bound `bootstrap` resource is the query's
 /// component-wide seed, so its connected inputs carry only the live suffix.
 pub(crate) fn query_declaration(
     specification: &super::ComponentSpecification,
+    configuration: &BTreeMap<Arc<str>, serde_json::Value>,
     bound: &drasi_contracts::BoundClaims,
 ) -> drasi_contracts::InstanceDeclaration {
     let atomic = !matches!(
@@ -196,7 +201,24 @@ pub(crate) fn query_declaration(
         .dependencies
         .get("bootstrap")
         .is_some_and(|resources| !resources.is_empty());
+    declaration.relations.bootstrap_labels = declared_labels(configuration);
     declaration
+}
+
+/// The labels a declared query reads, from its configuration as resolved
+/// now ([`configuration::bootstrap_labels`]); none, which asks for
+/// everything, when the query cannot bound them or its text or execution
+/// settings cannot be read (the query then fails when it is built).
+fn declared_labels(
+    configuration: &BTreeMap<Arc<str>, serde_json::Value>,
+) -> Option<drasi_contracts::BootstrapLabels> {
+    let query = configuration.get("query")?.as_str()?;
+    let language = language(configuration.get("language")).ok()?;
+    let execution =
+        drasi_query_common::query_execution_settings(|name| configuration.get(name)).ok()?;
+    configuration::bootstrap_labels(&execution, query, language)
+        .ok()
+        .flatten()
 }
 
 /// Whether the resources bound to `slot` provide `persistence`; `None` when
@@ -488,8 +510,8 @@ impl ComponentFactory for ContinuousQueryFactory {
     /// Outputs follow what the bound state store provides.
     ///
     /// The query commits its source checkpoints in that provider, so a bound
-    /// `source_progress` resource that provides `persistence` over an index
-    /// provider that does not is a false declaration and the query refuses
+    /// `source_progress` resource that provides `persistence` over a state
+    /// store that does not is a false declaration and the query refuses
     /// it. A resource that claims nothing is accepted with any provider: a
     /// volatile resource and one that declares nothing claim the same.
     fn declare(
@@ -500,10 +522,11 @@ impl ComponentFactory for ContinuousQueryFactory {
         let progress = bound_persistence(request.bound, "source_progress");
         anyhow::ensure!(
             !(progress == Some(true) && indexes == Some(false)),
-            "the query's source_progress resource provides `persistence` but its index \
-             provider does not; the query stores its checkpoints in that provider",
+            "the query's source_progress resource provides `persistence` but its state \
+             store does not; the query stores its checkpoints in that store",
         );
-        let mut declaration = query_declaration(request.specification, request.bound);
+        let mut declaration =
+            query_declaration(request.specification, request.configuration, request.bound);
         declaration.fingerprints = self.constructor.fingerprints(request);
         Ok(declaration)
     }

@@ -1,0 +1,44 @@
+[package]
+rust-version.workspace = true
+name = "drasi-bootstrap-provider-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "ComputationGraph HTTP bootstrap provider"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "bootstrap-provider-http"
+
+[dependencies]
+drasi-plugin-sdk = { workspace = true }
+drasi-http-common = { workspace = true, features = ["mapping", "client"] }
+drasi-network-common = { workspace = true, features = ["client-tls"] }
+anyhow = "1"
+log = "0.4"
+async-trait = "0.1"
+chrono = "0.4"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "macros"] }
+url = "2"
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+
+[lints]
+workspace = true

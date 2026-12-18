@@ -423,7 +423,10 @@ fn test_prerelease_tags_are_parseable_but_skipped() {
     assert!(v.pre.is_empty());
 
     // Explicit pre-release references (with tag) should still resolve via resolve_exact
-    let parsed = PluginReference::parse("source/postgres:0.1.8-dev.1", "ghcr.io/drasi-project");
+    let parsed = PluginReference::parse(
+        "plugin/source-postgres:0.1.8-dev.1",
+        "ghcr.io/drasi-project",
+    );
     assert!(parsed.is_ok());
     let parsed = parsed.unwrap();
     assert_eq!(parsed.tag, Some("0.1.8-dev.1".to_string()));

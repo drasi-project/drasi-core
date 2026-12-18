@@ -525,7 +525,7 @@ fn host() -> anyhow::Result<(
 )> {
     let mut plugins = drasi_host_sdk::PluginRegistry::new();
     plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
@@ -681,6 +681,7 @@ fn late_provider() -> anyhow::Result<ProviderDescriptor> {
         json_schema: None,
         kind_capabilities: Default::default(),
         declare: None,
+        validate: None,
     })
 }
 

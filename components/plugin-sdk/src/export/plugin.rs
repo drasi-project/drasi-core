@@ -235,17 +235,22 @@ pub(super) unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
                 "reaction batching not declared",
             ));
         }
-        let component = instance.component.try_lock().map_err(|_| {
+        let mut component = instance.component.try_lock().map_err(|_| {
             Failure::new(
                 abi::status::BUSY,
                 "batch policy requires an operation boundary",
             )
         })?;
-        let Component::Reaction(reaction) = &*component else {
+        let Component::Reaction(reaction) = &mut *component else {
             return Err(Failure::protocol("batching requires a plain reaction"));
         };
+        let Some(handler) = reaction.batching() else {
+            return Err(Failure::protocol(
+                "reaction declares no host-owned batching",
+            ));
+        };
         let policy =
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reaction.batching())) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler.policy())) {
                 Ok(policy) => policy.map_err(Failure::from)?,
                 Err(_) => {
                     instance.damaged.quarantine();

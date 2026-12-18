@@ -1283,6 +1283,18 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
+    async fn an_update_that_omits_the_encoded_property_passes_through() {
+        // The default `onError` is `fail`; a partial update of other properties
+        // leaves the encoded property and its decoded output unchanged.
+        let update = removing(&["gone"], json!({"other": 2}));
+        assert_eq!(
+            run(Some("decoded"), update.clone()).await,
+            vec![update.clone()]
+        );
+        assert_eq!(run(None, update.clone()).await, vec![update]);
+    }
+
+    #[tokio::test]
     async fn decoding_an_update_keeps_unrelated_removals_and_replacements() {
         let result = run(
             Some("decoded"),

@@ -10,12 +10,11 @@ RUSTFLAGS := -Dwarnings
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
        build-telemetry-fixtures test-plugin-telemetry test-query-observability \
-       test-network-plugins test-mysql-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
-       test-mssql-plugins test-salesforce-ffi check-code-names \
+       test-network-plugins test-mysql-plugins test-postgres-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
+       test-mssql-plugins check-code-names check-publish-cycles \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
-       publish-all publish-all-dry-run \
-       merge-manifests merge-manifests-dry-run
+       publish-all publish-all-dry-run
 
 # Default target
 help:
@@ -40,32 +39,29 @@ help:
 	@echo "  observability-demo-smoke  - Verify demo traces/metrics/logs and clean up automatically"
 	@echo "  observability-demo-suite-smoke - Verify all three scenarios and the signal-policy matrix"
 	@echo "  test-network-plugins      - Build network plugins and run wire/loopback tests"
-	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman delivery-reaction tests"
+	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman delivery-reaction and replication tests"
+	@echo "  test-postgres-plugins     - Build PostgreSQL plugins and run the Podman source, bootstrap and reaction tests"
 	@echo "  test-mssql-plugins        - Run SQL Server tests with an explicitly configured isolated fixture"
 	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure reactions (Podman)"
 	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
 	@echo "  test-sqlite-plugins       - Build SQLite plugins and run Host component tests"
 	@echo "  check-plugin-dependencies - Check plugin dependency isolation"
 	@echo "  check-code-names          - Refuse retired plugin-model words and transitional names in code"
+	@echo "  check-publish-cycles      - Refuse a versioned dev-dependency cycle between publishable crates"
 	@echo "  build-plugins             - Build all dynamic plugins (debug)"
 	@echo "  build-plugins-release     - Build all dynamic plugins (release)"
 	@echo "  list-plugins              - List all discovered dynamic plugin crates"
 	@echo "  publish-plugins-dry-run   - Show what would be published (no push)"
 	@echo "  publish-plugins           - Publish plugins to OCI registry (per-arch tags, SIGN=1 to cosign)"
 	@echo "  publish-plugins-release   - Publish release plugins (per-arch tags, SIGN=1 to cosign)"
-	@echo "  publish-all               - Build, publish all architectures, and merge manifests (SIGN=1 to cosign)"
+	@echo "  publish-all               - Build and publish all architectures (SIGN=1 to cosign)"
 	@echo "  publish-all-dry-run       - Dry run of publish-all"
-	@echo "  merge-manifests           - Create multi-arch manifest index from per-arch tags"
-	@echo "  merge-manifests-dry-run   - Show what would be merged (no push)"
 	@echo "  help                      - Show this help message"
 
 # Features to enable for clippy linting.
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
-CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-query/middleware-jq
-ifneq ($(strip $(filter main,$(GITHUB_BASE_REF)) $(filter refs/heads/main,$(GITHUB_REF)) $(wildcard components/sources/salesforce/Cargo.toml)),)
-CLIPPY_FEATURES := $(CLIPPY_FEATURES),drasi-source-salesforce/dynamic-plugin
-endif
+CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-continuous-model-query/middleware-jq
 
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --locked --workspace --all-targets --features "$(CLIPPY_FEATURES)"
@@ -79,12 +75,15 @@ clippy-fix:
 PLUGIN_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
 MYSQL_PACKAGES := drasi-source-mysql \
-                        drasi-bootstrap-mysql \
+                        drasi-bootstrap-provider-mysql \
                         drasi-reaction-storedproc-mysql
+POSTGRES_PACKAGES := drasi-source-postgres \
+                        drasi-bootstrap-provider-postgres \
+                        drasi-reaction-storedproc-postgres
 MSSQL_PACKAGES := drasi-source-mssql \
-                        drasi-bootstrap-mssql \
+                        drasi-bootstrap-provider-mssql \
                         drasi-reaction-storedproc-mssql
-SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
+SQLITE_PACKAGES := drasi-bootstrap-provider-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
 # Each Host SDK feature selection builds in its own Cargo profile (Cargo.toml),
 # apart from the workspace tests in `dev`: Cargo keeps one build of each plugin
@@ -163,6 +162,11 @@ check-code-names:
 	python3 -B -m unittest discover -s ci -p test_code_names.py
 	python3 ci/check_code_names.py
 
+# A publishable crate must not have a versioned dev-dependency on a crate that
+# depends on it: crates.io cannot publish either one first.
+check-publish-cycles:
+	cargo run --locked -p xtask -- check-publish-dependency-cycles
+
 build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --features otel-context --locked
 
@@ -221,6 +225,11 @@ test-network-plugins: build-test-plugins
 test-mysql-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mysql_replication -- --include-ignored --test-threads=1
+
+test-postgres-plugins: build-test-plugins
+	$(NEXTEST) $(foreach package,$(POSTGRES_PACKAGES),-p $(package)) --lib
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test postgres_components -- --include-ignored --test-threads=1
 
 test-storedproc-crash: build-test-plugins
 	cargo test --locked --profile test-host-base -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1

@@ -11,7 +11,9 @@ default = []
 otel-context = ["drasi-lib/otel-context", "drasi-plugin-sdk/otel-context"]
 registry = ["dep:oci-client", "dep:reqwest", "dep:rustls", "tokio/fs", "dep:x509-parser", "dep:p256", "dep:p384", "dep:pem", "dep:base64", "dep:semver"]
 fetcher = ["dep:reqwest", "dep:rustls", "dep:webpki-roots", "dep:url", "tokio/fs"]
-watcher = ["dep:notify", "dep:notify-debouncer-mini"]
+# Enables nothing: the plugin watcher always polls. Hosts such as drasi-server
+# enable it.
+watcher = []
 test-support = ["drasi-lib/test-support", "drasi-plugin-sdk/test-support"]
 
 [dependencies]
@@ -61,10 +63,6 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }
 
-# Optional: filesystem watcher support
-notify = { version = "8", optional = true }
-notify-debouncer-mini = { version = "0.7", optional = true }
-
 [lints]
 workspace = true
 
@@ -81,13 +79,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
-drasi-bootstrap-mssql = { workspace = true }
+drasi-bootstrap-provider-mssql = { workspace = true }
 drasi-source-mssql = { workspace = true }
 drasi-reaction-storedproc-mssql = { workspace = true }
-drasi-bootstrap-http = { workspace = true }
-drasi-bootstrap-mysql = { workspace = true }
-drasi-bootstrap-postgres = { workspace = true }
-drasi-bootstrap-sqlite = { workspace = true }
+drasi-bootstrap-provider-http = { workspace = true }
+drasi-bootstrap-provider-mysql = { workspace = true }
+drasi-bootstrap-provider-postgres = { workspace = true }
+drasi-bootstrap-provider-sqlite = { workspace = true }
 drasi-network-common = { workspace = true, features = ["http-source", "grpc-source", "http-reaction", "grpc-reaction"] }
 drasi-source-grpc = { workspace = true }
 drasi-source-http = { workspace = true }
@@ -99,7 +97,15 @@ drasi-reaction-http = { workspace = true }
 drasi-reaction-grpc = { workspace = true }
 drasi-reaction-sse = { workspace = true }
 drasi-reaction-storedproc-mysql = { workspace = true }
-drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
+# The MySQL replication suite reads the shared engine's types directly.
+drasi-mysql-common = { workspace = true, features = ["storedproc"] }
+mysql_common = { version = "0.37", features = ["binlog"] }
+# The PostgreSQL components suite reads the shared capture types, prepares
+# its database directly and checks TLS failures.
+drasi-postgres-common = { workspace = true, features = ["capture"] }
+tokio-postgres = "0.7"
+rustls = { version = "0.23", default-features = false }
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 tempfile = "3"
@@ -117,26 +123,26 @@ axum = "0.8"
 prost = "0.14"
 prost-types = "0.14"
 tonic = "0.14"
-drasi-continuous-query = { path = "../continuous-models/query" }
-drasi-identity-test-fixture = { workspace = true }
+drasi-continuous-model-query = { path = "../continuous-models/query" }
+drasi-identity-provider-test-fixture = { workspace = true }
 drasi-secret-store-file = { workspace = true }
 yaml_serde = "0.10"
-# The definition corpus compiles against every plugin of this workspace.
-drasi-index-garnet = { workspace = true }
-drasi-reaction-bridge = { workspace = true }
+# The definition corpus compiles against every plugin of this workspace and
+# the built-in bridge. Path only: the bridge is unpublished.
+drasi-bridge = { path = "../bridge" }
+drasi-state-store-garnet = { workspace = true }
 drasi-reaction-capture = { path = "../reactions/capture" }
 drasi-reaction-log = { path = "../reactions/log" }
 drasi-reaction-profiler = { path = "../reactions/profiler" }
 drasi-reaction-storedproc-postgres = { workspace = true }
-drasi-source-bridge = { workspace = true }
 drasi-source-counter = { path = "../sources/counter" }
-drasi-mock = { path = "../sources/mock" }
-drasi-continuous-arithmetic = { path = "../continuous-models/arithmetic" }
-drasi-continuous-geometry = { path = "../continuous-models/geometry" }
-drasi-continuous-middleware = { path = "../continuous-models/middleware" }
-drasi-continuous-optimizer = { path = "../continuous-models/optimizer" }
-drasi-continuous-policy = { path = "../continuous-models/policy" }
-drasi-continuous-view = { path = "../continuous-models/view" }
+drasi-mock = { path = "../mock" }
+drasi-continuous-model-arithmetic = { path = "../continuous-models/arithmetic" }
+drasi-continuous-model-geometry = { path = "../continuous-models/geometry" }
+drasi-continuous-model-middleware = { path = "../continuous-models/middleware" }
+drasi-continuous-model-optimizer = { path = "../continuous-models/optimizer" }
+drasi-continuous-model-policy = { path = "../continuous-models/policy" }
+drasi-continuous-model-view = { path = "../continuous-models/view" }
 # The migration suite runs graphs of the deterministic test components.
 drasi-test-components = { workspace = true }
 

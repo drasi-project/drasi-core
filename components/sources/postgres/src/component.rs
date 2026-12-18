@@ -701,7 +701,8 @@ impl<K: PostgresKind> PluginComponent for PostgresSource<K> {
     /// only): its live slot and any coordinated snapshot slots. External
     /// slots are never touched. Idempotent; refuses while an owned slot is
     /// active. Connects with the dispose's activation credentials, so a
-    /// source reconstructed after a restart erases without starting.
+    /// source reconstructed after a restart erases without starting, and
+    /// honours the dispose's deadline and cancellation.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
         if ctx.erases_owned_state() {
             let config = match ctx.credentials().cloned() {
@@ -711,12 +712,17 @@ impl<K: PostgresKind> PluginComponent for PostgresSource<K> {
                 }
                 None => self.config.clone(),
             };
-            let dropped = tokio::time::timeout(
-                config.timeout().saturating_mul(2),
-                drop_owned_slots(&config),
-            )
-            .await
-            .context("PostgreSQL slot removal timed out")??;
+            let dropped = ctx
+                .scope()
+                .run(async {
+                    tokio::time::timeout(
+                        config.timeout().saturating_mul(2),
+                        drop_owned_slots(&config),
+                    )
+                    .await
+                    .context("PostgreSQL slot removal timed out")?
+                })
+                .await?;
             if !dropped.is_empty() {
                 log::info!("Erased PostgreSQL slots {}", dropped.join(", "));
             }
@@ -748,6 +754,18 @@ impl<K: PostgresKind> PluginManagement for PostgresSource<K> {
                 .map_err(ApplyError::refused)
         })?;
         let mut settings = proposed.settings;
+        // The proposed settings name managed slots of the instance the
+        // source runs in, as at creation.
+        let instance = update
+            .request
+            .proposed
+            .scope
+            .as_ref()
+            .map(|scope| scope.instance_id.as_str())
+            .ok_or_else(|| ApplyError::refused("PostgreSQL sources require graph scope"))?;
+        settings
+            .bind_instance(instance)
+            .map_err(ApplyError::refused)?;
         settings
             .resolve(self.progress.graph_id(), self.descriptor.id())
             .map_err(ApplyError::refused)?;

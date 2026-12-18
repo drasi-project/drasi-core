@@ -13,6 +13,11 @@ mod notifier;
 mod priority;
 mod reorder_list;
 mod secrets;
+// The settings structs of the plugin's kinds, generated from their schemas,
+// for programs that write components in Rust. The library exports them;
+// Stockroom's lessons are definitions, so only its tests use them.
+#[allow(dead_code)]
+pub mod settings;
 mod snapshot;
 mod stored_priority;
 mod summary;
@@ -26,7 +31,7 @@ use reorder_list::ReorderListFactory;
 use secrets::SecretsFileFactory;
 use snapshot::WarehouseSnapshotFactory;
 use stored_priority::StoredPriorityFactory;
-use summary::ReorderSummaryFactory;
+use summary::ReorderSummaryServiceFactory;
 
 // ANCHOR: plugin-definition
 /// The plugin's definition: its identity, its factories, the record schemas
@@ -39,7 +44,7 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
         Arc::new(ReorderNotifierFactory),
         Arc::new(ReorderPriorityFactory),
         Arc::new(StoredPriorityFactory),
-        Arc::new(ReorderSummaryFactory),
+        Arc::new(ReorderSummaryServiceFactory),
         Arc::new(ReorderListFactory),
         #[cfg(feature = "persistence")]
         Arc::new(tracked::TrackedNotifierFactory),
@@ -53,7 +58,9 @@ pub(crate) fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     )?
     .with_providers(vec![
         drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(SecretsFileFactory)),
-        drasi_plugin_sdk::ProviderFactory::Identity(Arc::new(identity::WarehouseIdentityFactory)),
+        drasi_plugin_sdk::ProviderFactory::IdentityProvider(Arc::new(
+            identity::WarehouseIdentityFactory,
+        )),
     ])
 }
 // ANCHOR_END: plugin-definition

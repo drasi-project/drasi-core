@@ -69,7 +69,6 @@ peg::parser! {
         rule kw_else()      = ("ELSE" / "else")
         rule kw_end()       = ("END" / "end")
         rule kw_in()        = ("IN" / "in")
-        rule kw_exists()    = ("EXISTS" / "exists")
         rule kw_group()     = ("GROUP" / "group")
         rule kw_by()        = ("BY" / "by")
         rule kw_let()       = ("LET" / "let")
@@ -208,8 +207,6 @@ peg::parser! {
             / timezone:$("-" hour() "[" ['a'..='z' | 'A'..='Z' | '_']+ "/" ['a'..='z' | 'A'..='Z' | '_']+  "]" ) { Arc::from(timezone) }
             //specific timezone (IANA timezone database)
 
-
-        rule space() = [' ']*
 
         rule duration() -> Arc<str>
             = duration:$("P" date_for_date_time()? "T" time_format()?) "\"" ")" { Arc::from(duration) } //"P2012-02-02T14:37:21.545"
@@ -361,10 +358,6 @@ peg::parser! {
             = name:ident()? { Annotation { name } }
 
 
-        // e.g. '{answer: 42, book: 'Hitchhikers Guide'}'
-        rule property_map() -> Vec<(Arc<str>, Expression)>
-            = "{" __* entries:( (k:ident() __* ":" __* v:expression() { (k, v) }) ++ (__* "," __*) ) __* "}" { entries }
-
         rule property_map_predicate() -> Vec<Expression>
             = "{" __* entries:( (k:ident() __* ":" __* v:expression() { BinaryExpression::eq(UnaryExpression::property("".into(), k), v) }) ++ (__* "," __*) ) __* "}" { entries }
 
@@ -402,14 +395,6 @@ peg::parser! {
                 "*" min_hops:integer()? max_hops:(".." r:integer() {r})? { VariableLengthMatch{ min_hops, max_hops } }
             }
             / expected!("variable length match pattern, e.g. '*', '*2', '*..3'")
-
-        rule property() -> (Arc<str>, Arc<str>)
-            = name:ident() "." key:ident() { (name, key) }
-            / "$" name:ident() "." key:ident() { (name, key) }
-
-            #[cache_left_rec]
-        rule nested_property() -> Expression
-            = parent:expression() "." key:ident() { UnaryExpression::expression_property(parent, key) }
 
         // e.g. 'MATCH (a)', 'MATCH (a) -> (b) <- (c)', ...
         rule match_clause() -> Vec<MatchClause>

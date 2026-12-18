@@ -18,10 +18,10 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 | Factory | Emits | Progress | Guarantee |
 |---|---|---|---|
-| `drasi.mysql/changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
-| `drasi.mysql/untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
-| `drasi.mysql/transactions` | Whole transactions | Any number of subscribers; its port view (`source_progress`) | Whole commits; replay from the confirmed cursor |
-| `drasi.mysql/positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
+| `drasi.source/mysql-changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
+| `drasi.source/mysql-untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
+| `drasi.source/mysql-transactions` | Whole transactions | Any number of subscribers; its port view (`source_progress`) | Whole commits; replay from the confirmed cursor |
+| `drasi.source/mysql-positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
 
 Factory identity selects the contract. The mode field `retention` is
 accepted only by `transactions`; every other field is the shared flat
@@ -135,7 +135,7 @@ with the typed `SourceFailure::SchemaChanged`.
 ## Snapshot handover
 
 `startFrom: snapshot` pairs a `transactions` source with the coordinated
-bootstrap provider `drasi.mysql/coordinated-bootstrap`. The source declares
+bootstrap provider `drasi.bootstrap-provider/mysql-coordinated`. The source declares
 the matching coordination protocol
 (`drasi_mysql_common::capture::coordination`) and requires it; the graph
 refuses any other provider on its `bootstrap` input when the edge binds.
@@ -342,17 +342,18 @@ sessions).
 
 The source owns no server-side state: no slot, no table, no registration that
 outlives its connection (a replica registration ends with the connection).
-Query progress is host-owned. The factories declare
-`erases_owned_state`, and Dispose with `StateIntent::Erase` is an idempotent
-no-op beyond retiring the schema reader (the HTTP and gRPC sources follow the
-same rule). Because erase connects to nothing, it needs no activation
+Query progress is host-owned. The factories do not declare
+`erases_owned_state`, and Dispose with `StateIntent::Erase`, which the Host
+requests on every removal, is an idempotent no-op beyond retiring the schema
+reader. Because erase connects to nothing, it needs no activation
 credentials and works on a source that never started in this process. Binlog files are
 never purged.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field is applied where the live object takes it, a
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field is applied where the live object takes it, a
 `runtime` field restarts or recreates the source keeping its state, and a
 `state` field recreates it as a new source is. `PluginManagement::assess` may
 only lower the boundary within that class, and `apply` checks it again.

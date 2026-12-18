@@ -1,6 +1,6 @@
 # MySQL stored-procedure reaction: design
 
-`drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
+`drasi.reaction/mysql-storedproc` (crate `drasi-reaction-storedproc-mysql`,
 implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
 stored procedures for standard graph changes from any source, continuous model or
 query. It is an **external delivery reaction** of the host `DeliveryRunner`
@@ -8,7 +8,7 @@ query. It is an **external delivery reaction** of the host `DeliveryRunner`
 procedure effect and its receipt commit in one MySQL transaction.
 
 The factory, lifecycle, management, erase and delivery are the shared
-stored-procedure reaction (`drasi-storedproc-common`'s `StoredProcFactory` and
+stored-procedure reaction (`drasi-storedproc-common`'s `StoredProcReactionFactory` and
 `StoredProcReaction`, [README](../../storedproc-common/README.md)), as are the
 cursor protocol, its failure rules and the atomic skip. This crate supplies
 the `MySql` backend (`src/backend.rs`: configuration in `src/config.rs`, the
@@ -242,8 +242,9 @@ absent, never dropped).
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that

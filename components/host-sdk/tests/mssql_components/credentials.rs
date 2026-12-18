@@ -42,7 +42,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "configuration did not round-trip"
     );
     drop(reaction);
-    let calls = drasi_identity_test_fixture::drasi_test_identity_get_credentials_calls();
+    let calls = drasi_identity_provider_test_fixture::drasi_test_identity_get_credentials_calls();
     ensure!(
         crate::reaction_inputs::create_with_identity(
             factory,
@@ -55,7 +55,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
          provider-credential and token activation tests"
     );
     assert_eq!(
-        drasi_identity_test_fixture::drasi_test_identity_get_credentials_calls(),
+        drasi_identity_provider_test_fixture::drasi_test_identity_get_credentials_calls(),
         calls
     );
     Ok(())

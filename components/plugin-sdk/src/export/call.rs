@@ -43,11 +43,9 @@ pub(super) unsafe extern "C" fn supports_query_factory(
             .ok_or_else(|| Failure::protocol("invalid query factory index"))?;
         let supported = factory.supports_query_instrumentation();
         let metadata = &state.plugin.definition.metadata.factories[state.index];
-        if supported
-            && (metadata.role != ComponentRole::ContinuousModel || !metadata.is_continuous_query())
-        {
+        if supported && metadata.role != ComponentRole::ContinuousModel {
             return Err(Failure::protocol(
-                "query instrumentation requires a Continuous Query",
+                "query instrumentation requires a continuous model",
             ));
         }
         // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be

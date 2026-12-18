@@ -202,7 +202,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
         registry.register(Arc::new(PrefixFactory(calls)));
     }
     drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_continuous_query::plugin_with_middleware_registry(Arc::new(registry))
+        drasi_continuous_model_query::plugin_with_middleware_registry(Arc::new(registry))
             .expect("query plugin definition"),
     )
     .expect("query plugin ABI")
@@ -475,11 +475,11 @@ async fn invalid_middleware_is_rejected_before_constructing_query_resources() {
 
 #[tokio::test]
 async fn recovery_detects_changed_join_or_middleware_configuration() {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    use drasi_state_store_rocksdb::{
+        provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphIndexProvider::new(
+    let provider: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
         temp.path(),
         RocksIndexOptions::new(
             false,

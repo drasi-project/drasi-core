@@ -302,7 +302,7 @@ fn generated_bridge_source(
     matches!(
         &component.construction,
         ComponentConstruction::Factory(specification)
-            if specification.implementation.name.as_ref() == crate::definition::BRIDGE_SOURCE
+            if specification.implementation.name.as_ref() == crate::definition::BRIDGE_SOURCE_KIND
     ) && desired
         .configuration
         .origin(component.descriptor.id())
@@ -416,7 +416,7 @@ pub(crate) fn bridge_partner(desired: &DesiredInstance, id: &ComponentId) -> Opt
     let ComponentConstruction::Factory(specification) = &component.construction else {
         return None;
     };
-    if specification.implementation.name.as_ref() != crate::definition::BRIDGE_REACTION {
+    if specification.implementation.name.as_ref() != crate::definition::BRIDGE_REACTION_KIND {
         return None;
     }
     let receiver = specification

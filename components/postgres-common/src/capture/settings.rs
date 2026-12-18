@@ -202,8 +202,9 @@ pub struct PostgresTransactionConfig {
     pub port: u16,
     pub database: String,
     pub user: String,
-    /// Optional when the host supplies activation credentials.
-    #[serde(default)]
+    /// Optional when the host supplies activation credentials; an unwritten
+    /// password is not written back.
+    #[serde(default, skip_serializing_if = "SecretString::is_empty")]
     pub password: SecretString,
     /// The written `sslMode`; [`Self::ssl_mode`] gives the effective one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -767,6 +768,20 @@ mod tests {
             .with_external_slot("Bad-Name")
             .validate_static()
             .is_err());
+    }
+
+    /// A configuration without a password (the host supplies activation
+    /// credentials) exposes none; a written password is written back.
+    #[test]
+    fn only_a_written_password_is_written_back() {
+        let unwritten =
+            serde_json::json!({"database": "app", "user": "drasi", "publication": "pub"});
+        let parsed: PostgresTransactionConfig = serde_json::from_value(unwritten).unwrap();
+        let exposed = serde_json::to_value(&parsed).unwrap();
+        assert!(exposed.get("password").is_none(), "{exposed}");
+        let mut written = parsed;
+        written.password = SecretString::new("p");
+        assert_eq!(serde_json::to_value(&written).unwrap()["password"], "p");
     }
 
     #[test]

@@ -44,13 +44,15 @@ async fn plugin_query(
     execution: &QueryExecutionSettings,
     progress: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Query> {
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .context("indexed query factory")?;
     let mut configuration = serde_json::json!({

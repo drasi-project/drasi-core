@@ -122,13 +122,13 @@ jobs:
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov nextest --locked --workspace \
             --exclude drasi-host-sdk \
-            --exclude drasi-index-rocksdb --exclude drasi-index-garnet \
+            --exclude drasi-state-store-rocksdb --exclude drasi-state-store-garnet \
             --exclude drasi-mssql-common \
-            --exclude xtask --exclude query-perf --exclude query-example \
+            --exclude xtask --exclude query-perf --exclude drasi-examples \
             --no-report
-          cargo llvm-cov --locked --no-report -p drasi-index-rocksdb \
+          cargo llvm-cov --locked --no-report -p drasi-state-store-rocksdb \
             --test result_transactions --test outbox_live_results_tests
-          cargo llvm-cov --locked --no-report -p drasi-index-garnet \
+          cargo llvm-cov --locked --no-report -p drasi-state-store-garnet \
             --test resources --test outbox_live_results_tests \
             -- --include-ignored --test-threads=1
           cargo llvm-cov report --lcov --output-path core-lcov.info

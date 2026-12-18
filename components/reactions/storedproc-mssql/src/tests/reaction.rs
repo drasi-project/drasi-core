@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{MsSql, MsSqlStoredProcFactory, MsSqlStoredProcReaction};
+use crate::{MsSql, MsSqlStoredProcReaction, MsSqlStoredProcReactionFactory};
 use drasi_mssql_common::storedproc::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::contracts::{ComponentRole, PortDirection, ReactionCompletion};
 use drasi_plugin_sdk::types::models::ElementValue;
@@ -17,7 +17,7 @@ use drasi_storedproc_common::StoredProcBackend;
 
 fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::wire::CreateRequest {
     let mut request = create_request(
-        &MsSqlStoredProcFactory,
+        &MsSqlStoredProcReactionFactory,
         &ComponentId::try_new(REACTION_ID).expect("id"),
         configuration,
     );
@@ -41,7 +41,7 @@ fn factory_is_an_external_delivery_reaction_with_management_and_erase() -> Resul
     ExportedPlugin::new(plugin)?;
     #[cfg(feature = "dynamic-plugin")]
     drasi_plugin_sdk::testing::exported_metadata(crate::drasi_plugin_metadata)?;
-    let factory = MsSqlStoredProcFactory;
+    let factory = MsSqlStoredProcReactionFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Reaction);
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
@@ -69,7 +69,7 @@ fn factory_is_an_external_delivery_reaction_with_management_and_erase() -> Resul
 
 #[test]
 fn creation_needs_a_graph_scope_and_does_no_io() -> Result<()> {
-    let created = MsSqlStoredProcFactory.create(
+    let created = MsSqlStoredProcReactionFactory.create(
         &request(config(), false),
         ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
@@ -83,14 +83,14 @@ fn creation_needs_a_graph_scope_and_does_no_io() -> Result<()> {
     );
     let mut unscoped = request(config(), false);
     unscoped.scope = None;
-    assert!(MsSqlStoredProcFactory
+    assert!(MsSqlStoredProcReactionFactory
         .create(
             &unscoped,
             ControlSender::default(),
             drasi_plugin_sdk::ServiceBindings::none()
         )
         .is_err());
-    let context = MsSqlStoredProcFactory
+    let context = MsSqlStoredProcReactionFactory
         .activation_credentials()
         .expect("credential endpoint")
         .activation_credential_context(&request(config(), true))?;
@@ -106,14 +106,14 @@ fn empty_literals_require_an_identity_binding() -> Result<()> {
     let mut empty = config();
     empty["user"] = json!("");
     empty.as_object_mut().expect("object").remove("password");
-    assert!(MsSqlStoredProcFactory
+    assert!(MsSqlStoredProcReactionFactory
         .create(
             &request(empty.clone(), false),
             ControlSender::default(),
             drasi_plugin_sdk::ServiceBindings::none()
         )
         .is_err());
-    MsSqlStoredProcFactory.create(
+    MsSqlStoredProcReactionFactory.create(
         &request(empty, true),
         ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),

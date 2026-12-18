@@ -34,7 +34,11 @@ use drasi_plugin_sdk::{
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::{config::Configuration, mapping::Mapper, state, ContinuousViewFactory};
+use crate::{
+    config::{self, ViewConfig},
+    mapping::Mapper,
+    state, ContinuousViewFactory,
+};
 
 fn identity_configuration() -> Value {
     json!({"stream": "view/out", "middleware": [], "pipeline": []})
@@ -139,7 +143,7 @@ impl View {
 }
 
 fn create(configuration: Value) -> Result<View> {
-    let configuration = Configuration::parse(&configuration)?;
+    let configuration = ViewConfig::parse(&configuration)?;
     Ok(View {
         state: MemoryState::default(),
         mapper: Box::new(configuration.mapper()?),
@@ -1292,16 +1296,18 @@ async fn mapping_failure_rolls_back_all_staged_inputs_and_output_associations() 
 
 #[test]
 fn the_view_declares_the_claims_of_its_storage_profile_and_its_change_classes() {
-    use drasi_plugin_sdk::testing::{
-        assert_stateful_continuous_model_claims, assert_stateful_continuous_model_marks,
-        KindDeclarations,
-    };
+    use drasi_plugin_sdk::testing::KindDeclarations;
     let declarations = KindDeclarations::new(&ContinuousViewFactory);
     let base = mapped_configuration(json!([
         {"op": "Insert", "label": "Projected", "properties": {"v": "$.v"}}]));
-    assert_stateful_continuous_model_claims(&declarations, &base);
     // The view applies no update in place: retention is rebuilt with.
-    assert_stateful_continuous_model_marks(&declarations, &base, false);
+    drasi_plugin_sdk::testing::ContinuousModelConformance::new(
+        &ContinuousViewFactory,
+        "4d6e1b0a-2f3c-4a5b-8c7d-9e0f1a2b3c4d",
+        Vec::new(),
+    )
+    .and_then(|suite| suite.stateful_declaration(&base, false))
+    .expect("the view's factory declares the stateful runtime");
     let bound: &[(&str, bool)] = &[("processing", true)];
     let mut renamed = base.clone();
     renamed["middleware"][0]["config"]["Input"]["insert"][0]["label"] = json!("Other");
@@ -1336,4 +1342,39 @@ fn the_view_refuses_a_mapping_at_the_declaration_or_step_it_names() {
             Some(field)
         );
     }
+}
+
+#[test]
+fn the_view_publishes_camel_case_keys() -> Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(&config::definition().published())
+}
+
+/// A reconstruction keeps the configured startup: with `bootstrap` it
+/// initializes from its input again, so it refuses a directive to reset.
+#[test]
+fn the_view_refuses_a_reconstruction_that_contradicts_its_startup() -> Result<()> {
+    use drasi_plugin_sdk::contracts::{
+        ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
+    };
+    let mut configuration = identity_configuration();
+    configuration["bootstrap"] = json!(true);
+    let mut request = drasi_plugin_sdk::testing::create_request(
+        &ContinuousViewFactory,
+        &ComponentId::try_new("7425fe17-d02b-47dc-9d8a-5de525b4b1f1")?,
+        configuration,
+    );
+    request.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
+        operation_id: "update-1".into(),
+        plan: ComponentUpdatePlan {
+            mode: ComponentUpdateMode::Recreate,
+            data: ComponentUpdateData::Reset,
+        },
+    });
+    let Err(error) =
+        ContinuousViewFactory.create(&request, ControlSender::default(), ServiceBindings::none())
+    else {
+        anyhow::bail!("a contradicting reconstruction must be refused");
+    };
+    assert!(format!("{error:#}").contains("reconstruction"), "{error:#}");
+    Ok(())
 }

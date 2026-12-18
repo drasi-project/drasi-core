@@ -366,6 +366,31 @@ async fn test_with_default_state_store_sets_default_backend() {
     core.shutdown().await.unwrap();
 }
 
+#[tokio::test]
+async fn refused_query_factory_keeps_its_graph_error() {
+    // The registry already holds another factory of the query factory's
+    // kind, so the registry refuses the builder's query factory.
+    let mut factories = crate::graph::FactoryRegistry::standard();
+    factories
+        .register(crate::graph::test_query_factory())
+        .unwrap();
+    let error = DrasiLibBuilder::new()
+        .with_component_factories(factories)
+        .with_query_factory(crate::graph::test_query_factory())
+        .build()
+        .await
+        .err()
+        .expect("a second query factory of one kind is refused");
+    assert!(
+        matches!(error.classification(), DrasiError::InvalidConfig { .. }),
+        "{error:?}"
+    );
+    assert!(
+        error.downcast_ref::<crate::graph::GraphError>().is_some(),
+        "the registry's GraphError stays the cause: {error:?}"
+    );
+}
+
 #[test]
 fn test_query_cypher_sets_name_and_language_without_adopting_an_id() {
     let q = Query::cypher(

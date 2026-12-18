@@ -279,3 +279,128 @@ fn refusals_name_their_setting() {
         );
     }
 }
+
+/// The kit's change matrix, through `declare` as the Host plans a change.
+#[test]
+fn conformance_change_matrix() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{None as Unchanged, Runtime, State};
+    for mode in [Mode::Transactions, Mode::Changes] {
+        let password = |extra: Value| {
+            let mut value = with(json!({"password": "p"}));
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            value
+        };
+        drasi_plugin_sdk::testing::SourceConformance::new(factory(mode), ID)?.change_matrix(
+            &password(json!({})),
+            &[
+                // A secret's value enters no fingerprint.
+                (password(json!({"password": "rotated"})), Some(Unchanged)),
+                (
+                    password(json!({"reconnectBudgetMs": 1000})),
+                    Some(Unchanged),
+                ),
+                (password(json!({"host": "db2"})), Some(Runtime)),
+                (
+                    password(json!({"stoppedHistoryLimitBytes": 1024})),
+                    Some(Runtime),
+                ),
+                (password(json!({"database": "other"})), Some(State)),
+                (password(json!({"publication": "other"})), Some(State)),
+                (password(json!({"unknown": true})), None),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// The kit's scenarios that need no server, with the Host services each
+/// factory declares bound: construction and the configuration round trip,
+/// and each paired kind's declaration and coordinator rules. The others run
+/// in the container suite (`tests/conformance.rs`).
+#[tokio::test]
+async fn conformance_without_a_server() -> Result<()> {
+    use drasi_plugin_sdk::testing::{PairedBootstrapConformance, SourceConformance};
+    use drasi_postgres_common::capture::coordination;
+    for (mode, paired, protocol, coordinated) in [
+        (
+            Mode::Transactions,
+            "drasi.bootstrap-provider/postgres-coordinated",
+            coordination::PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS,
+            json!({"coordinatedSnapshot": true}),
+        ),
+        (
+            Mode::Changes,
+            "drasi.bootstrap-provider/postgres-coordinated-changes",
+            coordination::PROTOCOL_POSTGRES_COORDINATED_CHANGES,
+            json!({"coordinatedSnapshot": true, "persistent": true}),
+        ),
+    ] {
+        // Without a password the host supplies activation credentials.
+        SourceConformance::new(factory(mode), ID)?.configuration_round_trip(&[
+            with(json!({})),
+            with(json!({"password": "p"})),
+            with(coordinated.clone()),
+        ])?;
+        let paired =
+            drasi_plugin_sdk::PairedBootstrapFactory::new(paired, coordination::protocol(protocol));
+        let pairing = PairedBootstrapConformance::new(&paired, factory(mode), ID)?;
+        pairing.declaration(&with(coordinated.clone())).await?;
+        pairing.coordinator_rules(&with(coordinated)).await?;
+    }
+    Ok(())
+}
+
+/// An update applied to a stopped source keeps naming its managed slots
+/// after the instance it runs in.
+#[tokio::test]
+async fn a_stopped_source_applies_a_restart_change() -> Result<()> {
+    use drasi_plugin_sdk::lifecycle::UpdateBoundary;
+    use drasi_plugin_sdk::testing::{contexts, host, TestSourceProgress};
+    use drasi_plugin_sdk::{wire::ApplyUpdateRequest, Component, ControlSender, ServiceBindings};
+    let id = ComponentId::try_new(ID)?;
+    for mode in [Mode::Transactions, Mode::Changes] {
+        let factory = factory(mode);
+        let request = |configuration: Value| {
+            let mut request =
+                drasi_plugin_sdk::testing::create_request(factory, &id, configuration);
+            request.scope = Some(host::scope());
+            request
+        };
+        let current = with(json!({"password": "p"}));
+        let proposed = with(json!({"password": "p", "ioTimeoutMs": 6000}));
+        let progress = drasi_plugin_sdk::testing::host_source_progress(
+            TestSourceProgress::port_view(host::GRAPH, &id).view(),
+        )?;
+        let Component::Source(mut source) = factory
+            .create(
+                &request(current.clone()),
+                ControlSender::default(),
+                ServiceBindings::none().with_source_progress(progress),
+            )?
+            .component
+        else {
+            anyhow::bail!("a source");
+        };
+        let update = drasi_plugin_sdk::wire::UpdateRequest {
+            current: request(current),
+            proposed: request(proposed.clone()),
+        };
+        let management = source.management().context("management")?;
+        let assessment = management.assess(&update)?;
+        let apply = ApplyUpdateRequest {
+            operation_id: "update".into(),
+            request: update,
+            plan: assessment.plan().context("a supported update")?,
+            live_facts: assessment.live_facts().map(str::to_owned),
+        };
+        management
+            .apply(&contexts::apply(UpdateBoundary::Stop), &apply)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(source.configuration()?["ioTimeoutMs"], 6000, "{mode:?}");
+    }
+    Ok(())
+}

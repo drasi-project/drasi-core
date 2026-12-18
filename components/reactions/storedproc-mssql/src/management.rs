@@ -24,7 +24,7 @@
 //! are checked by the rules every stored-procedure reaction shares
 //! (`drasi_storedproc_common::update`).
 
-use crate::{backend::MsSql, config::MsSqlStoredProcConfig};
+use crate::{backend::MsSql, config::MsSqlStoredProcReactionConfig};
 use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -59,8 +59,8 @@ pub(crate) const FIELD_BOUNDARIES: [(&str, Option<UpdateBoundary>); 20] = [
 
 /// Returns whether an in-place update must replace the idle connection.
 pub(crate) fn changes_connection_settings(
-    current: &MsSqlStoredProcConfig,
-    proposed: &MsSqlStoredProcConfig,
+    current: &MsSqlStoredProcReactionConfig,
+    proposed: &MsSqlStoredProcReactionConfig,
 ) -> bool {
     current.command_timeout_ms != proposed.command_timeout_ms
         || current.connect_timeout_ms != proposed.connect_timeout_ms
@@ -72,8 +72,8 @@ pub(crate) fn changes_connection_settings(
 /// and the timeouts.
 pub(crate) fn fields(
     planner: &mut BoundaryPlanner,
-    c: &MsSqlStoredProcConfig,
-    p: &MsSqlStoredProcConfig,
+    c: &MsSqlStoredProcReactionConfig,
+    p: &MsSqlStoredProcReactionConfig,
 ) {
     use UpdateBoundary::*;
     planner.field("user", c.user != p.user, Stop);
@@ -100,8 +100,8 @@ pub(crate) fn fields(
 
 /// Plans an update between two valid configurations.
 pub fn plan(
-    current: &MsSqlStoredProcConfig,
-    proposed: &MsSqlStoredProcConfig,
+    current: &MsSqlStoredProcReactionConfig,
+    proposed: &MsSqlStoredProcReactionConfig,
     inputs_changed: bool,
 ) -> Assessment {
     drasi_storedproc_common::reaction::plan::<MsSql>(current, proposed, inputs_changed)

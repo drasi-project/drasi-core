@@ -127,7 +127,7 @@ impl Management {
             },
         ));
         // Check point 2 at each build (5.5).
-        crate::management::creation::install(
+        if let Err(error) = crate::management::creation::install(
             &driver.runtime,
             crate::management::creation::ManagedCreationCheck {
                 factories: driver.factories.clone(),
@@ -135,7 +135,9 @@ impl Management {
                 host: driver.host_facts(),
                 desired: desired_rx.clone(),
             },
-        );
+        ) {
+            return Err(close_failed_restore(driver.store.as_ref(), error).await);
+        }
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
         let task = tokio::spawn(async move { driver.run(receive).await });
@@ -232,7 +234,10 @@ impl Management {
             if refresh {
                 // The request is accepted; a query that cannot bind yet keeps waiting.
                 if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
-                    log::warn!("waiting query inputs were not bound: {error:#}");
+                    log::warn!(
+                        "waiting query inputs were not bound: {chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    );
                 }
             }
             Ok(receipt)
@@ -276,7 +281,10 @@ impl Management {
             if refresh {
                 // The request is accepted; a query that cannot bind yet keeps waiting.
                 if let Err(error) = self.refresh_query_inputs(receipt.revision).await {
-                    log::warn!("waiting query inputs were not bound: {error:#}");
+                    log::warn!(
+                        "waiting query inputs were not bound: {chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    );
                 }
             }
             Ok(receipt)
@@ -652,7 +660,7 @@ impl Management {
             .await
     }
     pub(crate) async fn close(&self) -> Result<()> {
-        self.pruner.halt();
+        self.pruner.halt().await;
         self.task.lock().await.close(&self.commands, true).await
     }
 
@@ -675,7 +683,7 @@ impl Management {
         &self,
         confirm_cleanup: bool,
     ) -> (crate::ShutdownCompletion, Result<()>) {
-        self.pruner.halt();
+        self.pruner.halt().await;
         let mut task = self.task.lock().await;
         let result = task.close(&self.commands, confirm_cleanup).await;
         let completion =

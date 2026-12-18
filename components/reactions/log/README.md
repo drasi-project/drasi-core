@@ -1,6 +1,6 @@
 # Log reaction
 
-`drasi-reaction-log` provides `drasi.standard/log` (implementation `1`,
+`drasi-reaction-log` provides `drasi.reaction/log` (implementation `1`,
 configuration version `1`, plugin ABI 0.1). It writes each standard graph
 change as one line, rendered by a per-output Handlebars template or formatted
 as JSON or a compact one-line form, to the host's logger (also when loaded as a

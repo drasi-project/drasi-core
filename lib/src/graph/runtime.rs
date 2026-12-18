@@ -202,10 +202,15 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     /// Installs check point 2, which each build of a component makes (5.5).
-    pub(crate) fn set_creation_check(&self, check: Arc<dyn super::engine::CreationCheck>) {
-        if let Ok(mut slot) = self.creation_check.write() {
-            *slot = Some(check);
-        }
+    ///
+    /// Fails when a panic poisoned the creation-check slot.
+    pub(crate) fn set_creation_check(
+        &self,
+        check: Arc<dyn super::engine::CreationCheck>,
+    ) -> std::result::Result<(), drasi_contracts::sync::Poisoned> {
+        use drasi_contracts::sync::RwLockExt;
+        *self.creation_check.write_checked("creation check")? = Some(check);
+        Ok(())
     }
 
     pub(crate) fn public_control(self: &Arc<Self>) -> anyhow::Result<GraphControl> {
@@ -484,7 +489,6 @@ impl Runtime {
     pub(crate) async fn add_declared_query(
         self: &Arc<Self>,
         config: crate::config::QueryConfig,
-        _start: bool,
     ) -> anyhow::Result<ComponentHandle> {
         let owner = self.configuration_owner()?;
         let owner = owner

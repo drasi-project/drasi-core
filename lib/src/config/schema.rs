@@ -258,12 +258,14 @@ pub struct $name {
     /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_queue_capacity: Option<usize>,
-    /// Storage backend for this query (default: in-memory)
-    /// Can reference a named backend or provide inline configuration
+    /// The state store for this query: the name of a registered state
+    /// store, or inline storage. Default: the instance's default state store
+    /// ([`with_default_state_store`](crate::DrasiLibBuilder::with_default_state_store)),
+    /// else inline memory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_store: Option<StateStoreRef>,
     /// Recovery policy when a source cannot honor a requested resume position.
-    /// `None` inherits the global default (itself defaulting to `Strict`).
+    /// `None` means `Strict`.
     /// See [`RecoveryPolicy`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_policy: Option<RecoveryPolicy>,

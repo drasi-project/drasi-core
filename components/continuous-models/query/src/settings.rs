@@ -3,7 +3,7 @@
 
 // @generated from this plugin's configuration schemas by `drasi_plugin_sdk::settings::check`.
 // Do not edit: change the schema, then run this crate's tests, which rewrite the file.
-// Digest: c2e852bc519de470
+// Digest: df8a25c146002aad
 
 //! The settings of this plugin's kinds as Rust structs, for DrasiLib's builder
 //! (`with_source`, `with_continuous_model`, `with_reaction`).
@@ -29,13 +29,16 @@ pub struct ContinuousQuery {
     pub language: Option<String>,
     /// Input-local middleware applied before evaluation.
     pub middleware: Option<Vec<drasi_plugin_sdk::settings::Value>>,
-    /// Retained output capacity; a positive count, 1000 by default.
-    pub outbox_capacity: Option<i64>,
+    /// Committed outputs retained for replay and restart delivery.
+    ///
+    /// Default: `1000`.
+    pub outbox_capacity: u64,
     /// The continuous query text.
     pub query: String,
-    /// Recovery policy: strict (default) or autoReset.
+    /// Recovery policy for retained state that cannot be reused: strict (default)
+    /// or autoReset.
     pub recovery: Option<String>,
-    /// Request a reset of retained state for a changed configuration.
+    /// Reset retained state when the configuration changed.
     pub reset_configuration: Option<bool>,
     /// Result dataset settings, such as its label.
     pub result: Option<drasi_plugin_sdk::settings::Value>,
@@ -57,7 +60,7 @@ impl ContinuousQuery {
             joins: None,
             language: None,
             middleware: None,
-            outbox_capacity: None,
+            outbox_capacity: 1000,
             query: query.into(),
             recovery: None,
             reset_configuration: None,
@@ -85,7 +88,7 @@ impl Serialize for ContinuousQuery {
         settings.optional("joins", &self.joins)?;
         settings.optional("language", &self.language)?;
         settings.optional("middleware", &self.middleware)?;
-        settings.optional("outboxCapacity", &self.outbox_capacity)?;
+        settings.unless("outboxCapacity", &self.outbox_capacity, &1000)?;
         settings.required("query", &self.query)?;
         settings.optional("recovery", &self.recovery)?;
         settings.optional("resetConfiguration", &self.reset_configuration)?;

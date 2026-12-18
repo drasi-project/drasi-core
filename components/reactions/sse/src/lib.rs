@@ -45,9 +45,9 @@ pub use routing::{SseExtension, SseRoute};
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const NETWORK_SSE_REACTION: &str = "drasi.reaction/sse";
+pub const SSE_KIND: &str = "drasi.reaction/sse";
 
-/// Creates [`NETWORK_SSE_REACTION`] reactions.
+/// Creates [`SSE_KIND`] reactions.
 pub struct SseReactionFactory;
 
 impl Factory for SseReactionFactory {
@@ -71,7 +71,7 @@ impl Factory for SseReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_SSE_REACTION,
+            SSE_KIND,
             &SseReactionConfig::definition(),
             ReactionCompletion::Accepted,
         )
@@ -79,7 +79,6 @@ impl Factory for SseReactionFactory {
             binds_inputs: true,
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-            erases_owned_state: true,
             services: drasi_plugin_sdk::HostServices {
                 output_snapshot_reads: true,
                 ..Default::default()

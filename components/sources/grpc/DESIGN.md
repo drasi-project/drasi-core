@@ -1,6 +1,6 @@
 # gRPC source: design
 
-`drasi.network/grpc-source` turns gRPC calls into graph changes. This document
+`drasi.source/grpc` turns gRPC calls into graph changes. This document
 describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists every
 setting and how to operate the source.
 

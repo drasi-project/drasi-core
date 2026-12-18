@@ -56,4 +56,4 @@ pub use driver::{
     CommitError, Connector, Delivery, ErrorClass, EscapedEffect, Outcome, Session, SessionLost,
     TransactionEnded,
 };
-pub use reaction::{Settings, StoredProcBackend, StoredProcFactory, StoredProcReaction};
+pub use reaction::{Settings, StoredProcBackend, StoredProcReaction, StoredProcReactionFactory};

@@ -69,10 +69,10 @@
 //!
 //! - `registry`: resolve, download and verify plugins from OCI registries
 //!   (with cosign signature checks) in the `registry` module.
-//! - `fetcher`: fetch plugin files from `file://` and HTTP(S) locations, or
-//!   through the registry, in the `fetcher` module.
-//! - `watcher`: event-driven directory watching for [`PluginWatcher`];
-//!   without it, the watcher polls the directory.
+//! - `fetcher`: fetch plugin files from `file://` and HTTP(S) locations in the
+//!   `fetcher` module, which classifies a bare reference as an OCI reference
+//!   for the `registry` module to resolve.
+//! - `watcher`: enables nothing; [`PluginWatcher`] always polls the directory.
 //! - `otel-context`: carry OpenTelemetry context across the plugin ABI.
 //! - `test-support`: test helpers shared with `drasi-lib` and the plugin SDK.
 //!
@@ -117,7 +117,7 @@ pub mod registry;
 pub mod watcher;
 
 pub use loader::{
-    default_plugin_file_patterns, is_plugin_binary, plugin_kind_from_filename,
+    default_plugin_file_patterns, is_plugin_binary, plugin_reference_from_filename,
     scan_plugin_metadata, LoadedPlugin, PluginLoadBatch, PluginLoader, PluginLoaderConfig,
     PluginMetadataSummary, DEFAULT_PLUGIN_FILE_PATTERNS, PLUGIN_BINARY_EXTENSIONS,
 };

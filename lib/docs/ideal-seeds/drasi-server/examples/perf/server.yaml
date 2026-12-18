@@ -8,7 +8,7 @@
 #   queue and outbox below; run_comparison.py assigns PERF_SOURCE_PORT and PERF_RECEIVER_PORT per run (the base JSON uses
 #   9000 and 9001).
 # Note: the instance's defaultPriorityQueueCapacity and defaultDispatchBufferCapacity (PERF_CAPACITY) and the adapter's
-#   per-query and per-reaction queue capacities have no equivalent: drasi.query/indexed has no such queues; pipe
+#   per-query and per-reaction queue capacities have no equivalent: drasi.continuous-model/query has no such queues; pipe
 #   capacities bound its inputs.
 # Note: the adapter's enableBootstrap: false needs no setting: the HTTP source has no provider, so its baseline is empty.
 # Note: recoveryPolicy auto_skip_gap becomes the reaction's onPermanentFailure: skip. The generator's queryId (the input
@@ -19,8 +19,8 @@
 # Note: the generator binds the source's stream as facilities-db (not facilities-db/out): `streams`.
 # Note: --queries both adds building-comfort-floor-agg (same input and settings) and its reaction building-comfort-floor-agg-out
 #   (a second receiver port, routes keyed building-comfort-floor-agg, X-Query-Sequence: building-comfort-floor-agg).
-# Note: --transport grpc uses drasi.network/grpc-source {host, port, ingressCapacity, timeoutMs: 60000} and
-#   drasi.network/grpc-reaction {endpoint: grpc://127.0.0.1:<receiver port>, timeoutMs: 60000, maxRetries: 5,
+# Note: --transport grpc uses drasi.source/grpc {host, port, ingressCapacity, timeoutMs: 60000} and
+#   drasi.reaction/grpc {endpoint: grpc://127.0.0.1:<receiver port>, timeoutMs: 60000, maxRetries: 5,
 #   connectTimeoutMs: 15000 (initialConnectionTimeoutMs), metadata: {x-query-sequence: building-comfort}, batchSize: 1,
 #   batchFlushTimeoutMs: 100}; its connectionRetryAttempts (10) has no setting (retryBudgetMs bounds connection
 #   retries), and failurePolicy strict is the default onPermanentFailure: stall.
@@ -40,7 +40,7 @@ defaults:
   pipeCapacity: ${param:PERF_CAPACITY}
 sources:
   facilities-db:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     streams: {out: facilities-db}
     config:
       host: 127.0.0.1
@@ -49,7 +49,7 @@ sources:
       timeoutMs: 60000
 continuousModels:
   building-comfort:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [facilities-db]
     config:
       query: |
@@ -61,7 +61,7 @@ continuousModels:
       outboxCapacity: ${param:PERF_CAPACITY}
 reactions:
   building-comfort-out:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [building-comfort]
     config:
       baseUrl: http://127.0.0.1:${param:PERF_RECEIVER_PORT}

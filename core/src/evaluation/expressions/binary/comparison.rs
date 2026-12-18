@@ -15,10 +15,12 @@
 //! Equality and ordering operators (`=`, `<>`, `<`, `<=`, `>`, `>=`) over
 //! evaluated operands, including the numeric and temporal cross-type rules.
 
-use chrono::{Duration, LocalResult, NaiveDateTime};
+use std::cmp::Ordering;
+
+use chrono::{DateTime, FixedOffset, NaiveDateTime};
 
 use crate::evaluation::temporal_constants::{self, MIDNIGHT_NAIVE_TIME};
-use crate::evaluation::variable_value::VariableValue;
+use crate::evaluation::variable_value::{duration::Duration, VariableValue};
 use crate::evaluation::EvaluationError;
 
 pub(super) fn equal(left: VariableValue, right: VariableValue) -> VariableValue {
@@ -36,6 +38,10 @@ pub(super) fn equal(left: VariableValue, right: VariableValue) -> VariableValue 
         (VariableValue::Object(a1), VariableValue::Object(a2)) => VariableValue::Bool(a1 == a2),
         (VariableValue::ElementReference(e1), VariableValue::ElementReference(e2)) => {
             VariableValue::Bool(e1 == e2)
+        }
+        // Two nodes or relations are equal when they are the same element.
+        (VariableValue::Element(e1), VariableValue::Element(e2)) => {
+            VariableValue::Bool(e1.reference() == e2.reference())
         }
         (VariableValue::Date(date1), VariableValue::Date(date2)) => {
             VariableValue::Bool(date1 == date2)
@@ -90,532 +96,131 @@ pub(super) fn not_equal(left: VariableValue, right: VariableValue) -> VariableVa
         (VariableValue::ElementReference(e1), VariableValue::ElementReference(e2)) => {
             VariableValue::Bool(e1 != e2)
         }
+        (VariableValue::Element(e1), VariableValue::Element(e2)) => {
+            VariableValue::Bool(e1.reference() != e2.reference())
+        }
         _ => VariableValue::Bool(false),
     }
+}
+
+/// The order of `left` relative to `right`, or `None` when the pair has no
+/// order: a number beside NaN, or two values of kinds that are not compared
+/// with each other.
+///
+/// Numbers are ordered with numbers, strings with strings, durations with
+/// durations, and dates and times of every kind with each other. `<`, `<=`,
+/// `>` and `>=` all read this one order, so `a < b` is `b > a` and `a <= b`
+/// is `b >= a` for every pair of operands.
+fn order(left: &VariableValue, right: &VariableValue) -> Result<Option<Ordering>, EvaluationError> {
+    Ok(match (left, right) {
+        (
+            VariableValue::Integer(_) | VariableValue::Float(_),
+            VariableValue::Integer(_) | VariableValue::Float(_),
+        ) => left.partial_cmp(right),
+        // The order of `str` is Unicode code point order.
+        (VariableValue::String(s1), VariableValue::String(s2)) => Some(s1.cmp(s2)),
+        (VariableValue::Duration(d1), VariableValue::Duration(d2)) => {
+            Some(comparable_span(d1)?.cmp(&comparable_span(d2)?))
+        }
+        // Two zoned values are instants; any other two dates or times are
+        // compared as local dates and times.
+        _ => match (instant(left)?, instant(right)?) {
+            (Some(instant1), Some(instant2)) => Some(instant1.cmp(&instant2)),
+            _ => match (local_date_time(left), local_date_time(right)) {
+                (Some(dt1), Some(dt2)) => Some(dt1.cmp(&dt2)),
+                _ => None,
+            },
+        },
+    })
+}
+
+/// The instant of a zoned value, with a zoned time on the epoch date; `None`
+/// for every other value.
+fn instant(value: &VariableValue) -> Result<Option<DateTime<FixedOffset>>, EvaluationError> {
+    Ok(match value {
+        VariableValue::ZonedTime(time) => Some(
+            NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time.time())
+                .and_local_timezone(*time.offset())
+                .single()
+                .ok_or_else(|| EvaluationError::InvalidType {
+                    expected: "Time".to_string(),
+                })?,
+        ),
+        VariableValue::ZonedDateTime(zdt) => Some(*zdt.datetime()),
+        _ => None,
+    })
+}
+
+/// The local date and time a date or time is compared as, unless both
+/// operands are zoned: a date is its midnight, a time is on the epoch date, a
+/// zoned time is its wall-clock time and a zoned date and time is in UTC.
+/// `None` for every other value.
+fn local_date_time(value: &VariableValue) -> Option<NaiveDateTime> {
+    match value {
+        VariableValue::Date(date) => Some(NaiveDateTime::new(*date, *MIDNIGHT_NAIVE_TIME)),
+        VariableValue::LocalTime(time) => Some(NaiveDateTime::new(
+            *temporal_constants::EPOCH_NAIVE_DATE,
+            *time,
+        )),
+        VariableValue::LocalDateTime(dt) => Some(*dt),
+        VariableValue::ZonedTime(time) => Some(NaiveDateTime::new(
+            *temporal_constants::EPOCH_NAIVE_DATE,
+            *time.time(),
+        )),
+        VariableValue::ZonedDateTime(zdt) => Some(zdt.datetime().naive_utc()),
+        _ => None,
+    }
+}
+
+/// The exact span a duration is compared as. A month counts as 30 days,
+/// which is an approximation: its length depends on the date it is added to.
+fn comparable_span(duration: &Duration) -> Result<chrono::Duration, EvaluationError> {
+    duration
+        .year()
+        .checked_mul(12)
+        .and_then(|months| months.checked_add(*duration.month()))
+        .and_then(|months| months.checked_mul(30))
+        .and_then(chrono::Duration::try_days)
+        .and_then(|days| duration.duration().checked_add(&days))
+        .ok_or(EvaluationError::OverflowError)
 }
 
 pub(super) fn less_than(
     left: VariableValue,
     right: VariableValue,
 ) -> Result<VariableValue, EvaluationError> {
-    let result = match (left, right) {
-        (
-            left @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-            right @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-        ) => VariableValue::Bool(left < right),
-        (VariableValue::Date(date1), VariableValue::Date(date2)) => {
-            VariableValue::Bool(date1 < date2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalTime(time2)) => {
-            VariableValue::Bool(time1 < time2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time1);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedTime(time2)) => {
-            let dt1 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time())
-                .and_local_timezone(*time1.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            let dt2 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time())
-                .and_local_timezone(*time2.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedDateTime(zdt2)) => {
-            VariableValue::Bool(zdt1.datetime() < zdt2.datetime())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(zdt1.datetime() < &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(zdt1.datetime().naive_utc() < dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(zdt1.datetime() < &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time());
-            let zdt2 = match dt2.and_local_timezone(*time2.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1.datetime() < &zdt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedDateTime(zdt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let zdt1 = match dt1.and_local_timezone(*time1.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "DateTiie".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1 < *zdt2.datetime())
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::Date(date2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalTime(time2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 < dt2)
-        }
-        (VariableValue::Duration(d1), VariableValue::Duration(d2)) => {
-            let year1 = d1.year();
-            let year2 = d2.year();
-            let month1 = d1.month() + year1 * 12;
-            let month2 = d2.month() + year2 * 12;
-            // assume 30 days per month?
-            VariableValue::Bool(
-                *d1.duration() + Duration::days(30 * month1)
-                    < *d2.duration() + Duration::days(30 * month2),
-            )
-        }
-        _ => VariableValue::Bool(false),
-    };
-    Ok(result)
+    Ok(VariableValue::Bool(matches!(
+        order(&left, &right)?,
+        Some(Ordering::Less)
+    )))
 }
 
 pub(super) fn less_than_or_equal(
     left: VariableValue,
     right: VariableValue,
 ) -> Result<VariableValue, EvaluationError> {
-    let result = match (left, right) {
-        (
-            left @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-            right @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-        ) => VariableValue::Bool(left <= right),
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedDateTime(zdt2)) => {
-            VariableValue::Bool(zdt1.datetime() <= zdt2.datetime())
-        }
-        (VariableValue::Date(date1), VariableValue::Date(date2)) => {
-            VariableValue::Bool(date1 <= date2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalTime(time2)) => {
-            VariableValue::Bool(time1 <= time2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time1);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedTime(time2)) => {
-            let dt1 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time())
-                .and_local_timezone(*time1.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            let dt2 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time())
-                .and_local_timezone(*time2.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(zdt1.datetime() <= &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(zdt1.datetime().naive_utc() <= dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(zdt1.datetime() <= &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time());
-            let zdt2 = match dt2.and_local_timezone(*time2.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1.datetime() <= &zdt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedDateTime(zdt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let zdt1 = match dt1.and_local_timezone(*time1.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "DateTime".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1 <= *zdt2.datetime())
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::Date(date2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalTime(time2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 <= dt2)
-        }
-        (VariableValue::Duration(d1), VariableValue::Duration(d2)) => {
-            let year1 = d1.year();
-            let year2 = d2.year();
-            let month1 = d1.month() + year1 * 12;
-            let month2 = d2.month() + year2 * 12;
-            // assume 30 days per month?
-            VariableValue::Bool(
-                *d1.duration() + Duration::days(30 * month1)
-                    <= *d2.duration() + Duration::days(30 * month2),
-            )
-        }
-        _ => VariableValue::Bool(false),
-    };
-    Ok(result)
+    Ok(VariableValue::Bool(matches!(
+        order(&left, &right)?,
+        Some(Ordering::Less | Ordering::Equal)
+    )))
 }
 
 pub(super) fn greater_than(
     left: VariableValue,
     right: VariableValue,
 ) -> Result<VariableValue, EvaluationError> {
-    let result = match (left, right) {
-        (
-            left @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-            right @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-        ) => VariableValue::Bool(left > right),
-        (VariableValue::Date(date1), VariableValue::Date(date2)) => {
-            VariableValue::Bool(date1 > date2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalTime(time2)) => {
-            VariableValue::Bool(time1 > time2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time1);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedTime(time2)) => {
-            let dt1 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time())
-                .and_local_timezone(*time1.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            let dt2 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time())
-                .and_local_timezone(*time2.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedDateTime(zdt2)) => {
-            VariableValue::Bool(zdt1.datetime() > zdt2.datetime())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(zdt1.datetime() > &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(zdt1.datetime().naive_utc() > dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(zdt1.datetime() > &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time());
-            let zdt2 = match dt2.and_local_timezone(*time2.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1.datetime() > &zdt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedDateTime(zdt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let zdt1 = match dt1.and_local_timezone(*time1.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1 > *zdt2.datetime())
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::Date(date2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::ZonedDateTime(zdt2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(&dt1.and_utc() > zdt2.datetime())
-        }
-        (VariableValue::Date(date1), VariableValue::LocalTime(time2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::ZonedTime(time2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time());
-            let zdt2 = match dt2.and_local_timezone(*time2.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(dt1.and_utc() > zdt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalTime(time2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 > dt2)
-        }
-        (VariableValue::Duration(d1), VariableValue::Duration(d2)) => {
-            let year1 = d1.year();
-            let year2 = d2.year();
-            let month1 = d1.month() + year1 * 12;
-            let month2 = d2.month() + year2 * 12;
-            // assume 30 days per month?
-            VariableValue::Bool(
-                *d1.duration() + Duration::days(30 * month1)
-                    > *d2.duration() + Duration::days(30 * month2),
-            )
-        }
-        _ => VariableValue::Bool(false),
-    };
-    Ok(result)
+    Ok(VariableValue::Bool(matches!(
+        order(&left, &right)?,
+        Some(Ordering::Greater)
+    )))
 }
 
 pub(super) fn greater_than_or_equal(
     left: VariableValue,
     right: VariableValue,
 ) -> Result<VariableValue, EvaluationError> {
-    let result = match (left, right) {
-        (
-            left @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-            right @ (VariableValue::Integer(_) | VariableValue::Float(_)),
-        ) => VariableValue::Bool(left >= right),
-        (VariableValue::Date(date1), VariableValue::Date(date2)) => {
-            VariableValue::Bool(date1 >= date2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalTime(time2)) => {
-            VariableValue::Bool(time1 >= time2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::LocalTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time1);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::Date(date1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(date1, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::LocalDateTime(dt1), VariableValue::ZonedDateTime(zdt2)) => {
-            VariableValue::Bool(dt1 >= zdt2.datetime().naive_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::Date(date2)) => {
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(zdt1.datetime() >= &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalDateTime(dt2)) => {
-            VariableValue::Bool(zdt1.datetime().naive_utc() >= dt2)
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::LocalTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(zdt1.datetime() >= &dt2.and_utc())
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedTime(time2)) => {
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time());
-            let zdt2 = match dt2.and_local_timezone(*time2.offset()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1.datetime() >= &zdt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedDateTime(zdt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let zdt1 = match dt1.and_local_timezone(zdt2.datetime().timezone()) {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(zdt1 >= *zdt2.datetime())
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::Date(date2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(date2, *MIDNIGHT_NAIVE_TIME);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalDateTime(dt2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::LocalTime(time2)) => {
-            let dt1 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time());
-            let dt2 = NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, time2);
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::ZonedTime(time1), VariableValue::ZonedTime(time2)) => {
-            let dt1 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time1.time())
-                .and_local_timezone(*time1.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            let dt2 = match NaiveDateTime::new(*temporal_constants::EPOCH_NAIVE_DATE, *time2.time())
-                .and_local_timezone(*time2.offset())
-            {
-                LocalResult::Single(dt) => dt,
-                _ => {
-                    return Err(EvaluationError::InvalidType {
-                        expected: "Time".to_string(),
-                    })
-                }
-            };
-            VariableValue::Bool(dt1 >= dt2)
-        }
-        (VariableValue::Duration(d1), VariableValue::Duration(d2)) => {
-            let year1 = d1.year();
-            let year2 = d2.year();
-            let month1 = d1.month() + year1 * 12;
-            let month2 = d2.month() + year2 * 12;
-            // assume 30 days per month?
-            VariableValue::Bool(
-                *d1.duration() + Duration::days(30 * month1)
-                    >= *d2.duration() + Duration::days(30 * month2),
-            )
-        }
-        (VariableValue::ZonedDateTime(zdt1), VariableValue::ZonedDateTime(zdt2)) => {
-            VariableValue::Bool(zdt1.datetime() >= zdt2.datetime())
-        }
-        _ => VariableValue::Bool(false),
-    };
-    Ok(result)
+    Ok(VariableValue::Bool(matches!(
+        order(&left, &right)?,
+        Some(Ordering::Greater | Ordering::Equal)
+    )))
 }

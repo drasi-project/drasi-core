@@ -19,7 +19,11 @@ with open(os.path.join(TOOLS, "plugins.yaml")) as catalogue_file:
 RENAMED = {old: kind for kind, entry in PLUGINS.items() for old in entry.get("replaces", [])}
 
 SECTIONS = ["sources", "bootstrapProviders", "continuousModels", "reactions", "services"]
-PROVIDER_SECTIONS = ["storage", "secretStores", "identityProviders"]
+RESOURCE_SECTIONS = ["stateStores", "secretStores", "identityProviders"]
+ROLES = dict(zip(SECTIONS + RESOURCE_SECTIONS, [
+    "source", "bootstrap-provider", "continuous-model", "reaction", "service",
+    "state-store", "secret-store", "identity-provider",
+]))
 NOT_PRODUCERS = {"reactions", "bootstrapProviders", "services"}
 ENV_NAME = re.compile(r"^env(?:-json)?:([A-Za-z_][A-Za-z0-9_]*)(:?[-+](.*))?$", re.S)
 SECRET_NAME = re.compile(r"^secret(?:-json)?:[A-Za-z0-9_./-]+$")
@@ -114,13 +118,17 @@ def header_kinds(path):
 
 
 def kinds(doc, listed):
-    """Each kind must be a drasi-core plugin in the right section, application, or listed in the header."""
+    """Each kind must match its section's role, including application and header-listed kinds."""
     errors = []
-    for section in SECTIONS + PROVIDER_SECTIONS:
+    for section in SECTIONS + RESOURCE_SECTIONS:
         for name, entry in (doc.get(section) or {}).items():
             kind = entry.get("kind")
             where = f"{section}.{name}"
-            if kind == "application":
+            role = kind.partition(".")[2].partition("/")[0]
+            if role != ROLES[section]:
+                errors.append(f"{where}: '{kind}' has role '{role}', expected '{ROLES[section]}'")
+                continue
+            if kind == f"drasi.{ROLES[section]}/application":
                 continue
             if kind in RENAMED:
                 errors.append(f"{where}: kind '{kind}' is now '{RENAMED[kind]}'")
@@ -141,7 +149,7 @@ def links(doc):
     errors = []
     err = errors.append
     instance = doc.get("instance") or {}
-    stores = {"memory"} | set(doc.get("storage") or {})
+    stores = {"memory"} | set(doc.get("stateStores") or {})
     identities = set(doc.get("identityProviders") or {})
     secret_stores = set(doc.get("secretStores") or {})
     parameters = doc.get("parameters") or {}
@@ -167,15 +175,15 @@ def links(doc):
 
     def check_pipe(where, pipe):
         if isinstance(pipe, dict):
-            check_stores(f"{where} pipe", pipe.get("storage"))
+            check_stores(f"{where} pipe", pipe.get("stateStore"))
 
-    check_stores("defaults.storage", (doc.get("defaults") or {}).get("storage"))
+    check_stores("defaults.stateStore", (doc.get("defaults") or {}).get("stateStore"))
     graph = {}
     for name, (section, component) in components.items():
         where = f"{section}.{name}"
         if "id" in component and not instance.get("allowExternalComponentIds"):
             err(f"{where}: a fixed id needs instance.allowExternalComponentIds")
-        check_stores(where, component.get("storage"))
+        check_stores(where, component.get("stateStore"))
         if "identity" in component and component["identity"] not in identities:
             err(f"{where}: unknown identity provider '{component['identity']}'")
         bootstrap = component.get("bootstrap")
@@ -188,7 +196,7 @@ def links(doc):
             elif control == name:
                 err(f"{where}: controls itself")
         outputs = (component.get("config") or {}).get("outputs")
-        if component.get("kind") != "application" and isinstance(outputs, dict):
+        if component.get("kind") != f"drasi.{ROLES[section]}/application" and isinstance(outputs, dict):
             for alias, target in outputs.items():
                 if isinstance(target, dict) and target.get("component") not in components:
                     err(f"{where}: config.outputs.{alias} names unknown component '{target.get('component')}'")

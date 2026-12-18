@@ -57,10 +57,9 @@ fn yes() -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SseReactionConfig {
-    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
-    /// graph edge is accepted whether or not it is aliased; the graph supplies the producing
-    /// component, output port and stream. An unaliased output is named after its producing
-    /// component. The alias names the output in routes and snapshot URLs.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     /// TCP port; zero requests an available local port.
@@ -126,7 +125,7 @@ impl SseReactionConfig {
         use drasi_plugin_sdk::contracts::ChangeClass::{Live, Runtime};
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in routes and snapshot URLs.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in routes and snapshot URLs.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(port()).minimum(0).maximum(u16::MAX as u64).change(Runtime),
             Field::new("ssePath", String, false, "Absolute event-stream path without query, fragment or control characters; /snapshot and its descendants are reserved.").default(path()).change(Runtime),
             Field::new("heartbeatIntervalMs", Integer, false, "Interval in milliseconds between JSON heartbeat data frames ({\"type\":\"heartbeat\",\"ts\"}); suspended while paused.").default(heartbeat()).minimum(1).change(Live),

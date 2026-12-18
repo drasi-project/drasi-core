@@ -1,0 +1,43 @@
+[package]
+rust-version.workspace = true
+name = "drasi-bootstrap-provider-postgres"
+description = "Coordinated PostgreSQL snapshot and WAL handover provider"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "bootstrap-provider-postgres"
+
+[dependencies]
+drasi-plugin-sdk.workspace = true
+drasi-postgres-common = { workspace = true, features = ["capture"] }
+drasi-network-common = { workspace = true, features = ["client-tls"] }
+anyhow = "1"
+async-trait = "0.1"
+futures = "0.3"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+shared-tests = { path = "../../../shared-tests" }
+tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

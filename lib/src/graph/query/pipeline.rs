@@ -134,7 +134,6 @@ pub struct PipelineBuilder {
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
     indexes: Arc<StateStores>,
-    default_recovery: RecoveryPolicy,
     input_capacity: usize,
     graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
@@ -205,7 +204,6 @@ impl PipelineBuilder {
         instance: Arc<str>,
         middleware: Arc<MiddlewareTypeRegistry>,
         indexes: Arc<StateStores>,
-        default_recovery: RecoveryPolicy,
         input_capacity: usize,
     ) -> GraphResult<Self> {
         Ok(Self {
@@ -214,7 +212,6 @@ impl PipelineBuilder {
             middleware,
             query_factory: None,
             indexes,
-            default_recovery,
             input_capacity,
             graph_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
@@ -363,7 +360,12 @@ impl PipelineBuilder {
             query_authoring
                 .expect("query authoring was required")
                 .validate_execution(&execution, Some(&self.middleware))
-                .map_err(|error| invalid(format!("{error:#}")))?;
+                .map_err(|error| {
+                    invalid(format!(
+                        "{chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    ))
+                })?;
             let mut settings = Vec::with_capacity(query.inputs.len());
             for input in &query.inputs {
                 let source = input.id().map_err(|error| invalid(error.to_string()))?;
@@ -591,7 +593,12 @@ impl PipelineBuilder {
             let descriptor = query_authoring
                 .expect("query authoring was required")
                 .query_descriptor(query_id.clone())
-                .map_err(|error| invalid(format!("{error:#}")))?;
+                .map_err(|error| {
+                    invalid(format!(
+                        "{chain_error}",
+                        chain_error = drasi_contracts::ErrorChain(&error)
+                    ))
+                })?;
             if descriptor.id() != &query_id {
                 return Err(invalid(
                     "query factory substituted its assigned UUID".into(),
@@ -722,7 +729,7 @@ impl PipelineBuilder {
                 )
                 .expect("bounded capacity"),
             };
-            let recovery = config.recovery_policy.unwrap_or(self.default_recovery);
+            let recovery = config.recovery_policy.unwrap_or_default();
             builder = builder
                 .component(
                     config.name.clone(),

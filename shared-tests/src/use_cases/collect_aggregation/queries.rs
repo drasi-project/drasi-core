@@ -65,35 +65,6 @@ pub fn product_review_stats_query() -> &'static str {
     "
 }
 
-/// Comprehensive collect() usage with multiple relationships
-/// Demonstrates advanced aggregation patterns with OPTIONAL MATCH
-pub fn collect_full_solution_query() -> &'static str {
-    "
-    MATCH (p:products)
-    OPTIONAL MATCH (p)-[:PRODUCT_TO_ORDER_ITEM]->(oi:orderItem)
-    WITH p, collect(oi.quantity) as order_quantities
-    OPTIONAL MATCH (r:reviews)-[:REVIEW_TO_PRODUCT]->(p)
-    WITH p, order_quantities, collect(r.rating) as review_ratings
-    WHERE size(order_quantities) > 0 OR size(review_ratings) > 0
-    RETURN
-        p.productId AS product_id,
-        p.productName AS product_name,
-        p.productDescription AS product_description,
-        size(order_quantities) AS order_count,
-        CASE 
-            WHEN size(order_quantities) > 0 
-            THEN reduce(sum = 0.0, q IN order_quantities | sum + q) / size(order_quantities)
-            ELSE null
-        END AS avg_quantity,
-        size(review_ratings) AS review_count,
-        CASE 
-            WHEN size(review_ratings) > 0 
-            THEN reduce(sum = 0.0, r IN review_ratings | sum + r) / size(review_ratings)
-            ELSE null
-        END AS avg_rating
-    "
-}
-
 /// Collect with filtering
 pub fn collect_with_filter_query() -> &'static str {
     "

@@ -5,6 +5,7 @@ import unittest
 
 from check_plugin_dependencies import (
     QUERY_PLUGIN,
+    declared_host_dependencies,
     dependency_selections,
     forbidden_dependencies,
     retired_packages,
@@ -41,6 +42,24 @@ class PluginDependencyTests(unittest.TestCase):
         self.assertEqual(
             forbidden_dependencies(tree, "another-plugin"),
             {"drasi-core", "drasi-query-cypher", "drasi-lib"},
+        )
+
+    def test_a_plugin_declaring_a_host_crate_in_any_section_is_reported(self):
+        package = {
+            "dependencies": [
+                {"name": "drasi-plugin-sdk", "kind": None, "optional": False},
+                {"name": "drasi-lib", "kind": "dev", "optional": False},
+                {"name": "drasi-host-sdk", "kind": None, "optional": True},
+            ]
+        }
+        self.assertEqual(
+            declared_host_dependencies(package), ["drasi-host-sdk", "drasi-lib"]
+        )
+        self.assertEqual(
+            declared_host_dependencies(
+                {"dependencies": [{"name": "drasi-plugin-sdk", "kind": "dev"}]}
+            ),
+            [],
         )
 
     def test_crates_under_the_retired_directory_are_reported(self):

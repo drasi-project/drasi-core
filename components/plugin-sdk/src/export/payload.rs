@@ -423,14 +423,24 @@ pub(super) async fn execute_payload(
                     )?;
                     model.transform(input).await?
                 }
-                CONTINUE => model.continue_transform().await?,
-                _ => model.on_wakeup().await?,
+                CONTINUE => {
+                    model
+                        .continuations()
+                        .context("continuous model declares no continuations")?
+                        .continue_transform()
+                        .await?
+                }
+                _ => {
+                    model
+                        .wakeups()
+                        .context("continuous model declares no wakeups")?
+                        .on_wakeup()
+                        .await?
+                }
             };
-            let pending = model.has_pending_emissions();
-            anyhow::ensure!(
-                !pending || instance.factory.capabilities.continuations,
-                "continuous model produced undeclared continuation work"
-            );
+            let pending = model
+                .continuations()
+                .is_some_and(|continuations| continuations.has_pending_emissions());
             for output in &outputs {
                 wire::check_port(
                     &instance.metadata.descriptor,
@@ -549,8 +559,11 @@ pub(super) async fn execute_payload(
                     ))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            let policy = reaction
-                .batching()?
+            let handler = reaction
+                .batching()
+                .context("reaction declares no host-owned batching")?;
+            let policy = handler
+                .policy()?
                 .ok_or_else(|| anyhow::anyhow!("reaction batching is disabled"))?;
             policy.validate_inputs(&inputs)?;
             for input in &inputs {
@@ -561,7 +574,7 @@ pub(super) async fn execute_payload(
                     PortDirection::Input,
                 )?;
             }
-            reaction.handle_batch(inputs).await?;
+            handler.handle_batch(inputs).await?;
         }
         HANDLE | SNAPSHOT => {
             let Component::Reaction(reaction) = &mut *component else {

@@ -40,9 +40,9 @@ async fn graph_mode(
     positional: bool,
 ) -> Result<Graph> {
     let source_name = if positional {
-        drasi_source_mysql::MYSQL_POSITIONAL_CHANGES
+        drasi_source_mysql::MYSQL_POSITIONAL_CHANGES_KIND
     } else {
-        drasi_source_mysql::MYSQL_CHANGES
+        drasi_source_mysql::MYSQL_CHANGES_KIND
     };
     let source_factory = plugins[0]
         .factories()
@@ -55,7 +55,7 @@ async fn graph_mode(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC_KIND
         })
         .context("procedure factory")?
         .clone();
@@ -65,10 +65,13 @@ async fn graph_mode(
         json!({"stream":"changes"}),
     )?;
     let directory = tempfile::tempdir()?;
-    let reaction = super::storedproc::reaction_specification(
-        &reaction_factory,
-        &database.reaction_settings(),
-    )?;
+    // An untracked source has no committed position to recover a durable
+    // query from, so its queries are volatile, and the procedure reaction
+    // delivers their volatile outputs at least once.
+    let mut reaction_settings = database.reaction_settings();
+    reaction_settings["deliveryGuarantee"] = json!("atLeastOnce");
+    let reaction =
+        super::storedproc::reaction_specification(&reaction_factory, &reaction_settings)?;
     let owners = ["left", "right"]
         .iter()
         .map(|name| {
@@ -94,17 +97,14 @@ async fn graph_mode(
             ResourcePurpose::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                 source: source_settings,
-                reaction: database.reaction_settings(),
+                reaction: reaction_settings,
             }))),
         ),
     )?
     .component(name("source"), source, source_factory)
     .component(name("procedures"), reaction, reaction_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The subscriber reaction requires persistent producer identities.
-    let indexes: Arc<dyn StateStore> = Arc::new(drasi_index_rocksdb::testing::provider(
-        directory.path().join("queries"),
-    ));
+    let indexes: Arc<dyn StateStore> = Arc::new(InMemoryStateStore);
     let mut rows = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in ["left", "right"].into_iter().zip(&owners) {
@@ -117,7 +117,7 @@ async fn graph_mode(
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
+                        == drasi_bootstrap_provider_mysql::MYSQL_SNAPSHOT_KIND
                 })
                 .context("standalone snapshot")?;
             let mut configuration = bootstrap_configuration(settings);
@@ -677,22 +677,40 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
             .sql("UPDATE items SET value='offline' WHERE code=3")
             .await?;
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
-        // The query indexes are RocksDB (the subscriber reaction needs persistent
-        // producers), so a restart restores the queries instead of taking a
-        // new snapshot. The untracked source restarts at the end of the
-        // binary log, so the restored rows stay as they were and only later
-        // changes arrive.
-        let offline = json!({"id":3,"tenant":1,"value":"offline"});
+        // The queries are volatile (an untracked source has no committed
+        // position to recover them from), so a restart takes a new standalone
+        // snapshot, which reads the offline update as the table's current
+        // row. The untracked source restarts at the end of the binary log, so
+        // the offline update never arrives as a change; only later changes do.
         for result in &graph.rows {
-            anyhow::ensure!(
-                !rows(result).await?.contains(&offline),
-                "an untracked restart replayed history: {:?}",
-                rows(result).await?
+            let mut actual = rows(result).await?;
+            actual.sort_by_key(Value::to_string);
+            assert_eq!(
+                actual,
+                [
+                    json!({"id":1,"tenant":1,"value":"initial"}),
+                    json!({"id":3,"tenant":1,"value":"offline"})
+                ]
             );
         }
         for owner in &graph.owners {
             let state = owner.snapshot();
-            anyhow::ensure!(state.bootstrap_complete && state.persistent && state.recovered);
+            anyhow::ensure!(
+                state.bootstrap_complete && !state.persistent && state.checkpoints.is_empty(),
+                "{state:?}"
+            );
+        }
+        for output in &mut graph.outputs {
+            while let Ok(Some(envelope)) =
+                tokio::time::timeout(Duration::from_millis(500), output.recv()).await
+            {
+                for operation in envelope.changes().operations() {
+                    anyhow::ensure!(
+                        matches!(operation, ChangeOperation::Added { .. }),
+                        "an untracked restart replayed history: {operation:?}"
+                    );
+                }
+            }
         }
         database
             .sql("UPDATE items SET value='restarted' WHERE code=3")
@@ -707,6 +725,25 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
                     .contains(&json!({"id":3,"tenant":1,"value":"restarted"})),
                 "restarted source did not stream"
             );
+        }
+        // Each query's procedures saw the restarted update and never the
+        // offline one.
+        if let Err(error) = database
+            .expect_count(
+                "SELECT COUNT(*) FROM audit WHERE operation='REPLACE' AND id=3",
+                "2",
+            )
+            .await
+            .and(
+                database
+                    .expect_count("SELECT COUNT(*) FROM audit", "6")
+                    .await,
+            )
+        {
+            let audit = database
+                .sql("SELECT query_id,operation,id FROM audit")
+                .await?;
+            anyhow::bail!("{error:#}; the procedures saw:\n{audit}");
         }
         Ok(())
     }
@@ -879,7 +916,8 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
+            factory.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_provider_mysql::MYSQL_SNAPSHOT_KIND
         })
         .context("standalone factory")?;
     let provider = bootstrap_provider(

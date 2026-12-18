@@ -965,14 +965,14 @@ pub trait ComponentFactory: Send + Sync {
     ) -> Vec<crate::graph::PortId> {
         Vec::new()
     }
-    /// Whether this factory's kind can be a step of a
-    /// `drasi.continuous-model/transaction`: the host's transactional
-    /// registry builds it inside the transaction's commit. The default is no.
     /// The kind's inventory of external state it owns, for orphan pruning;
     /// present only for a kind that erases external state on deletion.
     fn owned_state(&self) -> Option<&dyn crate::graph::OwnedStateInventory> {
         None
     }
+    /// Whether this factory's kind can be a step of a
+    /// `drasi.continuous-model/transaction`: the host's transactional
+    /// registry builds it inside the transaction's commit. The default is no.
     fn transactional_step(&self) -> bool {
         false
     }

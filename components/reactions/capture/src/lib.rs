@@ -8,7 +8,8 @@
 //! `path`, truncating it at Start unless `append` is set. An input completes
 //! (`Handled`) once its frame is written and flushed, not synced to disk; a
 //! failed write is cut back to the last complete frame, so a retry never
-//! follows a partial one. See `README.md` in this crate.
+//! follows a partial one. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -36,9 +37,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const STANDARD_CAPTURE: &str = "drasi.reaction/capture";
+pub const CAPTURE_KIND: &str = "drasi.reaction/capture";
 
-/// Creates [`STANDARD_CAPTURE`] reactions.
+/// Creates [`CAPTURE_KIND`] reactions.
 pub struct CaptureReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -65,7 +66,8 @@ impl Factory for CaptureReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let configuration = config::Configuration::parse(request.request.configuration.clone())?;
+        let configuration =
+            config::CaptureReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -74,7 +76,7 @@ impl Factory for CaptureReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            STANDARD_CAPTURE,
+            CAPTURE_KIND,
             &config::definition(),
             ReactionCompletion::Handled,
         )

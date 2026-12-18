@@ -47,7 +47,8 @@ impl QueryConfigurationSource for QueryConfig {
 /// requests (`None`): its labels do not bound the source elements it reads.
 pub(crate) fn bootstrap_labels(
     execution: &QueryExecutionSettings,
-    definition: &crate::graph::ContinuousQueryDefinition,
+    query: &str,
+    language: crate::graph::GraphQueryLanguage,
 ) -> anyhow::Result<Option<drasi_contracts::BootstrapLabels>> {
     if !execution.middleware.is_empty()
         || execution
@@ -57,14 +58,14 @@ pub(crate) fn bootstrap_labels(
     {
         return Ok(None);
     }
-    let language = match definition.language {
+    let language = match language {
         crate::graph::GraphQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
         crate::graph::GraphQueryLanguage::Gql => crate::config::QueryLanguage::Gql,
     };
-    if crate::queries::LabelExtractor::matches_unlabeled(&definition.query, &language)? {
+    if crate::queries::LabelExtractor::matches_unlabeled(query, &language)? {
         return Ok(None);
     }
-    let labels = crate::queries::LabelExtractor::extract_labels(&definition.query, &language)?;
+    let labels = crate::queries::LabelExtractor::extract_labels(query, &language)?;
     let synthetic: std::collections::BTreeSet<&str> = execution
         .joins
         .iter()
@@ -139,6 +140,13 @@ mod tests {
         }
     }
 
+    fn labels(
+        execution: &QueryExecutionSettings,
+        definition: &crate::graph::ContinuousQueryDefinition,
+    ) -> anyhow::Result<Option<drasi_contracts::BootstrapLabels>> {
+        bootstrap_labels(execution, &definition.query, definition.language)
+    }
+
     #[test]
     fn bootstrap_labels_are_the_querys_source_labels() -> anyhow::Result<()> {
         let definition =
@@ -154,7 +162,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let labels = bootstrap_labels(&execution, &definition)?.expect("restricted");
+        let labels = labels(&execution, &definition)?.expect("restricted");
         assert_eq!(
             labels.nodes.iter().map(String::as_str).collect::<Vec<_>>(),
             ["Customer", "Order", "Person"]
@@ -169,12 +177,9 @@ mod tests {
     #[test]
     fn an_unlabeled_pattern_leaves_bootstrap_unrestricted() -> anyhow::Result<()> {
         let execution = QueryExecutionSettings::default();
+        assert_eq!(labels(&execution, &definition("MATCH (n) RETURN n"))?, None);
         assert_eq!(
-            bootstrap_labels(&execution, &definition("MATCH (n) RETURN n"))?,
-            None
-        );
-        assert_eq!(
-            bootstrap_labels(
+            labels(
                 &execution,
                 &definition("MATCH (a:Person)-[r]->(b:Person) RETURN a, b")
             )?,
@@ -193,7 +198,7 @@ mod tests {
             inputs: vec![input],
             ..Default::default()
         };
-        assert_eq!(bootstrap_labels(&execution, &definition)?, None);
+        assert_eq!(labels(&execution, &definition)?, None);
         Ok(())
     }
 

@@ -89,19 +89,21 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The statically linked continuous query plugin's indexed query factory.
 fn query_factory() -> Result<Arc<PluginComponentFactory>> {
-    PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+    PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .context("indexed query factory")
 }
 /// An initialized plugin query whose committed input progress is `progress`.
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
-    let provider: Arc<dyn StateStore> =
-        Arc::new(drasi_index_rocksdb::testing::provider(path.join("query")));
+    let provider: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
+        path.join("query"),
+    ));
     let limits = limits();
     let mut query = query_factory()?.create_component_with_processing_resource(
         id(QUERY_ID),
@@ -125,7 +127,7 @@ async fn source(
     configuration: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<PluginComponentProxy> {
-    let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?
+    let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND)?
         .create_component_with_services(
             id(SOURCE_ID),
             configuration,
@@ -417,7 +419,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
                         .context("configuration object")?
                         .remove(journal);
                 }
-                let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS)?
+                let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS_KIND)?
                     .create_component(id(SOURCE_ID), settings)?;
                 second.initialize(&hooks::initialize()).await?;
                 second

@@ -1,40 +1,32 @@
 # Seed for drasi-server/dev-tools/react/examples/config/server.yaml (instance cold-chain)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port, verifyPlugins
-# No plugin yet: drasi.standard/script-file-bootstrap
 
 version: 1
 instance:
   id: cold-chain
 sources:
   probe-feed:
-    kind: drasi.network/http-source
-    bootstrap:
-      provider: probe-feed-bootstrap
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: ${env:EXAMPLE_FEED_PORT}
       timeoutMs: 10000
-bootstrapProviders:
-  probe-feed-bootstrap:
-    kind: drasi.standard/script-file-bootstrap
-    config:
-      filePaths: [./readings.jsonl]
 continuousModels:
   north-room:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [probe-feed]
     config:
       query: |
         MATCH (p:Probe) WHERE p.room = 'North' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
   south-room:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [probe-feed]
     config:
       query: |
         MATCH (p:Probe) WHERE p.room = 'South' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
 reactions:
   cold-chain-events:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [north-room, south-room]
     config:
       host: 127.0.0.1

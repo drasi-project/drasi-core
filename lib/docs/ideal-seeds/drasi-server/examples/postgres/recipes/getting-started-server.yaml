@@ -6,7 +6,7 @@ instance:
   id: getting-started-server
 sources:
   postgres-messages:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: postgres-messages-bootstrap
     config:
@@ -24,24 +24,24 @@ sources:
         keyColumns: [messageid]
 bootstrapProviders:
   postgres-messages-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
 continuousModels:
   hello-world-from:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
         MATCH (m:message {message: 'Hello World'})
         RETURN m.messageid AS MessageId, m.from AS MessageFrom
   message-count:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
         MATCH (m:message)
         RETURN m.message AS Message, count(m) AS Frequency
   inactive-people:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
@@ -55,7 +55,7 @@ continuousModels:
         RETURN MessageFrom, LastMessageTimestamp
 reactions:
   log-all-queries:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       defaultTemplate:
@@ -66,7 +66,7 @@ reactions:
         deleted:
           template: '[{{query_name}}] - {{before}}'
   sse-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       host: ${env:SSE_HOST:-0.0.0.0}

@@ -247,15 +247,7 @@ pub fn specification_fingerprints(
     specification: &ComponentSpecification,
     inputs: &[InputBinding],
 ) -> Fingerprints {
-    let mut unresolved = Vec::new();
-    let configuration: BTreeMap<Arc<str>, serde_json::Value> = specification
-        .configuration
-        .iter()
-        .map(|(name, value)| {
-            let pointer = format!("/{}", crate::management::references::escape(name));
-            (name.clone(), stored_value(value, pointer, &mut unresolved))
-        })
-        .collect();
+    let (configuration, unresolved) = stored_configuration(&specification.configuration);
     factory
         .declare(&DeclareContext {
             specification,
@@ -268,6 +260,45 @@ pub fn specification_fingerprints(
         .ok()
         .and_then(|declaration| declaration.fingerprints)
         .unwrap_or_else(|| specification_fallback(specification))
+}
+
+/// A stored configuration as its fingerprints see it: each value as stored,
+/// a reference as written (so a different reference is a different value),
+/// with the JSON pointers of its secret references, whose placeholders never
+/// enter a fingerprint.
+pub fn stored_configuration(
+    configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
+) -> (BTreeMap<Arc<str>, serde_json::Value>, Vec<String>) {
+    let mut unresolved = Vec::new();
+    let values = configuration
+        .iter()
+        .map(|(name, value)| {
+            let pointer = format!("/{}", crate::management::references::escape(name));
+            (name.clone(), stored_value(value, pointer, &mut unresolved))
+        })
+        .collect();
+    (values, unresolved)
+}
+
+/// The plan of a change of class `change` to a resource built from a
+/// provider entry (a state store, secret store or identity provider). A
+/// resource has no operation that takes a change in place, so every change
+/// builds it again and rebuilds the components that use it over it, keeping
+/// their state: a runtime change, a change no fingerprint sees (a setting
+/// marked `live`, a different secret reference), and a state change of a
+/// resource that keeps no data. A state change of one that keeps data
+/// (`keeps_data`, a state store) means that data no longer applies
+/// ([`ComponentUpdateData::Reset`]): its users' state goes with it, which
+/// changes their recovery domain.
+pub fn resource_update_plan(change: FingerprintChange, keeps_data: bool) -> ComponentUpdatePlan {
+    ComponentUpdatePlan {
+        mode: ComponentUpdateMode::Recreate,
+        data: if keeps_data && change == FingerprintChange::State {
+            ComponentUpdateData::Reset
+        } else {
+            ComponentUpdateData::Preserve
+        },
+    }
 }
 
 /// DrasiLib's fallback fingerprints of a stored specification: its

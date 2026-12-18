@@ -102,28 +102,13 @@ impl SourceProgressReader {
     }
 
     pub async fn wait_recovered(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        self.wait_for(|snapshot| snapshot.recovered).await
+        self.read_only()
+            .wait_for(|snapshot| snapshot.recovered)
+            .await
     }
 
     pub async fn wait_ready(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        self.wait_for(|snapshot| snapshot.ready).await
-    }
-
-    async fn wait_for(
-        &self,
-        predicate: impl Fn(&SourceProgressSnapshot) -> bool,
-    ) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        let mut updates = self.subscribe()?;
-        loop {
-            let snapshot = updates.snapshot()?;
-            if let Some(failure) = &snapshot.failure {
-                anyhow::bail!("{failure}");
-            }
-            if predicate(&snapshot) {
-                return Ok(snapshot);
-            }
-            updates.changed().await?;
-        }
+        self.read_only().wait_for(|snapshot| snapshot.ready).await
     }
 }
 
@@ -1041,6 +1026,17 @@ impl CommittedProgressPublication {
             self.progress.publish(SourceProgressSnapshot::default());
         }
         Ok(())
+    }
+
+    /// Whether `owner` is the storage owner this progress adopted
+    /// ([`Self::bind_owner`]); not after a start that failed before it did.
+    pub fn is_bound_to(&self, owner: &Arc<drasi_core::graph::Transaction>) -> anyhow::Result<bool> {
+        Ok(self
+            .owner
+            .lock_checked("committed progress owner")?
+            .transaction
+            .upgrade()
+            .is_some_and(|actual| Arc::ptr_eq(&actual, owner)))
     }
 
     pub fn reset_after_quiesce(

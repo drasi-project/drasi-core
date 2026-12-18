@@ -33,8 +33,8 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
-    SubscriberScope,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use std::sync::{Arc, Mutex};
 
@@ -124,8 +124,9 @@ impl Coordinator {
                     "SQL Server paired bootstrap authenticates with its source's activation \
                      identity, which exists only once the source is constructed"
                 );
-                let literal = self.config.settings.literal_authentication();
-                Arc::new(move || Ok(literal.clone()))
+                drasi_mssql_common::capture::provider::fixed_credentials(
+                    self.config.settings.literal_authentication(),
+                )
             }
         })
     }
@@ -146,6 +147,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         request: &CreateRequest,
         _control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        services: ServiceBindings,
     ) -> Result<CreatedComponent> {
         self.validate_request(request)?;
         let SourceBootstrapLiveProgress::Single(reader) = live;
@@ -153,13 +155,16 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             reader.component_id() == self.owner.component_id(),
             "SQL Server live progress does not match the coordinator owner"
         );
-        let source = MsSqlSource::new(
+        let mut source = MsSqlSource::new(
             request.id.clone(),
             self.config.clone(),
             reader,
             request.activation_credentials_bound,
             self.connectors.clone(),
         )?;
+        if let Some(credentials) = services.credentials {
+            source = source.with_credential_renewal(Arc::new(credentials));
+        }
         *self
             .credentials
             .lock_checked("SQL Server coordinator credentials")? = Some(source.credential_source());
@@ -182,7 +187,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                 progress,
             )?));
         }
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let credentials = self.credential_source()?;
         let inner = SnapshotProvider::coordinated(
             self.request.id.clone(),
@@ -192,7 +196,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             credentials,
         )?
         .with_labels(labels.cloned());
-        Ok(Arc::new(Provider { scope, inner }))
+        Ok(Arc::new(Provider { inner }))
     }
 
     fn catches_up(&self) -> bool {
@@ -213,19 +217,15 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQL Server catch-up requires the actual progress of a subscriber of the source"
         );
-        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
-        Ok(Arc::new(
-            CatchUp::new(
-                self.request.id.clone(),
-                StreamId::try_new(self.config.stream.clone())?,
-                self.config.settings.clone(),
-                self.connectors.clone(),
-                self.credential_source()?,
-                progress,
-                after.clone(),
-            )?
-            .with_scope(scope),
-        ))
+        Ok(Arc::new(CatchUp::new(
+            self.request.id.clone(),
+            StreamId::try_new(self.config.stream.clone())?,
+            self.config.settings.clone(),
+            self.connectors.clone(),
+            self.credential_source()?,
+            progress,
+            after.clone(),
+        )?))
     }
 
     /// The providers own their snapshot runs and catch-up reads and are
@@ -236,21 +236,11 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 }
 
 struct Provider {
-    scope: SubscriberScope,
     inner: SnapshotProvider,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "SQL Server bootstrap")
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()
     }
@@ -323,7 +313,6 @@ mod tests {
         )?;
         let query = ComponentId::generate();
         let provider = coordinator.open(&query, reader(&query), None)?;
-        provider.validate_subscriber_scope("instance", "graph", &query)?;
         assert!(matches!(
             provider.prepare(None).await?,
             BootstrapPreparation::Ready

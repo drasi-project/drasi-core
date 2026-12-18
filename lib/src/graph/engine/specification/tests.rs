@@ -280,15 +280,20 @@ fn built_in_continuous_models_declare_the_claims_of_their_storage_profile() {
             "query on a persistent store, atomic",
             crate::graph::query::indexed_kind_capabilities(),
             crate::graph::query::indexed_declaration(&descriptor, Some(true), true),
-            persistent("", true),
+            {
+                let (provides, mut requires) = persistent("", true);
+                requires.insert(Claim::slot(Capability::IndexedState, "indexes"));
+                (provides, requires)
+            },
         ),
         (
             "query on a persistent store, non-atomic",
             crate::graph::query::indexed_kind_capabilities(),
             crate::graph::query::indexed_declaration(&descriptor, Some(true), false),
             {
-                let (mut provides, requires) = persistent("", true);
+                let (mut provides, mut requires) = persistent("", true);
                 provides.remove(&Claim::output(Capability::AtomicCommit, out()));
+                requires.insert(Claim::slot(Capability::IndexedState, "indexes"));
                 (provides, requires)
             },
         ),
@@ -296,7 +301,11 @@ fn built_in_continuous_models_declare_the_claims_of_their_storage_profile() {
             "query on memory",
             crate::graph::query::indexed_kind_capabilities(),
             crate::graph::query::indexed_declaration(&descriptor, Some(false), true),
-            volatile(true),
+            {
+                let (provides, mut requires) = volatile(true);
+                requires.insert(Claim::slot(Capability::IndexedState, "indexes"));
+                (provides, requires)
+            },
         ),
         (
             "query with no store known",

@@ -1,6 +1,6 @@
 # SQL Server stored-procedure reaction: configuration
 
-Implementation `drasi.mssql/storedproc`, configuration version 1. The
+Implementation `drasi.reaction/mssql-storedproc`, configuration version 1. The
 configuration is one flat camelCase object; unknown fields are rejected.
 
 > **Live qualification is deferred (CW-78).** These settings are verified by
@@ -23,7 +23,7 @@ configuration is one flat camelCase object; unknown fields are rejected.
 | `maxStreams` | integer | `4096` | 1–1 000 000 | no | no | InPlace |
 | `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | no | Recreate |
 | `onPermanentFailure` | string | `stall` | `stall`, `skip` (see Permanent failures) | no | no | Recreate |
-| `outputs` | object | `{}` | `{alias: {component, port?}}` | no | no | Recreate |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in routes and the template context. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | no | no | Recreate |
 | `routes` | object | `{}` | `{alias: {added?, updated?, deleted?: {template}}}` | no | no | InPlace |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?: {template}}` | no | no | InPlace |
 | `commandTimeoutMs` | integer | `30000` | 1–3 600 000 | no | no | InPlace |
@@ -49,6 +49,8 @@ graph retries transient failures with its bounded backoff (see `DESIGN.md`).
 
 ## Examples
 
+The examples show the reaction's `config`. Output names come from the
+reaction's inputs in the graph definition (`as`, or the producer's name).
 Minimal, with literal SQL authentication and TLS:
 
 ```json
@@ -57,7 +59,6 @@ Minimal, with literal SQL authentication and TLS:
   "database": "orders",
   "user": "drasi_reaction",
   "password": {"secretRef": "orders-reaction-password"},
-  "outputs": {"orders": {"component": "bc769198-8a46-426c-acb5-435b084520d0", "port": "out"}},
   "defaultTemplate": {
     "added":   {"template": "EXEC dbo.UpsertOrder {{param after.id}}, {{param (json after)}}, {{param deliveryId}}"},
     "updated": {"template": "EXEC dbo.UpsertOrder {{param after.id}}, {{param (json after)}}, {{param deliveryId}}"},
@@ -67,10 +68,10 @@ Minimal, with literal SQL authentication and TLS:
 ```
 
 The `password` is a host secret reference; how it is written depends on the
-host. Use the producer's real component UUID in `outputs`; the alias is only
-a name.
+host.
 
-Routes for two outputs, a private CA, a pre-created cursor table:
+Routes for two outputs (inputs from `rooms` and `sensors`), a private CA, a
+pre-created cursor table:
 
 ```json
 {
@@ -79,10 +80,6 @@ Routes for two outputs, a private CA, a pre-created cursor table:
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
   "hostNameInCertificate": "sql.analytics.internal",
   "progressTable": "drasi.delivery_progress",
-  "outputs": {
-    "rooms":   {"component": "…uuid…", "port": "out"},
-    "sensors": {"component": "…uuid…", "port": "out"}
-  },
   "routes": {
     "rooms":   {"added": {"template": "EXEC drasi.AddRoom {{param identity.id}}, {{param after.name}}"}},
     "sensors": {"updated": {"template": "{{#if after.active}}EXEC drasi.Reading {{param identity.id}}, {{param after.value}}{{/if}}"}}
@@ -294,7 +291,7 @@ only) and logs a warning.
 | `commandTimeoutMs`, `connectTimeoutMs` | InPlace (Pause) | The idle connection is replaced; the next operation reconnects |
 | `user`, `password`, `encryption`, `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
 | `onPermanentFailure` | Recreate (Replace) | Declared in the description |
-| `outputs`, bound inputs | Recreate (Replace) | Route aliases and delivery streams change (live rebinding is CW-94) |
+| Input labels (`outputs`), bound inputs | Recreate (Replace) | Route names and delivery streams change; the reaction is not rebound live |
 | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` | Recreate (reset; state fields) | The guarantee decides which receipts exist and the graph re-checks every producer against it; the others locate the cursor. The reaction is built as a new one is, with the receipts its new location holds: a stream's completed prefix at the old location is not carried over and old rows stay behind. With work in flight, remove the reaction with Erase and create a new one instead. For failover, use an address (DNS name or listener) that stays the same. |
 
 A proposed configuration whose routes name no proposed output is rejected.

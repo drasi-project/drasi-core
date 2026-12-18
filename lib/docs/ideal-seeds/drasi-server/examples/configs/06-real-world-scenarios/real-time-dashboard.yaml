@@ -6,26 +6,26 @@ instance:
   id: dashboard-backend
 sources:
   sales-data:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 1000
   user-activity:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 500
   system-metrics:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
       intervalMs: 2000
 continuousModels:
   kpi-total-sales:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sales-data]
     config:
       query: |
@@ -34,7 +34,7 @@ continuousModels:
                sum(s.amount) AS TotalRevenue,
                avg(s.amount) AS AverageOrderValue
   kpi-active-users:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [user-activity]
     config:
       query: |
@@ -42,7 +42,7 @@ continuousModels:
         WHERE u.status = 'active'
         RETURN count(u) AS ActiveUsers
   kpi-system-health:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [system-metrics]
     config:
       query: |
@@ -51,7 +51,7 @@ continuousModels:
                avg(m.memory) AS AvgMemory,
                max(m.latency) AS MaxLatency
   recent-sales:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sales-data]
     config:
       query: |
@@ -62,7 +62,7 @@ continuousModels:
                s.product AS Product,
                s.timestamp AS Timestamp
   user-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [user-activity]
     config:
       query: |
@@ -71,7 +71,7 @@ continuousModels:
                e.action AS Action,
                e.timestamp AS Timestamp
   high-value-sales:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sales-data]
     config:
       query: |
@@ -82,7 +82,7 @@ continuousModels:
                s.customer AS Customer,
                'HIGH_VALUE' AS AlertType
   system-warnings:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [system-metrics]
     config:
       query: |
@@ -93,7 +93,7 @@ continuousModels:
                m.memory AS Memory,
                'RESOURCE_WARNING' AS AlertType
   sales-by-category:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sales-data]
     config:
       query: |
@@ -103,7 +103,7 @@ continuousModels:
                sum(s.amount) AS Total
 reactions:
   dashboard-debug:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [kpi-total-sales, kpi-active-users, kpi-system-health]
     config:
       routes:
@@ -117,10 +117,12 @@ reactions:
           updated:
             template: '[KPI] kpi-system-health: CPU={{after.AvgCPU}}% Memory={{after.AvgMemory}}% Latency={{after.MaxLatency}}ms'
   kpi-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [kpi-total-sales, kpi-active-users, kpi-system-health, sales-by-category]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
+      corsAllowedOrigins:
+      - ${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}
       port: 8081
       ssePath: /kpis
       heartbeatIntervalMs: 5000
@@ -146,10 +148,12 @@ reactions:
           updated:
             template: '{"widget": "sales-by-category", "category": "{{after.Category}}", "count": {{after.Count}}, "total": {{after.Total}}}'
   activity-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [recent-sales, user-events]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
+      corsAllowedOrigins:
+      - ${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}
       port: 8082
       ssePath: /activity
       heartbeatIntervalMs: 10000
@@ -161,10 +165,12 @@ reactions:
           added:
             template: '{"type": "activity", "source": "user-events", "userId": "{{after.UserId}}", "action": "{{after.Action}}", "timestamp": "{{after.Timestamp}}"}'
   alert-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [high-value-sales, system-warnings]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
+      corsAllowedOrigins:
+      - ${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}
       port: 8083
       ssePath: /alerts
       heartbeatIntervalMs: 10000

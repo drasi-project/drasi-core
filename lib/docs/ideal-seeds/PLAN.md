@@ -1,5 +1,10 @@
 # Plan: seed a DrasiLib instance from a seed file
 
+This proposal retains the corpus's seed-specific design. The
+[current graph definition](../../../docs/reference/graph-definition.md)
+documents the shipped API; this terminology alignment does not add the
+proposed seed APIs or change their schema.
+
 ## Summary
 
 A host passes one [seed](FORMAT.md) to a new DrasiLib instance; DrasiLib
@@ -39,11 +44,11 @@ change journal, export, migration manager changes).
 | References in config | `ConfigurationValue::{Literal, Reference, Fallback, Object, Array}`; Host converts `${NAME}`, `${NAME:-default}` and secret objects at any depth | `lib/src/graph/engine/specification.rs:38`; `components/host-sdk/src/management/references.rs` |
 | Desired state and migration | `DesiredInstance` v3 (topology, `queries`, `retirement`); `apply_desired_state` diffs by component ID | `lib/src/management/mod.rs:108`, `:574` |
 | Seed once | `initialize_if_absent(_with)` on the Redb store only | `components/config_stores/redb/src/configuration.rs:93` |
-| Storage and plumbing recipes | Host recipe kinds: `memoryIndexes`, `indexes`, `queryCatalog`, `sourceProgress`, `deliveryReaction`, `outputSnapshots`, `qos`, `sharedQos`, `secretStore`, `identity`, `configuration`, … | `components/host-sdk/src/management.rs:44` |
+| State stores and plumbing recipes | Host recipe kinds: `memoryStateStore`, `stateStore`, `queryCatalog`, `sourceProgress`, `processing`, `deliveryReaction`, `outputSnapshots`, `qos`, `sharedQos`, `secretStore`, `identityProvider`, `configuration`, … | `components/host-sdk/src/management.rs` |
 | Instance settings | `DrasiLibConfig` (camelCase, `*TimeoutMs`; in progress, uncommitted) | `lib/src/config/schema.rs:234` |
 | A graph authoring compiler | Drasi Server's readable graph (`computation.graph`) resolves kinds through factories | `drasi-server/src/computation/authoring.rs` |
 
-Format features DrasiLib cannot express today, each handled in activity 3:
+Seed-specific features identified by this proposal for activity 3:
 `${env:NAME-default}`, `${env:NAME:+value}`, optional `${env:NAME:-}`,
 references inside a default, and references inside a longer string (all need
 new `ConfigurationValue` forms or apply-time resolution); `enabled` and
@@ -57,7 +62,7 @@ queries also have their own configuration path, which a seed must not need.
 - Remove `DesiredInstance.queries` (`QueryRecord`), `DrasiLibConfig.queries`,
   `QueryConfig`/`QuerySettings`, the builder's `with_query`, and the query
   assembly (`lib/src/graph/runtime/query_assembly`). A query is a
-  `drasi.query/indexed` component like any other.
+  `drasi.continuous-model/query` component like any other.
 - Generate the plumbing the assembly adds today (query catalog, source
   progress, results outlet, output snapshots) for any continuous model whose
   factory declares it needs them, not by query kind.
@@ -92,7 +97,7 @@ a normalized `DesiredInstance`.
 
 1. Resolve each `kind`/`version` through the registry; refuse a kind in the
    wrong section for its factory's role, and an unknown kind (except
-   `application`).
+   the corresponding `drasi.<role>/application` kind).
 2. Turn `config` into `ConfigurationValue`s: environment and secret
    references (at any depth, with defaults), and the new forms listed above.
    Validate against the factory's schema; refuse non-secret values at secret
@@ -134,8 +139,8 @@ anything runs" has a test.
 ## 5. Plugin schema catalogue
 
 - A Host SDK function, and a Drasi Server command, that write the
-  configuration schemas of the loaded plugins (including storage, secret store
-  and identity providers) as one catalogue, keyed by kind and version.
+  configuration schemas of the loaded plugins (including state stores,
+  secret stores and identity providers) as one catalogue, keyed by kind and version.
 - A Rust version of `tools/plugin_schema.py` that combines the catalogue with
   the seed schema, so editors check plugin settings as they are typed.
 - Publish the remaining opaque nested settings (HTTP source `cors` and

@@ -147,31 +147,51 @@ pub(crate) fn export_owned(
     definition
 }
 
+/// What a definition writes for one component ([`export_component`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ComponentExport {
+    /// The component's entry.
+    Entry(ComponentEntry),
+    /// A definition has no entry for the component: the reason.
+    NoEntry(String),
+}
+
 /// The entry a definition writes for the component `id`, with the IDs the
-/// author wrote, or the refusals of what its entry cannot say. Unlike
-/// [`export`](fn@export), it does not depend on the other components.
+/// author wrote. A definition has no entry for an object the program
+/// supplied or for a component outside the author's configuration; what an
+/// entry cannot say is refused. Unlike [`export`](fn@export), it does not
+/// depend on the other components.
 pub(crate) fn export_component(
     desired: &DesiredInstance,
     context: &CompileContext<'_>,
     id: &g::ComponentId,
-) -> Result<ComponentEntry, ExportRefused> {
+) -> Result<ComponentExport, ExportRefused> {
     let mut exporter = Exporter::new(desired, context, ExportOptions::authored_ids(), None);
-    let component = exporter
-        .components
-        .get(id)
-        .copied()
-        .ok_or_else(|| ExportRefused {
-            items: vec![format!("component `{id}` is not part of the author's configuration")],
-        })?;
+    let Some(component) = exporter.components.get(id).copied() else {
+        return Ok(ComponentExport::NoEntry(format!(
+            "component `{id}` is not part of the author's configuration"
+        )));
+    };
+    let specification = match &component.construction {
+        g::ComponentConstruction::Factory(specification) => specification,
+        g::ComponentConstruction::External { .. } => {
+            return Ok(ComponentExport::NoEntry(format!(
+                "component `{}` is an object the program supplied, which has no kind",
+                component.name
+            )));
+        }
+    };
     match exporter.component(component) {
-        Some(entry) if exporter.items.is_empty() => Ok(entry),
+        Some(entry) if exporter.items.is_empty() => Ok(ComponentExport::Entry(entry)),
         Some(_) => Err(ExportRefused {
             items: exporter.items,
         }),
         None => Err(ExportRefused {
             items: vec![format!(
-                "component `{}` is an object the program supplied, which has no kind",
-                component.name
+                "component `{}`: kind `{}` version `{}` is not registered, so its settings cannot be read",
+                component.name,
+                specification.implementation.name,
+                specification.implementation.version
             )],
         }),
     }
@@ -1681,8 +1701,9 @@ impl Values<'_, '_> {
     }
 
     /// The steps of a component that runs steps, from their stored form:
-    /// each with its name, kind and version, its `id` only for exact
-    /// identity, and its settings less the derived ones.
+    /// each with its name, kind and version, its `id` when the export
+    /// writes IDs (exact, or authored IDs with `authored_ids`), and its
+    /// settings less the derived ones.
     fn steps(&mut self, stored: &[ConfigurationValue], pointer: &str) -> Value {
         let mut steps = Vec::new();
         for (index, item) in stored.iter().enumerate() {
@@ -1768,8 +1789,6 @@ impl Values<'_, '_> {
     }
 }
 
-/// A stored literal string in its authored spelling: `$${` in front of
-/// each `${` that starts a reference word, which the author escaped.
 /// The producer endpoint each generated bridge source of `desired`
 /// carries: the input of the bridge reaction that sends to it (4.6).
 pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g::Endpoint> {
@@ -1780,7 +1799,7 @@ pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g
         let g::ComponentConstruction::Factory(specification) = &component.construction else {
             continue;
         };
-        if specification.implementation.name.as_ref() != super::compile::BRIDGE_REACTION
+        if specification.implementation.name.as_ref() != super::compile::BRIDGE_REACTION_KIND
             || desired
                 .configuration
                 .origin(id)
@@ -1815,6 +1834,8 @@ pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g
     bridged
 }
 
+/// A stored literal string in its authored spelling: `$${` in front of
+/// each `${` that starts a reference word, which the author escaped.
 fn escape_literal(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;

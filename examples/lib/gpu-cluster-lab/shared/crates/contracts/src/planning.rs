@@ -3,7 +3,7 @@
 
 //! Plans built from an optimizer solution.
 //!
-//! The `drasi.continuous-model/optimization` instance solves the placement model; this
+//! The `drasi.continuous-model/optimizer` instance solves the placement model; this
 //! module re-validates its assignments against the current inputs and
 //! describes how they change the saved plan.
 

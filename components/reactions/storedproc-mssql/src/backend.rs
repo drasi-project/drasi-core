@@ -7,9 +7,9 @@
 //! RPC parameter limit.
 
 use crate::{
-    config::MsSqlStoredProcConfig,
+    config::MsSqlStoredProcReactionConfig,
     connection::{Authentication, TiberiusConnector},
-    management, MSSQL_STOREDPROC,
+    management, MSSQL_STOREDPROC_KIND,
 };
 use anyhow::{ensure, Result};
 use drasi_mssql_common::storedproc::session::{quoted, TiberiusSession};
@@ -25,28 +25,28 @@ use serde_json::Value;
 pub struct MsSql;
 
 impl StoredProcBackend for MsSql {
-    type Config = MsSqlStoredProcConfig;
+    type Config = MsSqlStoredProcReactionConfig;
     type Login = Authentication;
     type Session = TiberiusSession;
     type Connector = TiberiusConnector;
 
     const NAME: &'static str = "SQL Server reaction";
-    const IMPLEMENTATION: &'static str = MSSQL_STOREDPROC;
+    const IMPLEMENTATION: &'static str = MSSQL_STOREDPROC_KIND;
     const PLACEHOLDER: Placeholder = Placeholder::AtP;
 
     fn definition() -> Schema {
-        MsSqlStoredProcConfig::definition()
+        MsSqlStoredProcReactionConfig::definition()
     }
 
     /// Literal SQL credentials are required unless the host binds an
     /// activation identity.
-    fn parse(value: &Value, credentials_bound: bool) -> Result<MsSqlStoredProcConfig> {
-        let config = MsSqlStoredProcConfig::parse(value.clone())?;
+    fn parse(value: &Value, credentials_bound: bool) -> Result<MsSqlStoredProcReactionConfig> {
+        let config = MsSqlStoredProcReactionConfig::parse(value.clone())?;
         config.validate_credentials(credentials_bound)?;
         Ok(config)
     }
 
-    fn settings(config: &MsSqlStoredProcConfig) -> Settings<'_> {
+    fn settings(config: &MsSqlStoredProcReactionConfig) -> Settings<'_> {
         Settings {
             host: &config.host,
             port: config.port,
@@ -62,16 +62,19 @@ impl StoredProcBackend for MsSql {
         }
     }
 
-    fn validate_outputs(config: &MsSqlStoredProcConfig, outputs: &ReactionOutputs) -> Result<()> {
+    fn validate_outputs(
+        config: &MsSqlStoredProcReactionConfig,
+        outputs: &ReactionOutputs,
+    ) -> Result<()> {
         config.validate_outputs(outputs)
     }
 
-    fn templates(config: &MsSqlStoredProcConfig) -> Vec<(String, &str)> {
+    fn templates(config: &MsSqlStoredProcReactionConfig) -> Vec<(String, &str)> {
         config.templates()
     }
 
     fn template<'a>(
-        config: &'a MsSqlStoredProcConfig,
+        config: &'a MsSqlStoredProcReactionConfig,
         alias: &str,
         operation: OperationType,
     ) -> Option<&'a str> {
@@ -86,7 +89,7 @@ impl StoredProcBackend for MsSql {
     /// literals), else the literal SQL credentials. A token is a Microsoft
     /// Entra ID access token for `https://database.windows.net/`.
     fn login(
-        config: &MsSqlStoredProcConfig,
+        config: &MsSqlStoredProcReactionConfig,
         credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<Authentication> {
@@ -132,7 +135,7 @@ impl StoredProcBackend for MsSql {
     }
 
     fn connector(
-        config: &MsSqlStoredProcConfig,
+        config: &MsSqlStoredProcReactionConfig,
         login: &Authentication,
         owner: &str,
     ) -> Result<TiberiusConnector> {
@@ -141,13 +144,13 @@ impl StoredProcBackend for MsSql {
 
     fn plan(
         planner: &mut BoundaryPlanner,
-        current: &MsSqlStoredProcConfig,
-        proposed: &MsSqlStoredProcConfig,
+        current: &MsSqlStoredProcReactionConfig,
+        proposed: &MsSqlStoredProcReactionConfig,
     ) {
         management::fields(planner, current, proposed);
     }
 
-    fn erase_statements(config: &MsSqlStoredProcConfig, owner: &str) -> Result<String> {
+    fn erase_statements(config: &MsSqlStoredProcReactionConfig, owner: &str) -> Result<String> {
         let table = config.progress_table()?;
         Ok(format!(
             "DELETE FROM {} WHERE owner = N'{owner}'; DELETE FROM {} WHERE owner = N'{owner}';",
@@ -158,13 +161,16 @@ impl StoredProcBackend for MsSql {
 
     /// Both timeouts are connection settings: the idle connection is
     /// replaced and the next operation reconnects.
-    fn reconnects(current: &MsSqlStoredProcConfig, proposed: &MsSqlStoredProcConfig) -> bool {
+    fn reconnects(
+        current: &MsSqlStoredProcReactionConfig,
+        proposed: &MsSqlStoredProcReactionConfig,
+    ) -> bool {
         management::changes_connection_settings(current, proposed)
     }
 
     fn reconfigure(
         connector: &mut TiberiusConnector,
-        proposed: &MsSqlStoredProcConfig,
+        proposed: &MsSqlStoredProcReactionConfig,
         login: &Authentication,
         owner: &str,
     ) -> Result<()> {
@@ -172,7 +178,7 @@ impl StoredProcBackend for MsSql {
         Ok(())
     }
 
-    fn starting(config: &MsSqlStoredProcConfig) {
+    fn starting(config: &MsSqlStoredProcReactionConfig) {
         config
             .connection_settings()
             .warn_about_transport("SQL Server reaction");

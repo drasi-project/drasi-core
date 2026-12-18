@@ -330,7 +330,7 @@ pub struct QueryScheduledSourceFactory {
     descriptor: FactoryDescriptor,
 }
 /// The kind of a query's own scheduled source.
-pub(crate) const LIB_QUERY_SCHEDULED_SOURCE: &str = "drasi.source/query-scheduled";
+pub(crate) const QUERY_SCHEDULED_KIND: &str = "drasi.source/query-scheduled";
 
 impl Default for QueryScheduledSourceFactory {
     // INVARIANT: a constant implementation identity is valid.
@@ -338,7 +338,7 @@ impl Default for QueryScheduledSourceFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(LIB_QUERY_SCHEDULED_SOURCE, "1")
+                implementation: ImplementationIdentity::try_new(QUERY_SCHEDULED_KIND, "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,
@@ -384,7 +384,7 @@ impl ComponentFactory for QueryScheduledSourceFactory {
         let expected = source_descriptor(spec.descriptor.id().clone())?;
         anyhow::ensure!(
             spec.descriptor == expected,
-            "scheduled source requires typed graph input"
+            "a scheduled source has exactly one `out` output port of graph changes"
         );
         Ok(())
     }

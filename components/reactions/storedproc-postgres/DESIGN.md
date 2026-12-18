@@ -1,14 +1,14 @@
 # PostgreSQL stored-procedure reaction: design
 
 `drasi-reaction-storedproc-postgres` provides one
-ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
+ComputationGraph factory, `drasi.reaction/postgres-storedproc` (implementation `1`,
 configuration version `1`, plugin ABI 0.1). This document describes how it
 works. [CONFIGURATION.md](CONFIGURATION.md) lists every setting and how to
 operate the reaction.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.postgres/storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
+| `drasi.reaction/postgres-storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
 
 It consumes the standard `GraphChangeCodec` schema on its `in` port from any
 producer: a source, a continuous model or a query
@@ -43,9 +43,9 @@ the task that drives it. It runs no other worker and opens no listener.
 
 | Piece | Location | Responsibility |
 |---|---|---|
-| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcFactory` and `PostgresStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction`: metadata, published configuration details, declare (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcReactionFactory` and `PostgresStoredProcReaction` are the shared `StoredProcReactionFactory` and `StoredProcReaction`: metadata, published configuration details, declare (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
 | `Postgres` | `src/backend.rs` | What PostgreSQL contributes to the shared reaction: configuration, login, connector, `$n` parameters |
-| `PostgresStoredProcConfig` | `src/config.rs` | Fields, defaults, validation and routing |
+| `PostgresStoredProcReactionConfig` | `src/config.rs` | Fields, defaults, validation and routing |
 | `PgConnector` | `src/connection.rs` | One connection attempt (TLS, timeouts) producing a `PgSession` |
 | Planning | `src/management.rs` | Field-by-field update classification |
 | `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/storedproc/session.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
@@ -299,8 +299,9 @@ to run concurrently.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that
@@ -312,7 +313,7 @@ its mark allows:
 |---|---|---|
 | Pause (in place) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` | read per delivery or per connection; a new `commandTimeoutMs` closes the idle connection so the next operation reconnects with it |
 | Stop (restart) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` | login and transport |
-| Replace (recreate, preserve) | `outputs`, the incoming edges, `onPermanentFailure` | output aliases are bound at construction (no live object takes them); the policy is declared in the description the graph checks (`runtime`); the cursor owner is unchanged, so receipts remain valid |
+| Replace (recreate, preserve) | The input labels (`outputs`), the incoming edges, `onPermanentFailure` | output aliases are bound at construction (no live object takes them); the policy is declared in the description the graph checks (`runtime`); the cursor owner is unchanged, so receipts remain valid |
 | State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` | the guarantee decides which receipts exist; the others locate the destination cursor. The reaction is built again as a new one is: it cannot rebuild its receipts, so the new object starts with the cursor its new location holds, and an unfinished batch at the old location is never resumed. To move a reaction with work in flight, remove it (Erase) and add a new one. |
 
 Apply re-assesses, refuses a stale current configuration or a weaker boundary,

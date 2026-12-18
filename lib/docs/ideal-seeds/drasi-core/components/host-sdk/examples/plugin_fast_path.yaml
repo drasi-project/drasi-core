@@ -2,9 +2,9 @@
 # Runtime-only (not in the seed): sends values 0, 1, ... through the input's channel in windows of
 #   <window> (1..64), 2048 warm-up events before <events>; checks that each output value is the input
 #   plus one; prints throughput, latency and host allocation counts as JSON.
-# Note: `plugin` is drasi.standard/arithmetic from the separately built release cdylib named by
+# Note: `plugin` is drasi.continuous-model/arithmetic from the separately built release cdylib named by
 #   DRASI_ARITHMETIC_PLUGIN, which the program loads; which libraries are loaded is the host's choice.
-# Note: `input` and `output` are in-process objects (kind application): a channel-fed source and a
+# Note: `input` and `output` are in-process objects (role-qualified application kind): a channel-fed source and a
 #   handled reaction, each with a 64-entry channel. Every connection is a bounded pipe of 64; bound
 #   streams are the default <name>/out.
 # Note: the program builds the batch with Graph::builder("__drasi_lib_runtime__") and adds it to the
@@ -18,19 +18,19 @@ defaults:
   pipeCapacity: 64
 sources:
   input:
-    kind: application
+    kind: drasi.source/application
     description: Emits one Bench node insert per value the program sends.
     config:
       capacity: 64
 continuousModels:
   plugin:
-    kind: drasi.standard/arithmetic
+    kind: drasi.continuous-model/arithmetic
     inputs: [input]
     config:
       add: 1
 reactions:
   output:
-    kind: application
+    kind: drasi.reaction/application
     description: Returns each output's value to the program.
     inputs: [plugin]
     completion: handled

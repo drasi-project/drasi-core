@@ -108,7 +108,7 @@ It does not adopt legacy positional outbox records or contributor-keyed rows.
 The current query processing identity includes the execution-format version;
 synthetic-join identities also require reconstruction rather than guessing how
 old keys map to new ones. See [pipe QoS and recovery](reference/pipe-qos.md)
-and [persisted outbox compatibility](../lib/README.md#persisted-outbox-compatibility).
+and [indexed restart and output handoff](../components/continuous-models/query/README.md#indexed-restart-and-output-handoff).
 
 ## Regression navigation
 
@@ -119,7 +119,7 @@ and [persisted outbox compatibility](../lib/README.md#persisted-outbox-compatibi
   terminal no-ops, and future reprocessing.
 - [Temporal retractions](../shared-tests/src/use_cases/temporal_retractions.rs):
   shared-context expiry, repeated due hints and exact contribution counts, on
-  every index backend.
+  every state store's query-engine indexes.
 - [Retained multi-source transitions](../core/src/query/tests/retained_multi_source.rs)
   and [part reconciliation](../core/src/evaluation/parts/tests/multi_part.rs).
 - [Public snapshots/notifications](../lib/tests/queries/aggregate_snapshot_e2e.rs) and

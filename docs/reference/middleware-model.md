@@ -4,9 +4,10 @@
 [Schemas, ports, and pipes](schemas-ports-pipes.md) |
 [Transactions](transaction-model.md)
 
-`MiddlewareModel` runs the same middleware used by Continuous Queries,
-without requiring a query. Its input and output are graph-node and relationship
-changes using `GraphChangeCodec`.
+`MiddlewareModel`, the built-in kind
+`drasi.continuous-model/transactional-middleware`, runs the same middleware
+used by Continuous Queries, without requiring a query. Its input and output
+are graph-node and relationship changes using `GraphChangeCodec`.
 
 ```text
 Producer A --\
@@ -26,7 +27,8 @@ all the other steps rather than in a separate middleware transaction.
 ## Configure a sequence
 
 The middleware implementations are in the `drasi-middleware` crate, one
-Cargo feature per kind. Enable the ones you use. For example:
+Cargo feature per kind (the `parseJson` kind's feature is `parse_json`).
+Enable the ones you use. For example:
 
 ```toml
 drasi-middleware = { path = "../drasi-core/middleware", features = [
@@ -67,28 +69,28 @@ let definition = MiddlewareModelDefinition {
             "kind": "decoder",
             "name": "decode",
             "config": {
-                "encoding_type": "base64",
-                "target_property": "encoded",
-                "output_property": "decoded",
-                "on_error": "fail"
+                "encodingType": "base64",
+                "targetProperty": "encoded",
+                "outputProperty": "decoded",
+                "onError": "fail"
             }
         },
         {
-            "kind": "parse_json",
+            "kind": "parseJson",
             "name": "parse",
             "config": {
-                "target_property": "decoded",
-                "output_property": "parsed",
-                "on_error": "fail"
+                "targetProperty": "decoded",
+                "outputProperty": "parsed",
+                "onError": "fail"
             }
         },
         {
             "kind": "promote",
             "name": "extract",
             "config": {
-                "mappings": [{"path": "$.parsed.value", "target_name": "value"}],
-                "on_conflict": "overwrite",
-                "on_error": "fail"
+                "mappings": [{"path": "$.parsed.value", "targetName": "value"}],
+                "onConflict": "overwrite",
+                "onError": "fail"
             }
         }
     ]))?,
@@ -106,9 +108,19 @@ For a node with `encoded: "eyJ2YWx1ZSI6NDJ9"`, this adds decoded JSON text,
 a parsed object and a top-level `value: 42`. Reversing the sequence does not
 produce the same result: parsing needs the decoder's output first.
 
+An update that leaves `encoded` alone passes all three steps unchanged. With
+`onError: fail`, an insert or replacement without `encoded` fails at the
+decoder, and an update that removes `encoded` also removes `decoded` and
+`parsed` and then fails at `promote`, whose path selects nothing.
+
 The registry contains the middleware kinds you register, including custom
-`SourceMiddlewareFactory` implementations. Unknown kinds, duplicate definitions, missing pipeline names
-and invalid middleware configurations return errors.
+`SourceMiddlewareFactory` implementations
+(`drasi_middleware::source_middleware_factories()` returns every kind the
+build enables). Unknown kinds ("middleware kind … is not registered"),
+duplicate names ("duplicate middleware name"), missing pipeline names
+("pipeline references undeclared middleware …") and invalid middleware
+configurations return errors. Middleware setting keys are camelCase, as each
+kind's configuration type names them (`targetProperty`, `onError`).
 
 ## Connect components
 
@@ -160,24 +172,26 @@ graph.dispose().await?;
 The finite-source version of this arrangement is covered by the
 [continuous model tests](../../lib/tests/transactions/middleware.rs).
 In a `DrasiLib` instance, declare it in a graph definition as a continuous
-model of kind `drasi.lib/middleware`, with its producers as inputs; see
+model of kind `drasi.continuous-model/transactional-middleware`, with its producers as inputs; see
 [declarative construction](#declarative-construction-and-checks).
 
 ## Which middleware fits
 
-All seven existing kinds operate on this graph-change format:
+All seven kinds operate on this graph-change format:
 
 | Kind | `drasi-middleware` feature | Behaviour |
 |---|---|---|
 | `decoder` | `decoder` | Decode an encoded property value |
-| `parse_json` | `parse_json` | Parse a string property into a structured value |
+| `parseJson` | `parse_json` | Parse a string property into a structured value |
 | `promote` | `promote` | Copy selected nested properties to named top-level properties |
 | `relabel` | `relabel` | Change node/relationship labels, including delete metadata |
 | `map` | `map` | Filter or reshape changes; can produce several nodes/relationships and rewrite identities |
 | `jq` | `jq` | Filter or reshape changes using jq; can produce several graph changes |
 | `unwind` | `unwind` | Expand arrays into child nodes and optional relationships; remove old children on updates/deletes |
 
-The query plugin exposes the same kinds as its `middleware-*` features.
+The query plugin exposes the same kinds as its `middleware-*` features
+(`middleware-parse-json` for `parseJson`); all but `middleware-jq` are on by
+default.
 
 `map` and `jq` are not limited to editing one property. Their output remains
 ordered graph changes. `unwind` is not stateless: it reads previous parent
@@ -186,16 +200,32 @@ elements to determine which child records must be deleted.
 The continuous model therefore keeps previous emitted elements in an owned index:
 in memory with `new`, or in persistent storage with `new_durable`. Patch updates
 merge missing properties when updating this saved view, as the query does after
-middleware processing. Middleware-specific skip/fail settings and patch
-semantics remain those of the existing implementations.
+middleware processing.
+
+`decoder`, `parseJson` and `promote` handle an update by what it does to their
+source property (for `promote`, the top-level property each path names). An
+update that neither sets nor removes it passes through unchanged, whatever
+`onError` says. An update that sets it is converted as an insert is; one that
+removes it makes `decoder` and `parseJson` remove their output property too,
+unless the update sets it. `onError: fail` fails the change when the source
+property is missing from an insert or replacement, has the wrong type or
+cannot be converted, and when a `promote` path selects no value or several,
+including from an update that removes the path's property or for a path that
+names no top-level property; `skip` passes the change on without that
+conversion, and `promote` then leaves the promoted property as it was.
+`parseJson` reads its text as external JSON: an object shaped like Drasi's
+date-time envelope stays an object, and a number no element value can hold is
+a conversion error ("JSON in property '…' holds a number no element value can
+hold") that `onError` handles.
 See the [middleware reference](../../middleware/README.md) for their configurations.
 
-For Unwind, include the current selected array in parent updates. The existing
-middleware treats an omitted array as an empty selection and deletes the old
-children; omission does not mean "leave the children unchanged". A later pipeline
-step must also retain the parent/child records that Unwind will need to look up
-on the next update or deletion, including their identities and selected array
-properties.
+For Unwind, an update's children are selected from the previous parent merged
+with the update, so an update that leaves the selected array out keeps its
+children, re-emitted as updates. An update that removes the array property, or
+a replacement without it, deletes them, and an insert without it creates none.
+A later pipeline step must also retain the parent/child records that Unwind
+will need to look up on the next update or deletion, including their
+identities and selected array properties.
 
 `relabel` followed by `unwind` works when the renamed label matches Unwind's
 configuration. Two Unwind steps can expand nested arrays when the second step
@@ -204,7 +234,7 @@ the middleware's order, including child changes before their parent.
 
 ## Durable state and delivery
 
-Use `new_durable` with a persistent `IndexProvider`. The provider must
+Use `new_durable` with a persistent `StateStore`. The store must
 commit element changes, input progress and saved outputs together. An in-memory,
 incomplete or non-atomic provider is rejected; there is no fallback to memory.
 
@@ -217,7 +247,7 @@ use drasi_lib::graph::DurableMiddlewareOptions;
 let model = MiddlewareModel::new_durable(
     definition,
     registry,
-    provider, // Arc<dyn IndexProvider> backed by persistent storage
+    provider, // Arc<dyn StateStore> backed by persistent storage
     DurableMiddlewareOptions {
         graph_id: "normalization".into(),
         outbox_capacity: NonZeroUsize::new(1024).expect("positive capacity"),
@@ -225,8 +255,8 @@ let model = MiddlewareModel::new_durable(
 ).await?;
 ```
 
-Any persistent `IndexProvider`, such as the RocksDB index
-provider, can be supplied. Use an isolated provider scope for each logical
+Any persistent `StateStore`, such as the RocksDB state
+store, can be supplied. Use an isolated provider scope for each logical
 graph; the middleware exclusively owns its returned index bundle.
 
 Durable mode requires:
@@ -234,11 +264,14 @@ Durable mode requires:
 - Input connections that preserve each stream's order and apply backpressure.
 - **Every output connection** to provide durable acceptance, replay, explicit
   acknowledgement, backpressure and per-stream ordering. A `BoundedPipeConfig`
-  alone is not enough. Use a `RetainedPipeConfig` with an `IndexedEnvelopeStore`
-  and a separate persistent index bundle for each connection.
+  alone is not enough. Use a durable `qos` channel (`QosPipeConfig`) or a
+  durable `RetainedPipeConfig` with `RetentionPolicy::Backpressure`, whose
+  store is an `IndexedEnvelopeStore` on a separate persistent index bundle
+  for each connection. In a graph definition, use a `qos` pipe with a
+  durable `stateStore`.
 - The same graph/component identity, output stream and configuration when
   reopening existing state, including retention capacity. Changed ownership or
-  configuration is rejected.
+  configuration is rejected (`MiddlewareRecoveryError::ConfigurationChanged`).
 - Restart-stable input stream IDs and sequence numbers when the producer sends
   generic graph events without raw source metadata. Middleware cannot recover a
   producer that silently resets those identities.
@@ -263,12 +296,14 @@ output is never evicted just to make room. Direct calls return
 limit; deliver and confirm it before retrying the input.
 
 For replay-capable source adapters, bind a `QuerySourceProgress` resource owned
-by the middleware through `with_source_progress`. The source reads its own port
-view, which the graph keeps from the middleware's committed input, not from a
-downstream query's different positions. Configure these adapters with
+by the middleware through `with_source_progress` (durable middleware only:
+"source recovery progress requires durable middleware"). The source reads its
+own port view, which the graph keeps from the middleware's committed input, not
+from a downstream query's different positions. Configure these adapters with
 `enable_bootstrap=false`: this is a replay-only streaming path, not a
 middleware bootstrap/reset API. A source that binds another component's
-progress instead of its own port view is refused.
+progress instead of its own port view is refused ("source progress must be the
+source's own port view in this graph").
 
 When calling the continuous model directly instead of through the graph, drain
 `on_wakeup`/`continue_transform` output before new input and call
@@ -292,9 +327,10 @@ durable graph construction, fanout, source replay and injected storage failures.
   the input event.
 - The output uses the continuous model's own stream and increasing sequence number.
   Multiple input streams do not imply a new global event-time order.
-- Graph full replacements become delete-then-insert changes at the existing
-  SourceChange conversion boundary. When the old record is supplied, its labels
-  are used for the deletion. Updates do not retain an optional copy of the old
+- A graph full replacement reaches the middleware as one
+  `SourceChange::Replace`, which replaces the whole element (omitted
+  properties are dropped). A deletion that carries the old record takes its
+  labels from it. Updates and replacements do not carry a copy of the old
   record in the output.
 - Identity-only deletions carry no labels. For middleware that selects by label,
   supply delete metadata or the old record, not just its identity.
@@ -319,35 +355,76 @@ expands a very large array can still allocate a large result batch.
 
 ## Declarative construction and checks
 
-`MiddlewareModelFactory` is in `FactoryRegistry::standard()`.
+`MiddlewareModelFactory` is in `FactoryRegistry::standard()`, kind
+`drasi.continuous-model/transactional-middleware` (`TRANSACTIONAL_MIDDLEWARE_KIND`),
+implementation version `"1"` and configuration version `1`.
 `definition.specification(registry)` creates its specification, where
-`registry` is the ID of a `ResourceRole::Middleware` resource containing
+`registry` is the ID of a `ResourcePurpose::Middleware` resource containing
 `QueryMiddlewareResource(Arc<MiddlewareTypeRegistry>)`.
 
-Its settings are `middleware` (array), `pipeline` (array) and, when durable,
-`outboxCapacity`; `stream`, `graphId` and `volatile` are derived settings that
-a graph definition fills in (4.5 of the graph definition specification). The
-[factory test](../../lib/tests/transactions/middleware_factory.rs) shows the complete
-resource declaration and graph.
+Its settings are `middleware` (array, required), `pipeline` (array, required)
+and, on a durable store, `outboxCapacity`; `stream`, `graphId` and `volatile`
+are derived settings that a graph definition fills in (see
+[plugin settings](graph-definition.md#plugin-settings)). `outboxCapacity` is
+required on a durable store and refused on a volatile one ("missing
+configuration field outboxCapacity: a middleware model on a durable store
+keeps its accepted outputs until every subscriber has acknowledged them";
+"configuration field outboxCapacity applies only to a middleware model on a
+durable store"). The [factory test](../../lib/tests/transactions/middleware_factory.rs)
+shows the complete resource declaration and graph.
+
+A graph definition declares it as a continuous model:
+
+```yaml
+continuousModels:
+  cleaned:
+    kind: drasi.continuous-model/transactional-middleware
+    inputs: [orders]
+    stateStore: main
+    config:
+      middleware:
+        - {kind: relabel, name: rename-order, config: {labelMappings: {Order: PurchaseOrder}}}
+      pipeline: [rename-order]
+      outboxCapacity: 1024
+reactions:
+  audit:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs: [{from: cleaned, pipe: {kind: qos, stateStore: main, capacity: 64}}]
+```
+
+DrasiLib binds the `middleware` slot to the graph's middleware registry (a
+`middleware` resource entry, which the host resolves: the Host SDK's
+`HostManagementResources` takes its registry when constructed, and
+`linked_middleware_registry()` returns the kinds the build links). On a
+durable store it also binds `indexes` to the store and `source_progress` to
+the component's own saved input positions; on a volatile store it binds
+neither.
+
+| Slot | Resource | Purpose | Count |
+|---|---|---|---|
+| `middleware` | `QueryMiddlewareResource` | `Middleware` | exactly one |
+| `indexes` | `QueryStateStoreResource` | `StateStore` | one when durable, none when volatile |
+| `source_progress` | `QuerySourceProgressResource` | `Checkpoint` | optional, durable only |
 
 For durable mode, use
 `definition.durable_specification(registry, indexes, options)`.
 It sets `volatile: false`, `graphId` and `outboxCapacity`, and adds an `indexes`
-dependency containing a `QueryIndexProviderResource`. An optional
+dependency containing a `QueryStateStoreResource`. An optional
 `source_progress` dependency can contain the middleware's
 `QuerySourceProgressResource`.
 
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib --features test-support --test transactions middleware
+cargo test --locked -p drasi-lib --test transactions middleware
 
 cargo test --locked -p lib-integration-tests \
   --test middleware_durability
 ```
 
-The tests use the middleware crate's decoder, map, parse_json, promote,
-relabel and unwind implementations, which drasi-lib's tests depend on
-directly; DrasiLib itself has no middleware features. jq middleware is a
-feature of the middleware crate and the query plugin (`middleware-jq`) and
-needs the system jq library.
+The tests use the middleware crate's `decoder`, `map`, `parse_json`,
+`promote`, `relabel` and `unwind` features, which drasi-lib's tests enable on
+their dev-dependency; DrasiLib itself has no middleware features. jq middleware
+is a feature of the middleware crate and the query plugin (`middleware-jq`) and
+needs the system jq library (`bundled-jq` builds it).

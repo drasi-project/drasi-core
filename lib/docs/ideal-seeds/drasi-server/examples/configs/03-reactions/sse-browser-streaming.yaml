@@ -6,21 +6,21 @@ instance:
   id: sse-streaming-demo
 sources:
   live-data:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
       intervalMs: 1000
 continuousModels:
   sensor-readings:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [live-data]
     config:
       query: |
         MATCH (s:SensorReading)
         RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
   sensor-alerts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [live-data]
     config:
       query: |
@@ -28,7 +28,7 @@ continuousModels:
         WHERE s.temperature > 27
         RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, 'HIGH' AS Status
   sensor-summary:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [live-data]
     config:
       query: |
@@ -36,13 +36,15 @@ continuousModels:
         RETURN count(s) AS TotalSensors, avg(s.temperature) AS AverageTemperature
 reactions:
   console:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [sensor-readings, sensor-alerts]
   live-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [sensor-readings, sensor-alerts, sensor-summary]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
+      corsAllowedOrigins:
+      - ${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}
       port: 8081
       ssePath: /events
       heartbeatIntervalMs: 15000

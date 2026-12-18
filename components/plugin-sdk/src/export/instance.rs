@@ -226,8 +226,9 @@ pub(super) unsafe extern "C" fn create_component(
             let created = match &coordinator {
                 Some(coordinator) => {
                     // The coordinator constructs its source from the same,
-                    // single progress binding (the declaration admits no other
-                    // source service beside it).
+                    // single progress binding and the other bound services:
+                    // `HostServices::validate` refuses source admission and
+                    // component state beside coordination.
                     let live = match &services.source_progress {
                         Some(progress) => {
                             crate::SourceBootstrapLiveProgress::Single(progress.reader())
@@ -236,7 +237,7 @@ pub(super) unsafe extern "C" fn create_component(
                             "source/bootstrap coordination requires its actual live progress"
                         ),
                     };
-                    coordinator.create_source(&request, control.clone(), live)?
+                    coordinator.create_source(&request, control.clone(), live, services)?
                 }
                 None => factory.create(&request, control.clone(), services)?,
             };
@@ -259,13 +260,15 @@ pub(super) unsafe extern "C" fn create_component(
                         "reaction completion mismatch"
                     );
                     validate_snapshot_inputs(metadata, reaction.as_mut())?;
-                    let batching = reaction.batching()?;
+                    let batching = reaction.batching();
                     anyhow::ensure!(
-                        declared.reaction_batching || batching.is_none(),
-                        "reaction has undeclared batching"
+                        batching.is_some() == declared.reaction_batching,
+                        "reaction batch handler does not match its declared capability"
                     );
-                    if let Some(batching) = batching {
-                        batching.validate()?;
+                    if let Some(Some(policy)) =
+                        batching.map(|handler| handler.policy()).transpose()?
+                    {
+                        policy.validate()?;
                     }
                     drasi_contracts::ComponentRole::Reaction
                 }
@@ -327,19 +330,20 @@ pub(super) unsafe extern "C" fn create_component(
                     "durable output handler does not match its declared capability"
                 );
             }
-            let wakeup = component
-                .continuous_model()
-                .and_then(|value| value.wakeup_source());
+            let (wakeup, continuations) = match component.continuous_model_mut() {
+                Ok(model) => (
+                    model.wakeups().map(|wakeups| wakeups.wakeup_source()),
+                    model.continuations().is_some(),
+                ),
+                Err(_) => (None, false),
+            };
             anyhow::ensure!(
                 wakeup.is_some() == metadata.capabilities.wakeups,
-                "wakeup capability mismatch"
+                "wakeup handler does not match its declared capability"
             );
             anyhow::ensure!(
-                metadata.capabilities.continuations
-                    || !component
-                        .continuous_model()
-                        .is_some_and(|value| value.has_pending_emissions()),
-                "component has undeclared continuations"
+                continuations == metadata.capabilities.continuations,
+                "continuation handler does not match its declared capability"
             );
             if let Component::Transactional(step) = &component {
                 let input = metadata

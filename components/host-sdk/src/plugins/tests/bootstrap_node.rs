@@ -21,7 +21,7 @@ pub(crate) fn query_plugin() -> Arc<PluginLibrary> {
     PLUGIN
         .get_or_init(|| {
             PluginLibrary::from_definition(
-                drasi_continuous_query::plugin().expect("query plugin definition"),
+                drasi_continuous_model_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -39,7 +39,8 @@ pub(crate) fn indexed_query_factory() -> Arc<PluginComponentFactory> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_continuous_query::QUERY_INDEXED
+            factory.metadata().implementation.name.as_ref()
+                == drasi_continuous_model_query::QUERY_KIND
         })
         .cloned()
         .expect("indexed query factory")
@@ -142,7 +143,7 @@ impl Source for Idle {
     }
 }
 
-fn idle() -> anyhow::Result<Idle> {
+pub(super) fn idle() -> anyhow::Result<impl Source> {
     Ok(Idle {
         descriptor: ComponentDescriptor::try_new(
             ComponentId::try_new(SOURCE)?,
@@ -156,14 +157,14 @@ fn idle() -> anyhow::Result<Idle> {
     })
 }
 
-fn endpoint(component: &str, port: &str) -> Endpoint {
+pub(super) fn endpoint(component: &str, port: &str) -> Endpoint {
     Endpoint::new(
         ComponentId::try_new(component).unwrap(),
         PortId::try_new(port).unwrap(),
     )
 }
 
-fn name(value: &str) -> anyhow::Result<ComponentName> {
+pub(super) fn name(value: &str) -> anyhow::Result<ComponentName> {
     Ok(ComponentName::try_new(value)?)
 }
 
@@ -200,7 +201,7 @@ pub(crate) async fn run(
     query
         .dependencies
         .insert("source_progress".into(), vec![progress_id.clone()]);
-    let indexes = Arc::new(drasi_index_rocksdb::testing::provider(path));
+    let indexes = Arc::new(drasi_state_store_rocksdb::testing::provider(path));
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: progress_id.clone(),
@@ -429,6 +430,9 @@ fn configuration_values(
 fn a_query_kind_publishes_one_set_of_lists_for_both_of_its_forms() {
     let factory = indexed_query_factory();
     assert!(factory.supports_query_authoring());
+    assert!(factory.metadata().kind_capabilities.may_require.contains(
+        &drasi_contracts::Claim::slot(drasi_contracts::Capability::IndexedState, "indexes")
+    ));
     // The published lists carry what the laws of the set imply.
     assert_eq!(
         ComponentFactory::kind_capabilities(factory.as_ref()).with_laws(),

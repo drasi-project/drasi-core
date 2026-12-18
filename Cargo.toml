@@ -13,6 +13,7 @@ members = [
 
   # Shared component libraries
   "components/http-common",
+  "components/http-delivery-receiver",
   "components/mapping-common",
   "components/grpc-common",
   "components/mssql-common",
@@ -22,10 +23,10 @@ members = [
   "components/query-common",
   "components/sqlite-common",
 
-  # Index Plugins
-  "components/indexes/common",
-  "components/indexes/rocksdb",
-  "components/indexes/garnet",
+  # State stores
+  "components/state-stores/common",
+  "components/state-stores/rocksdb",
+  "components/state-stores/garnet",
 
   # Configuration Stores
   "components/config_stores/redb",
@@ -36,30 +37,30 @@ members = [
   "components/plugin-sdk",
 
   # Shared plugin libraries
-  "components/bridge-common",
   "components/middleware-common",
   "components/network-common",
   "components/storedproc-common",
   "components/template-common",
 
   # Sources
-  "components/sources/bridge",
   "components/sources/counter",
   "components/sources/grpc",
   "components/sources/http",
-  "components/sources/mock",
   "components/sources/mssql",
   "components/sources/mysql",
   "components/sources/otel",
   "components/sources/postgres",
   "components/sources/sqlite",
 
+  # Multi-role plugins
+  "components/mock",
+
   # Bootstrap providers
-  "components/bootstrap/http",
-  "components/bootstrap/mssql",
-  "components/bootstrap/mysql",
-  "components/bootstrap/postgres",
-  "components/bootstrap/sqlite",
+  "components/bootstrap-providers/http",
+  "components/bootstrap-providers/mssql",
+  "components/bootstrap-providers/mysql",
+  "components/bootstrap-providers/postgres",
+  "components/bootstrap-providers/sqlite",
 
   # Continuous models
   "components/continuous-models/arithmetic",
@@ -71,7 +72,6 @@ members = [
   "components/continuous-models/view",
 
   # Reactions
-  "components/reactions/bridge",
   "components/reactions/capture",
   "components/reactions/grpc",
   "components/reactions/http",
@@ -86,7 +86,7 @@ members = [
   "components/secret_stores/file",
 
   # Identity providers
-  "components/identity/test-fixture",
+  "components/identity-providers/test-fixture",
 
   # Test components (tests only; no production registry includes them)
   "components/testing",
@@ -94,6 +94,9 @@ members = [
   # Host SDK (host-side plugin loading and proxy types)
   "components/host-sdk",
   "components/instance-host",
+
+  # The inter-instance bridge: built-in DrasiLib infrastructure, not a plugin
+  "components/bridge",
 
   # Build tooling
   "xtask",
@@ -105,13 +108,7 @@ members = [
   "lib-integration-tests",
   ]
 
-# Exclude internal crates from workspace packaging
 exclude = [
-  "shared-tests",
-  "query-perf",
-  "examples/query",
-  "lib-integration-tests",
-  "xtask",
   # Reference material outside the build.
   "components/legacy",
 ]
@@ -142,17 +139,15 @@ drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
 drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
-drasi-bootstrap-http = { version = "0.11.3", path = "components/bootstrap/http" }
-drasi-bootstrap-mysql = { version = "0.11.3", path = "components/bootstrap/mysql" }
-drasi-bootstrap-mssql = { path = "components/bootstrap/mssql" }
-drasi-bootstrap-postgres = { version = "0.11.3", path = "components/bootstrap/postgres" }
-drasi-bootstrap-sqlite = { version = "0.11.3", path = "components/bootstrap/sqlite" }
-drasi-bridge-common = { version = "0.11.3", path = "components/bridge-common" }
+drasi-bootstrap-provider-http = { version = "0.11.3", path = "components/bootstrap-providers/http" }
+drasi-bootstrap-provider-mysql = { version = "0.11.3", path = "components/bootstrap-providers/mysql" }
+drasi-bootstrap-provider-mssql = { path = "components/bootstrap-providers/mssql" }
+drasi-bootstrap-provider-postgres = { version = "0.11.3", path = "components/bootstrap-providers/postgres" }
+drasi-bootstrap-provider-sqlite = { version = "0.11.3", path = "components/bootstrap-providers/sqlite" }
 drasi-middleware-common = { version = "0.11.3", path = "components/middleware-common" }
 drasi-network-common = { version = "0.11.3", path = "components/network-common" }
 drasi-storedproc-common = { version = "0.11.3", path = "components/storedproc-common" }
 drasi-template-common = { version = "0.11.3", path = "components/template-common" }
-drasi-source-bridge = { version = "0.11.3", path = "components/sources/bridge" }
 drasi-source-grpc = { version = "0.11.3", path = "components/sources/grpc" }
 drasi-source-http = { version = "0.11.3", path = "components/sources/http" }
 drasi-source-mysql = { version = "0.11.3", path = "components/sources/mysql" }
@@ -160,7 +155,6 @@ drasi-source-otel = { version = "0.11.3", path = "components/sources/otel" }
 drasi-source-mssql = { path = "components/sources/mssql" }
 drasi-source-postgres = { version = "0.11.3", path = "components/sources/postgres" }
 drasi-source-sqlite = { version = "0.11.3", path = "components/sources/sqlite" }
-drasi-reaction-bridge = { version = "0.11.3", path = "components/reactions/bridge" }
 drasi-reaction-grpc = { version = "0.11.3", path = "components/reactions/grpc" }
 drasi-reaction-http = { version = "0.11.3", path = "components/reactions/http" }
 drasi-reaction-sse = { version = "0.11.3", path = "components/reactions/sse" }
@@ -168,9 +162,11 @@ drasi-reaction-storedproc-mysql = { version = "0.11.3", path = "components/react
 drasi-reaction-storedproc-mssql = { path = "components/reactions/storedproc-mssql" }
 drasi-reaction-storedproc-postgres = { version = "0.11.3", path = "components/reactions/storedproc-postgres" }
 drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores/file" }
-drasi-identity-test-fixture = { path = "components/identity/test-fixture" }
+drasi-identity-provider-test-fixture = { path = "components/identity-providers/test-fixture" }
 drasi-test-components = { path = "components/testing" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }
+# Unpublished: hosts link it statically, so it carries no version.
+drasi-bridge = { path = "components/bridge" }
 drasi-http-common = { version = "0.11.3", path = "components/http-common" }
 drasi-grpc-common = { version = "0.11.3", path = "components/grpc-common" }
 drasi-reaction-common = { version = "0.11.3", path = "components/reaction-common" }
@@ -179,8 +175,8 @@ drasi-reaction-common = { version = "0.11.3", path = "components/reaction-common
 metrics = "0.24"
 im = { package = "imbl", version = "7.0.2" }
 utoipa = { version = "5", features = ["chrono"] }
-drasi-index-rocksdb = { version = "0.6.4", path = "components/indexes/rocksdb" }
-drasi-index-garnet = { version = "0.3.7", path = "components/indexes/garnet" }
+drasi-state-store-rocksdb = { version = "0.6.4", path = "components/state-stores/rocksdb" }
+drasi-state-store-garnet = { version = "0.3.7", path = "components/state-stores/garnet" }
 drasi-config-store-redb = { version = "0.1.0", path = "components/config_stores/redb" }
 drasi-mssql-common = { version = "0.2.11", path = "components/mssql-common", default-features = false }
 drasi-mysql-common = { version = "0.2.9", path = "components/mysql-common" }

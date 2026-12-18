@@ -1,0 +1,46 @@
+[package]
+rust-version.workspace = true
+name = "drasi-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The inter-instance bridge: DrasiLib's built-in bridge source and reaction, their protocol, transports, controls and recovery state"
+readme = "README.md"
+# Internal infrastructure that hosts link statically, never a plugin library.
+publish = false
+
+[dependencies]
+drasi-contracts = { workspace = true }
+drasi-plugin-sdk = { workspace = true }
+drasi-core-types = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+futures = "0.3"
+rmp-serde = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "net", "sync", "time", "rt", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+bytes = "1"
+chrono = "0.4"
+drasi-core = { workspace = true }
+drasi-host-sdk = { workspace = true }
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
+drasi-lib = { workspace = true }
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
+
+# Used only through `#[serde(with = "serde_bytes")]`, which cargo-machete
+# cannot see.
+[package.metadata.cargo-machete]
+ignored = ["serde_bytes"]

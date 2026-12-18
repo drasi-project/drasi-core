@@ -58,7 +58,12 @@ struct Dependency {
 }
 
 struct DiscoveryResult {
+    /// The plugins this tool builds and publishes.
     plugins: Vec<PluginInfo>,
+    /// Declared plugins whose package is `publish = false` (test components
+    /// and fixtures): tests build them; this tool never builds or publishes
+    /// them.
+    unpublished: Vec<PluginInfo>,
     build_batches: Vec<Vec<String>>,
     target_directory: PathBuf,
     workspace_root: PathBuf,
@@ -220,7 +225,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         .map(|p| p.version.clone())
         .unwrap_or_else(|| "unknown".to_string());
 
-    let plugins: Vec<_> = metadata
+    let (plugins, unpublished): (Vec<_>, Vec<_>) = metadata
         .packages
         .iter()
         .cloned()
@@ -231,7 +236,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
                 std::process::exit(1);
             }
         })
-        .collect();
+        .partition(|plugin| is_publishable(&plugin.package));
     if sdk_version.is_none() && !plugins.is_empty() {
         eprintln!("Plugins require drasi-plugin-sdk in the Cargo dependency graph");
         std::process::exit(1);
@@ -244,6 +249,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
 
     DiscoveryResult {
         plugins,
+        unpublished,
         build_batches,
         target_directory: metadata.target_directory,
         workspace_root: metadata.workspace_root,
@@ -429,7 +435,7 @@ fn main() {
         Some("list-integration-test-matrix") => list_integration_test_matrix(),
         Some("publish-plugins") => publish_plugins(&args[2..]),
         _ => {
-            eprintln!("Usage: cargo xtask <command>");
+            eprintln!("Usage: cargo run -p xtask -- <command>");
             eprintln!();
             eprintln!("Commands:");
             eprintln!(
@@ -488,6 +494,7 @@ fn list_plugins() {
     let result = discover_dynamic_plugins();
     if result.plugins.is_empty() {
         println!("No dynamic plugins found.");
+        print_unpublished_plugins(&result.unpublished);
         return;
     }
     println!("Dynamic plugins ({}):", result.plugins.len());
@@ -507,6 +514,39 @@ fn list_plugins() {
             p.package.manifest_path.display()
         );
     }
+    print_unpublished_plugins(&result.unpublished);
+}
+
+/// Names the declared plugins this tool leaves alone. The publish workflow
+/// reads the `<type>/<name> v<version>` lines of `list-plugins` as the
+/// packages it expects in the registry, so these lines must not have that
+/// form.
+fn print_unpublished_plugins(unpublished: &[PluginInfo]) {
+    if unpublished.is_empty() {
+        return;
+    }
+    println!();
+    println!("Not built or published (publish = false):");
+    for plugin in unpublished {
+        println!("  - {}", plugin.package.name);
+    }
+}
+
+/// The artifacts that may be published: those whose package is not one of
+/// the workspace's `publish = false` packages. A plugin directory can hold
+/// an artifact of such a package from a test build or an earlier run.
+fn split_unpublished_artifacts(
+    artifacts: Vec<PublishablePlugin>,
+    packages: &[Package],
+) -> (Vec<PublishablePlugin>, Vec<PublishablePlugin>) {
+    let unpublished: BTreeSet<&str> = packages
+        .iter()
+        .filter(|package| !is_publishable(package))
+        .map(|package| package.name.as_str())
+        .collect();
+    artifacts
+        .into_iter()
+        .partition(|artifact| !unpublished.contains(artifact.metadata.package.as_str()))
 }
 
 fn parse_jobs(args: &[String]) -> usize {
@@ -658,6 +698,17 @@ fn plugin_build_command(options: PluginBuildOptions<'_>) -> Command {
     cmd
 }
 
+/// The directory a build writes to under Cargo's target directory:
+/// `[<triple>/]<debug|release>`. `build-plugins` copies the plugins into its
+/// `plugins` folder, where `publish-plugins` reads them.
+fn build_output_dir(target_directory: &Path, target: Option<&str>, release: bool) -> PathBuf {
+    let mode = if release { "release" } else { "debug" };
+    match target {
+        Some(triple) => target_directory.join(triple).join(mode),
+        None => target_directory.join(mode),
+    }
+}
+
 fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
     for (i, arg) in args.iter().enumerate() {
         if arg == flag {
@@ -679,12 +730,7 @@ fn build_plugins(args: &[String]) {
     }
 
     let mode = if release { "release" } else { "debug" };
-    let target_dir = result.target_directory.clone();
-
-    let build_dir = match &target {
-        Some(t) => target_dir.join(t).join(mode),
-        None => target_dir.join(mode),
-    };
+    let build_dir = build_output_dir(&result.target_directory, target.as_deref(), release);
     let plugins_dir = build_dir.join("plugins");
 
     let target_triple = target.clone().unwrap_or_else(host_target_triple);
@@ -1031,30 +1077,36 @@ fn publish_plugins(args: &[String]) {
         std::process::exit(1);
     }
 
-    // Determine plugins directory
+    let metadata = load_cargo_metadata(true);
+    // The plugins directory defaults to the one `build-plugins` writes, under
+    // Cargo's configured target directory.
     let plugins_dir = if let Some(dir) = parse_flag_value(args, "--plugins-dir") {
         PathBuf::from(dir)
     } else {
         let release = args.iter().any(|a| a == "--release");
         let target = parse_target(args);
-        let mode = if release { "release" } else { "debug" };
-
-        let target_dir = PathBuf::from("target");
-        match &target {
-            Some(t) => target_dir.join(t).join(mode).join("plugins"),
-            None => target_dir.join(mode).join("plugins"),
-        }
+        build_output_dir(&metadata.target_directory, target.as_deref(), release).join("plugins")
     };
 
     if !plugins_dir.exists() {
         eprintln!(
-            "Plugins directory does not exist: {}\nRun 'cargo xtask build-plugins' first.",
+            "Plugins directory does not exist: {}\nRun 'cargo run -p xtask -- build-plugins' first.",
             plugins_dir.display()
         );
         std::process::exit(1);
     }
 
-    let plugins = discover_publishable_plugins(&plugins_dir);
+    let (plugins, unpublished) = split_unpublished_artifacts(
+        discover_publishable_plugins(&plugins_dir),
+        &metadata.packages,
+    );
+    for artifact in &unpublished {
+        println!(
+            "Skipping {}: package {} is publish = false",
+            artifact.binary_path.display(),
+            artifact.metadata.package
+        );
+    }
     if plugins.is_empty() {
         eprintln!("No publishable plugins found in {}", plugins_dir.display());
         std::process::exit(1);
@@ -1737,8 +1789,8 @@ fn plugin_annotations(metadata: &PluginArtifactMetadata) -> BTreeMap<String, Str
     annotations
 }
 
-/// Publishes a zero-byte directory entry to the plugin directory package.
-/// Each entry is a tag like "source.postgres" on the drasi-plugin-directory package.
+/// Publishes a directory entry (a two-byte `{}` layer) tagged `plugin.<name>` on the
+/// drasi-plugin-directory package.
 async fn publish_directory_entry(
     client: &oci_client::Client,
     auth: &oci_client::secrets::RegistryAuth,
@@ -1799,11 +1851,14 @@ fn triple_to_platform(triple: &str) -> Option<(String, String)> {
 }
 
 /// Maps a target triple to the arch-suffix format used in tags (e.g., "linux-amd64").
-/// Musl triples get a distinct suffix (e.g., "linux-musl-amd64").
+/// Musl and MSVC triples get a distinct suffix ("linux-musl-amd64",
+/// "windows-msvc-amd64"), the suffix the Host SDK resolver looks for.
 fn triple_to_arch_suffix(triple: &str) -> Option<String> {
     triple_to_platform(triple).map(|(os, arch)| {
         if triple.contains("musl") {
             format!("{os}-musl-{arch}")
+        } else if triple.contains("msvc") {
+            format!("{os}-msvc-{arch}")
         } else {
             format!("{os}-{arch}")
         }
@@ -1834,15 +1889,17 @@ mod tests {
             .collect();
 
         for expected in [
-            ("drasi-index-garnet", "outbox_live_results_tests"),
-            ("drasi-index-garnet", "scenario_tests"),
-            ("drasi-index-garnet", "resources"),
+            ("drasi-state-store-garnet", "outbox_live_results_tests"),
+            ("drasi-state-store-garnet", "scenario_tests"),
+            ("drasi-state-store-garnet", "resources"),
             ("drasi-host-sdk", "mysql_components"),
             ("drasi-host-sdk", "storedproc_crash"),
             ("drasi-host-sdk", "postgres_http_bootstrap"),
             ("drasi-host-sdk", "paired_crash"),
-            ("drasi-source-postgres", "live_transactions"),
-            ("drasi-source-mysql", "live_replication"),
+            ("drasi-host-sdk", "postgres_components"),
+            ("drasi-host-sdk", "mysql_replication"),
+            ("drasi-source-postgres", "conformance"),
+            ("drasi-source-mysql", "conformance"),
             ("lib-integration-tests", "garnet_recovery"),
         ] {
             assert!(
@@ -1977,6 +2034,43 @@ mod tests {
     }
 
     #[test]
+    fn artifacts_of_unpublished_packages_are_never_published() {
+        let artifact = |package: &str| PublishablePlugin {
+            metadata: PluginArtifactMetadata {
+                package: package.into(),
+                ..artifact_metadata()
+            },
+            binary_path: PathBuf::from(format!("plugins/{package}.so")),
+        };
+        let packages = [
+            package("drasi-source-mock", true, vec![]),
+            package("drasi-test-components", false, vec![]),
+        ];
+
+        let (published, skipped) = split_unpublished_artifacts(
+            vec![
+                artifact("drasi-source-mock"),
+                artifact("drasi-test-components"),
+                // Not a workspace package: this tool cannot judge it.
+                artifact("drasi-source-elsewhere"),
+            ],
+            &packages,
+        );
+
+        let names = |artifacts: &[PublishablePlugin]| -> Vec<String> {
+            artifacts
+                .iter()
+                .map(|artifact| artifact.metadata.package.clone())
+                .collect()
+        };
+        assert_eq!(
+            names(&published),
+            ["drasi-source-mock", "drasi-source-elsewhere"]
+        );
+        assert_eq!(names(&skipped), ["drasi-test-components"]);
+    }
+
+    #[test]
     fn invalid_declarations_are_errors_not_silently_skipped_packages() {
         for metadata in [
             serde_json::json!({"abi-family":"computation", "abi-version":"1.0.0", "name":"fixture"}),
@@ -2038,10 +2132,14 @@ mod tests {
             package(
                 "drasi-source-open511",
                 false,
-                vec![dependency("drasi-bootstrap-open511", "^0.1.0", Some("dev"))],
+                vec![dependency(
+                    "drasi-bootstrap-provider-open511",
+                    "^0.1.0",
+                    Some("dev"),
+                )],
             ),
             package(
-                "drasi-bootstrap-open511",
+                "drasi-bootstrap-provider-open511",
                 false,
                 vec![dependency("drasi-source-open511", "^0.1.1", None)],
             ),
@@ -2776,6 +2874,47 @@ exit 2
         publish_plugins(&args);
     }
 
+    // `build-plugins` writes under Cargo's target directory, which
+    // CARGO_TARGET_DIR moves; publication without --plugins-dir reads there.
+    #[test]
+    fn publication_reads_plugins_from_the_cargo_target_directory() {
+        let target = test_temp_dir("cargo-target-dir");
+        let plugins = build_output_dir(&target, None, false).join("plugins");
+        fs::create_dir_all(&plugins).expect("create plugins directory");
+        let stem = "libdrasi_source_counter";
+        fs::write(
+            plugins.join(format!("{stem}.metadata.json")),
+            serde_json::to_vec(&artifact_metadata()).expect("metadata bytes"),
+        )
+        .expect("write metadata");
+        fs::write(plugins.join(format!("{stem}.dylib")), PLUGIN_BINARY)
+            .expect("write binary fixture");
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "tests::default_plugins_dir_probe",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .expect("run publication dry run");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(
+            stdout.contains("=== Publishing 1 plugins"),
+            "{stdout}\n{stderr}"
+        );
+        fs::remove_dir_all(&target).expect("remove target fixture");
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture invoked by publication_reads_plugins_from_the_cargo_target_directory"]
+    fn default_plugins_dir_probe() {
+        publish_plugins(&["--dry-run".to_string()]);
+    }
+
     #[test]
     fn mixed_catalog_outcomes_fail_publication() {
         let mut result = PublishBatchResult {
@@ -3052,7 +3191,7 @@ exit 2
     fn plugin_build_batches_separate_transitive_plugin_dependencies() {
         let packages = vec![
             package(
-                "drasi-bootstrap-example",
+                "drasi-bootstrap-provider-example",
                 true,
                 vec![dependency("example-common", "*", None)],
             ),
@@ -3065,7 +3204,7 @@ exit 2
             package("drasi-reaction-example", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-example".to_string(),
+            "drasi-bootstrap-provider-example".to_string(),
             "drasi-reaction-example".to_string(),
             "drasi-source-example".to_string(),
         ]);
@@ -3074,7 +3213,7 @@ exit 2
             plugin_build_batches(&packages, &plugin_names),
             [
                 vec![
-                    "drasi-bootstrap-example".to_string(),
+                    "drasi-bootstrap-provider-example".to_string(),
                     "drasi-reaction-example".to_string(),
                 ],
                 vec!["drasi-source-example".to_string()],
@@ -3086,21 +3225,21 @@ exit 2
     fn plugin_build_batches_ignore_dev_dependencies() {
         let packages = vec![
             package(
-                "drasi-bootstrap-example",
+                "drasi-bootstrap-provider-example",
                 true,
                 vec![dependency("drasi-source-example", "*", Some("dev"))],
             ),
             package("drasi-source-example", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-example".to_string(),
+            "drasi-bootstrap-provider-example".to_string(),
             "drasi-source-example".to_string(),
         ]);
 
         assert_eq!(
             plugin_build_batches(&packages, &plugin_names),
             [vec![
-                "drasi-bootstrap-example".to_string(),
+                "drasi-bootstrap-provider-example".to_string(),
                 "drasi-source-example".to_string(),
             ]]
         );
@@ -3110,41 +3249,41 @@ exit 2
     fn plugin_build_batches_support_three_conflict_groups() {
         let packages = vec![
             package(
-                "drasi-bootstrap-a",
+                "drasi-bootstrap-provider-a",
                 true,
                 vec![
-                    dependency("drasi-bootstrap-b", "*", None),
-                    dependency("drasi-bootstrap-c", "*", None),
+                    dependency("drasi-bootstrap-provider-b", "*", None),
+                    dependency("drasi-bootstrap-provider-c", "*", None),
                 ],
             ),
             package(
-                "drasi-bootstrap-b",
+                "drasi-bootstrap-provider-b",
                 true,
-                vec![dependency("drasi-bootstrap-d", "*", None)],
+                vec![dependency("drasi-bootstrap-provider-d", "*", None)],
             ),
             package(
-                "drasi-bootstrap-c",
+                "drasi-bootstrap-provider-c",
                 true,
-                vec![dependency("drasi-bootstrap-d", "*", None)],
+                vec![dependency("drasi-bootstrap-provider-d", "*", None)],
             ),
-            package("drasi-bootstrap-d", true, Vec::new()),
+            package("drasi-bootstrap-provider-d", true, Vec::new()),
         ];
         let plugin_names = BTreeSet::from([
-            "drasi-bootstrap-a".to_string(),
-            "drasi-bootstrap-b".to_string(),
-            "drasi-bootstrap-c".to_string(),
-            "drasi-bootstrap-d".to_string(),
+            "drasi-bootstrap-provider-a".to_string(),
+            "drasi-bootstrap-provider-b".to_string(),
+            "drasi-bootstrap-provider-c".to_string(),
+            "drasi-bootstrap-provider-d".to_string(),
         ]);
 
         assert_eq!(
             plugin_build_batches(&packages, &plugin_names),
             [
-                vec!["drasi-bootstrap-a".to_string()],
+                vec!["drasi-bootstrap-provider-a".to_string()],
                 vec![
-                    "drasi-bootstrap-b".to_string(),
-                    "drasi-bootstrap-c".to_string(),
+                    "drasi-bootstrap-provider-b".to_string(),
+                    "drasi-bootstrap-provider-c".to_string(),
                 ],
-                vec!["drasi-bootstrap-d".to_string()],
+                vec!["drasi-bootstrap-provider-d".to_string()],
             ]
         );
     }
@@ -3157,5 +3296,20 @@ exit 2
             plugin_lib_name("drasi-source-kubernetes", Some(target)),
             "libdrasi_source_kubernetes"
         );
+    }
+
+    // The detected suffix is the one the Host SDK resolver looks up for the
+    // same triple, so an MSVC build is never published under the GNU tag.
+    #[test]
+    fn detected_arch_suffix_names_the_c_runtime() {
+        for (triple, suffix) in [
+            ("x86_64-unknown-linux-gnu", "linux-amd64"),
+            ("aarch64-unknown-linux-musl", "linux-musl-arm64"),
+            ("x86_64-pc-windows-gnu", "windows-amd64"),
+            ("x86_64-pc-windows-msvc", "windows-msvc-amd64"),
+            ("aarch64-apple-darwin", "darwin-arm64"),
+        ] {
+            assert_eq!(triple_to_arch_suffix(triple).as_deref(), Some(suffix));
+        }
     }
 }

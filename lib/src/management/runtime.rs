@@ -257,7 +257,8 @@ pub(crate) struct ManagedResource {
 
 /// The state stores the program gave the builder by name
 /// (`DrasiLibBuilder::with_state_store`). Each supplies the definition's
-/// `kind: application` store of its name, ahead of the host's resolver.
+/// `drasi.state-store/application` store of its name, ahead of the host's
+/// resolver.
 pub(crate) type ApplicationStores = Arc<BTreeMap<String, Arc<dyn drasi_core::graph::StateStore>>>;
 
 /// The objects of the running instance that DrasiLib builds its own entries

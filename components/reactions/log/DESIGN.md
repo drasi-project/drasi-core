@@ -1,6 +1,6 @@
 # Log reaction: design
 
-`drasi.standard/log` writes each graph change it receives as one text line. This
+`drasi.reaction/log` writes each graph change it receives as one text line. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and the template reference.
 
@@ -120,12 +120,13 @@ can still abort it.
 | `pause` | The reaction has no worker, and `handle` completes before returning, so Pause succeeds once the host has settled the in-flight `handle` (host-driven pause). Input offered while paused is refused. |
 | `resume` | Accepts input again. |
 | `stop` | Closes input handling. Nothing is buffered, so `Drain` and `Abort` are identical and complete at once. Stop before Start succeeds. Input offered while stopped is refused. |
-| `dispose` | The reaction owns no state; the lines belong to the destination. `Preserve` and `Erase` are idempotent no-ops (`erases_owned_state` is declared so removal can request Erase). Refused while running. |
+| `dispose` | The reaction owns no state; the lines belong to the destination. `Preserve` and `Erase` are no-ops that repeat safely; it declares no `erases_owned_state`. Refused while running. |
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that
@@ -136,7 +137,7 @@ The live object exports `PluginManagement` and the live update mode is
 | Change | Boundary |
 |---|---|
 | `routes`, `defaultTemplate`, `format`, `includeHeader`, `level`, `target`, `output`, `renderFailurePolicy` | Pause (InPlace) |
-| `outputs` aliases, `onPermanentFailure`, or the incoming bindings (`current.inputs != proposed.inputs`) | Replace (Recreate) |
+| The input labels (`outputs`), `onPermanentFailure`, or the incoming bindings (`current.inputs != proposed.inputs`) | Replace (Recreate) |
 
 Assessment validates the proposed configuration exactly as construction would
 (against the proposed inputs when the request carries them, otherwise templates

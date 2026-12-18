@@ -193,7 +193,7 @@ async fn builder(
     }
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &registry,
@@ -203,7 +203,7 @@ async fn builder(
     .with_provider_instance(
         "persistent",
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_index_rocksdb::provider::ROCKSDB_INDEXES,
+            drasi_state_store_rocksdb::provider::ROCKSDB_KIND,
             1,
         ),
     )
@@ -544,7 +544,7 @@ async fn configured_non_atomic_query() -> Result<()> {
                 .implementation
                 .name
                 .as_ref(),
-            drasi_continuous_query::QUERY_INDEXED,
+            drasi_continuous_model_query::QUERY_KIND,
         );
         emit(&sender, 5, 1).await?;
         total(&core, 5.0).await?;

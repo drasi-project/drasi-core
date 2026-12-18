@@ -42,8 +42,8 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     continuous_model::{
-        self, derive_output, ContinuousModelLogic, HostState, ModelState, Observations,
-        QueryObservationPhase, StatefulContinuousModel,
+        self, derive_output, ContinuousModelLogic, ContinuousModelUpdates, HostState, ModelState,
+        Observations, QueryObservationPhase, StatefulContinuousModel,
     },
     update_planning::{self, inputs_changed},
     wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
@@ -53,7 +53,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 
 /// The continuous model's factory kind.
-pub const TEST_KEYED_TOTAL: &str = "drasi.continuous-model/test-keyed-total";
+pub const TEST_KEYED_TOTAL_KIND: &str = "drasi.continuous-model/test-keyed-total";
 
 /// Each group's total and element count.
 const GROUPS: &str = "keyed-total/groups";
@@ -74,7 +74,9 @@ pub(crate) fn definition() -> Schema {
     Schema::new(
         own_fields()
             .into_iter()
-            .chain(continuous_model::configuration_fields()),
+            .chain(continuous_model::configuration_fields(
+                continuous_model::OutputRetention::default(),
+            )),
     )
 }
 
@@ -103,8 +105,8 @@ impl KeyedTotalConfig {
             .as_object()
             .context("the keyed total's configuration must be an object")?
             .clone();
-        for field in continuous_model::configuration_fields() {
-            fields.remove(field.name());
+        for field in continuous_model::OPTION_FIELDS {
+            fields.remove(field);
         }
         let config: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
         ConfigurationRefusal::ensure(!config.label.is_empty(), "label", "label must not be empty")?;
@@ -306,16 +308,18 @@ impl ContinuousModelLogic for KeyedTotalLogic {
         derive_output(input, &output, &stream, sequence)
     }
 
-    fn manages_updates(&self) -> bool {
-        true
+    fn updates(&self) -> Option<&dyn ContinuousModelUpdates<Self::State>> {
+        Some(self)
     }
+}
 
+impl ContinuousModelUpdates<()> for KeyedTotalLogic {
     fn plan_update(
         &self,
         _state: Option<&()>,
         request: &UpdateRequest,
-    ) -> Option<Result<ComponentUpdatePlan>> {
-        Some(plan(request))
+    ) -> Result<ComponentUpdatePlan> {
+        plan(request)
     }
 
     fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {
@@ -326,10 +330,10 @@ impl ContinuousModelLogic for KeyedTotalLogic {
     }
 }
 
-/// Creates [`TEST_KEYED_TOTAL`] continuous models.
-pub struct KeyedTotalModelFactory;
+/// Creates [`TEST_KEYED_TOTAL_KIND`] continuous models.
+pub struct ContinuousKeyedTotalFactory;
 
-impl Factory for KeyedTotalModelFactory {
+impl Factory for ContinuousKeyedTotalFactory {
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         KeyedTotalConfig::parse(&request.request.configuration)?;
         continuous_model::declare(request)
@@ -340,7 +344,7 @@ impl Factory for KeyedTotalModelFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(TEST_KEYED_TOTAL, &definition())
+        FactoryMetadata::continuous_model(TEST_KEYED_TOTAL_KIND, &definition())
             .with_capabilities(Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 ..continuous_model::capabilities(true)

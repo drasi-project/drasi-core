@@ -6,14 +6,14 @@ instance:
   id: absence-detection-system
 sources:
   activity-source:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 9000
       timeoutMs: 30000
 continuousModels:
   inactive-users:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -24,7 +24,7 @@ continuousModels:
                u.session_id AS SessionId,
                'USER_INACTIVE' AS AlertType
   missing-heartbeats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -36,7 +36,7 @@ continuousModels:
                s.expected_interval AS ExpectedInterval,
                'HEARTBEAT_MISSING' AS AlertType
   sla-breaches:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -49,7 +49,7 @@ continuousModels:
                t.assigned_to AS AssignedTo,
                'SLA_BREACH' AS AlertType
   stale-records:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -61,7 +61,7 @@ continuousModels:
                r.freshness_threshold AS Threshold,
                'STALE_DATA' AS AlertType
   missing-events:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -73,7 +73,7 @@ continuousModels:
                e.last_occurrence AS LastOccurrence,
                'MISSING_EVENT' AS AlertType
   active-alerts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [activity-source]
     config:
       query: |
@@ -86,7 +86,7 @@ continuousModels:
                a.message AS Message
 reactions:
   absence-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - inactive-users
     - missing-heartbeats
@@ -111,7 +111,7 @@ reactions:
           added:
             template: '[SCHEDULE] {{after.AlertType}}: {{after.EventType}} from {{after.Source}} - expected: {{after.ExpectedAt}}, last: {{after.LastOccurrence}}'
   absence-dashboard:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs:
     - inactive-users
     - missing-heartbeats
@@ -120,7 +120,7 @@ reactions:
     - missing-events
     - active-alerts
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8081
       ssePath: /absence-alerts
       heartbeatIntervalMs: 10000
@@ -144,25 +144,26 @@ reactions:
           added:
             template: '{"type": "active_alert", "alertId": "{{after.AlertId}}", "alertType": "{{after.AlertType}}", "severity": "{{after.Severity}}", "createdAt": "{{after.CreatedAt}}", "message": "{{after.Message}}"}'
   critical-absence-alerts:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [missing-heartbeats, sla-breaches]
     config:
       baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}
       timeoutMs: 5000
-      routes:
-        missing-heartbeats:
-          added:
-            url: /alerts/health
-            method: POST
-            body: '{"alert": "service_health", "severity": "critical", "serviceId": "{{after.ServiceId}}", "serviceName": "{{after.ServiceName}}", "lastHeartbeat": "{{after.LastHeartbeat}}", "expectedInterval": "{{after.ExpectedInterval}}"}'
-            headers:
-              Content-Type: application/json
-              X-Alert-Severity: critical
-        sla-breaches:
-          added:
-            url: /alerts/sla
-            method: POST
-            body: '{"alert": "sla_breach", "severity": "high", "ticketId": "{{after.TicketId}}", "priority": "{{after.Priority}}", "deadline": "{{after.Deadline}}", "assignedTo": "{{after.AssignedTo}}"}'
-            headers:
-              Content-Type: application/json
-              X-Alert-Severity: high
+      outputTemplates:
+        routes:
+          missing-heartbeats:
+            added:
+              url: /alerts/health
+              method: POST
+              template: '{"alert": "service_health", "severity": "critical", "serviceId": "{{after.ServiceId}}", "serviceName": "{{after.ServiceName}}", "lastHeartbeat": "{{after.LastHeartbeat}}", "expectedInterval": "{{after.ExpectedInterval}}"}'
+              headers:
+                Content-Type: application/json
+                X-Alert-Severity: critical
+          sla-breaches:
+            added:
+              url: /alerts/sla
+              method: POST
+              template: '{"alert": "sla_breach", "severity": "high", "ticketId": "{{after.TicketId}}", "priority": "{{after.Priority}}", "deadline": "{{after.Deadline}}", "assignedTo": "{{after.AssignedTo}}"}'
+              headers:
+                Content-Type: application/json
+                X-Alert-Severity: high

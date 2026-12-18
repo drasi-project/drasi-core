@@ -40,13 +40,13 @@ pub(crate) use compatibility::{
 };
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE, CONFIGURATION_RESOURCE,
+    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND, CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};
-pub(crate) use export::{export_component, export_owned, frame};
+pub(crate) use export::{export_component, export_owned, frame, ComponentExport};
 pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
-pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry};
+pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry, ProviderValidate};
 pub use schema::definition_schema;

@@ -572,7 +572,7 @@ impl Model {
                         )?;
                         continue;
                     }
-                    // These three source macros declare the eleven identifier types.
+                    // These three source macros declare the nine identifier types.
                     // Parse their actual templates rather than copying type definitions.
                     if value.mac.path.is_ident("name_type")
                         || value.mac.path.is_ident("identity_type")

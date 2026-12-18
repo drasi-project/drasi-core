@@ -28,7 +28,7 @@ fn create(configuration: Value) -> Result<ContinuousOptimizer> {
         ContinuousOptimizerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
-        OptimizationConfig::parse(configuration)?,
+        OptimizerConfig::parse(configuration)?,
         Some(&Scope {
             instance_id: "instance".into(),
             graph_id: "graph".into(),
@@ -88,7 +88,7 @@ async fn send(optimization: &mut ContinuousOptimizer, changes: &[SourceChange]) 
 
 /// Drives wakeups until no work is pending; returns every emitted batch.
 async fn settle(optimization: &mut ContinuousOptimizer) -> Result<Vec<Vec<SourceChange>>> {
-    let wake = optimization.wakeup_source().context("wakeup source")?;
+    let wake = optimization.wakeup_source();
     let mut batches = Vec::new();
     while wake.has_pending().await? {
         tokio::time::timeout(STEP, wake.wait())
@@ -219,6 +219,37 @@ async fn solves_and_publishes_a_knapsack() -> Result<()> {
     assert_eq!(status["variables"], 4);
     assert_eq!(status["constraints"], 1);
     assert!(status["signature"].is_string());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn records_are_in_the_declared_component_namespace() -> Result<()> {
+    use drasi_plugin_sdk::contracts::definition::RecordNamespace;
+    assert_eq!(
+        ContinuousOptimizerFactory
+            .metadata()
+            .capabilities
+            .record_namespaces,
+        [(PortId::output(), RecordNamespace::ComponentId)].into()
+    );
+    let mut renamed = knapsack(10.0);
+    renamed["namespace"] = json!("elsewhere");
+    assert!(
+        OptimizerConfig::parse(renamed).is_err(),
+        "the namespace is not a setting"
+    );
+    let mut optimization = started(knapsack(10.0)).await?;
+    send(&mut optimization, &items()).await?;
+    let batches = settle(&mut optimization).await?;
+    assert!(!batches.is_empty());
+    for change in batches.iter().flatten() {
+        let SourceChange::Insert { element } = change else {
+            anyhow::bail!("expected inserts, got {change:?}");
+        };
+        assert_eq!(&*element.reference().namespace, ID);
+    }
+    // `snapshot` checks every record's namespace too.
+    assert!(!snapshot(&optimization).await?.is_empty());
     Ok(())
 }
 
@@ -470,7 +501,7 @@ async fn pause_gates_publication_until_resume() -> Result<()> {
     let mut optimization = started(knapsack(10.0)).await?;
     send(&mut optimization, &items()).await?;
     optimization.pause(&contexts::pause()).await?;
-    let wake = optimization.wakeup_source().context("wakeup")?;
+    let wake = optimization.wakeup_source();
     assert!(!wake.has_pending().await?);
     assert!(
         tokio::time::timeout(Duration::from_millis(200), wake.wait())
@@ -491,7 +522,7 @@ async fn stop_restart_and_erase() -> Result<()> {
     send(&mut optimization, &items()).await?;
     optimization.stop(&contexts::stop(StopMode::Abort)).await?;
     assert!(!optimization.wake().is_ready());
-    let wake = optimization.wakeup_source().context("wakeup")?;
+    let wake = optimization.wakeup_source();
     assert!(!wake.has_pending().await?);
     assert!(matches!(
         snapshot(&optimization).await,
@@ -707,10 +738,10 @@ async fn an_empty_first_starting_state_solves_nothing() -> Result<()> {
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     let metadata = ContinuousOptimizerFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, crate::STANDARD_OPTIMIZATION);
+    assert_eq!(&*metadata.implementation.name, crate::OPTIMIZER_KIND);
     assert_eq!(metadata.role, ComponentRole::ContinuousModel);
     let capabilities = &metadata.capabilities;
-    assert!(capabilities.wakeups && capabilities.management && capabilities.erases_owned_state);
+    assert!(capabilities.wakeups && capabilities.management);
     assert_eq!(capabilities.output_progress, Some(OutputProgress::Origin));
     assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     let details = ContinuousOptimizerFactory.configuration().details();
@@ -727,10 +758,10 @@ fn factory_creates_and_round_trips_configuration() -> Result<()> {
         drasi_plugin_sdk::ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     );
-    let drasi_plugin_sdk::Component::ContinuousModel(model) = created?.component else {
+    let drasi_plugin_sdk::Component::ContinuousModel(mut model) = created?.component else {
         anyhow::bail!("expected a continuous model");
     };
-    assert!(model.wakeup_source().is_some());
+    assert!(model.wakeups().is_some());
     assert!(ContinuousOptimizerFactory
         .create(
             &testing::create_request(&ContinuousOptimizerFactory, &id, json!({"stream": "s"})),
@@ -743,7 +774,7 @@ fn factory_creates_and_round_trips_configuration() -> Result<()> {
     assert_eq!(normalized["debounceMs"], 5);
     assert_eq!(normalized["timeLimitMs"], 2000);
     assert_eq!(normalized["statusLabel"], "OptimizationStatus");
-    assert_eq!(OptimizationConfig::parse(normalized)?, *optimization.config);
+    assert_eq!(OptimizerConfig::parse(normalized)?, *optimization.config);
     Ok(())
 }
 
@@ -768,11 +799,11 @@ fn configuration_is_validated() {
     ];
     for configuration in invalid {
         assert!(
-            OptimizationConfig::parse(configuration.clone()).is_err(),
+            OptimizerConfig::parse(configuration.clone()).is_err(),
             "accepted {configuration}"
         );
     }
-    assert!(OptimizationConfig::parse(gpu_model()).is_ok());
+    assert!(OptimizerConfig::parse(gpu_model()).is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1468,4 +1499,77 @@ fn each_optimizer_refusal_lands_at_its_setting() {
             "{configuration}"
         );
     }
+}
+
+#[test]
+fn the_optimizer_publishes_camel_case_keys() -> Result<()> {
+    drasi_plugin_sdk::config::ensure_camel_case(
+        &crate::config::OptimizerConfig::definition().published(),
+    )
+}
+
+struct Probe;
+
+impl testing::ModelProbe for Probe {
+    fn input(&self, sequence: u64) -> Result<InputEnvelope> {
+        let name = format!("item-{sequence}");
+        Ok(InputEnvelope::new(
+            PortId::input(),
+            GraphChangeCodec::encode_changes(
+                &[insert(item(&name, 1.0, 1.0))],
+                StreamId::try_new("source/out")?,
+                sequence,
+                None,
+            )?,
+        ))
+    }
+    fn check_outputs(&self, _sequence: u64, outputs: &[OutputEnvelope]) -> Result<()> {
+        anyhow::ensure!(outputs.is_empty(), "transform defers output to wakeups");
+        Ok(())
+    }
+}
+
+/// The knapsack with its variable's nested output defaults written out: the
+/// kit compares top-level settings with their published defaults, and a
+/// variable's output exposes its nested defaults.
+fn explicit(capacity: f64) -> Value {
+    let mut configuration = knapsack(capacity);
+    configuration["variables"][0]["output"]["emit"] = json!(true);
+    configuration["variables"][0]["output"]["includeZero"] = json!(false);
+    configuration
+}
+
+async fn conformance() -> Result<()> {
+    use drasi_plugin_sdk::contracts::FingerprintChange;
+    let suite =
+        testing::ContinuousModelConformance::new(&ContinuousOptimizerFactory, ID, Vec::new())?;
+    let configuration = explicit(10.0);
+    suite.lifecycle(configuration.clone(), &Probe).await?;
+    suite.cancelled_start(configuration.clone(), &Probe).await?;
+    suite.unknown_port(configuration.clone(), &Probe).await?;
+    suite.dispose_matrix(configuration.clone()).await?;
+    suite.erase(configuration.clone()).await?;
+    let mut labelled = explicit(10.0);
+    labelled["statusLabel"] = json!("Status");
+    suite.configuration_round_trip(&[configuration.clone(), labelled])?;
+    let mut slower = explicit(10.0);
+    slower["maxDelayMs"] = json!(1);
+    suite.change_matrix(
+        &configuration,
+        &[
+            (explicit(4.0), Some(FingerprintChange::None)),
+            (slower, None),
+        ],
+    )?;
+    suite.apply(configuration, explicit(4.0), &Probe).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn conformance_current_thread() -> Result<()> {
+    conformance().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conformance_multi_thread() -> Result<()> {
+    conformance().await
 }

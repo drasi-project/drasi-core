@@ -33,7 +33,12 @@ pub struct PipeDefinitionError {
 /// `": cause"` (with the cause's chain) when there is a cause.
 fn cause_suffix(source: Option<&anyhow::Error>) -> String {
     source
-        .map(|source| format!(": {source:#}"))
+        .map(|source| {
+            format!(
+                ": {chain_source}",
+                chain_source = drasi_contracts::ErrorChain(source)
+            )
+        })
         .unwrap_or_default()
 }
 

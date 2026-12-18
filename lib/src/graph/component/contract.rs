@@ -185,7 +185,8 @@ pub trait Component: Send + Sync {
     /// for a retry with the same reason and intent. Success is final.
     async fn dispose(&mut self, context: &crate::graph::DisposeContext) -> anyhow::Result<()>;
     /// Optional instance management for Pause- and Stop-boundary updates.
-    /// Replacement updates use the factory planner and need no instance interface.
+    /// Replacement updates are planned by the graph from the fingerprints and
+    /// need no instance interface.
     /// Implement together with [`Self::management_mut`]; both return the same object.
     fn management(&self) -> Option<&dyn ComponentManagement> {
         None

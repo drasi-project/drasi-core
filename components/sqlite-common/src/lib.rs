@@ -24,7 +24,7 @@
 )]
 use anyhow::{Context, Result};
 use base64::Engine;
-use drasi_contracts::SourceFailure;
+use drasi_contracts::{ConfigurationRefusal, SourceFailure};
 use drasi_core_types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
 use rusqlite::{types::ValueRef, Connection};
 use serde::{Deserialize, Serialize};
@@ -106,43 +106,50 @@ pub fn element_identity_binding(tables: &[String], table_keys: &[TableKey]) -> R
     }))?)
 }
 
+/// Checks a table selection and its keys. Each refusal names the setting it
+/// refuses (`tables[0]`, `tableKeys[0].table`, `tableKeys[0].keyColumns`).
 pub fn validate_selection(tables: &[String], table_keys: &[TableKey]) -> Result<()> {
     let valid_table = |table: &str| {
         !table.is_empty()
             && !table.contains('\0')
             && !table.to_ascii_lowercase().starts_with("__drasi_")
     };
-    anyhow::ensure!(
-        tables.iter().all(|table| valid_table(table)),
-        SourceFailure::Unsupported("invalid SQLite table name".into())
-    );
-    let unique: BTreeSet<_> = tables.iter().collect();
-    anyhow::ensure!(
-        unique.len() == tables.len(),
-        SourceFailure::Unsupported("duplicate SQLite table".into())
-    );
+    let mut selected = BTreeSet::new();
+    for (index, table) in tables.iter().enumerate() {
+        ConfigurationRefusal::ensure(
+            valid_table(table),
+            format!("tables[{index}]"),
+            "must be a nonempty SQLite table name without NUL, outside the reserved __drasi_ prefix",
+        )?;
+        ConfigurationRefusal::ensure(
+            selected.insert(table),
+            format!("tables[{index}]"),
+            "repeats a selected SQLite table",
+        )?;
+    }
     let mut keyed_tables = BTreeSet::new();
-    for key in table_keys {
-        anyhow::ensure!(
+    for (index, key) in table_keys.iter().enumerate() {
+        ConfigurationRefusal::ensure(
             valid_table(&key.table) && keyed_tables.insert(key.table.clone()),
-            SourceFailure::Unsupported("invalid or duplicate SQLite key table".into())
-        );
-        anyhow::ensure!(
+            format!("tableKeys[{index}].table"),
+            "must be a valid SQLite table name that no other key names",
+        )?;
+        ConfigurationRefusal::ensure(
             tables.is_empty() || tables.contains(&key.table),
-            SourceFailure::Unsupported("SQLite key configuration names an unselected table".into())
-        );
+            format!("tableKeys[{index}].table"),
+            "must name a selected SQLite table",
+        )?;
         let mut columns = BTreeSet::new();
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             !key.key_columns.is_empty()
                 && key.key_columns.iter().all(|column| {
                     !column.is_empty()
                         && !column.contains('\0')
                         && columns.insert(column.to_ascii_lowercase())
                 }),
-            SourceFailure::Unsupported(
-                "SQLite key columns must be nonempty, distinct identifiers".into()
-            )
-        );
+            format!("tableKeys[{index}].keyColumns"),
+            "must be nonempty, distinct SQLite column names",
+        )?;
     }
     Ok(())
 }

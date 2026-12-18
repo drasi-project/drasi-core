@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The continuous query plugin (`drasi-continuous-query`),
+//! The continuous query plugin (`drasi-continuous-model-query`),
 //! loaded statically, for tests that run queries.
 
 #![allow(dead_code)]
@@ -22,7 +22,7 @@ fn plugin() -> &'static Arc<PluginLibrary> {
     static PLUGIN: OnceLock<Arc<PluginLibrary>> = OnceLock::new();
     PLUGIN.get_or_init(|| {
         PluginLibrary::from_definition(
-            drasi_continuous_query::plugin().expect("query plugin definition"),
+            drasi_continuous_model_query::plugin().expect("query plugin definition"),
         )
         .expect("query plugin ABI")
     })

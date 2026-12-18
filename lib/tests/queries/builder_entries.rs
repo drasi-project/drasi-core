@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use drasi_continuous_query::settings::ContinuousQuery;
+use drasi_continuous_model_query::settings::ContinuousQuery;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ResultDiff;
@@ -26,7 +26,7 @@ const QUERY: &str = "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id AS id
 fn query_plugins() -> anyhow::Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     plugins.register_plugin(PluginLibrary::from_definition(
-        drasi_continuous_query::plugin()?,
+        drasi_continuous_model_query::plugin()?,
     )?)?;
     Ok(plugins)
 }

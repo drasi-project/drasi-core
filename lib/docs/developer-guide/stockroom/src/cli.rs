@@ -138,12 +138,30 @@ pub(super) async fn wait_started(
     match tokio::time::timeout(deadline, component.wait_started()).await {
         Ok(result) => result.with_context(|| format!("start component '{name}'")),
         Err(error) => {
-            let waiting = component
+            let mut waiting = component
                 .observed()
                 .with_context(|| format!("inspect component '{name}' after readiness timeout"))?
                 .waiting_reason()
-                .map(|reason| format!(" ({reason})"))
-                .unwrap_or_default();
+                .map(|reason| reason.to_string())
+                .into_iter()
+                .collect::<Vec<_>>();
+            // A connection that could not be bound keeps its failure in the
+            // graph's observation rather than in the component's.
+            let failures = core
+                .inspect_graph()?
+                .snapshot()
+                .observed
+                .relationships
+                .values()
+                .filter_map(|relationship| relationship.failure.as_ref())
+                .map(|failure| format!("a connection failed: {}", failure.cause))
+                .collect::<BTreeSet<_>>();
+            waiting.extend(failures);
+            let waiting = if waiting.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", waiting.join("; "))
+            };
             Err(anyhow::Error::new(error)
                 .context(format!("wait for component '{name}' readiness{waiting}")))
         }

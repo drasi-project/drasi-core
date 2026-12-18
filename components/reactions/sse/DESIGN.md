@@ -1,6 +1,6 @@
 # SSE reaction: design
 
-Implementation `drasi.network/sse-reaction`, version `1`, configuration version
+Implementation `drasi.reaction/sse`, version `1`, configuration version
 `1`. For every field, default and update boundary, see
 [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -148,7 +148,7 @@ outside the capability `404`, producer not ready `503`, reader exhaustion
 | `pause` | See below. Honours cancellation and the deadline; an incomplete pause reopens the reaction and returns `Cancelled` or a retryable error. |
 | `resume` | Reopens new subscriptions, snapshot reads and heartbeats. |
 | `stop` | See below. Stop before start, or after a completed stop, succeeds. |
-| `dispose` | The SDK disposes only a stopped reaction. The reaction owns no persistent or external state, so `Erase` removes nothing and is idempotent; `erases_owned_state` is declared so removal with Erase succeeds. |
+| `dispose` | The SDK disposes only a stopped reaction. The reaction owns no persistent or external state and declares no `erases_owned_state`, so `Erase` removes nothing and repeats safely. |
 | `handle` | Refused before start, after stop, after the listener failed, and while paused. |
 
 ### Pause
@@ -193,8 +193,9 @@ lifecycle path relies on it: Stop always joins.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that
@@ -208,7 +209,7 @@ object takes it, so it is a recreation.
 |---|---|
 | Pause (InPlace) | `routes`, `defaultTemplate`, `heartbeatIntervalMs`, `keepAliveIntervalMs`, `eventIds`, `authToken`, `authTokenSecondary`, `allowQueryToken`, `allowUnauthenticated`, `corsAllowedOrigins`, `rateLimitPerSecond`, `rateLimitBurst`, `maxSubscribers` |
 | Stop (Restart) | `host`, `port`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `ssePath`, `broadcastCapacity`, `maxPaths`, `maxConnections`, `headerReadTimeoutMs` |
-| Replace (Recreate) | `outputs`, or any change to the incoming edges |
+| Replace (Recreate) | The input labels (`outputs`), or any change to the incoming edges |
 
 `apply` re-parses the request, refuses if the live configuration is no longer
 the assessed `current`, re-assesses and refuses a plan that no longer matches.

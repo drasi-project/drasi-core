@@ -32,10 +32,18 @@ pub struct SortedSetEntryCount {
 
 pub type SortedSetChangeLog = BTreeMap<OrderedFloat<f64>, SortedSetEntryCount>;
 
+/// A counted sorted set of numbers in a [`LazySortedSetStore`], with the
+/// changes made through it kept until [`LazySortedSet::commit`].
+///
+/// Beside the values it keeps a second counted set, its tags (for `min` and
+/// `max`, the kinds of the values), so a reader with no value of its own
+/// knows what the values are.
 #[derive(Clone)]
 pub struct LazySortedSet {
     set_id: u64,
     change_log: SortedSetChangeLog,
+    tag_set_id: u64,
+    tag_changes: BTreeMap<OrderedFloat<f64>, isize>,
     store: Arc<dyn LazySortedSetStore>,
 }
 
@@ -50,10 +58,15 @@ impl LazySortedSet {
         for value in grouping_values {
             value.hash_for_groupby(&mut hasher);
         }
+        let set_id = hasher.finish();
+        // The tag set's key is the same group's hash with a marker after it.
+        "tags".hash(&mut hasher);
 
         LazySortedSet {
-            set_id: hasher.finish(),
+            set_id,
             change_log: SortedSetChangeLog::new(),
+            tag_set_id: hasher.finish(),
+            tag_changes: BTreeMap::new(),
             store,
         }
     }
@@ -80,7 +93,9 @@ impl LazySortedSet {
         }
     }
 
-    pub async fn insert(&mut self, value: f64) {
+    /// Adds one occurrence of `value`. Fails when the stored count of `value` cannot
+    /// be read.
+    pub async fn insert(&mut self, value: f64) -> Result<(), IndexError> {
         match self.change_log.entry(value.into()) {
             Entry::Occupied(mut entry) => {
                 entry.get_mut().delta += 1;
@@ -89,17 +104,19 @@ impl LazySortedSet {
                 let stored_count = self
                     .store
                     .get_value_count(self.set_id, value.into())
-                    .await
-                    .unwrap_or(0);
+                    .await?;
                 entry.insert(SortedSetEntryCount {
                     snapshot: stored_count,
                     delta: 1,
                 });
             }
         };
+        Ok(())
     }
 
-    pub async fn remove(&mut self, value: f64) {
+    /// Removes one occurrence of `value`. Fails when the stored count of `value` cannot
+    /// be read.
+    pub async fn remove(&mut self, value: f64) -> Result<(), IndexError> {
         match self.change_log.entry(value.into()) {
             Entry::Occupied(mut entry) => {
                 entry.get_mut().delta -= 1;
@@ -108,14 +125,48 @@ impl LazySortedSet {
                 let stored_count = self
                     .store
                     .get_value_count(self.set_id, value.into())
-                    .await
-                    .unwrap_or(0);
+                    .await?;
                 entry.insert(SortedSetEntryCount {
                     snapshot: stored_count,
                     delta: -1,
                 });
             }
         };
+        Ok(())
+    }
+
+    /// Adds `delta` to the count of `tag` in the tag set.
+    pub fn change_tag(&mut self, tag: f64, delta: isize) {
+        *self.tag_changes.entry(tag.into()).or_insert(0) += delta;
+    }
+
+    /// The smallest tag with a positive count, uncommitted changes included.
+    pub async fn first_tag(&self) -> Result<Option<f64>, IndexError> {
+        let mut stored = self.store.get_next(self.tag_set_id, None).await?;
+        let mut pending = self.tag_changes.iter().peekable();
+        loop {
+            let (tag, count) = match (stored, pending.peek()) {
+                (None, None) => return Ok(None),
+                (Some((tag, count)), None) => (tag, count),
+                (Some((tag, count)), Some((pending_tag, _))) if tag < **pending_tag => (tag, count),
+                (Some((tag, count)), Some((pending_tag, delta))) if tag == **pending_tag => {
+                    (tag, count + **delta)
+                }
+                (_, Some((pending_tag, delta))) => (**pending_tag, **delta),
+            };
+            if count > 0 {
+                return Ok(Some(tag.0));
+            }
+            if pending
+                .peek()
+                .is_some_and(|(pending_tag, _)| **pending_tag == tag)
+            {
+                pending.next();
+            }
+            if stored.is_some_and(|(stored_tag, _)| stored_tag == tag) {
+                stored = self.store.get_next(self.tag_set_id, Some(tag)).await?;
+            }
+        }
     }
 
     pub async fn commit(&mut self) -> Result<(), IndexError> {
@@ -125,6 +176,14 @@ impl LazySortedSet {
                 .await?;
         }
         self.change_log.clear();
+        for (tag, delta) in &self.tag_changes {
+            if *delta != 0 {
+                self.store
+                    .increment_value_count(self.tag_set_id, *tag, *delta)
+                    .await?;
+            }
+        }
+        self.tag_changes.clear();
         Ok(())
     }
 }

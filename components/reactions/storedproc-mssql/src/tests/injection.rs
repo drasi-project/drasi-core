@@ -6,7 +6,7 @@
 //! default template.
 
 use super::*;
-use crate::MsSqlStoredProcConfig;
+use crate::MsSqlStoredProcReactionConfig;
 
 const UNSAFE: &[&str] = &[
     // Plan finding 1: inline `{{json}}` inside a SQL literal.
@@ -61,7 +61,7 @@ fn with_route(template: &str) -> Value {
 fn unsafe_templates_are_rejected_at_construction() {
     for template in UNSAFE {
         for configuration in [with_default(template), with_route(template)] {
-            let error = MsSqlStoredProcConfig::parse(configuration.clone())
+            let error = MsSqlStoredProcReactionConfig::parse(configuration.clone())
                 .err()
                 .unwrap_or_else(|| panic!("{template} must be rejected"));
             assert!(
@@ -84,7 +84,7 @@ fn parameter_only_templates_are_accepted() -> Result<()> {
 
 #[test]
 fn a_rejection_names_the_template_location_and_the_rule() {
-    let error = MsSqlStoredProcConfig::parse(with_route("EXEC p '{{json after.name}}'"))
+    let error = MsSqlStoredProcReactionConfig::parse(with_route("EXEC p '{{json after.name}}'"))
         .expect_err("unsafe");
     let message = format!("{error:#}");
     assert!(message.contains("routes.q.deleted"), "{message}");

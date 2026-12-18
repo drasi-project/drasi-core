@@ -38,6 +38,9 @@ struct Shape {
     /// The metadata publishes no configuration instead of `configuration()`'s.
     unpublished: bool,
     durable_handler: bool,
+    continuation_handler: bool,
+    wakeup_handler: bool,
+    batch_handler: bool,
 }
 
 #[derive(Default)]
@@ -177,11 +180,19 @@ impl Factory for ShapedFactory {
         if services.output_snapshots.is_some() {
             self.seen.snapshots.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(Component::ContinuousModel(Box::new(ShapedModel {
+        let model = Box::new(ShapedModel {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             durable_handler: self.shape.durable_handler,
+            continuation_handler: self.shape.continuation_handler,
+            wakeup_handler: self.shape.wakeup_handler,
+            batch_handler: self.shape.batch_handler,
             seen: self.seen.clone(),
-        }))
+        });
+        Ok(if self.shape.role == Some(ComponentRole::Reaction) {
+            Component::Reaction(model)
+        } else {
+            Component::ContinuousModel(model)
+        }
         .into())
     }
 }
@@ -189,6 +200,9 @@ impl Factory for ShapedFactory {
 struct ShapedModel {
     descriptor: ComponentDescriptor,
     durable_handler: bool,
+    continuation_handler: bool,
+    wakeup_handler: bool,
+    batch_handler: bool,
     seen: Arc<Seen>,
 }
 
@@ -220,17 +234,91 @@ impl PluginContinuousModel for ShapedModel {
         self.durable_handler
             .then_some(self as &mut dyn crate::PluginDurableOutput)
     }
-    fn has_pending_emissions(&self) -> bool {
-        false
-    }
-    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        Ok(Vec::new())
-    }
     async fn delivery_completed(&mut self, _: &[OutputEnvelope]) -> anyhow::Result<()> {
         self.seen.base_deliveries.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        Ok(Vec::new())
+    }
+
+    fn continuations(&mut self) -> Option<&mut dyn crate::PluginContinuations> {
+        if self.continuation_handler {
+            Some(self)
+        } else {
+            None
+        }
+    }
+
+    fn wakeups(&mut self) -> Option<&mut dyn crate::PluginWakeups> {
+        if self.wakeup_handler {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+struct NeverWakes;
+
+#[async_trait]
+impl drasi_contracts::WakeupSource for NeverWakes {
+    async fn wait(&self) -> anyhow::Result<()> {
+        std::future::pending().await
+    }
+    async fn has_pending(&self) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+}
+
+#[async_trait]
+impl crate::PluginWakeups for ShapedModel {
+    fn wakeup_source(&self) -> Arc<dyn drasi_contracts::WakeupSource> {
+        Arc::new(NeverWakes)
+    }
+
+    async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
+        Ok(Vec::new())
+    }
+}
+
+#[async_trait]
+impl crate::PluginReaction for ShapedModel {
+    fn completion(&self) -> drasi_contracts::ReactionCompletion {
+        drasi_contracts::ReactionCompletion::Handled
+    }
+
+    async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn batching(&mut self) -> Option<&mut dyn crate::PluginReactionBatching> {
+        if self.batch_handler {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+#[async_trait]
+impl crate::PluginReactionBatching for ShapedModel {
+    fn policy(&self) -> anyhow::Result<Option<drasi_contracts::ReactionBatching>> {
+        Ok(None)
+    }
+
+    async fn handle_batch(&mut self, _: Vec<InputEnvelope>) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl crate::PluginContinuations for ShapedModel {
+    fn has_pending_emissions(&self) -> bool {
+        false
+    }
+
+    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
 }
@@ -387,6 +475,26 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         let error = refusal(source(services));
         assert!(error.contains(reason), "{error}");
     }
+    // A coordinated source is constructed by its coordinator, which receives
+    // the bound services; component state is refused beside coordination,
+    // and on-demand credentials are declared with it.
+    let coordinated = |component_state, credentials| Shape {
+        coordination: true,
+        ..source(crate::HostServices {
+            source_progress: true,
+            bootstrap_coordination: true,
+            component_state,
+            credentials,
+            ..Default::default()
+        })
+    };
+    let error = refusal(coordinated(true, false));
+    assert!(
+        error.contains("bootstrap coordination cannot also declare component state"),
+        "{error}"
+    );
+    define(coordinated(false, true))
+        .expect("a coordinated source may also declare on-demand credentials");
     let reaction = |services| Shape {
         role: Some(ComponentRole::Reaction),
         services,
@@ -441,6 +549,7 @@ fn durable(services: crate::HostServices) -> Shape {
             ..Default::default()
         },
         durable_handler: true,
+        continuation_handler: true,
         ..described()
     }
 }
@@ -653,6 +762,60 @@ fn a_durable_output_continuous_model_must_provide_its_delivery_handler() -> anyh
         format!("{error:#}").contains("durable output handler"),
         "{error:#}"
     );
+    Ok(())
+}
+
+#[test]
+fn capability_hooks_are_present_exactly_when_declared() -> anyhow::Result<()> {
+    let model = |capabilities: crate::Capabilities, handlers: [bool; 2]| Shape {
+        capabilities,
+        continuation_handler: handlers[0],
+        wakeup_handler: handlers[1],
+        ..described()
+    };
+    let continuations = crate::Capabilities {
+        continuations: true,
+        ..Default::default()
+    };
+    let wakeups = crate::Capabilities {
+        wakeups: true,
+        ..Default::default()
+    };
+    let reaction = |reaction_batching, batch_handler| Shape {
+        role: Some(ComponentRole::Reaction),
+        services: crate::HostServices {
+            reaction_batching,
+            ..Default::default()
+        },
+        batch_handler,
+        ..described()
+    };
+    for (shape, refusal) in [
+        (
+            model(continuations.clone(), [false, false]),
+            "continuation handler",
+        ),
+        (
+            model(Default::default(), [true, false]),
+            "continuation handler",
+        ),
+        (model(wakeups.clone(), [false, false]), "wakeup handler"),
+        (model(Default::default(), [false, true]), "wakeup handler"),
+        (reaction(true, false), "batch handler"),
+        (reaction(false, true), "batch handler"),
+    ] {
+        let error = create(define(shape)?, abi::services::ServiceBindings::none())
+            .err()
+            .expect("a handler that differs from its declaration is refused");
+        assert!(format!("{error:#}").contains(refusal), "{error:#}");
+    }
+    for shape in [
+        model(continuations, [true, false]),
+        model(wakeups, [false, true]),
+        reaction(true, true),
+    ] {
+        create(define(shape)?, abi::services::ServiceBindings::none())?;
+    }
     Ok(())
 }
 

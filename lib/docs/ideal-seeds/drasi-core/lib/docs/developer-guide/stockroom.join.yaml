@@ -4,7 +4,7 @@
 # Note: `inventory`, `catalog` and `alerts` are the program's own source and sink objects (kind
 #   application); catalog.json is resolved next to the inventory file. Fixture UUIDs (catalog cid(763)
 #   and the others) are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
+# Note: the query is declared from the query plugin's factory with an in-memory state store and a
 #   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (the STORED_IN synthetic join), here the plugin's outboxCapacity and joins. It reads data
 #   edges only: bootstrap: none. Every connection is a bounded pipe of 8.
@@ -17,18 +17,18 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
     config:
       path: inventory.json
   catalog:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Warehouse row's insert, replace or delete.
     config:
       path: catalog.json
 continuousModels:
   warehouse-alerts:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory, catalog]
     bootstrap: none
     config:
@@ -42,7 +42,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [warehouse-alerts]
     completion: handled

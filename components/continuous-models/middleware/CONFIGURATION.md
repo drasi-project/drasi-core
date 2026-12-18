@@ -1,8 +1,8 @@
 # Continuous Middleware: configuration
 
-`drasi-continuous-middleware` runs a named pipeline of stateless middleware
-over each change: `drasi.standard/middleware` keeps no state, and
-`drasi.standard/stateful-middleware` maintains the transformed current state
+`drasi-continuous-model-middleware` runs a named pipeline of stateless middleware
+over each change: `drasi.continuous-model/middleware` keeps no state, and
+`drasi.continuous-model/stateful-middleware` maintains the transformed current state
 as a stateful continuous model. What they do is in the [README](README.md);
 the checklist they meet is the [continuous model standard](../STANDARD.md).
 
@@ -13,8 +13,8 @@ and `out` (`drasi.graph-change`).
 
 | Kind | State | Current state of `out` |
 |---|---|---|
-| `drasi.standard/middleware` | none | its input's current state, transformed on read; none for a pipeline with a `map` step |
-| `drasi.standard/stateful-middleware` | the transformed current state | its own materialized output |
+| `drasi.continuous-model/middleware` | none | its input's current state, transformed on read; none for a pipeline with a `map` step |
+| `drasi.continuous-model/stateful-middleware` | the transformed current state | its own materialized output |
 
 ## Fields
 
@@ -29,7 +29,7 @@ One flat object. Keys are camelCase and unknown keys are refused. The
 | `pipeline` | both | array of names | required | state | Declared names applied in order. An empty pipeline passes its input through |
 | `stream` | both | string, derived | the `out` stream | — | DrasiLib fills it (`<component id>/out` unless `streams` names one) and refuses a definition that writes it |
 | `bootstrap` | stateful | boolean, derived | — | — | True when the component's `bootstrap` names a provider or an input supplies starting state |
-| `volatile` | stateful | boolean, derived | — | — | True when the component's `storage` is volatile (`memory`) |
+| `volatile` | stateful | boolean, derived | — | — | True when the component's `stateStore` is volatile (`memory`) |
 | `publication` | stateful | `atomic` or `nonAtomic`, derived | `atomic` | — | The component's `publication`; volatile state is always atomic |
 | `recovery` | stateful | `strict` or `autoReset` | `strict` | runtime | What happens to retained state that cannot be reused. `autoReset` requires `bootstrap` |
 | `resetConfiguration` | stateful | boolean | `false` | runtime | Reset retained state when the configuration changed |
@@ -47,10 +47,10 @@ when it binds the component. Each kind's `config` is described in the
 
 ```yaml
 sources:
-  ticks: {kind: drasi.standard/counter, config: {count: 10}}
+  ticks: {kind: drasi.source/counter, config: {count: 10}}
 continuousModels:
   projected:
-    kind: drasi.standard/stateful-middleware
+    kind: drasi.continuous-model/stateful-middleware
     inputs: [ticks]
     config:
       middleware:
@@ -62,8 +62,8 @@ continuousModels:
 
 | Kind | Provides | May provide | May require | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.standard/middleware` | volatile output identity | `startingState` on `out` | none | from its input | none in place |
-| `drasi.standard/stateful-middleware` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | from its input | none in place |
+| `drasi.continuous-model/middleware` | volatile output identity | `startingState` on `out` | none | from its input | none in place |
+| `drasi.continuous-model/stateful-middleware` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | from its input | none in place |
 
 The stateful kind declares its claims with the shared stateful continuous
 model rules: in memory it has a volatile identity; on a persistent store it

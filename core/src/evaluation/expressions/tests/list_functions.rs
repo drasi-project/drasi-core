@@ -247,6 +247,56 @@ async fn test_list_range_step() {
     );
 }
 
+/// A negative step counts down, a step away from the end gives an empty
+/// list, an end at the largest integer does not overflow, and a zero step
+/// is an argument error.
+#[tokio::test]
+async fn test_list_range_signed_and_zero_steps() {
+    let evaluator = ExpressionEvaluator::new(
+        create_list_expression_test_function_registry(),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let variables = QueryVariables::from([(
+        "max".into(),
+        VariableValue::Integer(Integer::from(i64::MAX)),
+    )]);
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    let list = |values: &[i64]| {
+        Ok(VariableValue::List(
+            values
+                .iter()
+                .map(|v| VariableValue::Integer(Integer::from(*v)))
+                .collect(),
+        ))
+    };
+    for (expr, want) in [
+        (
+            "range(10, 0, -1)",
+            list(&[10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]),
+        ),
+        ("range(10, 0, -4)", list(&[10, 6, 2])),
+        ("range(0, 5, -1)", list(&[])),
+        ("range(5, 0, 1)", list(&[])),
+        ("range(5, 0)", list(&[])),
+        ("range($max, $max)", list(&[i64::MAX])),
+        ("range($max - 1, $max, 2)", list(&[i64::MAX - 1])),
+        (
+            "range(1, 10, 0)",
+            Err(EvaluationError::FunctionError(
+                FunctionError::invalid_argument("range", 2),
+            )),
+        ),
+    ] {
+        let expression = drasi_query_cypher::parse_expression(expr).unwrap();
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expression).await,
+            want,
+            "{expr}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_list_range_invalid_arg_count() {
     let expr = "range(2,18,3,4)";

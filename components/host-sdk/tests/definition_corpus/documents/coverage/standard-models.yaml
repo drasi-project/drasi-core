@@ -1,5 +1,5 @@
 # The Continuous Policy (`drasi.continuous-model/policy`) and the Continuous Optimizer
-# (`drasi.continuous-model/optimization`) behind a query that holds rows before they
+# (`drasi.continuous-model/optimizer`) behind a query that holds rows before they
 # start. Each takes its inputs' current state at every start (`bootstrap:
 # inputs`, the default), so the decisions and the solution for those rows
 # exist without a change arriving.
@@ -39,7 +39,7 @@ continuousModels:
         light: $decision
       provenance: false
   packed:
-    kind: drasi.continuous-model/optimization
+    kind: drasi.continuous-model/optimizer
     inputs: [stocked]
     config:
       debounceMs: 5

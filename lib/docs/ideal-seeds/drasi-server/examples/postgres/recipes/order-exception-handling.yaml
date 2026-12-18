@@ -6,7 +6,7 @@ instance:
   id: order-exception-system
 sources:
   orders-db:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: orders-db-bootstrap
     config:
@@ -30,7 +30,7 @@ sources:
         keyColumns: [product_id]
 bootstrapProviders:
   orders-db-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
     config:
       host: ${env:DB_HOST:-localhost}
       port: 5432
@@ -52,7 +52,7 @@ bootstrapProviders:
         keyColumns: [product_id]
 continuousModels:
   high-value-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -64,7 +64,7 @@ continuousModels:
                o.created_at AS CreatedAt,
                'HIGH_VALUE_REVIEW' AS ExceptionType
   stuck-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -75,7 +75,7 @@ continuousModels:
                o.created_at AS CreatedAt,
                'STUCK_ORDER' AS ExceptionType
   payment-failures:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -88,7 +88,7 @@ continuousModels:
                p.error_message AS ErrorMessage,
                'PAYMENT_FAILED' AS ExceptionType
   inventory-shortage:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -100,7 +100,7 @@ continuousModels:
                inv.stock_quantity AS AvailableStock,
                'INVENTORY_SHORTAGE' AS ExceptionType
   pending-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -111,7 +111,7 @@ continuousModels:
                o.total_amount AS Amount,
                o.created_at AS CreatedAt
   order-stats:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders-db]
     config:
       query: |
@@ -121,7 +121,7 @@ continuousModels:
                sum(o.total_amount) AS TotalAmount
 reactions:
   exception-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [high-value-orders, stuck-orders, payment-failures, inventory-shortage]
     config:
       routes:
@@ -138,7 +138,7 @@ reactions:
           added:
             template: '[EXCEPTION] INVENTORY SHORTAGE: Order {{after.OrderId}} needs {{after.OrderedQuantity}} of {{after.ProductId}} (only {{after.AvailableStock}} available)'
   ops-dashboard:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs:
     - high-value-orders
     - stuck-orders
@@ -175,7 +175,7 @@ reactions:
           updated:
             template: '{"event": "stats", "status": "{{after.Status}}", "count": {{after.OrderCount}}, "totalAmount": {{after.TotalAmount}}}'
   exception-alerts:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [payment-failures, inventory-shortage]
     config:
       baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}

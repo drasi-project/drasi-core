@@ -14,7 +14,7 @@
 //! cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
 //!   components/host-sdk/examples/source-query-reaction.yaml 8 \
 //!   target/debug/libdrasi_source_counter.dylib \
-//!   target/debug/libdrasi_continuous_query.dylib \
+//!   target/debug/libdrasi_continuous_model_query.dylib \
 //!   target/debug/libdrasi_reaction_log.dylib
 //! ```
 

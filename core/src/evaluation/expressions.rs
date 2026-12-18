@@ -324,10 +324,8 @@ impl ExpressionEvaluator {
                     };
                     let value = match self.evaluate_expression(context, val).await {
                         Ok(value) => value,
-                        Err(_) => {
-                            return Err(FunctionEvaluationError::InvalidType {
-                                expected: "valid identifier expression".to_string(),
-                            })
+                        Err(e) => {
+                            return Err(FunctionEvaluationError::EvaluationError(Box::new(e)))
                         }
                     };
                     Ok((variable, value))

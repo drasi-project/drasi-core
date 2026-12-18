@@ -30,6 +30,18 @@ use crate::{
 ///
 /// Each component kind adds its processing on top: [`PluginSource`],
 /// [`PluginContinuousModel`], [`PluginReaction`] and [`PluginService`].
+///
+/// A capability the factory declares in its metadata is served by a typed
+/// handler, returned by an accessor whose default is `None`: management,
+/// input bindings, output readers, a position policy, a source's schema
+/// reader, recovery reader and re-read check, a continuous model's bootstrap
+/// input, durable output, continuations and wakeups, a reaction's batching
+/// and snapshot readers. A handler is present exactly when the capability is
+/// declared; the SDK refuses a component whose handlers differ from its
+/// factory's declaration, in either direction, when it constructs it, so no
+/// capability falls back to a default that fails at run time or does
+/// nothing. The few hooks with a working default are optional, and each says
+/// why its default is the right answer.
 #[async_trait]
 pub trait PluginComponent: Send + Sync {
     /// Returns the component's descriptor: its identity and ports.
@@ -59,7 +71,8 @@ pub trait PluginComponent: Send + Sync {
     /// Retained updates must return clones of the same provider Arcs, not
     /// replacement readers. A query provider's description may change after an
     /// approved update; the exporter reflects it only after successful validation.
-    /// Reads are served only while the component is started and not paused.
+    /// Reads are served while the component is started, including while it is
+    /// paused.
     fn output_readers(&self) -> OutputReaders {
         OutputReaders::default()
     }
@@ -140,6 +153,11 @@ pub trait PluginDurableBootstrapInput: PluginBootstrapInput {
     /// view. On completion, install the new cut and publish only its difference.
     /// `after` is the installed input cut, or `None` for a first input added
     /// after this output's empty view was already installed downstream.
+    ///
+    /// Optional: the default answers `false`, declining the rebuild; the
+    /// Host then resets the input and reads a fresh snapshot, as its recovery
+    /// policy allows, which is correct for a model that cannot compare a
+    /// replacement read with its installed view.
     fn begin_rebuild(
         &mut self,
         _after: Option<drasi_contracts::OutputCursor>,
@@ -216,6 +234,58 @@ pub trait PluginDurableOutput: Send + Sync {
     fn resume_delivery(&mut self) -> anyhow::Result<()>;
 }
 
+/// Bounded continuations of the current input, for a continuous model
+/// declaring `Capabilities::continuations`. The Host finishes these
+/// emissions before it accepts another input or acknowledges this one.
+#[async_trait]
+pub trait PluginContinuations: Send + Sync {
+    /// Returns whether the continuous model has more output to emit through
+    /// [`Self::continue_transform`].
+    fn has_pending_emissions(&self) -> bool;
+    /// Emits the next part of pending output.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the output cannot be produced.
+    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>>;
+}
+
+/// Scheduled processing without another input, for a continuous model
+/// declaring `Capabilities::wakeups`.
+#[async_trait]
+pub trait PluginWakeups: Send + Sync {
+    /// Returns the source of the continuous model's wakeups. Obtaining it
+    /// performs no I/O; it is read once, at construction.
+    fn wakeup_source(&self) -> Arc<dyn WakeupSource>;
+    /// Processes a wakeup.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when processing fails.
+    async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>>;
+}
+
+/// Host-collected input batches, for a reaction declaring
+/// `HostServices::reaction_batching` in `Capabilities::services`.
+#[async_trait]
+pub trait PluginReactionBatching: Send + Sync {
+    /// Returns the limits of the batches the Host collects for
+    /// [`Self::handle_batch`], or `None` when this configuration receives
+    /// inputs one at a time. Read at construction and at operation
+    /// boundaries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the configuration's limits are invalid.
+    fn policy(&self) -> anyhow::Result<Option<ReactionBatching>>;
+    /// Handles a batch of inputs collected by the Host.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the batch cannot be handled.
+    async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()>;
+}
+
 /// Updates a retained object at a Pause or Stop boundary. Replace is never an
 /// instance operation: the host disposes the old object and constructs anew.
 #[async_trait]
@@ -286,7 +356,8 @@ pub trait SourceRereadCheck: Send + Sync {
 #[async_trait]
 pub trait PluginContinuousModel: PluginComponent {
     /// Returns the provider-driven initialization handler. Present exactly when the
-    /// factory declares quiescent or durable bootstrap, as the matching variant.
+    /// factory declares quiescent, bounded or durable bootstrap, as the matching
+    /// variant.
     fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
         None
     }
@@ -295,38 +366,25 @@ pub trait PluginContinuousModel: PluginComponent {
     fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
         None
     }
-    /// Receives the delivery notification of a continuous model without durable output, which
-    /// retains nothing; a durable continuous model receives it through
+    /// Receives the delivery notification of a continuous model without
+    /// durable output. Optional: such a model retains nothing the
+    /// notification could trim, so the default does nothing; a durable
+    /// continuous model receives it through
     /// [`PluginDurableOutput::delivery_completed`] instead.
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         Ok(())
     }
-    /// Returns whether the continuous model has more output to emit through
-    /// [`Self::continue_transform`]. Only a factory declaring
-    /// `Capabilities::continuations` may return `true`.
-    fn has_pending_emissions(&self) -> bool {
-        false
-    }
-    /// Emits the next part of pending output.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error by default, and when the output cannot be produced.
-    async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this continuous model has no continuation")
-    }
-    /// Returns the source of the continuous model's wakeups. Present exactly when the
-    /// factory declares `Capabilities::wakeups`.
-    fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
+    /// Returns the continuation handler. Present exactly when the factory
+    /// declares `Capabilities::continuations`; fixed for the object's
+    /// lifetime.
+    fn continuations(&mut self) -> Option<&mut dyn PluginContinuations> {
         None
     }
-    /// Processes a wakeup.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error by default, and when processing fails.
-    async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
-        anyhow::bail!("this continuous model does not implement scheduled processing")
+    /// Returns the scheduled-processing handler. Present exactly when the
+    /// factory declares `Capabilities::wakeups`; fixed for the object's
+    /// lifetime.
+    fn wakeups(&mut self) -> Option<&mut dyn PluginWakeups> {
+        None
     }
     /// Transforms one input into its outputs.
     ///
@@ -339,22 +397,10 @@ pub trait PluginContinuousModel: PluginComponent {
 /// A reaction: consumes input envelopes, usually with external effects.
 #[async_trait]
 pub trait PluginReaction: PluginComponent {
-    /// Returns the limits of the input batches the Host collects for
-    /// [`Self::handle_batch`], or `None` to receive inputs one at a time.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the configuration's limits are invalid.
-    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
-        Ok(None)
-    }
-    /// Handles a batch of inputs collected by the Host.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error by default, and when the batch cannot be handled.
-    async fn handle_batch(&mut self, _inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
-        anyhow::bail!("this reaction does not implement host-owned batching")
+    /// Returns the batch handler. Present exactly when the factory declares
+    /// `HostServices::reaction_batching`; fixed for the object's lifetime.
+    fn batching(&mut self) -> Option<&mut dyn PluginReactionBatching> {
+        None
     }
     /// Returns the handler that replaces this reaction's state from a snapshot on `port`, if
     /// that input registered one. Obtaining it performs no I/O and its presence

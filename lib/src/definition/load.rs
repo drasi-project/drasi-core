@@ -82,11 +82,12 @@ impl GraphDefinitionExt for GraphDefinition {
 }
 
 /// The sections of a definition in the order of 3.1.
-const SECTIONS: [&str; 12] = [
+const SECTIONS: [&str; 13] = [
     "version",
     "parameters",
     "instance",
     "defaults",
+    "isolation",
     "stateStores",
     "secretStores",
     "identityProviders",

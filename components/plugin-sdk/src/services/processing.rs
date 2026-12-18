@@ -463,16 +463,6 @@ impl HostProcessingContext {
         .await
     }
 
-    /// Stages the transport sequence of an input stream.
-    pub async fn stage_input_transport(
-        &self,
-        stream: &StreamId,
-        sequence: u64,
-    ) -> Result<(), IndexError> {
-        self.call(request::INPUT_TRANSPORT_STAGE, &(stream, sequence))
-            .await
-    }
-
     /// Commits the initialization barrier with its source positions and rows.
     pub async fn stage_bootstrap_complete(&self, complete: bool) -> Result<(), IndexError> {
         self.call(request::BOOTSTRAP_COMPLETE_STAGE, &complete)

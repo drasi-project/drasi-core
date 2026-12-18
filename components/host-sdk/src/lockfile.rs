@@ -40,7 +40,7 @@ pub struct PluginLockfile {
 /// A single locked plugin entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LockedPlugin {
-    /// Fully qualified OCI reference with digest (e.g., ghcr.io/drasi-project/source/postgres@sha256:abc...).
+    /// Fully qualified OCI reference with digest (e.g., ghcr.io/drasi-project/plugin/source-postgres@sha256:abc...).
     pub reference: String,
     /// Resolved version tag.
     pub version: String,
@@ -193,8 +193,8 @@ impl PluginLockfile {
 
     /// Verify the integrity of all plugin files in the given directory.
     ///
-    /// Returns the set of filenames that passed integrity verification.
-    /// Files with no recorded hash are considered unverified and excluded.
+    /// Returns each locked file's integrity status, keyed by filename; a file
+    /// with no recorded hash is [`FileIntegrityStatus::NoHash`].
     pub fn verify_file_integrity(
         &self,
         plugins_dir: &Path,

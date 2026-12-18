@@ -17,40 +17,40 @@
 //! A query keeps its indexes, checkpoints, outbox and live results in a
 //! state store. [`StateStoreRef`] on a query selects it:
 //!
-//! - **Inline memory** (`kind: memory`, the default): volatile in-process
+//! - **Inline memory** (`kind: drasi.state-store/memory`, the default): volatile in-process
 //!   indexes owned by the query. `enableArchive` keeps element history.
 //! - **Named**: a state store registered on the instance under that name
 //!   with [`crate::builder::DrasiLibBuilder::with_state_store`] or
 //!   [`crate::builder::DrasiLibBuilder::with_default_state_store`].
 //!
 //! State stores are static-only plugins: a state store plugin (for example
-//! `drasi_index_rocksdb::provider::plugin()`) publishes a factory that
+//! `drasi_state_store_rocksdb::provider::plugin()`) publishes a factory that
 //! the host links in process and uses to construct the
 //! [`StateStore`]. The Host SDK constructs stores from
 //! registered plugins (`HostManagementResources::with_provider_instance` and
 //! `HostManagementResources::state_store`); an embedding application may also
-//! construct a store such as `RocksDbGraphIndexProvider` directly.
+//! construct a store such as `RocksDbGraphStateStore` directly.
 //!
 //! Each query reads and writes its own isolated namespace of the store,
 //! scoped by instance, graph and query, so instances may share one store.
 //! A query on a persistent store publishes its results atomically with its
 //! input; the store must prove that shared transaction.
 //!
+//! The `stateStore` setting of a query, in its two forms:
+//!
 //! ```yaml
-//! queries:
-//!   - name: my_query
-//!     query: "MATCH (n) RETURN n"
-//!     stateStore: rocks        # a registered state store
-//!   - name: scratch
-//!     query: "MATCH (n) RETURN n"
-//!     stateStore:
-//!       kind: memory
-//!       enableArchive: true
+//! stateStore: rocks        # a registered state store
+//! ```
+//!
+//! ```yaml
+//! stateStore:
+//!   kind: drasi.state-store/memory
+//!   enableArchive: true
 //! ```
 //!
 //! ```no_run
-//! use drasi_index_rocksdb::{
-//!     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+//! use drasi_state_store_rocksdb::{
+//!     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 //! };
 //! use drasi_lib::{DrasiLib, Query, StateStoreRef};
 //! use std::sync::Arc;
@@ -59,7 +59,7 @@
 //! #     query_factory: Arc<dyn drasi_lib::graph::ComponentFactory>,
 //! # ) -> anyhow::Result<()> {
 //! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-//! let store = RocksDbGraphIndexProvider::new(
+//! let store = RocksDbGraphStateStore::new(
 //!     "/data/drasi",
 //!     RocksIndexOptions::new(false, false, budget),
 //! );

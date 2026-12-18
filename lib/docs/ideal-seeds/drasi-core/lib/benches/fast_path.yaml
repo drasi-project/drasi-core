@@ -13,19 +13,19 @@ instance:
   id: fast-path
 sources:
   input:
-    kind: application
+    kind: drasi.source/application
     config:
       capacity: 64
 continuousModels:
   projection:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [input]
     bootstrap: none
     config:
       query: MATCH (n:Bench) RETURN n.value AS value
 reactions:
   output:
-    kind: application
+    kind: drasi.reaction/application
     inputs:
     - from: projection
       pipe: {capacity: 64}

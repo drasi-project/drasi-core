@@ -345,13 +345,13 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
 /// its rows and checkpoints on reopen: the replayed input is deduplicated by
 /// its committed source checkpoint and only the later input is evaluated.
 #[tokio::test]
-async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
+async fn rocksdb_state_store_recovers_rows_and_checkpoints_on_reopen() {
     use drasi_host_sdk::plugins::{
         PluginLibrary, ProviderCreateRequest, ProviderScope, StateStoreRequest,
     };
     let directory = tempfile::tempdir().expect("temp");
     let plugin = PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin().expect("RocksDB plugin definition"),
+        drasi_state_store_rocksdb::provider::plugin().expect("RocksDB plugin definition"),
     )
     .expect("RocksDB plugin");
     let entry = plugin

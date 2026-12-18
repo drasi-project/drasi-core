@@ -74,6 +74,10 @@ pub struct BootstrapFactoryMetadata {
     pub configuration_version: u32,
     /// The published configuration schema.
     pub configuration: PublishedSchema,
+    /// Every configuration field's description, default and supported
+    /// values, published to hosts like every factory role's.
+    #[serde(default)]
+    pub details: crate::config::PublishedDetails,
     /// Whether providers bind the subscriber's source progress.
     pub source_progress: bool,
     /// Opening a fresh provider is an independent, read-only point-in-time
@@ -82,7 +86,8 @@ pub struct BootstrapFactoryMetadata {
     pub independent_state: bool,
     /// The coordination protocol a paired factory requires of the source it
     /// serves. A paired factory's providers are created by that source
-    /// library's coordinator through [`BootstrapFactory::create_with_source_bootstrap`].
+    /// library's coordinator through
+    /// [`PairedBootstrapFactory::create_with_source_bootstrap`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<BootstrapProtocol>,
     /// The version of the fingerprints the Host computes from the schema's
@@ -109,6 +114,7 @@ impl BootstrapFactoryMetadata {
             implementation: crate::metadata::implementation(name),
             configuration_version: 1,
             configuration: configuration.published(),
+            details: configuration.details(),
             source_progress: false,
             independent_state: false,
             pairing: None,
@@ -128,8 +134,9 @@ impl BootstrapFactoryMetadata {
     ///
     /// Returns an error for an invalid or foreign identity, a kind that is not
     /// a bootstrap provider kind, a zero configuration version, an invalid
-    /// schema, a pairing without source progress, or independent state
-    /// combined with progress or pairing.
+    /// schema, a key that is not lowerCamelCase, an undescribed field, a
+    /// pairing without source progress, or independent state combined with
+    /// progress or pairing.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
         self.implementation
@@ -148,6 +155,14 @@ impl BootstrapFactoryMetadata {
             "invalid bootstrap configuration version"
         );
         self.configuration.validate_definition()?;
+        crate::config::ensure_camel_case(&self.configuration)?;
+        self.details.validate_schema(&self.configuration)?;
+        if let Some(field) = self.details.undescribed_field(&self.configuration) {
+            anyhow::bail!(
+                "bootstrap factory {} does not describe configuration field {field}",
+                self.implementation.name
+            );
+        }
         anyhow::ensure!(
             self.pairing.is_none() || self.source_progress,
             "a paired bootstrap factory requires the query's actual source progress"
@@ -308,9 +323,9 @@ pub struct SourceBootstrapOpen {
 
 /// The subscriber a bootstrap provider serves: the instance and graph of the
 /// subscriber's scope and the subscriber's ID. The subscriber is any component
-/// that bootstraps from the provider (a query, continuous model or reaction). A
-/// provider refuses every other subscriber with [`SubscriberScope::validate`]
-/// from its `validate_subscriber_scope` hook.
+/// that bootstraps from the provider (a query, continuous model or reaction).
+/// The SDK binds every provider to the subscriber it was created for and
+/// refuses any other, so providers implement no check of their own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriberScope {
     /// The subscriber's DrasiLib instance.
@@ -392,40 +407,11 @@ impl SubscriberScope {
     }
 }
 
-/// [`SubscriberScope::validate`] for a provider that may have been constructed
-/// without a scope, outside its factory. Every factory binds its provider to
-/// the requesting subscriber; an unbound provider serves no particular
-/// subscriber and accepts any, as the Host does for a provider it created
-/// without a scope.
-pub fn validate_subscriber_scope(
-    scope: Option<&SubscriberScope>,
-    instance_id: &str,
-    graph_id: &str,
-    subscriber: &ComponentId,
-    provider: &str,
-) -> anyhow::Result<()> {
-    match scope {
-        Some(scope) => scope.validate(instance_id, graph_id, subscriber, provider),
-        None => Ok(()),
-    }
-}
-
 /// A provider that only streams records: no watermarks, no completion state,
 /// no progress binding and always-ready preparation. Every hook is required.
+/// The SDK binds it to the subscriber it was created for.
 #[async_trait]
 pub trait QuiescentBootstrapProvider: Send + Sync {
-    /// Rejects use by any subscriber other than the one the provider was
-    /// created for.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error naming the provider for another subscriber.
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> anyhow::Result<()>;
     /// Opens the snapshot; its watermarks must be empty.
     ///
     /// # Errors
@@ -448,18 +434,6 @@ pub trait QuiescentBootstrapProvider: Send + Sync {
 /// compile error rather than an empty handover.
 #[async_trait]
 pub trait DurableBootstrapProvider: Send + Sync {
-    /// Rejects use by any subscriber other than the one the provider was created
-    /// for.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error naming the provider for another subscriber.
-    fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> anyhow::Result<()>;
     /// Returns the subscriber progress reader the provider is bound to, if any. It must be
     /// the reader the factory or coordinator received.
     fn recovery_reader(&self) -> Option<SourceProgressView>;
@@ -537,27 +511,6 @@ impl PluginBootstrapProvider {
         }
     }
 
-    /// Rejects use by any subscriber other than the provider's own.
-    ///
-    /// # Errors
-    ///
-    /// Returns the provider's error for another subscriber.
-    pub fn validate_subscriber_scope(
-        &self,
-        instance_id: &str,
-        graph_id: &str,
-        component_id: &ComponentId,
-    ) -> anyhow::Result<()> {
-        match self {
-            Self::Quiescent(provider) => {
-                provider.validate_subscriber_scope(instance_id, graph_id, component_id)
-            }
-            Self::Durable(provider) => {
-                provider.validate_subscriber_scope(instance_id, graph_id, component_id)
-            }
-        }
-    }
-
     /// Finishes the provider's asynchronous cleanup.
     ///
     /// # Errors
@@ -571,14 +524,20 @@ impl PluginBootstrapProvider {
     }
 }
 
-/// A bootstrap factory: a declared graph component.
+/// An unpaired bootstrap factory: a declared graph component whose providers
+/// are constructed from their own configuration. A paired factory, whose
+/// providers its served source's coordinator opens, is a
+/// [`PairedBootstrapFactory`]; the two are published as
+/// [`BootstrapFactoryEntry`] variants, so neither can be asked to construct a
+/// provider the other way.
 pub trait BootstrapFactory: Send + Sync + 'static {
-    /// Returns the factory's metadata.
+    /// Returns the factory's metadata. It declares no pairing: the plugin
+    /// definition refuses an unpaired factory that does.
     fn metadata(&self) -> BootstrapFactoryMetadata;
     /// Returns the provider's declared bootstrap output for one configuration.
     ///
     /// Pure: no I/O, clock or external state. Its pairing must equal the
-    /// metadata's, and a paired or progress-bound provider completes durably.
+    /// metadata's (none), and a progress-bound provider completes durably.
     ///
     /// # Errors
     ///
@@ -587,27 +546,76 @@ pub trait BootstrapFactory: Send + Sync + 'static {
         &self,
         configuration: &serde_json::Value,
     ) -> anyhow::Result<BootstrapOutputDescription>;
-    /// Creates a paired factory's provider, opened from the source library's
-    /// coordinator. Only factories declaring `pairing` are asked.
-    fn create_with_source_bootstrap(
-        &self,
-        _request: &CreateRequest,
-        _source: crate::SourceBootstrapPairing,
-    ) -> anyhow::Result<crate::PairedBootstrapProvider> {
-        anyhow::bail!("bootstrap factory does not implement source pairing")
-    }
     /// Creates a provider for a session.
     ///
     /// Configuration only. A progress binding, when declared, is the actual
     /// subscriber-owned reader; it is not a private checkpoint store. The provider
-    /// variant must match the declared completion. Only unpaired factories
-    /// are asked.
+    /// variant must match the declared completion.
     fn create(
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
         progress: Option<HostSourceProgress>,
     ) -> anyhow::Result<PluginBootstrapProvider>;
+}
+
+/// One bootstrap factory of a plugin definition, by how its providers are
+/// constructed.
+#[derive(Clone)]
+pub enum BootstrapFactoryEntry {
+    /// A factory whose providers are constructed from their configuration.
+    Unpaired(Arc<dyn BootstrapFactory>),
+    /// A factory whose providers the served source's coordinator opens.
+    Paired(Arc<PairedBootstrapFactory>),
+}
+
+impl BootstrapFactoryEntry {
+    /// Returns the factory's metadata.
+    pub fn metadata(&self) -> BootstrapFactoryMetadata {
+        match self {
+            Self::Unpaired(factory) => factory.metadata(),
+            Self::Paired(factory) => factory.metadata(),
+        }
+    }
+
+    /// Returns the provider's declared bootstrap output for one configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns the factory's refusal of the configuration.
+    pub fn describe(
+        &self,
+        configuration: &serde_json::Value,
+    ) -> anyhow::Result<BootstrapOutputDescription> {
+        match self {
+            Self::Unpaired(factory) => factory.describe(configuration),
+            Self::Paired(factory) => factory.describe(configuration),
+        }
+    }
+}
+
+impl From<Arc<dyn BootstrapFactory>> for BootstrapFactoryEntry {
+    fn from(factory: Arc<dyn BootstrapFactory>) -> Self {
+        Self::Unpaired(factory)
+    }
+}
+
+impl<F: BootstrapFactory> From<Arc<F>> for BootstrapFactoryEntry {
+    fn from(factory: Arc<F>) -> Self {
+        Self::Unpaired(factory)
+    }
+}
+
+impl From<PairedBootstrapFactory> for BootstrapFactoryEntry {
+    fn from(factory: PairedBootstrapFactory) -> Self {
+        Self::Paired(Arc::new(factory))
+    }
+}
+
+impl From<Arc<PairedBootstrapFactory>> for BootstrapFactoryEntry {
+    fn from(factory: Arc<PairedBootstrapFactory>) -> Self {
+        Self::Paired(factory)
+    }
 }
 
 /// The bootstrap factory of a paired family: its providers are created by the
@@ -639,26 +647,42 @@ impl PairedBootstrapFactory {
     }
 }
 
-impl BootstrapFactory for PairedBootstrapFactory {
-    fn metadata(&self) -> BootstrapFactoryMetadata {
+impl PairedBootstrapFactory {
+    /// Returns the factory's metadata: no configuration, source progress
+    /// and the pairing protocol.
+    pub fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             implementation: self.implementation.clone(),
-            configuration_version: 1,
-            configuration: PublishedSchema::from_fields(std::iter::empty()),
             source_progress: true,
-            independent_state: false,
             pairing: Some(self.protocol.clone()),
-            fingerprint_version: default_fingerprint_version(),
+            ..BootstrapFactoryMetadata::new(
+                self.implementation.name.clone(),
+                &crate::config::Schema::new([]),
+            )
         }
     }
-    fn describe(
+
+    /// Returns the declared output: a durable completion in the served
+    /// source's namespace, paired by the protocol.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for any configuration: the factory takes none.
+    pub fn describe(
         &self,
         configuration: &serde_json::Value,
     ) -> anyhow::Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
         Ok(self.description())
     }
-    fn create_with_source_bootstrap(
+
+    /// Creates the provider, opened from the source library's coordinator.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the source coordinates another protocol or
+    /// cannot open the provider.
+    pub fn create_with_source_bootstrap(
         &self,
         request: &CreateRequest,
         source: crate::SourceBootstrapPairing,
@@ -673,17 +697,6 @@ impl BootstrapFactory for PairedBootstrapFactory {
             self.protocol
         );
         source.open()
-    }
-    fn create(
-        &self,
-        _: &CreateRequest,
-        _: &BootstrapSession,
-        _: Option<HostSourceProgress>,
-    ) -> anyhow::Result<PluginBootstrapProvider> {
-        anyhow::bail!(
-            "paired bootstrap provider {} is created by its source's coordinator",
-            self.protocol
-        )
     }
 }
 
@@ -1265,7 +1278,7 @@ mod tests {
 
     fn test_io() -> Arc<crate::io_runtime::PluginIo> {
         Arc::new(crate::io_runtime::PluginIo::new(
-            "drasi-bootstrap-test".into(),
+            "drasi-bootstrap-provider-test".into(),
             crate::io_runtime::DEFAULT_IO_WORKERS,
         ))
     }
@@ -1276,14 +1289,6 @@ mod tests {
     }
     #[async_trait]
     impl DurableBootstrapProvider for RetryPreparation {
-        fn validate_subscriber_scope(
-            &self,
-            _: &str,
-            _: &str,
-            _: &ComponentId,
-        ) -> anyhow::Result<()> {
-            Ok(())
-        }
         fn recovery_reader(&self) -> Option<SourceProgressView> {
             None
         }
@@ -1324,14 +1329,6 @@ mod tests {
     struct LeakingWatermark;
     #[async_trait]
     impl QuiescentBootstrapProvider for LeakingWatermark {
-        fn validate_subscriber_scope(
-            &self,
-            _: &str,
-            _: &str,
-            _: &ComponentId,
-        ) -> anyhow::Result<()> {
-            Ok(())
-        }
         async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
             Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::empty()),

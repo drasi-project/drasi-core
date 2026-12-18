@@ -9,6 +9,7 @@ pub(crate) mod compatibility;
 pub(crate) mod configuration_constraint;
 pub(crate) mod configuration_refusal;
 pub(crate) mod configuration_value;
+pub(crate) mod credential_error;
 pub(crate) mod description;
 pub(crate) mod failure_kind;
 pub(crate) mod fingerprint;

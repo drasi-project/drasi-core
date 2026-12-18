@@ -67,7 +67,7 @@ pub struct OutputSnapshots {
 /// definition's `sourceTimeMergeStorage` entries name and the Host SDK
 /// provides. It is not a kind: the Host compares it, with the configuration
 /// version, with the implementation it supports before it opens the storage.
-pub const SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
+pub const SOURCE_TIME_MERGE_STORAGE_KIND: &str = "drasi.host/source-time-merge-storage";
 
 /// One time merge's independent persistent buffer. Its store, `stateStore`, is
 /// the entry's single resource dependency, of purpose `StateStore`.

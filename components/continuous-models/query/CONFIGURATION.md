@@ -1,6 +1,6 @@
 # Continuous Query: configuration
 
-`drasi-continuous-query` runs a Cypher or GQL query continuously over its
+`drasi-continuous-model-query` runs a Cypher or GQL query continuously over its
 inputs and publishes the changes to the query's result rows. It is a stateful
 continuous model on the shared runtime. What it does is in the
 [README](README.md); the checklist it meets is the
@@ -10,7 +10,7 @@ continuous model on the shared runtime. What it does is in the
 
 | Kind | Implementation | Configuration version | Ports |
 |---|---|---|---|
-| `drasi.query/indexed` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
+| `drasi.continuous-model/query` | `1` | `1` | `in`, `out` (`drasi.graph-change`) |
 
 ## Fields
 
@@ -30,7 +30,7 @@ One flat object. Keys are camelCase and unknown keys are refused. The
 | `sourceTransactions` | `{maxChanges, maxBytes, maxDurationMs}` | none | state when added or removed | Keep each source transaction complete. Every limit is required and positive, and changing one is `runtime`. Requires atomic publication on a persistent store |
 | `stream` | string, derived | the `out` stream | — | DrasiLib fills it (`<component id>/out` unless `streams` names one) |
 | `bootstrap` | boolean, derived | — | — | True when the component's `bootstrap` names a provider or an input supplies starting state |
-| `volatile` | boolean, derived | — | — | True when the component's `storage` is volatile (`memory`) |
+| `volatile` | boolean, derived | — | — | True when the component's `stateStore` is volatile (`memory`) |
 | `publication` | `atomic` or `nonAtomic`, derived | `atomic` | — | The component's `publication` |
 | `recovery` | `strict` or `autoReset` | `strict` | runtime | What happens to retained state that cannot be reused. `autoReset` requires `bootstrap` |
 | `resetConfiguration` | boolean | `false` | runtime | Reset retained state when the configuration changed |
@@ -45,17 +45,17 @@ kind's `config` is described in the
 ## Example
 
 ```yaml
-storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+stateStores:
+  main: {kind: drasi.state-store/rocksdb, config: {path: indexes}}
 sources:
   shop:
-    kind: drasi.sqlite/replay-transactions
-    storage: main
+    kind: drasi.source/sqlite-replay-transactions
+    stateStore: main
     config: {path: data/shop.db, tables: [Order, Customer]}
 continuousModels:
   late-orders:
-    kind: drasi.query/indexed
-    storage: main
+    kind: drasi.continuous-model/query
+    stateStore: main
     inputs:
       - from: shop
         config: {nodes: [Order, Customer], pipeline: [tidy]}
@@ -76,7 +76,7 @@ continuousModels:
 
 | Kind | Provides | May provide | May require | Record namespace | Updates |
 |---|---|---|---|---|---|
-| `drasi.query/indexed` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | the output dataset | in place: `outboxCapacity` grows |
+| `drasi.continuous-model/query` | `startingState` on `out` | `persistence`; durable or volatile output identity; `restartableOutput`, `replay` and `atomicCommit` on its output | `persistence` of the `processing` slot; `restartableOutput` of each input; `stableComponentIds` | the output dataset | in place: `outboxCapacity` grows |
 
 The query's semantic kind is `continuousQuery`. In memory its output has a
 volatile identity; on a persistent store it has a durable identity with

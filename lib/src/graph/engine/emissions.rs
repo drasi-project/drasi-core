@@ -86,6 +86,28 @@ pub(super) fn observe(
         .map_err(|error| component_error(node, "observe operation", error.into()))
 }
 
+/// A send on an edge whose producer confirms its output only once the
+/// subscriber has handled it ([`FlowProgress::confirm_on_handling`]).
+pub(super) struct HandlingTicket {
+    progress: Arc<FlowProgress>,
+    delivery: Arc<edge_delivery::EdgeDelivery>,
+    ticket: u64,
+}
+
+/// Completes once each subscriber has handled what it was sent, or will
+/// handle nothing more of it (its edge is off or removed).
+pub(super) async fn handled(tickets: &[HandlingTicket]) {
+    for sent in tickets {
+        tokio::select! {
+            biased;
+            () = sent.progress.handled(sent.ticket) => {}
+            () = sent.delivery.released() => {}
+        }
+    }
+}
+
+/// Validates and sends `emissions` on their output edges. Returns the sends
+/// whose handling the producer waits for before it confirms them.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn forward_emissions(
     node: &NodeSnapshot,
@@ -97,7 +119,7 @@ pub(super) async fn forward_emissions(
     positions: Option<&Arc<super::super::InputPositionPolicy>>,
     view: Option<&port_progress::PortView>,
     stamps: &OutputStamps,
-) -> GraphResult<()> {
+) -> GraphResult<Vec<HandlingTicket>> {
     let owner = crate::observability::ComponentObservations::current_or_disabled();
     validate_emissions(node, sequences, emissions).inspect_err(|_| {
         if publication_context.is_none() {
@@ -108,11 +130,14 @@ pub(super) async fn forward_emissions(
     if let Some(view) = view {
         Box::pin(view.admit(&node.output_streams, emissions))
             .await
-            .map_err(|error| emission_error(node, format!("{error:#}")))?;
+            .map_err(|error| {
+                emission_error(node, drasi_contracts::ErrorChain(&error).to_string())
+            })?;
     }
     let stamped = stamp_emissions(node, emissions, stamps)?;
     let emissions = stamped.as_deref().unwrap_or(emissions);
     owner.outputs(emissions.len());
+    let mut handling = Vec::new();
     let mut first_branch = true;
     for emission in emissions {
         let context = owner.telemetry().output_timing(
@@ -145,7 +170,13 @@ pub(super) async fn forward_emissions(
                             .map(|marker| edge_delivery::mark(&emission.envelope, marker))
                             .transpose()
                             .map_err(|error| {
-                                emission_error(node, format!("start marker: {error:#}"))
+                                emission_error(
+                                    node,
+                                    format!(
+                                        "start marker: {chain_error}",
+                                        chain_error = drasi_contracts::ErrorChain(&error)
+                                    ),
+                                )
                             })?,
                         start,
                     ),
@@ -196,6 +227,13 @@ pub(super) async fn forward_emissions(
                 })?;
             if let Some(delivery) = &output.delivery {
                 delivery.delivered(positions, &emission.envelope, start);
+                if let Some(ticket) = output.progress.sent() {
+                    handling.push(HandlingTicket {
+                        progress: output.progress.clone(),
+                        delivery: delivery.clone(),
+                        ticket,
+                    });
+                }
             }
             if let Some(journal) = &output.journal {
                 journal.stored(&emission.envelope);
@@ -211,7 +249,7 @@ pub(super) async fn forward_emissions(
             };
         }
     }
-    Ok(())
+    Ok(handling)
 }
 
 /// Mark each change a relay derived from one input after the first on the
@@ -286,7 +324,7 @@ pub(super) fn output_stamps(
             *incarnation,
             output_durability(node, declaration, port)? == OutputDurability::KeptByGraph,
         )
-        .map_err(|error| emission_error(node, format!("{error:#}")))?;
+        .map_err(|error| emission_error(node, drasi_contracts::ErrorChain(&error).to_string()))?;
         stamps.insert(port.clone(), identity);
     }
     Ok(stamps)
@@ -366,7 +404,7 @@ fn stamp_emissions(
         } else {
             crate::graph::GraphProducerProgress::from_envelope(envelope)
         }
-        .map_err(|error| emission_error(node, format!("{error:#}")))?
+        .map_err(|error| emission_error(node, drasi_contracts::ErrorChain(&error).to_string()))?
         .is_some();
         if marked {
             continue;
@@ -374,7 +412,9 @@ fn stamp_emissions(
         let output = &mut stamped.get_or_insert_with(|| emissions.to_vec())[index];
         let sequence = output.envelope.system().sequence();
         crate::graph::GraphProducerProgress::stamp(&mut output.envelope, identity, sequence)
-            .map_err(|error| emission_error(node, format!("{error:#}")))?;
+            .map_err(|error| {
+                emission_error(node, drasi_contracts::ErrorChain(&error).to_string())
+            })?;
     }
     Ok(stamped)
 }

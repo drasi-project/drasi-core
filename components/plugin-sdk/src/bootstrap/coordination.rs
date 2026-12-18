@@ -8,7 +8,7 @@ use crate::{
     bootstrap::{self, SubscriberScope},
     transport::{self, Failure},
     wire::CreateRequest,
-    ControlSender, CreatedComponent, DurableBootstrapProvider,
+    ControlSender, CreatedComponent, DurableBootstrapProvider, ServiceBindings,
 };
 use async_trait::async_trait;
 use drasi_contracts::{
@@ -41,11 +41,17 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
     fn protocol(&self) -> BootstrapProtocol;
 
     /// Configuration-only source construction using this coordinator's engine.
+    /// `services` are the Host services bound for the source, as
+    /// `Factory::create` receives them; their source progress is the binding
+    /// `live` reads, and their on-demand credentials are present when the
+    /// factory declares `HostServices::credentials` and the graph binds an
+    /// identity.
     fn create_source(
         &self,
         request: &CreateRequest,
         control: ControlSender,
         live: SourceBootstrapLiveProgress,
+        services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent>;
 
     /// Opens a provider using the port-view reader the SDK captured. The
@@ -276,31 +282,24 @@ pub fn ensure_coordinated_request(
 /// its session completes at once with nothing. A returning subscriber catches
 /// up through [`PluginSourceBootstrapCoordinator::open_catch_up`] instead.
 pub struct LiveStartProvider {
-    scope: SubscriberScope,
     progress: SourceProgressView,
 }
 
 impl LiveStartProvider {
     /// Creates a live start for the subscriber `progress` belongs to, opened by the
     /// coordinator created by `coordinator`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the coordinator has no scope.
     pub fn new(coordinator: &CreateRequest, progress: SourceProgressView) -> anyhow::Result<Self> {
-        Ok(Self {
-            scope: SubscriberScope::of_subscriber(coordinator, &progress)?,
-            progress,
-        })
+        SubscriberScope::of_subscriber(coordinator, &progress)?;
+        Ok(Self { progress })
     }
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for LiveStartProvider {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> anyhow::Result<()> {
-        self.scope.validate(instance, graph, query, "live start")
-    }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }

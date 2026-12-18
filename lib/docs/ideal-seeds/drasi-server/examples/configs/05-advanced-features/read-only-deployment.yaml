@@ -6,21 +6,21 @@ instance:
   id: read-only-demo
 sources:
   readonly-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 2000
 continuousModels:
   production-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [readonly-source]
     config:
       query: |
         MATCH (n)
         RETURN n.id AS Id, n.status AS Status
   monitoring-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [readonly-source]
     config:
       query: |
@@ -28,7 +28,7 @@ continuousModels:
         RETURN count(n) AS TotalRecords
 reactions:
   production-log:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [production-query, monitoring-query]
     config:
       routes:
@@ -43,10 +43,10 @@ reactions:
           updated:
             template: '[PROD] monitoring-query: ~ Total records={{after.TotalRecords}}'
   monitoring-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [monitoring-query]
     config:
-      host: 0.0.0.0
+      host: 127.0.0.1
       port: 8081
       ssePath: /monitoring
       heartbeatIntervalMs: 30000

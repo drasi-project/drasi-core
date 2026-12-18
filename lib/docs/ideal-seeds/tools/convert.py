@@ -5,31 +5,32 @@ Plugin settings are copied as each example writes them; graph-level settings
 format's own fields. Server-only settings are listed in each file's header.
 """
 import json, os, re, sys, uuid, yaml
+from pathlib import Path
 
 SEEDS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = os.path.dirname(SEEDS) + "/"  # the workspace that contains the drasi-server and tutorial checkouts
+ROOT = str(Path(SEEDS).parents[3]) + "/"  # the workspace containing all three repositories
 OUT = SEEDS + "/"
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins.yaml")) as _catalogue:
     PLUGINS = yaml.safe_load(_catalogue)["kinds"]
 RENAMED = {old: kind for kind, entry in PLUGINS.items() for old in entry.get("replaces", [])}
-QUERY = "drasi.query/indexed"
+QUERY = "drasi.continuous-model/query"
 SOURCE_KINDS = {
-    "postgres": "drasi.postgres/changes", "mysql": "drasi.mysql/changes",
-    "http": "drasi.network/http-source", "grpc": "drasi.network/grpc-source",
-    "otel": "drasi.network/otel-source", "mock": "drasi.standard/mock",
-    "kubernetes": "drasi.kubernetes/changes",
+    "postgres": "drasi.source/postgres-changes", "mysql": "drasi.source/mysql-changes",
+    "http": "drasi.source/http", "grpc": "drasi.source/grpc",
+    "otel": "drasi.source/otel", "mock": "drasi.source/mock",
+    "kubernetes": "drasi.source/kubernetes-changes",
 }
 BOOTSTRAP_KINDS = {
-    "postgres": "drasi.postgres/snapshot", "mysql": "drasi.mysql/snapshot",
-    "http": "drasi.network/http-bootstrap", "scriptfile": "drasi.standard/script-file-bootstrap",
-    "kubernetes": "drasi.kubernetes/snapshot",
+    "postgres": "drasi.bootstrap-provider/postgres-snapshot", "mysql": "drasi.bootstrap-provider/mysql-snapshot",
+    "http": "drasi.bootstrap-provider/http", "scriptfile": "drasi.bootstrap-provider/script-file",
+    "kubernetes": "drasi.bootstrap-provider/kubernetes-snapshot",
 }
 REACTION_KINDS = {
-    "log": "drasi.standard/log", "http": "drasi.network/http-reaction",
-    "http-adaptive": "drasi.network/http-reaction", "sse": "drasi.network/sse-reaction",
-    "grpc": "drasi.network/grpc-reaction", "grpc-adaptive": "drasi.network/grpc-reaction",
-    "profiler": "drasi.standard/profiler", "dashboard": "drasi.network/dashboard",
+    "log": "drasi.reaction/log", "http": "drasi.reaction/http",
+    "http-adaptive": "drasi.reaction/http", "sse": "drasi.reaction/sse",
+    "grpc": "drasi.reaction/grpc", "grpc-adaptive": "drasi.reaction/grpc",
+    "profiler": "drasi.reaction/profiler", "dashboard": "drasi.reaction/dashboard",
 }
 TIMEOUTS = ("activation", "startup", "shutdown", "construction", "resourceConstruction", "cleanup")
 MIB = 1024 * 1024
@@ -88,7 +89,8 @@ class Seed:
         if kind in RENAMED:
             self.renamed.add(f"{kind} is now {RENAMED[kind]}")
             kind = RENAMED[kind]
-        if kind not in PLUGINS and kind != "application":
+        application = kind.startswith("drasi.") and kind.endswith("/application")
+        if kind not in PLUGINS and not application:
             self.missing.add(kind)
         return kind
 
@@ -99,7 +101,7 @@ class Seed:
 
 
 def ordered(component):
-    order = ["kind", "version", "id", "description", "autoStart", "inputs", "bootstrap", "storage",
+    order = ["kind", "version", "id", "description", "autoStart", "inputs", "bootstrap", "stateStore",
              "identity", "config"]
     return {k: component[k] for k in order if k in component} | {k: v for k, v in component.items() if k not in order}
 
@@ -150,7 +152,7 @@ def convert_simple(seed, inst, solution=False):
             config["enableArchive"] = True
         if inst.get("memoryBudgetMiB"):
             config["memoryBudgetBytes"] = inst["memoryBudgetMiB"] * MIB
-        storage["indexes"] = {"kind": "drasi.rocksdb/indexes", "config": config}
+        storage["indexes"] = {"kind": "drasi.state-store/rocksdb", "config": config}
     elif inst.get("memoryBudgetMiB"):
         seed.notes.append(f"memoryBudgetMiB={inst['memoryBudgetMiB']} is set but persistIndex is off; "
                           "Drasi Server applies the budget only to RocksDB indexes.")
@@ -158,15 +160,15 @@ def convert_simple(seed, inst, solution=False):
         seed.notes.append(f"Dropped the {inst['stateStore'].get('kind')} state store for sources and reactions: "
                           "drasi-core has no plugin for it; each plugin keeps its state in its component's store.")
     if "indexes" in storage:
-        defaults["storage"] = {"continuousModels": "indexes"}
+        defaults["stateStore"] = {"continuousModels": "indexes"}
     dropped = [k for k in ("defaultPriorityQueueCapacity", "defaultDispatchBufferCapacity") if k in inst]
     if dropped:
         seed.notes.append("Dropped " + ", ".join(dropped) + ": they size the configured-query queues, which "
-                          "drasi.query/indexed does not have; pipe capacities (defaults.pipeCapacity) bound its inputs.")
+                          "drasi.continuous-model/query does not have; pipe capacities (defaults.pipeCapacity) bound its inputs.")
     if defaults:
         seed.doc["defaults"] = defaults
     if storage:
-        seed.doc["storage"] = storage
+        seed.doc["stateStores"] = storage
     if inst.get("identityProviders"):
         for ip in inst["identityProviders"]:
             ip = dict(ip)
@@ -211,7 +213,7 @@ def convert_simple(seed, inst, solution=False):
             t["bootstrap"] = {"provider": seed.name(q["bootstrapProvider"])}
         backend = q.get("storageBackend")
         if backend:
-            t["storage"] = backend["kind"] if set(backend) == {"kind"} else refs(backend)
+            t["stateStore"] = backend["kind"] if set(backend) == {"kind"} else refs(backend)
         config = {"query": refs(q["query"])}
         if str(q.get("queryLanguage", "Cypher")).lower() == "gql":
             config["language"] = "gql"
@@ -228,7 +230,7 @@ def convert_simple(seed, inst, solution=False):
         dropped = [k for k in ("priorityQueueCapacity", "dispatchBufferCapacity", "dispatchMode",
                                "bootstrapTimeoutSecs", "bootstrapTimeoutMs") if k in q]
         if dropped:
-            seed.notes.append(f"{n}: dropped " + ", ".join(dropped) + "; drasi.query/indexed has no such settings "
+            seed.notes.append(f"{n}: dropped " + ", ".join(dropped) + "; drasi.continuous-model/query has no such settings "
                               "(its inputs are bounded by their pipes).")
         t["config"] = config
         seed.section("continuousModels")[n] = ordered(t)
@@ -273,9 +275,9 @@ def convert_canonical(seed, inst):
     instance = {"id": refs(inst.get("id"))}
     seed.doc["instance"] = instance
     if inst.get("persistIndex"):
-        seed.doc["storage"] = {"indexes": {"kind": "drasi.rocksdb/indexes",
+        seed.doc["stateStores"] = {"indexes": {"kind": "drasi.state-store/rocksdb",
                                            "config": {"path": f"./data/{storage_key(inst.get('id'))}/index"}}}
-        seed.doc["defaults"] = {"storage": {"continuousModels": "indexes"}}
+        seed.doc["defaults"] = {"stateStore": {"continuousModels": "indexes"}}
     for c in definition["components"]:
         spec = c["construction"].get("Factory") or {}
         impl = spec.get("implementation", {}).get("name", "?")
@@ -371,6 +373,29 @@ def use_parameters(value, names):
     return value
 
 
+def convert_definition(seed, inst):
+    """Keep the current graph definition's authored fields and plugin settings."""
+    seed.doc = refs(inst["definition"])
+    for section in ("sources", "bootstrapProviders", "continuousModels", "reactions", "services",
+                    "stateStores", "secretStores", "identityProviders"):
+        for component in (seed.doc.get(section) or {}).values():
+            component["kind"] = seed.kind(component["kind"])
+            inputs = component.get("inputs")
+            entries = [entry for port in inputs.values() for entry in port] if isinstance(inputs, dict) else inputs
+            for entry in entries if isinstance(entries, list) else []:
+                if not isinstance(entry, dict) or "config" not in entry:
+                    continue
+                config = entry.pop("config")
+                if not isinstance(config, dict) or set(config) - {"nodes", "relations", "pipeline"}:
+                    raise ValueError("The proposed seed format has no field for this input config.")
+                if set(config) & set(entry):
+                    raise ValueError("Input config repeats a seed input field.")
+                entry.update(config)
+    host_settings = sorted(set(inst) - {"definition"})
+    if host_settings:
+        seed.notes.append("Instance host settings not in the seed: " + ", ".join(host_settings))
+
+
 # ---------------------------------------------------------------- output
 class Dumper(yaml.SafeDumper):
     pass
@@ -395,7 +420,7 @@ Dumper.ignore_aliases = lambda *args: True
 
 def write(seed, path, excluded, extra_header=()):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    order = ["version", "parameters", "instance", "defaults", "storage", "secretStores", "identityProviders", "sources",
+    order = ["version", "parameters", "instance", "defaults", "stateStores", "secretStores", "identityProviders", "sources",
              "bootstrapProviders", "continuousModels", "reactions"]
     seed.doc = {k: seed.doc[k] for k in order if k in seed.doc} | \
         {k: v for k, v in seed.doc.items() if k not in order}
@@ -419,14 +444,24 @@ def convert_file(relative, out_relative=None):
     doc = json.loads(text) if relative.endswith(".json") else yaml.safe_load(text)
     base = OUT + (out_relative or re.sub(r"\.(ya?ml|json)$", "", relative))
     written = []
+    if "name" in doc and "kind" in doc:
+        print(f"Skipping component fragment {relative}; it is not an instance.", file=sys.stderr)
+        return written
+    if doc.get("version") == 1:
+        seed = Seed(relative)
+        convert_definition(seed, {"definition": doc})
+        return [write(seed, base + ".yaml", set())]
     if "instances" in doc:
         excluded = {k for k in doc if k in SERVER_KEYS and k != "instances"}
         if (doc.get("telemetry") or {}).get("profile") is not None:
             excluded = (excluded - {"telemetry"}) | {"telemetry (except its profile)"}
         instances = doc["instances"] or []
         for inst in instances:
-            seed = Seed(f"{relative} (instance {inst.get('id')})")
-            if (inst.get("computation") or {}).get("definition"):
+            instance_id = ((inst.get("definition") or {}).get("instance") or {}).get("id", inst.get("id"))
+            seed = Seed(f"{relative} (instance {instance_id})")
+            if "definition" in inst:
+                convert_definition(seed, inst)
+            elif (inst.get("computation") or {}).get("definition"):
                 convert_canonical(seed, inst)
             else:
                 convert_simple(seed, inst)
@@ -435,7 +470,7 @@ def convert_file(relative, out_relative=None):
                 seed.doc["instance"]["telemetry"] = {"profile": refs(profile)}
                 seed.notes.append("Only the telemetry profile is DrasiLib's; exporters, inspection and sampling "
                                   "stay with the host.")
-            suffix = "" if len(instances) == 1 else "." + storage_key(inst.get("id"))
+            suffix = "" if len(instances) == 1 else "." + storage_key(instance_id)
             written.append(write(seed, base + suffix + ".yaml", excluded))
         if not instances:
             seed = Seed(f"{relative} (no instances)")

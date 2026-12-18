@@ -295,7 +295,7 @@ pub async fn secret_store_conformance(
     let name = cases.first().map_or("conformance", |(name, _)| *name);
     let request = crate::providers::secret_store::encode_request(name)?;
     let mut pending = Vec::new();
-    for _ in 0..provider.metadata().max_concurrency {
+    for _ in 0..provider.metadata().max_concurrency() {
         pending.push(provider.begin(operation::REQUEST, &request)?);
     }
     match provider.begin(operation::REQUEST, &request) {
@@ -320,8 +320,9 @@ pub async fn secret_store_conformance(
 }
 
 /// Runs the identity scenarios every provider must pass for `request`: the
-/// credentials are bounded and redacted, oversized requests are refused and
-/// CLOSE ends every later request with CLOSED. Returns the credentials.
+/// credentials are bounded and redacted, oversized requests are refused,
+/// concurrency is bounded by the declaration and CLOSE ends every later
+/// request with CLOSED. Returns the credentials.
 pub async fn identity_conformance(
     definition: PluginDefinition,
     kind: &str,
@@ -366,6 +367,21 @@ pub async fn identity_conformance(
         provider.call(operation::REQUEST, &payload).await.is_err(),
         "an oversized credential request must be refused"
     );
+    let encoded = crate::providers::identity::encode_request(&request)?;
+    let mut pending = Vec::new();
+    for _ in 0..provider.metadata().max_concurrency() {
+        pending.push(provider.begin(operation::REQUEST, &encoded)?);
+    }
+    match provider.begin(operation::REQUEST, &encoded) {
+        Err(failure) => ensure!(
+            failure.code == abi::status::BUSY,
+            "a request beyond the declared concurrency must fail BUSY"
+        ),
+        Ok(_) => anyhow::bail!("a request beyond the declared concurrency must fail BUSY"),
+    }
+    for operation in pending {
+        let _ = operation.await;
+    }
     provider.close().await?;
     match provider.credentials(&request).await {
         Err(failure) => ensure!(

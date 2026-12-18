@@ -153,6 +153,30 @@ fn finding_13_exactly_once_behind_a_volatile_producer() {
     );
 }
 
+/// M1.c: a producer's replay sends again only what it has not confirmed, so
+/// it cannot restore an entry a lossy pipe dropped after accepting it. An
+/// exactly-once input behind such a pipe is refused at the pipe.
+#[test]
+fn exactly_once_is_refused_behind_a_pipe_that_can_drop_entries() {
+    let text = format!(
+        "version: 1\n{STORES}continuousModels:\n  q: {{kind: test.continuous-model/durable-subscriber, stateStore: main}}\nreactions:\n  r: {{kind: test.reaction/keyed, config: {{exactlyOnce: true}}, inputs: [{{from: q, pipe: {{kind: bounded, capacity: 8}}}}]}}\n"
+    );
+    accepted(&text, &host());
+    let message = refused(
+        &text.replace(
+            "{kind: bounded, capacity: 8}",
+            "{kind: broadcast, capacity: 8}",
+        ),
+        &host(),
+        "reactions.r.inputs[0].pipe",
+        "M1.c",
+    );
+    assert!(
+        message.contains("can drop entries") && message.contains("lossless pipe"),
+        "{message}"
+    );
+}
+
 /// M1.d; finding 20: `initialState: true` of a producer with no state lane
 /// is refused rather than silently dropped.
 #[test]
@@ -444,6 +468,25 @@ fn finding_11_persistence_requested_of_a_volatile_store() {
     );
 }
 
+/// M1.h: the refusal of an admission journal names the store `admission`
+/// names, not the component's own store.
+#[test]
+fn an_admission_refusal_names_the_journals_store() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  orders: {{kind: test.source/admitting, stateStore: main, admission: {{stateStore: memory}}}}\n"
+    );
+    let message = refused(
+        &text,
+        &host(),
+        "sources.orders.admission.stateStore",
+        "M1.h",
+    );
+    assert!(
+        message.contains("store `memory` provides none"),
+        "{message}"
+    );
+}
+
 /// M1.h: a component requires a storage service of the store bound to its
 /// slot. Every store kind provides both services, so only a store object
 /// the program supplies can lack one.
@@ -553,6 +596,128 @@ fn delivery_tracking_and_journals_require_a_storage_service_of_their_store() {
         message.contains("requires `indexedState` of its store"),
         "{message}"
     );
+}
+
+#[test]
+fn a_declared_query_checks_its_process_local_and_custom_store_claims() {
+    let host = HostFacts::new();
+    let mut desired = compiled("version: 1\n", &host).unwrap();
+    let factory = g::test_query_factory();
+    let id = g::ComponentId::generate();
+    let resource = g::ResourceId::try_new("query-store").unwrap();
+    let mut specification = factory
+        .specification_from_config(
+            id,
+            g::ConfigurationValue::Literal(serde_json::json!({
+                "query": "MATCH (n) RETURN n",
+                "stream": "out"
+            })),
+        )
+        .unwrap();
+    specification
+        .dependencies
+        .insert("indexes".into(), vec![resource.clone()]);
+    desired.topology.components.push(g::DesiredComponent {
+        name: crate::ComponentName::try_new("declared").unwrap(),
+        descriptor: specification.descriptor.clone(),
+        role: g::ComponentRole::ContinuousModel,
+        completion: None,
+        streams: Default::default(),
+        lifecycle: Default::default(),
+        input_merge: Default::default(),
+        construction: g::ComponentConstruction::Factory(specification),
+    });
+    let mut factories = factories();
+    factories.register(factory).unwrap();
+    let providers = providers();
+    let valid = [(resource.clone(), drasi_contracts::state_services().to_vec())]
+        .into_iter()
+        .collect();
+    let invalid = [(
+        resource.clone(),
+        vec![Claim::component(Capability::KeyValueState)],
+    )]
+    .into_iter()
+    .collect();
+    for entry in [
+        None,
+        Some(g::ResourceEntry::custom("test.integration/store", serde_json::json!({})).unwrap()),
+    ] {
+        desired.topology.resource_configurations = entry
+            .into_iter()
+            .map(|entry| (resource.clone(), entry))
+            .collect();
+        check_configuration(&desired, &CheckContext::new(&factories, &providers, &host)).unwrap();
+        let context = CheckContext::new(&factories, &providers, &host).with_resources(&valid);
+        check_configuration(&desired, &context).unwrap();
+
+        let context = CheckContext::new(&factories, &providers, &host).with_resources(&invalid);
+        let error = check_configuration(&desired, &context).unwrap_err();
+        let issue = error
+            .at("continuousModels.declared.stateStore")
+            .unwrap_or_else(|| panic!("{error}"));
+        assert!(
+            issue
+                .message
+                .contains("requires `indexedState` of its `indexes`"),
+            "{error}"
+        );
+        assert!(issue.message.contains("[M1.h]"), "{error}");
+
+        if desired
+            .topology
+            .resource_configurations
+            .contains_key(&resource)
+        {
+            let mut changed = desired.clone();
+            changed.topology.resource_configurations.insert(
+                resource.clone(),
+                g::ResourceEntry::custom(
+                    "test.integration/store",
+                    serde_json::json!({"revision": 2}),
+                )
+                .unwrap(),
+            );
+            // The old handle cannot describe a replacement recipe.
+            let context = CheckContext::new(&factories, &providers, &host)
+                .with_current(&desired)
+                .with_resources(&invalid);
+            check_configuration(&changed, &context).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_shared_storage_group_checks_its_registered_store_claims() {
+    let resource = g::ResourceId::try_new("shared-group").unwrap();
+    let mut desired = compiled("version: 1\n", &HostFacts::new()).unwrap();
+    desired.topology.resource_configurations.insert(
+        resource,
+        g::ResourceEntry::SharedStorage {
+            provider: "shared".into(),
+            component: g::ComponentId::generate(),
+        },
+    );
+    let factories = factories();
+    let providers = providers();
+    let host = HostFacts::new()
+        .with_application_store("shared", vec![Claim::component(Capability::KeyValueState)]);
+    let error = check_configuration(&desired, &CheckContext::new(&factories, &providers, &host))
+        .unwrap_err();
+    let issue = error
+        .at("resources.shared-group")
+        .unwrap_or_else(|| panic!("{error}"));
+    assert!(
+        issue
+            .message
+            .contains("shared storage requires `indexedState`"),
+        "{error}"
+    );
+    assert!(issue.message.contains("[M1.h]"), "{error}");
+
+    let host = HostFacts::new()
+        .with_application_store("shared", drasi_contracts::state_services().to_vec());
+    check_configuration(&desired, &CheckContext::new(&factories, &providers, &host)).unwrap();
 }
 
 /// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
@@ -809,6 +974,28 @@ fn a_plugins_own_rule_and_a_defective_declaration() {
     .unwrap_err();
     let message = &error.at("sources.d.kind").expect("a defect").message;
     assert!(message.contains("`secrets` at the component"), "{message}");
+}
+
+/// R7 for a store and a secret store: its kind's own rules and declaration
+/// land at the setting they name, instead of leaving what the store provides
+/// unknown or the refusal to the Host.
+#[test]
+fn a_store_kinds_own_rule_lands_at_its_setting() {
+    let message = refused(
+        "version: 1\nstateStores:\n  main: {kind: test.state-store/indexes, config: {path: /refused}}\n",
+        &host(),
+        "stateStores.main.config.path",
+        "R7",
+    );
+    assert!(message.contains("cannot use"), "{message}");
+    accepted(&format!("version: 1\n{STORES}"), &host());
+    let message = refused(
+        "version: 1\nsecretStores:\n  vault: {kind: test.secret-store/secrets, config: {path: /refused, key: \"${env:VAULT_KEY}\"}}\n",
+        &host(),
+        "secretStores.vault.config.path",
+        "R7",
+    );
+    assert!(message.contains("cannot read"), "{message}");
 }
 
 /// R7 is asked only of what a change adds or updates.

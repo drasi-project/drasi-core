@@ -1,0 +1,29 @@
+# The low-stock view: an application reaction with a snapshot input. At every
+# start it receives the persistent query's current rows, then their changes.
+version: 1
+stateStores:
+  shelf:
+    kind: drasi.state-store/rocksdb
+    config:
+      path: state/view
+sources:
+  inventory:
+    kind: stockroom.source/warehouse-feed
+    config:
+      path: inventory.json
+continuousModels:
+  low-stock:
+    kind: drasi.continuous-model/query
+    stateStore: shelf
+    inputs:
+      - from: inventory
+        pipe: {kind: qos, capacity: 64, stateStore: shelf}
+    config:
+      query: >-
+        MATCH (p:Product) WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+reactions:
+  low-stock-view:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs: [low-stock]

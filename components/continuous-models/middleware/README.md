@@ -7,16 +7,16 @@ implementation the [Continuous View](../view) uses, built on the
 `drasi-middleware` `StatelessMiddleware` implementations the query middleware
 also uses. Neither factory needs a query evaluator or query index.
 
-`drasi-continuous-middleware` provides two factories
+`drasi-continuous-model-middleware` provides two factories
 (implementation `"1"`, configuration `1`):
 
 | Factory | State | Current state of `out` |
 | --- | --- | --- |
-| `drasi.standard/middleware` | None | Its input's current state, transformed on read |
-| `drasi.standard/stateful-middleware` | The transformed current state | Its own materialized output |
+| `drasi.continuous-model/middleware` | None | Its input's current state, transformed on read |
+| `drasi.continuous-model/stateful-middleware` | The transformed current state | Its own materialized output |
 
 ```sh
-cargo build -p drasi-continuous-middleware --features dynamic-plugin
+cargo build -p drasi-continuous-model-middleware --features dynamic-plugin
 ```
 
 Both require `middleware` and `pipeline`, and both `in` and `out` use
@@ -35,7 +35,7 @@ A step that fails latches the component until it is reconstructed.
 
 ## Stateless middleware
 
-`drasi.standard/middleware` stores no rows. A `current_state` read of `out`
+`drasi.continuous-model/middleware` stores no rows. A `current_state` read of `out`
 applies its read-only pipeline to the current state of the single producer on
 `in`; it does not call `transform` or publish to live subscribers. A
 pass-through or `relabel` pipeline also supports a connected subscriber's
@@ -48,7 +48,7 @@ current state for a pipeline with a `map` step; use the stateful middleware.
 
 ## Stateful middleware
 
-`drasi.standard/stateful-middleware` is a stateful continuous model: it runs on the
+`drasi.continuous-model/stateful-middleware` is a stateful continuous model: it runs on the
 same runtime as the [Continuous Query](../query), described in the
 [continuous model guide](../STANDARD.md#stateful-continuous-models).
 Its output is the transformed current state of its input, maintained from the

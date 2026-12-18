@@ -4,16 +4,16 @@
 #   http://127.0.0.1:9081/events` follows the SSE stream; readiness waits (notifications included),
 #   health reporting and Ctrl-C as in stockroom.default.yaml.
 # Note: src/network.rs loads both factories (implementation version 1) from the trusted libraries
-#   drasi_source_http and drasi_reaction_sse in the <plugin-library-directory> argument, and still names
-#   the SSE reaction's kind drasi.network/sse-sink; which libraries are loaded is the host's choice.
+#   drasi_source_http and drasi_reaction_sse in the <plugin-library-directory> argument.
+#   The SSE reaction's kind is drasi.reaction/sse; which libraries are loaded is the host's choice.
 # Note: inventory keeps its fixture UUID cid(758): the HTTP source's ingest path is
 #   /sources/<component UUID>/events, which the guide's curl commands use. notifications' `outputs`
 #   alias names low-stock (cid(757) in the program); in the seed DrasiLib resolves the name. The other
 #   fixture UUIDs are not pinned.
 # Note: the ports are the optional [http-port] [sse-port] arguments (defaults 9080 and 9081). Each
 #   source and reaction `stream` setting follows from names.
-# Note: `alerts` is the program's own sink object (kind application).
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
+# Note: `alerts` is the program's own sink object (role-qualified application kind).
+# Note: the query is declared from the query plugin's factory with an in-memory state store and a
 #   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
@@ -27,7 +27,7 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     version: "1"
     id: 00000000-0000-0000-0000-0000000002f6
     config:
@@ -37,7 +37,7 @@ sources:
       maxMessageBytes: 65536
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [inventory]
     bootstrap: none
     config:
@@ -48,14 +48,14 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled
     config:
       label: low-stock
   notifications:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     version: "1"
     inputs: [low-stock]
     config:

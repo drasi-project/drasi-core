@@ -10,7 +10,7 @@
 //! supports managed updates, and drops its managed slots on erasing removal.
 //! The factories are [`PostgresTransactionsFactory`] and
 //! [`PostgresChangesFactory`]; their paired bootstrap providers live in
-//! `drasi-bootstrap-postgres` and are opened by the source's coordinator
+//! `drasi-bootstrap-provider-postgres` and are opened by the source's coordinator
 //! ([`bootstrap`]).
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
@@ -64,13 +64,13 @@ pub use drasi_postgres_common::{
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the whole-commit source.
-pub const POSTGRES_TRANSACTIONS: &str = "drasi.source/postgres-transactions";
+pub const POSTGRES_TRANSACTIONS_KIND: &str = "drasi.source/postgres-transactions";
 /// Factory kind of the row-change source.
-pub const POSTGRES_CHANGES: &str = "drasi.source/postgres-changes";
+pub const POSTGRES_CHANGES_KIND: &str = "drasi.source/postgres-changes";
 
-/// Creates [`POSTGRES_TRANSACTIONS`] sources.
+/// Creates [`POSTGRES_TRANSACTIONS_KIND`] sources.
 pub struct PostgresTransactionsFactory;
-/// Creates [`POSTGRES_CHANGES`] sources.
+/// Creates [`POSTGRES_CHANGES_KIND`] sources.
 pub struct PostgresChangesFactory;
 
 /// Returns the plugin definition with both factories, linked statically or
@@ -96,8 +96,11 @@ drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
     let (implementation, ports) = match mode {
-        Mode::Transactions => (POSTGRES_TRANSACTIONS, PostgresTransactionsSource::ports()),
-        Mode::Changes => (POSTGRES_CHANGES, PostgresChangesSource::ports()),
+        Mode::Transactions => (
+            POSTGRES_TRANSACTIONS_KIND,
+            PostgresTransactionsSource::ports(),
+        ),
+        Mode::Changes => (POSTGRES_CHANGES_KIND, PostgresChangesSource::ports()),
     };
     FactoryMetadata::source(implementation, &config::definition(mode))
         .with_ports(ports)
@@ -496,12 +499,12 @@ mod tests {
         drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
         for (name, metadata, ports) in [
             (
-                POSTGRES_TRANSACTIONS,
+                POSTGRES_TRANSACTIONS_KIND,
                 PostgresTransactionsFactory.metadata(),
                 PostgresTransactionsSource::ports(),
             ),
             (
-                POSTGRES_CHANGES,
+                POSTGRES_CHANGES_KIND,
                 PostgresChangesFactory.metadata(),
                 PostgresChangesSource::ports(),
             ),

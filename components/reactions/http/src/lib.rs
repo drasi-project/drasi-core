@@ -48,20 +48,20 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use config::{HttpReactionConfig, PermanentFailurePolicy};
-pub use delivery_reaction::{HttpDeliveryConfig, HttpDeliveryReaction};
+pub use delivery_reaction::{HttpDeliveryReaction, HttpDeliveryReactionConfig};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.reaction/http`.
-pub const NETWORK_HTTP_REACTION: &str = "drasi.reaction/http";
+pub const HTTP_KIND: &str = "drasi.reaction/http";
 /// Factory kind `drasi.reaction/http-delivery`.
-pub const NETWORK_HTTP_DELIVERY: &str = "drasi.reaction/http-delivery";
+pub const HTTP_DELIVERY_KIND: &str = "drasi.reaction/http-delivery";
 
-/// Creates [`NETWORK_HTTP_REACTION`] reactions.
+/// Creates [`HTTP_KIND`] reactions.
 pub struct HttpReactionFactory;
 
-/// Creates [`NETWORK_HTTP_DELIVERY`] delivery reactions.
+/// Creates [`HTTP_DELIVERY_KIND`] delivery reactions.
 pub struct HttpDeliveryReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -89,7 +89,6 @@ fn managed() -> Capabilities {
     Capabilities {
         management: true,
         update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-        erases_owned_state: true,
         ..Capabilities::default()
     }
 }
@@ -117,7 +116,7 @@ impl Factory for HttpReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_HTTP_REACTION,
+            HTTP_KIND,
             &HttpReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
@@ -148,7 +147,7 @@ impl Factory for HttpReactionFactory {
     }
 }
 
-/// The lists of [`NETWORK_HTTP_DELIVERY`]: its input always requires
+/// The lists of [`HTTP_DELIVERY_KIND`]: its input always requires
 /// `exactlyOnceDelivery`, since it delivers each batch identity once
 /// through the host's delivery runner.
 pub fn delivery_kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
@@ -162,20 +161,20 @@ impl Factory for HttpDeliveryReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let config = HttpDeliveryConfig::parse(request.request.configuration.clone())?;
+        let config = HttpDeliveryReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             config.on_permanent_failure,
         ))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        HttpDeliveryConfig::definition()
+        HttpDeliveryReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_HTTP_DELIVERY,
-            &HttpDeliveryConfig::definition(),
+            HTTP_DELIVERY_KIND,
+            &HttpDeliveryReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -197,7 +196,7 @@ impl Factory for HttpDeliveryReactionFactory {
         Ok(
             Component::DeliveryReaction(Box::new(HttpDeliveryReaction::new(
                 self.metadata().descriptor(request.id.clone())?,
-                HttpDeliveryConfig::parse(request.configuration.clone())?,
+                HttpDeliveryReactionConfig::parse(request.configuration.clone())?,
             )?))
             .into(),
         )

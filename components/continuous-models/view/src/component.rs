@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
     HostProcessingContext,
 };
 
-use crate::{config::Configuration, mapping::Mapper, state};
+use crate::{config::ViewConfig, mapping::Mapper, state};
 
 pub(super) struct ViewLogic {
     mapper: Box<dyn Mapper>,
@@ -28,13 +28,13 @@ pub(super) struct ViewLogic {
 impl ViewLogic {
     /// The checks [`Self::create`] makes: the configuration and its mapper.
     pub(super) fn check(request: &CreateRequest) -> Result<()> {
-        Configuration::parse(&request.configuration)?
+        ViewConfig::parse(&request.configuration)?
             .mapper()
             .map(drop)
     }
 
     pub(super) fn create(request: &CreateRequest) -> Result<(Self, continuous_model::Settings)> {
-        let configuration = Configuration::parse(&request.configuration)?;
+        let configuration = ViewConfig::parse(&request.configuration)?;
         let mapper = configuration.mapper()?;
         let settings = continuous_model::Settings {
             stream: configuration.stream.clone(),

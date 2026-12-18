@@ -114,12 +114,23 @@ impl SourceMiddleware for Unwind {
                 None => continue,
             };
 
-            // An update is evaluated as the patch it carries: a property it omits
-            // or removes selects no children.
-            let (new_element, old_element) = match &source_change {
-                SourceChange::Insert { element } => (Some(element), None),
-                SourceChange::Replace { element } | SourceChange::Update { element, .. } => {
-                    (in_new_labels.then_some(element), old_parent.clone())
+            let (new_element_obj, old_element): (Option<Value>, _) = match &source_change {
+                SourceChange::Insert { element } => (Some(element.into()), None),
+                SourceChange::Replace { element } => {
+                    (in_new_labels.then(|| element.into()), old_parent.clone())
+                }
+                // An update leaves the properties it omits unchanged, so children
+                // are selected from the parent it produces: the old parent merged
+                // with the patch. A property it removes selects no children.
+                SourceChange::Update {
+                    element,
+                    removed_properties,
+                } => {
+                    let new_element_obj = in_new_labels.then(|| match &old_parent {
+                        Some(old) => (&merge_update(element, old, removed_properties)).into(),
+                        None => element.into(),
+                    });
+                    (new_element_obj, old_parent.clone())
                 }
                 SourceChange::Delete { metadata } => {
                     match element_index.get_element(&metadata.reference).await {
@@ -133,7 +144,6 @@ impl SourceMiddleware for Unwind {
                 _ => continue,
             };
 
-            let new_element_obj: Option<Value> = new_element.map(|x| x.into());
             let old_element_obj: Option<Value> = old_element.map(|x| x.as_ref().into());
 
             for mapping in mappings {
@@ -322,6 +332,18 @@ impl SourceMiddleware for Unwind {
         results.push(source_change);
         Ok(results)
     }
+}
+
+/// Returns the element an update produces: `patch` with the properties of `old`
+/// that it omits, except the names in `removed`.
+fn merge_update(patch: &Element, old: &Element, removed: &BTreeSet<String>) -> Element {
+    let mut merged = patch.clone();
+    match &mut merged {
+        Element::Node { properties, .. } | Element::Relation { properties, .. } => {
+            properties.merge_except(old.properties(), removed);
+        }
+    }
+    merged
 }
 
 fn format_item_id(expression: &str, parent_id: &str, item_id: &str) -> String {

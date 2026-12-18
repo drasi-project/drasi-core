@@ -211,7 +211,7 @@ impl TransformStore {
         );
         let configuration = serde_json::to_value((
             1u32,
-            super::middleware::LIB_MIDDLEWARE,
+            super::middleware::TRANSACTIONAL_MIDDLEWARE_KIND,
             "1",
             &scope,
             &options,

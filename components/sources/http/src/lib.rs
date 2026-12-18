@@ -51,9 +51,9 @@ pub use config::HttpSourceConfig;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.source/http`.
-pub const NETWORK_HTTP_SOURCE: &str = "drasi.source/http";
+pub const HTTP_KIND: &str = "drasi.source/http";
 
-/// Creates [`NETWORK_HTTP_SOURCE`] sources.
+/// Creates [`HTTP_KIND`] sources.
 pub struct HttpSourceFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -97,7 +97,7 @@ impl Factory for HttpSourceFactory {
         HttpSourceConfig::definition()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
+        FactoryMetadata::source(HTTP_KIND, &HttpSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,

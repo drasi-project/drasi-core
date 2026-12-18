@@ -77,6 +77,12 @@ pub(super) fn bind(
     })
 }
 
+/// Whether `scope` may report query observations: that of any continuous
+/// model, a Continuous Query or another.
+pub(super) fn observes_queries(scope: &TelemetryScope) -> bool {
+    scope.role() == Some(drasi_contracts::ComponentRole::ContinuousModel)
+}
+
 #[derive(Debug)]
 struct RuntimePluginTelemetry {
     owner: Weak<ComponentObservations>,
@@ -95,9 +101,9 @@ impl RuntimePluginTelemetry {
     }
 
     fn query_owner(&self) -> Result<Arc<ComponentObservations>> {
-        if !self.config.scope.is_continuous_query() {
+        if !observes_queries(&self.config.scope) {
             return Err(TelemetryError::Unsupported(
-                "query observations outside a Continuous Query's scope",
+                "query observations outside a continuous model's scope",
             ));
         }
         if !self.lifetime.is_active()? {
@@ -144,7 +150,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         self.spans.is_some()
     }
     fn supports_query_observations(&self) -> bool {
-        self.config.scope.is_continuous_query()
+        observes_queries(&self.config.scope)
             && self.owner.upgrade().is_some_and(|owner| {
                 [
                     "query.evaluate",
@@ -302,7 +308,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn query_boundaries_reject_non_query_identity_and_validate_disabled_requests() {
+    fn query_observations_serve_every_continuous_model_and_validate_disabled_requests() {
         use drasi_contracts::ComponentRole;
         for (profile, enabled) in [
             (TelemetryProfile::Off, false),
@@ -319,14 +325,14 @@ mod tests {
             .with_instance_id("instance")
             .resolve("graph", None)
             .unwrap();
-            for continuous_query in [true, false] {
-                let id = crate::test_fixtures::named_component_id(if continuous_query {
-                    "continuousQuery"
-                } else {
-                    "continuousModel"
-                });
-                let mut component =
-                    crate::observability::ScopedComponent::new(id, ComponentRole::ContinuousModel);
+            for (name, role, continuous_query) in [
+                ("continuousQuery", ComponentRole::ContinuousModel, true),
+                ("continuousModel", ComponentRole::ContinuousModel, false),
+                ("source", ComponentRole::Source, false),
+            ] {
+                let model = role == ComponentRole::ContinuousModel;
+                let id = crate::test_fixtures::named_component_id(name);
+                let mut component = crate::observability::ScopedComponent::new(id, role);
                 if continuous_query {
                     component = component.with_continuous_query();
                 }
@@ -340,10 +346,7 @@ mod tests {
                     None,
                 )
                 .unwrap();
-                assert_eq!(
-                    binding.supports_query_observations(),
-                    active && continuous_query
-                );
+                assert_eq!(binding.supports_query_observations(), active && model);
                 let mut request = QueryObservationRequest {
                     kind: QueryObservationKind::Transaction,
                     phase: QueryObservationPhase::Steady,
@@ -351,7 +354,7 @@ mod tests {
                     change_count: None,
                 };
                 let result = binding.begin_query_observation(&request);
-                if continuous_query {
+                if model {
                     assert_eq!(result.unwrap().is_some(), active);
                 } else {
                     assert!(matches!(result, Err(TelemetryError::Unsupported(_))));

@@ -60,7 +60,9 @@ fn catch_up(db: &MemoryDatabase, sequence: u64, position: Option<Cursor>) -> Cat
         StreamId::try_new("items/out").unwrap(),
         settings(),
         connectors,
-        Arc::new(|| Ok(CdcSettings::new("app").literal_authentication())),
+        crate::capture::provider::fixed_credentials(
+            CdcSettings::new("app").literal_authentication(),
+        ),
         SourceProgressView::new(Arc::new(Reader(ComponentId::try_new(SUBSCRIBER).unwrap()))),
         SourceCatchUp {
             source,

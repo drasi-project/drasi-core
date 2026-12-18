@@ -17,14 +17,14 @@ defaults:
   pipeCapacity: 8
 sources:
   counter:
-    kind: drasi.standard/volatile-counter
+    kind: drasi.source/counter
     config:
       count: 4
       start: 2
       step: 3
 continuousModels:
   middleware:
-    kind: drasi.standard/middleware
+    kind: drasi.continuous-model/middleware
     inputs: [counter]
     config:
       middleware:
@@ -34,14 +34,14 @@ continuousModels:
           labelMappings: {Counter: Projected}
       pipeline: [relabel]
   arithmetic:
-    kind: drasi.standard/arithmetic
+    kind: drasi.continuous-model/arithmetic
     inputs: [middleware]
     config:
       add: 10
       multiply: 2
 reactions:
   capture:
-    kind: drasi.standard/capture
+    kind: drasi.reaction/capture
     inputs: [arithmetic]
     config:
       path: ${param:CAPTURE_PATH}

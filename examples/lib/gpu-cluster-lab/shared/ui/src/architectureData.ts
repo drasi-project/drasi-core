@@ -193,7 +193,7 @@ export const architectureNodes: ArchitectureNode[] = [
   {
     id: 'optimization', kind: 'continuous-model', label: 'STOCK OPTIMIZATION × 2', title: 'Placement optimizer',
     summary: 'Placement + what-if losses.', x: 675, y: 335, components: ['solver', 'capacity-check'],
-    implementation: 'solver, capacity-check · drasi.continuous-model/optimization · good_lp with the microlp mixed-integer solver',
+    implementation: 'solver, capacity-check · drasi.continuous-model/optimizer · good_lp with the microlp mixed-integer solver',
     detail: 'solver places every replica on one eligible, policy-allowed GPU within memory and compute limits and the spread rule, moving as few replicas of the saved plan as possible, then lowering the busiest GPU\'s load. It re-solves the same model with each worker and each region removed. capacity-check is the same resource model without policy.',
     input: 'Workloads and the saved plan from tables; allowed pairs from policy; capacities, candidates and the context row from the planning queries.',
     output: 'PlacementStatus, which lists the whole solution, PlacementAssignment per replica and PlacementScenario from solver; CapacityStatus from capacity-check.',

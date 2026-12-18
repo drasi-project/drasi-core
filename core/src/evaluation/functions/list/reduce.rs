@@ -16,32 +16,31 @@ use crate::evaluation::functions::FunctionRegistry;
 use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
 use async_trait::async_trait;
 use std::fmt::Formatter;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Weak};
 
 use crate::evaluation::functions::LazyScalarFunction;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, ExpressionEvaluator, FunctionError};
+use crate::evaluation::{
+    ExpressionEvaluationContext, ExpressionEvaluator, FunctionError, FunctionEvaluationError,
+};
+use drasi_query_ast::api::contains_aggregating_function;
 use drasi_query_ast::ast::{self, Expression};
 
+/// The `reduce` function. It evaluates its initializer and its iterator's
+/// filter and map expressions with the functions of the registry it is
+/// registered in. An argument that calls an aggregating function is an
+/// invalid argument.
 pub struct Reduce {
-    evaluator: LazyLock<ExpressionEvaluator>,
-}
-
-impl Default for Reduce {
-    fn default() -> Self {
-        Self::new()
-    }
+    functions: Weak<FunctionRegistry>,
 }
 
 impl Reduce {
-    pub fn new() -> Self {
-        Reduce {
-            evaluator: LazyLock::new(|| {
-                let function_registry = Arc::new(FunctionRegistry::new());
-                let ari = Arc::new(InMemoryResultIndex::new());
-                ExpressionEvaluator::new(function_registry, ari)
-            }),
-        }
+    /// Returns a `reduce` that calls the functions of `functions`, the
+    /// registry it is registered in. The reference is weak, so the registry
+    /// and this function do not keep each other alive; once the registry is
+    /// dropped, a function call inside `reduce` is an unknown function.
+    pub fn new(functions: Weak<FunctionRegistry>) -> Self {
+        Reduce { functions }
     }
 }
 
@@ -63,29 +62,38 @@ impl LazyScalarFunction for Reduce {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
-        let (accumulator_name, accumulator) = match self
-            .evaluator
-            .evaluate_assignment(context, initializer)
-            .await
-        {
-            Ok((name, value)) => (name, value),
-            Err(e) => return Err(FunctionError::new(&expression.name, e)),
-        };
+        let functions = self
+            .functions
+            .upgrade()
+            .unwrap_or_else(|| Arc::new(FunctionRegistry::new()));
+        // The arguments are evaluated against a result index of their own
+        // that is never committed, so an aggregating function in them
+        // cannot accumulate across rows.
+        for (index, argument) in args.iter().enumerate() {
+            if contains_aggregating_function(argument, functions.as_ref()) {
+                return Err(FunctionError::invalid_argument(&expression.name, index));
+            }
+        }
+        let evaluator = ExpressionEvaluator::new(functions, Arc::new(InMemoryResultIndex::new()));
+        let (accumulator_name, accumulator) =
+            match evaluator.evaluate_assignment(context, initializer).await {
+                Ok((name, value)) => (name, value),
+                Err(e) => return Err(FunctionError::new(&expression.name, e)),
+            };
 
         let mut query_variables = context.clone_variables(); //Retrieve the query variables from the global context
         query_variables.insert(accumulator_name.to_string().into(), accumulator);
 
         let context = ExpressionEvaluationContext::new(&query_variables, context.clock());
-        let result = match self
-            .evaluator
+        let result = match evaluator
             .reduce_iterator_expression(&context, iterator, accumulator_name)
             .await
         {
             Ok(value) => value,
-            Err(_e) => {
-                return Err(FunctionError::invalid_type(
+            Err(e) => {
+                return Err(FunctionError::new(
                     &expression.name,
-                    "Valid reduce expression",
+                    FunctionEvaluationError::EvaluationError(Box::new(e)),
                 ))
             }
         };

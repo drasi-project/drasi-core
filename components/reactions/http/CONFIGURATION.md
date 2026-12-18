@@ -1,6 +1,6 @@
 # HTTP reactions: configuration and management
 
-Implementations `drasi.network/http-reaction` and `drasi.network/http-delivery`,
+Implementations `drasi.reaction/http` and `drasi.reaction/http-delivery`,
 version `1`, configuration version `1`. For how they work, see
 [DESIGN.md](DESIGN.md).
 
@@ -18,7 +18,7 @@ is the persistence hook, and `Debug` output redacts them.
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|
-| `outputs` | object | none | Optional aliases: alias → `{component, port?}`. Every incoming edge is accepted; an unaliased output is named after its producing component. | Replace |
+| `outputs` | object | derived | The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to `{component, port}`, and refuses a definition that writes it. The label names the output in default URLs, template routes and the template context. A host building the configuration outside a definition supplies it; an output it leaves out is named after its producing component. | Replace |
 | `url` | string | none | Absolute `http`/`https` URL, no credentials or fragment. The default destination of every change. With `baseUrl`, it must be on the base origin. | Stop |
 | `baseUrl` | string | origin of `url` | Absolute `http`/`https` URL, no credentials, query or fragment. Required when `url` is absent; the default destination is then `{baseUrl}/changes/{alias}`. | Stop |
 | `token` | string, **secret** | none | Sent as `Authorization: Bearer <token>`. Cannot be combined with a configured `authorization` header. | Pause |
@@ -67,21 +67,24 @@ The delivery reaction has no `outputs`: it forwards the complete input envelope.
 ## Examples
 
 Secret values are shown as `"<secret reference>"`; use the host's secret
-reference syntax. A webhook with a fixed URL and a bearer token:
+reference syntax. The examples show the reaction's `config`. Output names
+come from the reaction's inputs in the graph definition: an input
+`{from: building-comfort, as: comfort}` names its output `comfort`, and an
+input without `as` is named after its producer. A webhook with a fixed URL
+and a bearer token:
 
 ```json
 {
-  "outputs": {"comfort": {"component": "building-comfort", "port": "out"}},
   "url": "https://hooks.example/drasi",
   "token": "<secret reference>"
 }
 ```
 
-Per-output REST calls with an API key and a private CA:
+Per-output REST calls with an API key and a private CA, for an input from
+`rooms` (named `rooms`):
 
 ```json
 {
-  "outputs": {"rooms": {"component": "rooms", "port": "out"}},
   "baseUrl": "https://receiver.internal",
   "secretHeaders": {"x-api-key": "<secret reference>"},
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...",
@@ -201,8 +204,9 @@ The `http-delivery` reaction uses the same classification and supports only
 - **Confirming endpoint (delivery reaction):** derive the batch identity from the
   envelope and your configured delivery scope, run all operations, then answer
   `200` with the identity. The reference implementation is
-  `delivery::HttpDeliveryEndpoint` (feature `delivery-receiver`), served at
-  `/drasi/delivery/v1`. See
+  `HttpDeliveryEndpoint` in the
+  [`drasi-http-delivery-receiver`](../../http-delivery-receiver/README.md)
+  crate, served at `/drasi/delivery/v1`. See
   [NETWORK.md](../../network-common/NETWORK.md#opt-in-http-completion-service).
 
 ## Updates
@@ -215,7 +219,7 @@ Update column). Neither owns processing state, so every update preserves data.
 |---|---|---|
 | Templates, headers, secret headers, token, timeout, request/message size, failure policy, success statuses, adaptive bounds, `maxBatchBytes` | Pause | Pause (token, timeout, size) |
 | URL, base URL, batch endpoint, TLS, connect timeout, pool | Stop | Stop (URL, TLS, connect timeout) |
-| `outputs`, input bindings | Replace | — |
+| Input labels (`outputs`), input bindings | Replace | — |
 
 An invalid proposed configuration (including template routes that name no
 incoming output) is rejected during assessment and changes nothing. Apply

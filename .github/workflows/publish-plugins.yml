@@ -252,6 +252,8 @@ jobs:
 
       - name: List plugin packages
         id: list
+        # bash runs with pipefail, so a failing list-plugins fails the step.
+        shell: bash
         run: |
           {
             echo "drasi-plugin-directory"
@@ -259,6 +261,11 @@ jobs:
               | { grep -E '^[[:space:]]+[a-z-]+/[^[:space:]]+ v[0-9]' || true; } \
               | awk '{print $1}'
           } | sort -u > "$RUNNER_TEMP/plugin-packages"
+          # An empty plugin list would leave verify-public-visibility nothing to check.
+          if [ "$(wc -l < "$RUNNER_TEMP/plugin-packages")" -le 1 ]; then
+            echo "::error::list-plugins found no plugin package"
+            exit 1
+          fi
           {
             echo "packages<<EOF"
             cat "$RUNNER_TEMP/plugin-packages"

@@ -1,28 +1,28 @@
 # Chapter 22's priority model on the stateful runtime, keeping its state in a
 # RocksDB store so that it survives a restart.
 version: 1
-storage:
+stateStores:
   shelf:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: state/stored
 sources:
   inventory:
-    kind: stockroom/warehouse-feed
+    kind: stockroom.source/warehouse-feed
     config:
       path: inventory.json
 continuousModels:
   reorders:
-    kind: stockroom/stored-priority
-    storage: shelf
+    kind: stockroom.continuous-model/stored-priority
+    stateStore: shelf
     inputs:
       - from: inventory
-        pipe: {kind: qos, capacity: 64, storage: shelf}
+        pipe: {kind: qos, capacity: 64, stateStore: shelf}
     config:
       urgentPercent: 50
 reactions:
   reorder-list:
-    kind: stockroom/reorder-list
+    kind: stockroom.reaction/reorder-list
     inputs: [reorders]
     config:
       path: reorder-list.txt

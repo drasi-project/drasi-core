@@ -17,7 +17,8 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     continuous_model::{
-        self, derive_output, ContinuousModelLogic, HostState, Observations, QueryObservationPhase,
+        self, derive_output, ContinuousModelLogic, ContinuousModelUpdates, HostState, Observations,
+        QueryObservationPhase,
     },
     update_planning::{ensure_same_component, inputs_changed},
     wire::ApplyUpdateRequest,
@@ -144,16 +145,18 @@ impl ContinuousModelLogic for GeometryLogic {
         derive_output(input, &output, &self.stream, sequence)
     }
 
-    fn manages_updates(&self) -> bool {
-        true
+    fn updates(&self) -> Option<&dyn ContinuousModelUpdates<Self::State>> {
+        Some(self)
     }
+}
 
+impl ContinuousModelUpdates<Mutex<State>> for GeometryLogic {
     fn plan_update(
         &self,
         state: Option<&Mutex<State>>,
         request: &UpdateRequest,
-    ) -> Option<Result<ComponentUpdatePlan>> {
-        Some(plan(state, request))
+    ) -> Result<ComponentUpdatePlan> {
+        plan(state, request)
     }
 
     fn apply_update(&self, request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {

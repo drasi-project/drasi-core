@@ -6,12 +6,12 @@ use drasi_plugin_sdk::contracts::{ComponentId, ComponentUpdateData};
 use serde_json::json;
 
 /// The live query's planning rules, which may lower the plan the
-/// fingerprints give (7.3): unsupported is an error.
+/// fingerprints give: unsupported is an error.
 trait PlanUpdate {
     fn plan_update(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan>;
 }
 
-impl PlanUpdate for IndexedQueryFactory {
+impl PlanUpdate for ContinuousQueryFactory {
     fn plan_update(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan> {
         super::plan(request, &self.middleware, &self.metadata())
     }
@@ -36,7 +36,7 @@ fn request(
 
 #[test]
 fn unchanged_output_shape_does_not_make_changed_query_semantics_compatible() -> anyhow::Result<()> {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let current = request(
         &factory,
         json!({"query": "MATCH (n:Item) RETURN n.value AS value", "bootstrap": true}),
@@ -64,7 +64,7 @@ fn unchanged_output_shape_does_not_make_changed_query_semantics_compatible() -> 
 #[test]
 fn factory_planning_accepts_sdk_attached_plugin_provenance_without_allowing_a_change(
 ) -> anyhow::Result<()> {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let mut current = request(
         &factory,
         json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}),
@@ -88,7 +88,7 @@ fn factory_planning_accepts_sdk_attached_plugin_provenance_without_allowing_a_ch
 #[test]
 fn streaming_query_updates_reset_but_retained_updates_cannot_discard_history() -> anyhow::Result<()>
 {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let current = request(
         &factory,
         json!({"query": "MATCH (n:Item) RETURN n.value AS value", "outboxCapacity": 4}),
@@ -123,7 +123,7 @@ fn streaming_query_updates_reset_but_retained_updates_cannot_discard_history() -
 
 #[test]
 fn reconstruction_directive_cannot_replace_the_bootstrap_requirement() -> anyhow::Result<()> {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let mut request = request(&factory, json!({"query": "MATCH (n) RETURN n"}))?;
     request.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
         operation_id: "accepted-query-update".into(),
@@ -141,7 +141,7 @@ fn reconstruction_directive_cannot_replace_the_bootstrap_requirement() -> anyhow
 
 #[test]
 fn persistent_non_atomic_reconstruction_uses_the_reset_protocol() -> anyhow::Result<()> {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let current = request(
         &factory,
         json!({
@@ -164,7 +164,7 @@ fn persistent_non_atomic_reconstruction_uses_the_reset_protocol() -> anyhow::Res
 
 #[test]
 fn configuration_keys_are_camel_case_and_nested_unknown_keys_are_refused() -> anyhow::Result<()> {
-    let factory = IndexedQueryFactory::default();
+    let factory = ContinuousQueryFactory::default();
     let middleware = default_middleware_registry();
     let metadata = factory.metadata();
     drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
@@ -178,7 +178,7 @@ fn configuration_keys_are_camel_case_and_nested_unknown_keys_are_refused() -> an
         }),
     )?;
     metadata.configuration.validate(&accepted.configuration)?;
-    let (definition, execution) = query_configuration(&accepted, &middleware)?;
+    let (definition, execution) = config::parse(&accepted, &middleware)?;
     assert_eq!(definition.outbox_capacity.get(), 3);
     let limits = execution.source_transactions.expect("limits");
     assert_eq!(
@@ -208,6 +208,6 @@ fn configuration_keys_are_camel_case_and_nested_unknown_keys_are_refused() -> an
             "sourceTransactions": {"maxChanges": 8, "maxBytes": 4096, "max_duration_ms": 1000}
         }),
     )?;
-    assert!(query_configuration(&nested, &middleware).is_err());
+    assert!(config::parse(&nested, &middleware).is_err());
     Ok(())
 }

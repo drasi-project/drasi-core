@@ -16,18 +16,6 @@
 
 use super::*;
 
-pub(super) fn handle_iana_timezone(input: &str) -> Option<Tz> {
-    let timezone_str = input.replace(' ', "_").replace(['[', ']'], "");
-    if timezone_str == "Z" || timezone_str.contains('+') || timezone_str.contains('-') {
-        return Some(Tz::UTC);
-    }
-    let tz: Tz = match timezone_str.parse() {
-        Ok(tz) => tz,
-        Err(_) => return None,
-    };
-    Some(tz)
-}
-
 pub(super) async fn parse_date_string(
     date_str: &str,
 ) -> Result<NaiveDate, FunctionEvaluationError> {

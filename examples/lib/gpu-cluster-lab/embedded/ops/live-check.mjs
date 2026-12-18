@@ -438,13 +438,14 @@ assert.deepEqual(instances.data.map(instance => instance.id), ['gpu-demo']);
 const { data: runtime } = await json(demo, '/api/v1/instances/gpu-demo/runtime');
 assert.equal(runtime.running, true);
 // Component health is the management API's listing of the running graph, read through the control service.
-for (const [name, role] of [['postgres', 'source'], ['tables', 'continuousModel'], ['policy', 'continuousModel'],
+for (const [name, role, continuousQuery] of [['postgres', 'source'], ['tables', 'continuousModel'], ['policy', 'continuousModel'],
   ['simulator', 'continuousModel'], ['solver', 'continuousModel'], ['capacity-check', 'continuousModel'],
-  ['placement-proposal', 'continuousQuery'], ['plan-proposals', 'reaction'], ['gpu-demo-ui', 'reaction'],
-  ...queryIds.map(query => [query, 'continuousQuery'])]) {
+  ['placement-proposal', 'continuousModel', true], ['plan-proposals', 'reaction'], ['gpu-demo-ui', 'reaction'],
+  ...queryIds.map(query => [query, 'continuousModel', true])]) {
   const node = runtime.components.find(node => node.name === name);
   assert.ok(node, `${name}: missing component`);
   assert.equal(node.role, role, `${name}: role`);
+  if (continuousQuery) assert.equal(node.continuousQuery, true, `${name}: continuous query flag`);
   assert.equal(node.status, 'Running', `${name}: ${node.errorMessage ?? 'not running'}`);
 }
 for (const node of runtime.components) {

@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use crate::control::{self, Image, ResultsView, ViewEvent};
 
 /// The results view's factory kind.
-pub const TEST_RESULTS_VIEW: &str = "drasi.reaction/test-results-view";
+pub const TEST_RESULTS_VIEW_KIND: &str = "drasi.reaction/test-results-view";
 
 fn definition() -> Schema {
     use ValueType::*;
@@ -77,7 +77,7 @@ fn definition() -> Schema {
 /// The results view's configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResultsViewConfig {
+pub struct ResultsViewReactionConfig {
     /// Free text.
     #[serde(default)]
     pub note: String,
@@ -89,7 +89,7 @@ pub struct ResultsViewConfig {
     pub on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl ResultsViewConfig {
+impl ResultsViewReactionConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
         ConfigurationRefusal::ensure(
@@ -210,7 +210,8 @@ pub fn read_journal(path: &std::path::Path) -> Result<Vec<JournalLine>> {
 }
 
 fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    let (current, proposed) = update_planning::configurations(request, ResultsViewConfig::parse)?;
+    let (current, proposed) =
+        update_planning::configurations(request, ResultsViewReactionConfig::parse)?;
     let mut planner = BoundaryPlanner::default();
     planner.field("note", current.note != proposed.note, UpdateBoundary::Pause);
     planner.field(
@@ -278,7 +279,7 @@ fn applied(
 
 struct ResultsViewReaction {
     descriptor: ComponentDescriptor,
-    config: ResultsViewConfig,
+    config: ResultsViewReactionConfig,
     view: Arc<ResultsView>,
     running: bool,
     paused: bool,
@@ -289,7 +290,7 @@ struct ResultsViewReaction {
 }
 
 impl ResultsViewReaction {
-    fn new(descriptor: ComponentDescriptor, config: ResultsViewConfig) -> Result<Self> {
+    fn new(descriptor: ComponentDescriptor, config: ResultsViewReactionConfig) -> Result<Self> {
         let view = control::results_view(descriptor.id().as_str())?;
         view.object()?;
         Ok(Self {
@@ -364,9 +365,9 @@ impl PluginManagement for ResultsViewReaction {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current = ResultsViewConfig::parse(&update.request.current.configuration)
+        let current = ResultsViewReactionConfig::parse(&update.request.current.configuration)
             .map_err(ApplyError::refused)?;
-        let proposed = ResultsViewConfig::parse(&update.request.proposed.configuration)
+        let proposed = ResultsViewReactionConfig::parse(&update.request.proposed.configuration)
             .map_err(ApplyError::refused)?;
         update_planning::confirm_update(update, "results view", current == self.config, || {
             assess(&update.request).map_err(ApplyError::refused)
@@ -480,13 +481,13 @@ impl PluginReaction for ResultsViewReaction {
     }
 }
 
-/// Creates [`TEST_RESULTS_VIEW`] reactions.
+/// Creates [`TEST_RESULTS_VIEW_KIND`] reactions.
 pub struct ResultsViewReactionFactory;
 
 impl Factory for ResultsViewReactionFactory {
     /// Inputs are not keyed on producer identity.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
-        let config = ResultsViewConfig::parse(&request.request.configuration)?;
+        let config = ResultsViewReactionConfig::parse(&request.request.configuration)?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
 
@@ -497,7 +498,7 @@ impl Factory for ResultsViewReactionFactory {
     fn metadata(&self) -> FactoryMetadata {
         use drasi_plugin_sdk::contracts::ComponentUpdateMode::*;
         FactoryMetadata::reaction(
-            TEST_RESULTS_VIEW,
+            TEST_RESULTS_VIEW_KIND,
             &definition(),
             ReactionCompletion::Handled,
         )
@@ -519,7 +520,7 @@ impl Factory for ResultsViewReactionFactory {
     ) -> Result<CreatedComponent> {
         Ok(Component::Reaction(Box::new(ResultsViewReaction::new(
             self.metadata().descriptor(request.id.clone())?,
-            ResultsViewConfig::parse(&request.configuration)?,
+            ResultsViewReactionConfig::parse(&request.configuration)?,
         )?))
         .into())
     }

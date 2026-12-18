@@ -72,10 +72,12 @@ impl Driver {
         // Check point 1: the whole proposed state, and the plugin's own
         // rules for what the change adds or updates (5.5).
         let host = self.host_facts();
+        let resources = self.resource_claims()?;
         let context =
             crate::definition::CheckContext::new(&self.factories, &self.temporary.providers, &host)
                 .with_current(current)
                 .with_declarations(&self.declarations)
+                .with_resources(&resources)
                 .with_owner(match request {
                     DefinitionRequest::Host(change) => Some(change.owner.as_str()),
                     _ => None,

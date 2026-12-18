@@ -14,12 +14,12 @@ instance:
   allowExternalComponentIds: true
 sources:
   input:
-    kind: application
+    kind: drasi.source/application
     config:
       capacity: 32
 continuousModels:
   query-0:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e8
     inputs: [input]
     bootstrap: none
@@ -32,7 +32,7 @@ continuousModels:
         - {label: Bench, property: key}
         - {label: Reference, property: key}
   query-1:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     id: 00000000-0000-0000-0000-0000000003e9
     inputs: [input]
     bootstrap: none
@@ -46,7 +46,7 @@ continuousModels:
         - {label: Reference, property: key}
 reactions:
   output:
-    kind: application
+    kind: drasi.reaction/application
     description: Callback that forwards each decoded query output to the program's channel.
     inputs:
     - from: query-0

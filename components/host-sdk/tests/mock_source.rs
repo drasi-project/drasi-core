@@ -29,11 +29,10 @@ fn start(scope: OperationScope) -> StartContext {
         drasi_lib::test_support::lifecycle_contexts::incarnations([PortId::output()]),
     )
 }
+use drasi_mock::{MOCK_BOOTSTRAP_PROVIDER_KIND, MOCK_SOURCE_KIND};
 use std::time::Duration;
 
 const PACKAGE: &str = "drasi-mock";
-const STANDARD_MOCK: &str = "drasi.source/mock";
-const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.bootstrap-provider/mock";
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000d1";
 const QUERY_ID: &str = "00000000-0000-4000-8000-0000000000d2";
 
@@ -101,16 +100,16 @@ async fn loaded_library_exports_the_source_and_its_bootstrap_factory() -> Result
         .iter()
         .map(|factory| factory.metadata().implementation.name.to_string())
         .collect();
-    assert_eq!(factories, [STANDARD_MOCK]);
+    assert_eq!(factories, [MOCK_SOURCE_KIND]);
     let bootstrap_factories: Vec<String> = plugin
         .bootstrap_factories()
         .iter()
         .map(|factory| factory.metadata().implementation.name.to_string())
         .collect();
-    assert_eq!(bootstrap_factories, [STANDARD_MOCK_BOOTSTRAP]);
+    assert_eq!(bootstrap_factories, [MOCK_BOOTSTRAP_PROVIDER_KIND]);
 
     let suite =
-        SourceConformance::with_target(LoadedTarget::select(plugin, STANDARD_MOCK)?, SOURCE_ID)?;
+        SourceConformance::with_target(LoadedTarget::select(plugin, MOCK_SOURCE_KIND)?, SOURCE_ID)?;
     let configuration = json!({"stream": "mock", "intervalMs": 60_000});
     suite.dispose_matrix(configuration.clone()).await?;
     suite.erase(configuration.clone()).await?;
@@ -288,7 +287,9 @@ async fn bootstrap(
     let factory = plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == STANDARD_MOCK_BOOTSTRAP)
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == MOCK_BOOTSTRAP_PROVIDER_KIND
+        })
         .context("mock bootstrap factory")?;
     let served = ServedSource {
         source: id(SOURCE_ID)?,
@@ -324,7 +325,9 @@ async fn loaded_bootstrap_emits_ten_nodes_in_the_served_namespace() -> Result<()
     let factory = plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == STANDARD_MOCK_BOOTSTRAP)
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == MOCK_BOOTSTRAP_PROVIDER_KIND
+        })
         .context("mock bootstrap factory")?;
     factory.describe(&json!({}))?;
     assert!(factory.describe(&json!({"count": 3})).is_err());

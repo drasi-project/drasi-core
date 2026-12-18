@@ -12,12 +12,12 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, PortId};
-use drasi_plugin_sdk::lifecycle::{FailureKind, StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_plugin_sdk::{__host::ExportedPlugin, PluginComponent};
+use drasi_plugin_sdk::{__host::ExportedPlugin, log, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 
@@ -235,7 +235,7 @@ fn metadata_is_valid() -> Result<()> {
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     let capabilities = &metadata.capabilities;
     assert!(
-        capabilities.binds_inputs && capabilities.management && capabilities.erases_owned_state
+        capabilities.binds_inputs && capabilities.management && !capabilities.erases_owned_state
     );
     assert_eq!(capabilities.update_modes, [ComponentUpdateMode::InPlace]);
     Ok(())
@@ -290,11 +290,6 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn erase_is_idempotent() -> Result<()> {
-    conformance(inputs()).erase(json!({})).await
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     conformance(inputs()).dispose_matrix(json!({})).await
 }
@@ -302,26 +297,20 @@ async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_start_reports_cancelled_and_stays_startable() -> Result<()> {
     let probe = Probe::new("test.cancelled");
-    let mut reaction = create_reaction(
-        &LogReactionFactory,
-        &ComponentId::try_new(ID)?,
-        probe.config(),
-        &inputs(),
-    )?;
-    reaction.initialize(&contexts::initialize()).await?;
-    let error = reaction
-        .start(&mut contexts::cancelled_start())
+    conformance(inputs())
+        .cancelled_start(probe.config(), &probe)
         .await
-        .err()
-        .context("a pre-cancelled start must fail")?;
-    assert_eq!(error.kind(), FailureKind::Cancelled);
-    assert!(reaction.handle(insert(1)?).await.is_err());
-    reaction.start(&mut contexts::start()).await?;
-    reaction.handle(insert(1)?).await?;
-    assert_eq!(records("test.cancelled").len(), 1);
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    Ok(())
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_erasing_dispose_owns_nothing_and_succeeds_twice() -> Result<()> {
+    conformance(inputs()).erase(json!({})).await
+}
+
+// Not run: `batching` (the kind does not declare `reaction_batching`),
+// `retry_after_failure` (the
+// probe cannot make the log destination fail) and
+// `dispose_after_failed_initialize` (Initialize checks nothing and cannot fail).
 
 #[tokio::test(flavor = "current_thread")]
 async fn handle_while_paused_is_refused() -> Result<()> {

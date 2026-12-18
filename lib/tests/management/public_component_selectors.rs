@@ -245,9 +245,9 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     assert!(matches!(
         error,
         DrasiError::ComponentNotFound {
-            ref component_type,
+            ref role,
             subject: drasi_lib::error::OperationSubject::Name(ref name),
-        } if component_type == "source" && name == &drasi_lib::ComponentName::try_new("view").unwrap()
+        } if role == "source" && name == &drasi_lib::ComponentName::try_new("view").unwrap()
     ));
 
     core.shutdown().await?;
@@ -422,11 +422,11 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     assert!(matches!(
         error.classification(),
         DrasiError::OperationFailed {
-            component_type,
+            role,
             subject: drasi_lib::error::OperationSubject::Id(component_id),
             operation,
             ..
-        } if component_type == "continuousModel"
+        } if role == "continuousModel"
             && component_id == query.id()
             && operation == "update"
     ));
@@ -446,11 +446,11 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     assert!(matches!(
         error.classification(),
         DrasiError::OperationFailed {
-            component_type,
+            role,
             subject: drasi_lib::error::OperationSubject::Id(component_id),
             operation,
             ..
-        } if component_type == "continuousModel"
+        } if role == "continuousModel"
             && component_id == query.id()
             && operation == "update"
     ));

@@ -34,7 +34,8 @@ impl ScalarFunction for CharLength {
             return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
-            VariableValue::String(s) => Ok(VariableValue::Integer((s.len() as i64).into())),
+            // The length counts characters, not UTF-8 bytes.
+            VariableValue::String(s) => Ok(VariableValue::Integer(s.chars().count().into())),
             VariableValue::Null => Ok(VariableValue::Null),
             _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }

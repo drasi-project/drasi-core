@@ -5,7 +5,7 @@
 #   it in flight; `resume` checks the delivery runner's and the output journal's progress, then handles
 #   it without resubmitting input (or reports that nothing is pending).
 # Note: <directory> is the program's first argument; ./stockroom-plugin-persistent stands in for it.
-# Note: one RocksDB index provider at <directory> (archive off, direct I/O off, 128 MiB budget), under
+# Note: one RocksDB state store at <directory> (archive off, direct I/O off, 128 MiB budget), under
 #   the graph __drasi_lib_runtime__, holds the query's indexes, both journals and the reaction's
 #   transactional state: the `durable` store.
 # Note: `inventory` is an in-process source driven by admission into a durable QoS journal (the query
@@ -13,7 +13,7 @@
 # Note: the query is built by the query plugin's authoring factory (outbox_capacity 32) and connected by
 #   data edges only: bootstrap: none. Its output reaches `alerts` through a second durable QoS journal
 #   (the alerts input's pipe) with replay recovery.
-# Note: `alerts` is the program's transactional delivery reaction (kind application, completion
+# Note: `alerts` is the program's transactional delivery reaction (role-qualified application kind, completion
 #   handled): it stores alert/<namespace>/<hex id> = quantity and a `handled` count. Its delivery runner
 #   (process-restart scope, 1 stream, 32 receipts per stream) is `delivery`.
 # Note: as written, the delivery runner's scope names cid(759) while `alerts` is cid(3), and the
@@ -24,9 +24,9 @@
 version: 1
 instance:
   id: stockroom-plugin-persistent
-storage:
+stateStores:
   durable:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: ./stockroom-plugin-persistent
       enableArchive: false
@@ -34,16 +34,16 @@ storage:
       memoryBudgetBytes: 134217728
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Publishes the input admitted into its durable journal.
 continuousModels:
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs:
     - from: inventory
       pipe:
         kind: qos
-        storage: durable
+        stateStore: durable
         capacity: 32
         retention: backpressure
         subscriber: low-stock
@@ -51,26 +51,26 @@ continuousModels:
         maxEnvelopeBytes: 1048576
         recovery: {kind: admission, failureScope: processRestart, maxProducers: 1, receiptsPerProducer: 32}
     bootstrap: none
-    storage: durable
+    stateStore: durable
     config:
       query: MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity
       outboxCapacity: 32
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Transactional delivery reaction that saves each alert and a handled count.
     inputs:
     - from: low-stock
       pipe:
         kind: qos
-        storage: durable
+        stateStore: durable
         capacity: 32
         retention: backpressure
         subscriber: alerts
         start: earliest
         maxEnvelopeBytes: 1048576
         recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 32}
-    storage: durable
+    stateStore: durable
     completion: handled
     delivery:
       failureScope: processRestart

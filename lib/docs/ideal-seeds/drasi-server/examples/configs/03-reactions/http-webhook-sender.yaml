@@ -6,21 +6,21 @@ instance:
   id: http-webhook-demo
 sources:
   orders:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: generic
       intervalMs: 3000
 continuousModels:
   new-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config:
       query: |
         MATCH (o:Order)
         RETURN o.id AS OrderId, o.customer AS Customer, o.total AS Total
   high-value-orders:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     config:
       query: |
@@ -29,41 +29,42 @@ continuousModels:
         RETURN o.id AS OrderId, o.total AS Total
 reactions:
   debug-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [new-orders, high-value-orders]
   order-webhooks:
-    kind: drasi.network/http-reaction
+    kind: drasi.reaction/http
     inputs: [new-orders, high-value-orders]
     config:
       baseUrl: ${env:WEBHOOK_BASE_URL:-http://localhost:3000}
       token: ${env:WEBHOOK_TOKEN}
       timeoutMs: 10000
-      routes:
-        new-orders:
-          added:
-            url: /webhooks/orders/created
-            method: POST
-            body: '{"event": "order.created", "orderId": "{{after.OrderId}}", "customer": "{{after.Customer}}", "total": {{after.Total}}}'
-            headers:
-              Content-Type: application/json
-              X-Event-Type: order.created
-          updated:
-            url: /webhooks/orders/updated
-            method: POST
-            body: '{"event": "order.updated", "orderId": "{{after.OrderId}}", "before": {"customer": "{{before.Customer}}", "total": {{before.Total}}}, "after": {"customer": "{{after.Customer}}", "total": {{after.Total}}}}'
-            headers:
-              Content-Type: application/json
-          deleted:
-            url: /webhooks/orders/cancelled
-            method: POST
-            body: '{"event": "order.cancelled", "orderId": "{{before.OrderId}}", "customer": "{{before.Customer}}", "total": {{before.Total}}}'
-            headers:
-              Content-Type: application/json
-        high-value-orders:
-          added:
-            url: /webhooks/alerts/high-value
-            method: POST
-            body: '{"alert": "high_value_order", "orderId": "{{after.OrderId}}", "total": {{after.Total}}}'
-            headers:
-              Content-Type: application/json
-              X-Priority: high
+      outputTemplates:
+        routes:
+          new-orders:
+            added:
+              url: /webhooks/orders/created
+              method: POST
+              template: '{"event": "order.created", "orderId": "{{after.OrderId}}", "customer": "{{after.Customer}}", "total": {{after.Total}}}'
+              headers:
+                Content-Type: application/json
+                X-Event-Type: order.created
+            updated:
+              url: /webhooks/orders/updated
+              method: POST
+              template: '{"event": "order.updated", "orderId": "{{after.OrderId}}", "before": {"customer": "{{before.Customer}}", "total": {{before.Total}}}, "after": {"customer": "{{after.Customer}}", "total": {{after.Total}}}}'
+              headers:
+                Content-Type: application/json
+            deleted:
+              url: /webhooks/orders/cancelled
+              method: POST
+              template: '{"event": "order.cancelled", "orderId": "{{before.OrderId}}", "customer": "{{before.Customer}}", "total": {{before.Total}}}'
+              headers:
+                Content-Type: application/json
+          high-value-orders:
+            added:
+              url: /webhooks/alerts/high-value
+              method: POST
+              template: '{"alert": "high_value_order", "orderId": "{{after.OrderId}}", "total": {{after.Total}}}'
+              headers:
+                Content-Type: application/json
+                X-Priority: high

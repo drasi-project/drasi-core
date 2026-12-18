@@ -34,7 +34,7 @@ use drasi_plugin_sdk::update_planning::{
 };
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
-    PluginReaction,
+    PluginReaction, PluginReactionBatching,
 };
 use std::{collections::BTreeMap, time::Duration};
 use tonic::{
@@ -650,17 +650,26 @@ impl PluginReaction for GrpcReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<ReactionBatching>> {
+    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+        self.process(vec![input]).await
+    }
+
+    fn batching(&mut self) -> Option<&mut dyn PluginReactionBatching> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl PluginReactionBatching for GrpcReaction {
+    fn policy(&self) -> Result<Option<ReactionBatching>> {
         Ok(self.live.batching())
     }
+
     /// Accepts any nonempty host batch. Requests are split by the current
     /// item and byte limits, so a batch collected under an earlier policy
     /// (before an in-place update) is still delivered.
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
         ensure!(!inputs.is_empty(), "empty gRPC reaction batch");
         self.process(inputs).await
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        self.process(vec![input]).await
     }
 }

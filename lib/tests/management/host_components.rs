@@ -53,7 +53,7 @@ async fn instance() -> anyhow::Result<DrasiLib> {
     Ok(core)
 }
 
-const VIEWER: &str = "test.reaction/viewer";
+const VIEWER_KIND: &str = "test.reaction/viewer";
 
 /// A reaction like Drasi Server's live view: it reads query results and
 /// binds its own inputs, so a change of its inputs recreates it (CW-94).
@@ -65,7 +65,7 @@ impl Viewer {
     fn new() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(VIEWER, "1").expect("viewer"),
+                implementation: ImplementationIdentity::try_new(VIEWER_KIND, "1").expect("viewer"),
                 role: ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
@@ -197,7 +197,7 @@ fn view(name: &str, inputs: &[&str]) -> (String, ComponentEntry) {
     (
         name.to_owned(),
         ComponentEntry {
-            kind: VIEWER.into(),
+            kind: VIEWER_KIND.into(),
             inputs: inputs
                 .iter()
                 .map(|input| InputEntry::Name((*input).into()))
@@ -645,6 +645,8 @@ async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyho
     let view_id = id(&core, VIEW);
     let revision = core.desired_configuration()?.revision;
 
+    // The check agrees with the removal: the host's view does not count.
+    core.can_remove_component_by_id(&id(&core, "late")).await?;
     let receipt = core
         .remove_component(&id(&core, "late"), ComponentRemoval::default())
         .await?;
@@ -773,7 +775,7 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         [format!("secretStores.{SECRETS}")]
     );
     assert!(!refused(format!(
-        "{FIRST}reactions:\n  reader:\n    kind: {VIEWER}\n    inputs: [late]\n    config: {{token: \"${{secret:{SECRETS}/token}}\"}}\n"
+        "{FIRST}reactions:\n  reader:\n    kind: {VIEWER_KIND}\n    inputs: [late]\n    config: {{token: \"${{secret:{SECRETS}/token}}\"}}\n"
     ))
     .await
     .is_empty());
@@ -838,7 +840,7 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
         .source(definition::builder(DURABLE), "orders")
         .with_state_store(
             "main",
-            Arc::new(drasi_index_rocksdb::testing::provider(store.path())),
+            Arc::new(drasi_state_store_rocksdb::testing::provider(store.path())),
         )
         .with_host_owner(OWNER)
         .build()

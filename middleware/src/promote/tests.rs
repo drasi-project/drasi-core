@@ -1230,6 +1230,65 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
+    async fn an_update_that_omits_the_promoted_path_passes_through() {
+        // The default `onError` is `fail`; a partial update that does not carry
+        // the mapped path leaves the promoted property unchanged.
+        let SourceChange::Update { element, .. } = create_node_update_change(json!({"name": "n"}))
+        else {
+            panic!("expected update");
+        };
+        let update =
+            SourceChange::update_with_removals(element, BTreeSet::from(["gone".to_string()]))
+                .unwrap();
+        assert_eq!(run(update.clone()).await, vec![update]);
+    }
+
+    async fn run_result(change: SourceChange) -> Result<Vec<SourceChange>, MiddlewareError> {
+        PromoteMiddlewareFactory::new()
+            .create(&create_mw_config(json!({
+                "mappings": [{"path": "$.user.id", "targetName": "id"}]
+            })))
+            .unwrap()
+            .process(change, &InMemoryElementIndex::new())
+            .await
+    }
+
+    #[tokio::test]
+    async fn an_update_that_removes_or_sets_the_path_root_without_the_value_fails() {
+        // Under the default `onError` (`fail`), an update that touches `user`
+        // but carries no `user.id` cannot keep the promoted copy unchanged.
+        let SourceChange::Update { element, .. } = create_node_update_change(json!({"name": "n"}))
+        else {
+            panic!("expected update");
+        };
+        let removes_root =
+            SourceChange::update_with_removals(element, BTreeSet::from(["user".to_string()]))
+                .unwrap();
+        assert!(run_result(removes_root).await.is_err());
+        let sets_root_without_value = create_node_update_change(json!({"user": {"name": "a"}}));
+        assert!(run_result(sets_root_without_value).await.is_err());
+    }
+
+    #[test]
+    fn the_root_property_of_a_path_is_its_first_name() {
+        assert_eq!(crate::promote::root_property("$.user.id"), Some("user"));
+        assert_eq!(crate::promote::root_property("$.user"), Some("user"));
+        assert_eq!(crate::promote::root_property("$['user'].id"), Some("user"));
+        assert_eq!(
+            crate::promote::root_property("$[\"user\"][0]"),
+            Some("user")
+        );
+        assert_eq!(
+            crate::promote::root_property("$.items[0].id"),
+            Some("items")
+        );
+        assert_eq!(crate::promote::root_property("$..id"), None);
+        assert_eq!(crate::promote::root_property("$.*"), None);
+        assert_eq!(crate::promote::root_property("$[*].id"), None);
+        assert_eq!(crate::promote::root_property("$"), None);
+    }
+
+    #[tokio::test]
     async fn replacement_is_promoted_and_stays_a_replacement() {
         let SourceChange::Insert { element } =
             create_node_insert_change(json!({"user": {"id": "u1"}}))

@@ -1,7 +1,7 @@
 # Browser SSE reaction
 
 `drasi-reaction-sse` contains the configuration, factory, implementation
-and plugin export for **one** component: `drasi.network/sse-reaction`
+and plugin export for **one** component: `drasi.reaction/sse`
 (implementation `"1"`, configuration `1`, plugin ABI 0.1).
 
 It serves graph changes from any output (source, continuous model or query) to
@@ -29,10 +29,11 @@ The crate also exposes `SseReactionFactory`, `SseReactionConfig` and `sse_payloa
 ## Quick start
 
 ```json
-{"outputs": {"alerts": {"component": "warehouse.alerts", "port": "out"}}}
+{}
 ```
 
-This listens on `127.0.0.1:8080` with no authentication and no CORS headers;
-open `new EventSource("http://127.0.0.1:8080/events")`. Exposing the reaction on
+With an empty `config`, this listens on `127.0.0.1:8080` with no
+authentication and no CORS headers; open
+`new EventSource("http://127.0.0.1:8080/events")`. Exposing the reaction on
 another address requires `authToken` (or `allowUnauthenticated: true` behind
 an authenticating proxy); see [CONFIGURATION.md](CONFIGURATION.md#exposure).

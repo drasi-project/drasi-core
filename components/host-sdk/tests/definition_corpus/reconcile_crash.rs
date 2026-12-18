@@ -199,7 +199,7 @@ async fn open(directory: &std::path::Path, crash: Option<Crash>) -> Result<Drasi
     let host = host();
     let resources = HostManagementResources::new(
         &host.plugins,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?
     .with_storage_root(directory.join("storage"));
     let store = Arc::new(RedbConfigurationStore::new(
@@ -401,7 +401,7 @@ reactions:
     let host = host();
     let resources = HostManagementResources::new(
         &host.plugins,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?
     .with_storage_root(directory.path().join("storage"));
     let recording = record("retire");
@@ -471,7 +471,7 @@ async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
     let host = host();
     let resources = HostManagementResources::new(
         &host.plugins,
-        drasi_continuous_query::default_middleware_registry(),
+        drasi_continuous_model_query::default_middleware_registry(),
     )?;
     let recording = record("crash");
     let core = DrasiLib::builder()

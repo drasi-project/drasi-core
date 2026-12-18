@@ -96,7 +96,8 @@ fn secret_settings_take_only_references_without_defaults() {
 version: 1
 secretStores:
   a: {kind: test.secret-store/secrets, config: {path: /a}}
-  b: {kind: test.secret-store/secrets, config: {path: /b, key: "${secret:b/KEY}"}}
+  b: {kind: test.secret-store/secrets, config: {path: /b, key: "${secret:a/KEY}"}}
+  c: {kind: test.secret-store/secrets, config: {path: /c, key: "${secret:c/KEY}"}}
 sources:
   orders:
     kind: test.source/source
@@ -123,12 +124,19 @@ continuousModels:
         refused_at(&error, "continuousModels.late.config.inputs"),
         "`inputs` is a derived setting (`inputs`): DrasiLib fills it in from the graph, and an author never writes it"
     );
-    assert_eq!(
-        refused_at(&error, "secretStores.b.config.key"),
-        "secret store `b` cannot read a secret from itself"
-    );
+    // A secret store's own settings reference only the environment, whichever
+    // store a secret reference names: the Host refuses any other.
+    for store in ["b", "c"] {
+        assert_eq!(
+            refused_at(&error, &format!("secretStores.{store}.config.key")),
+            format!(
+                "secret store `{store}` may reference only the environment in its own settings \
+                 (`${{env:NAME}}` or `${{env-json:NAME}}`), not a secret"
+            )
+        );
+    }
     assert!(
-        error.issues.len() >= 6,
+        error.issues.len() >= 7,
         "every problem is reported: {error}"
     );
 

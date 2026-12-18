@@ -108,12 +108,12 @@ impl DrasiLib {
         self.state_guard.require_initialized()?;
         match config.into() {
             ContinuousModelConfig::Query(query) => {
-                query
-                    .validate_declarations()
-                    .map_err(|error| crate::error::DrasiError::validation(error.to_string()))?;
+                query.validate_declarations().map_err(|error| {
+                    crate::error::DrasiError::validation(error.to_string()).with_cause(error)
+                })?;
                 let name = query.name.clone();
                 self.graph_runtime
-                    .add_declared_query(query, self.is_running().await)
+                    .add_declared_query(query)
                     .await
                     .and_then(|handle| self.graph_runtime.public_handle(handle))
                     .map_err(|error| {
@@ -121,7 +121,7 @@ impl DrasiLib {
                             CONTINUOUS_MODEL,
                             crate::error::OperationSubject::Name(name),
                             "add",
-                            format!("{error:#}"),
+                            drasi_contracts::ErrorChain(&error).to_string(),
                         )
                         .with_cause(error)
                     })
@@ -177,10 +177,11 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no continuous model has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no continuous model has this UUID, other components depend
-    /// on it, or the removal fails.
+    /// cause if other components depend on it or the removal fails.
     pub async fn remove_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -223,9 +224,11 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no continuous model has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no continuous model has this UUID or it fails to start.
+    /// cause if it fails to start.
     pub async fn start_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -273,10 +276,11 @@ impl DrasiLib {
     /// # Errors
     ///
     /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
+    /// the instance is not initialized,
+    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no continuous model has this UUID, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no continuous model has this UUID, it is already stopped, or
-    /// it fails to stop.
+    /// cause if it is already stopped or it fails to stop.
     pub async fn stop_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -324,6 +328,8 @@ impl DrasiLib {
     ///   when the update reports those categories (for example an
     ///   uninitialized instance or an unsupported plan). The original cause
     ///   is retained.
+    /// * [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    ///   if no continuous model has this UUID.
     /// * An [`OperationFailed`](crate::DrasiError::OperationFailed) error with
     ///   the cause for any other failure.
     pub async fn update_continuous_model_by_id(
@@ -438,7 +444,7 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
     /// let info = core.get_continuous_model_info_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Kind: {}", info.kind);
+    /// println!("Kind: {}", info.kind.as_deref().unwrap_or("none"));
     /// println!("Status: {:?}", info.status);
     /// println!("Inputs: {:?}", info.inputs);
     /// # Ok(())
@@ -553,7 +559,12 @@ impl DrasiLib {
             return Ok(AssignedContinuousModelConfig::Query(query));
         }
         let name = self.get_continuous_model_info_by_id(id).await?.name;
-        let entry = self.export_component(id)?;
+        let entry = match self.export_component(id)? {
+            crate::definition::ComponentExport::Entry(entry) => entry,
+            crate::definition::ComponentExport::NoEntry(reason) => {
+                return Err(crate::DrasiError::invalid_config(reason));
+            }
+        };
         Ok(AssignedContinuousModelConfig::Entry {
             id: id.clone(),
             name,

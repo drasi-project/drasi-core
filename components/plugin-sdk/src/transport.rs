@@ -47,6 +47,12 @@ pub struct Failure {
     /// unclassified failure, which the host treats as permanent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<drasi_contracts::FailureKind>,
+    /// The refusal of a configuration, carried from the
+    /// [`drasi_contracts::ConfigurationRefusal`] in the plugin's error, so
+    /// the Host places it at the refused setting. It is the failure's
+    /// [`std::error::Error::source`], so it stays in the Host's error chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<Box<drasi_contracts::ConfigurationRefusal>>,
 }
 impl Failure {
     /// Creates a non-retryable failure with a status code and message.
@@ -58,7 +64,16 @@ impl Failure {
             data: None,
             delivery: None,
             kind: None,
+            refusal: None,
         }
+    }
+    /// Creates an `INVALID_ARGUMENT` configuration failure that carries
+    /// `refusal`, the refused setting and why.
+    pub fn refused(refusal: drasi_contracts::ConfigurationRefusal) -> Self {
+        let mut failure = Self::new(status::INVALID_ARGUMENT, refusal.to_string());
+        failure.kind = Some(drasi_contracts::FailureKind::Configuration);
+        failure.refusal = Some(Box::new(refusal));
+        failure
     }
     /// Sets the failure's structured detail.
     pub fn with_data(mut self, data: serde_json::Value) -> Self {
@@ -146,26 +161,27 @@ impl std::fmt::Display for Failure {
         write!(f, "error {}: {}", self.code, self.message)
     }
 }
-impl std::error::Error for Failure {}
+impl std::error::Error for Failure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.refusal
+            .as_ref()
+            .map(|refusal| refusal.as_ref() as &(dyn std::error::Error + 'static))
+    }
+}
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
         match error.downcast::<Self>() {
             Ok(failure) => failure,
             Err(error) => {
-                let message = format!("{error:#}");
-                let kind = drasi_contracts::failure_kind(&error).or_else(|| {
-                    error
-                        .chain()
-                        .find_map(|cause| {
-                            cause.downcast_ref::<crate::providers::identity::CredentialError>()
-                        })
-                        .and_then(crate::providers::identity::CredentialError::failure_kind)
-                });
-                let mut failure = match kind {
+                let message = drasi_contracts::ErrorChain(&error).to_string();
+                let mut failure = match drasi_contracts::failure_kind(&error) {
                     Some(kind) => Self::of_kind(kind, message),
                     None => Self::failed(message),
                 };
                 failure.delivery = drasi_contracts::delivery_failure_class(&error);
+                failure.refusal = drasi_contracts::ConfigurationRefusal::of(&error)
+                    .cloned()
+                    .map(Box::new);
                 failure
             }
         }
@@ -575,6 +591,34 @@ impl Drop for ForeignWake {
 
 type Work = Pin<Box<dyn Future<Output = Result<Vec<u8>, Failure>> + Send>>;
 
+thread_local! {
+    static OBSERVED_INSTANCE: std::cell::RefCell<Option<std::sync::Weak<PanicState>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps an instance installed as the observer of the workers its operation
+/// registers; restores the previous one when dropped.
+pub(crate) struct WorkerObservation {
+    _panics: drasi_contracts::runtime::workers::WorkerPanicScope,
+    previous: Option<std::sync::Weak<PanicState>>,
+}
+
+impl Drop for WorkerObservation {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        let _ = OBSERVED_INSTANCE.try_with(|current| *current.borrow_mut() = previous);
+    }
+}
+
+/// Returns the instance whose operation is being polled on this thread, which
+/// receives the failures of the workers that operation registers.
+pub(crate) fn observed_instance() -> Option<std::sync::Weak<PanicState>> {
+    OBSERVED_INSTANCE
+        .try_with(|current| current.borrow().clone())
+        .ok()
+        .flatten()
+}
+
 /// Per-instance unwinding state: a panic inside one of the instance's
 /// operations quarantines it; a panic inside an owned worker the instance
 /// registered fails only its current activation (see [`Self::worker_failed`]).
@@ -629,8 +673,9 @@ impl PanicState {
     }
 
     /// Installs this instance as the observer of workers registered while
-    /// one of its operations is polled.
-    fn observe_workers(self: &Arc<Self>) -> drasi_contracts::runtime::workers::WorkerPanicScope {
+    /// one of its operations is polled: their panics, and the failures of
+    /// workers registered through [`crate::lifecycle::ActivationScope`].
+    pub(crate) fn observe_workers(self: &Arc<Self>) -> WorkerObservation {
         let observer = self.observer.get_or_init(|| {
             let state = Arc::downgrade(self);
             Arc::new(move |message: &str| {
@@ -639,7 +684,14 @@ impl PanicState {
                 }
             })
         });
-        drasi_contracts::runtime::workers::observe_worker_panics(observer.clone())
+        let previous = OBSERVED_INSTANCE
+            .try_with(|current| current.borrow_mut().replace(Arc::downgrade(self)))
+            .ok()
+            .flatten();
+        WorkerObservation {
+            _panics: drasi_contracts::runtime::workers::observe_worker_panics(observer.clone()),
+            previous,
+        }
     }
 
     pub(crate) fn is_damaged(&self) -> bool {

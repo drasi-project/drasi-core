@@ -25,8 +25,8 @@ const DURABLE: Capability = Capability::OutputIdentity(IdentityGrade::Durable);
 fn factories() -> Vec<Arc<dyn Factory>> {
     vec![
         Arc::new(SequenceSourceFactory),
-        Arc::new(KeyedTotalModelFactory),
-        Arc::new(MapFilterModelFactory),
+        Arc::new(ContinuousKeyedTotalFactory),
+        Arc::new(ContinuousMapFilterFactory),
         Arc::new(RecorderReactionFactory),
         Arc::new(DeliveryRecorderReactionFactory),
         Arc::new(ResultsViewReactionFactory),
@@ -43,14 +43,14 @@ fn factory(kind: &str) -> Arc<dyn Factory> {
 /// Each kind's configuration with every setting written.
 fn configuration(kind: &str) -> Value {
     match kind {
-        TEST_SEQUENCE => {
+        TEST_SEQUENCE_SOURCE_KIND => {
             json!({"stream": "rows", "seed": 7, "keys": 4, "groups": 2, "label": "Row"})
         }
-        TEST_KEYED_TOTAL => json!({
+        TEST_KEYED_TOTAL_KIND => json!({
             "stream": "totals", "groupBy": "group", "sum": "value", "scale": 2,
             "label": "Total", "tag": "t",
         }),
-        TEST_MAP_FILTER => json!({
+        TEST_MAP_FILTER_KIND => json!({
             "stream": "kept", "modulus": 2, "remainder": 1, "scale": 3, "label": "Kept",
         }),
         _ => json!({"note": "n", "journal": "records.jsonl", "onPermanentFailure": "stall"}),
@@ -133,12 +133,15 @@ fn every_kind_publishes_valid_and_exact_lists() {
     let delivery =
         KindCapabilities::new().with_requires(Claim::any_input(Capability::ExactlyOnceDelivery));
     let expected = [
-        (TEST_SEQUENCE, kind_lists::volatile_source()),
-        (TEST_KEYED_TOTAL, continuous_model::kind_capabilities()),
-        (TEST_MAP_FILTER, kind_lists::volatile_continuous_model()),
-        (TEST_RECORDER, KindCapabilities::new()),
-        (TEST_DELIVERY_RECORDER, delivery),
-        (TEST_RESULTS_VIEW, KindCapabilities::new()),
+        (TEST_SEQUENCE_SOURCE_KIND, kind_lists::volatile_source()),
+        (TEST_KEYED_TOTAL_KIND, continuous_model::kind_capabilities()),
+        (
+            TEST_MAP_FILTER_KIND,
+            kind_lists::volatile_continuous_model(),
+        ),
+        (TEST_RECORDER_KIND, KindCapabilities::new()),
+        (TEST_DELIVERY_RECORDER_KIND, delivery),
+        (TEST_RESULTS_VIEW_KIND, KindCapabilities::new()),
     ];
     let definition = plugin().unwrap();
     let published = &definition.metadata().factories;
@@ -170,26 +173,38 @@ fn each_configuration_declares_exactly_its_claims() {
     let cases: Vec<(&str, &[(&str, bool)], InstanceClaims)> = vec![
         // A pulled sequence: volatile outputs, `persistence` with its state
         // on a persistent store.
-        (TEST_SEQUENCE, &[], volatile.clone()),
-        (TEST_SEQUENCE, &[("state", false)], volatile.clone()),
+        (TEST_SEQUENCE_SOURCE_KIND, &[], volatile.clone()),
         (
-            TEST_SEQUENCE,
+            TEST_SEQUENCE_SOURCE_KIND,
+            &[("state", false)],
+            volatile.clone(),
+        ),
+        (
+            TEST_SEQUENCE_SOURCE_KIND,
             &[("state", true)],
             volatile.clone().providing(persistence.clone()),
         ),
         // An admitted sequence: its journal's identity; a persistent journal
         // also keeps its state.
-        (TEST_SEQUENCE, &[("admission", false)], volatile.clone()),
         (
-            TEST_SEQUENCE,
+            TEST_SEQUENCE_SOURCE_KIND,
+            &[("admission", false)],
+            volatile.clone(),
+        ),
+        (
+            TEST_SEQUENCE_SOURCE_KIND,
             &[("admission", false), ("state", false)],
             volatile.clone(),
         ),
-        (TEST_SEQUENCE, &[("admission", true)], durable.clone()),
-        (TEST_MAP_FILTER, &[], volatile.clone()),
-        (TEST_RECORDER, &[], InstanceClaims::new()),
         (
-            TEST_DELIVERY_RECORDER,
+            TEST_SEQUENCE_SOURCE_KIND,
+            &[("admission", true)],
+            durable.clone(),
+        ),
+        (TEST_MAP_FILTER_KIND, &[], volatile.clone()),
+        (TEST_RECORDER_KIND, &[], InstanceClaims::new()),
+        (
+            TEST_DELIVERY_RECORDER_KIND,
             &[("delivery", true)],
             InstanceClaims::new().requiring(Claim::input(
                 Capability::ExactlyOnceDelivery,
@@ -199,7 +214,7 @@ fn each_configuration_declares_exactly_its_claims() {
         // A snapshot input takes its producers' contents when they have
         // them; it requires nothing, so a stateless producer's empty
         // starting state is accepted.
-        (TEST_RESULTS_VIEW, &[], InstanceClaims::new()),
+        (TEST_RESULTS_VIEW_KIND, &[], InstanceClaims::new()),
     ];
     for (kind, bound, expected) in cases {
         let declaration = declared(&request(kind, configuration(kind), bound));
@@ -220,7 +235,11 @@ fn the_keyed_total_declares_as_the_stateful_runtime() {
         &[("processing", false)][..],
         &[("processing", true)][..],
     ] {
-        let request = request(TEST_KEYED_TOTAL, configuration(TEST_KEYED_TOTAL), bound);
+        let request = request(
+            TEST_KEYED_TOTAL_KIND,
+            configuration(TEST_KEYED_TOTAL_KIND),
+            bound,
+        );
         let mut declaration = declared(&request);
         declaration.fingerprints = None;
         assert_eq!(
@@ -230,8 +249,8 @@ fn the_keyed_total_declares_as_the_stateful_runtime() {
         );
     }
     let persistent = declared(&request(
-        TEST_KEYED_TOTAL,
-        configuration(TEST_KEYED_TOTAL),
+        TEST_KEYED_TOTAL_KIND,
+        configuration(TEST_KEYED_TOTAL_KIND),
         &[("processing", true)],
     ));
     assert!(persistent.claims().provides(
@@ -252,7 +271,7 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
     ];
     let cases: Vec<(&str, Vec<(&str, Value, FingerprintChange)>)> = vec![
         (
-            TEST_SEQUENCE,
+            TEST_SEQUENCE_SOURCE_KIND,
             vec![
                 ("stream", json!("other"), Neither),
                 ("seed", json!(8), Neither),
@@ -262,7 +281,7 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
             ],
         ),
         (
-            TEST_KEYED_TOTAL,
+            TEST_KEYED_TOTAL_KIND,
             vec![
                 ("stream", json!("other"), Neither),
                 ("label", json!("Other"), Neither),
@@ -273,7 +292,7 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
             ],
         ),
         (
-            TEST_MAP_FILTER,
+            TEST_MAP_FILTER_KIND,
             vec![
                 ("stream", json!("other"), Neither),
                 ("modulus", json!(3), Neither),
@@ -282,9 +301,9 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
                 ("label", json!("Other"), Runtime),
             ],
         ),
-        (TEST_RECORDER, reaction.to_vec()),
-        (TEST_DELIVERY_RECORDER, reaction.to_vec()),
-        (TEST_RESULTS_VIEW, reaction.to_vec()),
+        (TEST_RECORDER_KIND, reaction.to_vec()),
+        (TEST_DELIVERY_RECORDER_KIND, reaction.to_vec()),
+        (TEST_RESULTS_VIEW_KIND, reaction.to_vec()),
     ];
     for (kind, changes) in cases {
         let base = configuration(kind);
@@ -302,12 +321,12 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
         }
     }
     // A value given as a secret placeholder never moves either fingerprint.
-    let base = configuration(TEST_RECORDER);
+    let base = configuration(TEST_RECORDER_KIND);
     let mut changed = base.clone();
     changed["journal"] = json!("elsewhere.jsonl");
     assert_eq!(
-        fingerprints(TEST_RECORDER, changed, &["/journal"]).change_from(&fingerprints(
-            TEST_RECORDER,
+        fingerprints(TEST_RECORDER_KIND, changed, &["/journal"]).change_from(&fingerprints(
+            TEST_RECORDER_KIND,
             base,
             &["/journal"]
         )),
@@ -318,15 +337,15 @@ fn each_setting_moves_the_fingerprints_its_mark_names() {
 #[test]
 fn refusals_name_their_setting() {
     let cases = [
-        (TEST_SEQUENCE, "groups", json!(5), "groups"),
-        (TEST_SEQUENCE, "keys", json!(0), "keys"),
-        (TEST_SEQUENCE, "label", json!(""), "label"),
-        (TEST_KEYED_TOTAL, "label", json!(""), "label"),
-        (TEST_MAP_FILTER, "modulus", json!(0), "modulus"),
-        (TEST_MAP_FILTER, "label", json!(""), "label"),
-        (TEST_RECORDER, "journal", json!(""), "journal"),
-        (TEST_DELIVERY_RECORDER, "journal", json!(""), "journal"),
-        (TEST_RESULTS_VIEW, "journal", json!(""), "journal"),
+        (TEST_SEQUENCE_SOURCE_KIND, "groups", json!(5), "groups"),
+        (TEST_SEQUENCE_SOURCE_KIND, "keys", json!(0), "keys"),
+        (TEST_SEQUENCE_SOURCE_KIND, "label", json!(""), "label"),
+        (TEST_KEYED_TOTAL_KIND, "label", json!(""), "label"),
+        (TEST_MAP_FILTER_KIND, "modulus", json!(0), "modulus"),
+        (TEST_MAP_FILTER_KIND, "label", json!(""), "label"),
+        (TEST_RECORDER_KIND, "journal", json!(""), "journal"),
+        (TEST_DELIVERY_RECORDER_KIND, "journal", json!(""), "journal"),
+        (TEST_RESULTS_VIEW_KIND, "journal", json!(""), "journal"),
     ];
     for (kind, field, value, refused) in cases {
         let mut configuration = configuration(kind);

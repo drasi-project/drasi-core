@@ -23,7 +23,7 @@
 //! - **Core** provides index traits (`ElementIndex`, `ResultIndex`, etc.) and a default
 //!   in-memory implementation
 //! - **Lib** uses this plugin trait but has no knowledge of specific implementations
-//! - **External plugins** (in `components/indexes/`) implement this trait
+//! - **External plugins** (in `components/state-stores/`) implement this trait
 //! - **Applications** optionally inject plugins; if none provided, the in-memory default is used
 
 use async_trait::async_trait;
@@ -88,21 +88,38 @@ impl fmt::Debug for CreatedIndexes {
 ///
 /// # Example
 ///
-/// The sketch is not compiled: the method bodies are elided.
+/// ```no_run
+/// use async_trait::async_trait;
+/// use drasi_core::interface::{
+///     CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability, StorageScope,
+/// };
+/// use drasi_core::ComponentId;
 ///
-/// ```ignore
-/// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, StorageDurability};
-///
-/// pub struct MyIndexProvider {
+/// pub struct MyStateStore {
 ///     // configuration fields
 /// }
 ///
 /// #[async_trait]
-/// impl IndexBackendPlugin for MyIndexProvider {
-///     async fn create_indexes(&self, query_id: &str) -> Result<CreatedIndexes, IndexError> {
-///         // Create and return all indexes (and an optional checkpoint store)
-///         // from a shared backend instance
+/// impl IndexBackendPlugin for MyStateStore {
+///     async fn create_indexes(
+///         &self,
+///         component_id: &ComponentId,
+///     ) -> Result<CreatedIndexes, IndexError> {
+///         self.create_scoped_indexes(&StorageScope::default(), component_id)
+///             .await
 ///     }
+///
+///     async fn create_scoped_indexes(
+///         &self,
+///         storage_scope: &StorageScope,
+///         component_id: &ComponentId,
+///     ) -> Result<CreatedIndexes, IndexError> {
+///         // Create all indexes (and an optional checkpoint store) for the
+///         // component in `storage_scope` from a shared backend instance.
+///         let _ = (storage_scope, component_id);
+///         Err(IndexError::NotSupported)
+///     }
+///
 ///     fn durability(&self) -> StorageDurability {
 ///         StorageDurability::LOCAL_PROCESS_RESTART
 ///     }

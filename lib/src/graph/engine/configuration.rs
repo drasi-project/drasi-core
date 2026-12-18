@@ -124,7 +124,10 @@ impl NodeObject {
                 return Err(error);
             }
             Err(error) => CapturedComponentConfiguration::Unavailable {
-                reason: format!("{error:#}"),
+                reason: format!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                ),
             },
         })
     }

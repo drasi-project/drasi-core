@@ -150,6 +150,10 @@ impl crate::graph::CreationCheck for ManagedCreationCheck {
 }
 
 /// Installs check point 2 for every build of `runtime`'s graph.
-pub(crate) fn install(runtime: &crate::graph::runtime::Runtime, check: ManagedCreationCheck) {
-    runtime.set_creation_check(Arc::new(check));
+pub(crate) fn install(
+    runtime: &crate::graph::runtime::Runtime,
+    check: ManagedCreationCheck,
+) -> anyhow::Result<()> {
+    runtime.set_creation_check(Arc::new(check))?;
+    Ok(())
 }

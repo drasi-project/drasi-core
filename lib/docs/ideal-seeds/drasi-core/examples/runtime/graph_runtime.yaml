@@ -7,7 +7,7 @@
 #   graph.
 # Note: `orders` (ApplicationSource) and `output` (ApplicationReaction) are application channels of
 #   capacity 16; the reaction's channel hand-off completes on acceptance.
-# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+# Note: the query is built by the query plugin's authoring factory (in-memory state store,
 #   outbox_capacity 16) and connected by data edges only, so it starts empty: bootstrap: none.
 # Note: fixture UUIDs (orders cid(227), orders-query cid(764), output cid(311)) are not pinned.
 
@@ -18,12 +18,12 @@ defaults:
   pipeCapacity: 16
 sources:
   orders:
-    kind: application
+    kind: drasi.source/application
     config:
       capacity: 16
 continuousModels:
   orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [orders]
     bootstrap: none
     config:
@@ -31,7 +31,7 @@ continuousModels:
       outboxCapacity: 16
 reactions:
   output:
-    kind: application
+    kind: drasi.reaction/application
     inputs: [orders-query]
     completion: accepted
     config:

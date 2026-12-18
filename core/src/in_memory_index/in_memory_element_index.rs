@@ -320,7 +320,27 @@ impl InMemoryElementIndex {
                                         self.set_element(&element, &slots).await?;
                                     }
                                 }
-                                None => continue,
+                                None => {
+                                    // The node no longer has the join property: leave the
+                                    // join it had through its old value.
+                                    if let Some(old_element) = &old_element {
+                                        if let Element::Node {
+                                            properties: old_properties,
+                                            ..
+                                        } = old_element.as_ref()
+                                        {
+                                            if let Some(old_p) = old_properties.get(&qjk.property) {
+                                                self.delete_source_join(
+                                                    old_element.reference(),
+                                                    qj,
+                                                    qjk,
+                                                    old_p,
+                                                )
+                                                .await?;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

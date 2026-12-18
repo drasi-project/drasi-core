@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Provider references: `secretStore`, `identity` and `indexes` entries name a
-//! provider either as a host instance (`"provider": "<name>"`) or as a
-//! factory the graph constructs (`"provider": {"kind", "version"?,
+//! Provider references: `stateStore`, `secretStore` and `identityProvider`
+//! entries name a provider either as a host instance (`"provider": "<name>"`)
+//! or as a factory the graph constructs (`"provider": {"kind", "version"?,
 //! "configurationVersion", "configuration"}`).
 
 use std::{collections::BTreeMap, sync::Arc};

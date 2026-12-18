@@ -14,10 +14,13 @@
 
 use crate::evaluation::context::QueryVariables;
 use crate::evaluation::functions::FunctionRegistry;
-use crate::evaluation::functions::{Function, Reduce};
+use crate::evaluation::functions::{Abs, Count, Function, Range, Reduce};
 use crate::evaluation::variable_value::integer::Integer;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock};
+use crate::evaluation::{
+    EvaluationError, ExpressionEvaluationContext, ExpressionEvaluator, FunctionError,
+    FunctionEvaluationError, InstantQueryClock,
+};
 use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -25,7 +28,10 @@ use std::sync::Arc;
 fn create_reduce_expression_test_function_registry() -> Arc<FunctionRegistry> {
     let registry = Arc::new(FunctionRegistry::new());
 
-    registry.register_function("reduce", Function::LazyScalar(Arc::new(Reduce::new())));
+    registry.register_function(
+        "reduce",
+        Function::LazyScalar(Arc::new(Reduce::new(Arc::downgrade(&registry)))),
+    );
 
     registry
 }
@@ -356,4 +362,67 @@ async fn evaluate_reduce_func_with_filter_no_results() {
             .unwrap(),
         VariableValue::Integer(0.into())
     );
+}
+
+/// The initializer and the map expression call the functions of the
+/// registry `reduce` is registered in, and an error inside `reduce` is
+/// returned as it is.
+#[tokio::test]
+async fn evaluate_reduce_calls_registered_functions() {
+    let function_registry = create_reduce_expression_test_function_registry();
+    function_registry.register_function("abs", Function::Scalar(Arc::new(Abs {})));
+    function_registry.register_function("range", Function::Scalar(Arc::new(Range {})));
+    function_registry.register_function("count", Function::Aggregating(Arc::new(Count {})));
+    let evaluator =
+        ExpressionEvaluator::new(function_registry, Arc::new(InMemoryResultIndex::new()));
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    let reduce_error = |error| {
+        Err(EvaluationError::FunctionError(FunctionError::new(
+            "reduce",
+            FunctionEvaluationError::EvaluationError(Box::new(error)),
+        )))
+    };
+    for (expr, want) in [
+        (
+            "reduce(s = 0, x IN [1, 2] | s + abs(x))",
+            Ok(VariableValue::Integer(3.into())),
+        ),
+        (
+            "reduce(s = 0, x IN range(1, 3) | s + x)",
+            Ok(VariableValue::Integer(6.into())),
+        ),
+        (
+            "reduce(s = abs(-1), x IN [1, 2] | s + x)",
+            Ok(VariableValue::Integer(4.into())),
+        ),
+        (
+            "reduce(s = 0, x IN [1] | s + nope(x))",
+            reduce_error(EvaluationError::UnknownFunction("nope".into())),
+        ),
+        (
+            "reduce(s = 1 / 0, x IN [1] | s + x)",
+            reduce_error(EvaluationError::DivideByZero),
+        ),
+        (
+            "reduce(s = count(1), x IN [1] | s + x)",
+            Err(EvaluationError::FunctionError(
+                FunctionError::invalid_argument("reduce", 0),
+            )),
+        ),
+        (
+            "reduce(s = 0, x IN [1, 2] | s + count(x))",
+            Err(EvaluationError::FunctionError(
+                FunctionError::invalid_argument("reduce", 1),
+            )),
+        ),
+    ] {
+        let expression = drasi_query_cypher::parse_expression(expr).unwrap();
+        assert_eq!(
+            evaluator.evaluate_expression(&context, &expression).await,
+            want,
+            "{expr}"
+        );
+    }
 }

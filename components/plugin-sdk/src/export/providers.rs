@@ -39,8 +39,12 @@ unsafe extern "C" fn factories(state: *mut c_void) -> Reply {
     })
 }
 
+/// A refusal of a provider configuration: structured, naming the refused
+/// setting when the factory's error names one, so the Host can place it.
 fn invalid(error: anyhow::Error) -> Failure {
-    Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}"))
+    let mut failure = Failure::refused(drasi_contracts::ConfigurationRefusal::from_error(&error));
+    failure.message = drasi_contracts::ErrorChain(&error).to_string();
+    failure
 }
 
 /// Returns the factory and its validated request for one creation input.
@@ -122,9 +126,9 @@ unsafe extern "C" fn create(
         let provider = Arc::new(Provider {
             instance,
             permits: Arc::new(tokio::sync::Semaphore::new(
-                metadata.max_concurrency as usize,
+                metadata.max_concurrency() as usize
             )),
-            concurrency: metadata.max_concurrency,
+            concurrency: metadata.max_concurrency(),
             phase: Mutex::new(Phase::Created),
             damaged: Arc::new(transport::PanicState::default()),
             io: state.io.clone(),
@@ -187,7 +191,12 @@ impl Provider {
                     "provider OPEN runs once, before requests",
                 ))
             }
-            (operation::REQUEST, Phase::Created | Phase::Open) => Phase::Open,
+            (operation::REQUEST, Phase::Open) => Phase::Open,
+            (operation::REQUEST, Phase::Created) => {
+                return Err(Failure::protocol(
+                    "provider requests are refused until OPEN succeeds",
+                ))
+            }
             (operation::REQUEST, Phase::Failed) => return Err(Failure::closed()),
             (operation::REQUEST, _) => {
                 return Err(Failure::new(abi::status::BUSY, "provider is opening"))

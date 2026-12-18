@@ -10,8 +10,8 @@ import type { RuntimeComponent, RuntimeView } from '../runtime';
 // The components of the lab's graph, as the runtime lists them.
 const graph: [role: string, names: string[]][] = [
   ['source', ['postgres']],
-  ['continuousModel', ['tables', 'policy', 'simulator', 'solver', 'capacity-check']],
-  ['continuousQuery', ['placement-pairs', 'placement-gpus', 'placement-candidates', 'capacity-evidence', 'policy-evidence',
+  ['continuousModel', ['tables', 'policy', 'simulator', 'solver', 'capacity-check',
+    'placement-pairs', 'placement-gpus', 'placement-candidates', 'capacity-evidence', 'policy-evidence',
     'placement-context', 'placement-proposal', 'plan-view', 'decision-moves', 'fleet-demand', 'policy-rules', 'data-profiles',
     'ui-gpus', 'ui-clusters', 'ui-workloads', 'ui-placements', 'ui-status', 'ui-policy', 'ui-decisions', 'ui-timeline', 'ui-resilience']],
   ['reaction', ['plan-proposals', 'gpu-demo-ui']],

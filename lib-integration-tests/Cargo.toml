@@ -14,15 +14,15 @@ drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-host-sdk.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-contracts.workspace = true
-drasi-continuous-query = { path = "../components/continuous-models/query" }
+drasi-continuous-model-query = { path = "../components/continuous-models/query" }
 # Tests read query results through the results view reaction.
 drasi-test-components.workspace = true
 drasi-core.workspace = true
 drasi-core-types.workspace = true
 drasi-source-sqlite.workspace = true
-drasi-bootstrap-sqlite.workspace = true
-drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
-drasi-index-garnet.workspace = true
+drasi-bootstrap-provider-sqlite.workspace = true
+drasi-state-store-rocksdb = { workspace = true, features = ["test-support"] }
+drasi-state-store-garnet.workspace = true
 drasi-config-store-redb.workspace = true
 
 tokio = { version = "1.6", features = ["full", "test-util"] }

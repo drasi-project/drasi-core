@@ -230,7 +230,61 @@ async fn conformance() -> anyhow::Result<()> {
         suite.apply(authenticated.clone(), rotated, &probe).await?;
         suite.apply(authenticated, larger, &probe).await?;
     }
-    Ok(())
+    journal_conformance().await
+}
+
+/// The journal source with the Host services it declares bound: its
+/// progress view and its bootstrap coordinator, paired with the coordinated
+/// bootstrap provider.
+async fn journal_conformance() -> anyhow::Result<()> {
+    use drasi_plugin_sdk::testing::{PairedBootstrapConformance, SnapshotExpectation};
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("app.db");
+    database(&path);
+    let factory = factory(Mode::Replay);
+    let probe = RestProbe::new();
+    // Without a paired provider the Host builds the source itself, with its
+    // progress view only.
+    let standalone = SourceConformance::new(&*factory, SOURCE_ID)?.with_host(
+        drasi_plugin_sdk::testing::TestHost::default()
+            .without(drasi_plugin_sdk::testing::OptionalService::BootstrapCoordination),
+    );
+    let plain = rest_config(&path, free_port());
+    standalone.lifecycle(plain.clone(), &probe).await?;
+    standalone.cancelled_start(plain.clone(), &probe).await?;
+    // An erasing disposal drops the journal; a database whose tables then
+    // hold rows needs a coordinated bootstrap, so the matrix runs on an empty
+    // one.
+    let empty = directory.path().join("empty.db");
+    database(&empty);
+    let matrix = rest_config(&empty, free_port());
+    standalone.dispose_matrix(matrix.clone()).await?;
+    standalone.erase(matrix).await?;
+    // With a paired provider the coordinator builds the source, which
+    // starts only after its subscriber's coordinated snapshot.
+    let coordinated = directory.path().join("coordinated.db");
+    database(&coordinated);
+    rusqlite::Connection::open(&coordinated)?
+        .execute("INSERT INTO items VALUES (1000, 'existing')", [])?;
+    let mut config = rest_config(&coordinated, free_port());
+    config["coordinatedSnapshot"] = json!(true);
+    let paired = drasi_plugin_sdk::PairedBootstrapFactory::new(
+        "drasi.bootstrap-provider/sqlite-coordinated",
+        drasi_sqlite_common::capture::coordination_protocol(),
+    );
+    let pairing = PairedBootstrapConformance::new(&paired, &*factory, SOURCE_ID)?;
+    pairing.declaration(&config).await?;
+    pairing.coordinator_rules(&config).await?;
+    pairing
+        .session(
+            &config,
+            &[SnapshotExpectation {
+                labels: None,
+                records: 1,
+            }],
+        )
+        .await?;
+    pairing.handover(&config, &probe).await
 }
 
 #[tokio::test(flavor = "current_thread")]

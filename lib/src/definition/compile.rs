@@ -14,11 +14,10 @@
 //! factory's dependency slots to generated resource entries on the
 //! component's store and identity (5.3), and generates a scheduled source
 //! for each component whose factory asks for one (4.5). An entry exists only
-//! for a store something uses. `results` is refused at the field: results
-//! reads from a definition are deferred. The built-in kinds' slots are bound
-//! as 4.5 says for each kind; a transaction's steps resolve among the
-//! registered factories; a durable time merge, middleware
-//! continuous model or transaction is read only through durable `qos` pipes.
+//! for a store something uses. The built-in kinds' slots are bound as 4.5
+//! says for each kind; a transaction's steps resolve among the registered
+//! factories; a durable time merge, middleware continuous model or
+//! transaction is read only through durable `qos` pipes.
 //!
 //! Environment and parameter references are resolved with the values of
 //! this run before anything is compiled; the compiled state holds the
@@ -72,14 +71,14 @@ pub(crate) mod tests;
 mod values;
 
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
-pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
+pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND};
 pub(super) use normal::{input_entry, secret_reference};
 use predictable::placeholder_id;
 pub(crate) use values::CONFIGURATION_RESOURCE;
 pub(super) use values::{for_check, CheckedValues, ResolvedReference};
 
 /// The kinds DrasiLib generates itself; a definition never names one.
-pub(super) const INTERNAL_KINDS: [&str; 1] = [g::LIB_QUERY_SCHEDULED_SOURCE];
+pub(super) const INTERNAL_KINDS: [&str; 1] = [g::QUERY_SCHEDULED_KIND];
 
 /// What is wrong with `kind` written in the section of `role`: it is not
 /// written `<publisher>.<role>/<name>`, or it names another role.
@@ -1994,8 +1993,6 @@ fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::Fail
     references::failure_mode(scope)
 }
 
-/// Collects every string and key outside a `config` block that holds a
-/// reference, with the field it is written in.
 /// Every field `value` writes at `location`, outside `config` blocks.
 fn fields(value: &Value, location: &Location, written: &mut BTreeSet<String>) {
     written.insert(location.to_string());
@@ -2016,6 +2013,8 @@ fn fields(value: &Value, location: &Location, written: &mut BTreeSet<String>) {
     }
 }
 
+/// Collects every string and key outside a `config` block that holds a
+/// reference, with the field it is written in.
 fn shaped(value: &Value, location: &Location, found: &mut Vec<(Location, String)>) {
     match value {
         Value::String(text) if super::holds_reference(text) => {

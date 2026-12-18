@@ -156,6 +156,8 @@ impl SourceProbe for HttpProbe {
     }
 }
 
+// The kit's `dispose_after_failed_initialize` does not apply: `initialize`
+// does nothing, and the listeners are bound at Start.
 fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&OtelSourceFactory, ID).expect("conformance")
 }
@@ -206,8 +208,12 @@ fn kinds(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     let metadata = OtelSourceFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, NETWORK_OTEL_SOURCE);
+    assert_eq!(&*metadata.implementation.name, OTEL_KIND);
     assert!(metadata.capabilities.management);
+    assert!(
+        !metadata.capabilities.erases_owned_state,
+        "the Host erases the component state; the source owns nothing else"
+    );
     let services = &metadata.capabilities.services;
     assert!(services.source_admission && services.component_state);
     metadata.descriptor(ComponentId::try_new(ID)?)?;
@@ -256,6 +262,11 @@ async fn cancelled_start_conformance() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn erase_is_idempotent() -> Result<()> {
     conformance().erase(grpc_config(free_port())).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn every_dispose_reason_ends_an_initialized_source() -> Result<()> {
+    conformance().dispose_matrix(grpc_config(free_port())).await
 }
 
 #[test]

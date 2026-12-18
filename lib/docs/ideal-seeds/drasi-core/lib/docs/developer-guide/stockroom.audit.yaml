@@ -1,12 +1,12 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode audit)
 # Runtime-only (not in the seed): the reader edits inventory.json; readiness waits, health reporting and
 #   Ctrl-C as in stockroom.default.yaml.
-# Note: `inventory`, `audit` and `alerts` are the program's own objects (kind application). `audit`
+# Note: `inventory`, `audit` and `alerts` are the program's own objects (role-qualified application kind). `audit`
 #   re-emits each change with the annotation checked-by=stockroom and keeps the caller's execution
 #   context; `alerts` (audit: true) checks that annotation and prints `audit: checked-by=stockroom`.
 # Note: only `audit` keeps its fixture UUID cid(764): the alerts sink checks that the annotation's
 #   contributor is that UUID. The other fixture UUIDs are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
+# Note: the query is declared from the query plugin's factory with an in-memory state store and a
 #   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
@@ -20,18 +20,18 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
     config:
       path: inventory.json
 continuousModels:
   audit:
-    kind: application
+    kind: drasi.continuous-model/application
     id: 00000000-0000-0000-0000-0000000002fc
     description: Re-emits each change with the annotation checked-by=stockroom.
     inputs: [inventory]
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [audit]
     bootstrap: none
     config:
@@ -42,7 +42,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Keeps the query's rows in memory and prints them under its label.
     inputs: [low-stock]
     completion: handled

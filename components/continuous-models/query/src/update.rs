@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use anyhow::Context;
 use drasi_plugin_sdk::contracts::ComponentUpdatePlan;
 
 #[cfg(test)]
@@ -34,8 +35,8 @@ pub(super) fn plan(
     metadata
         .configuration
         .validate(&request.proposed.configuration)?;
-    let (current, current_execution) = query_configuration(&request.current, middleware)?;
-    let (proposed, proposed_execution) = query_configuration(&request.proposed, middleware)?;
+    let (current, current_execution) = config::parse(&request.current, middleware)?;
+    let (proposed, proposed_execution) = config::parse(&request.proposed, middleware)?;
     anyhow::ensure!(
         current.output_stream == proposed.output_stream,
         "query updates cannot change the producer stream"

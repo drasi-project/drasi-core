@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn test_component_type_variants() {
+    fn test_component_role_variants() {
         let types =
             [ComponentRole::Source, ComponentRole::ContinuousModel, ComponentRole::Reaction];
 

@@ -35,7 +35,7 @@ mod change_source;
 pub(crate) mod creation;
 pub(crate) use change_source::ConfigurationJournal;
 pub use change_source::{
-    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES,
+    ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES_KIND,
 };
 #[cfg(feature = "test-support")]
 pub mod intents;
@@ -177,7 +177,8 @@ pub struct DesiredProvider {
     pub name: String,
     /// The section that declares it.
     pub role: ResourceRole,
-    /// The provider factory kind, or `memory` or `application`.
+    /// The provider factory kind, `drasi.state-store/memory`, or the role's
+    /// application kind (`drasi.<role>/application`).
     pub kind: String,
     /// The provider factory version the host resolved; none for a memory or
     /// application store or provider.
@@ -369,9 +370,13 @@ pub trait ManagementResourceResolver: Send + Sync {
     ///
     /// This is the provider owner's pure configuration assessment, not permission
     /// from its subscribers. Both topologies include the provider's prerequisites.
-    /// Currently only `Recreate` with `Preserve` is supported: reconciliation
-    /// retires old users and ownership before constructing the accepted target.
-    /// Borrowed providers cannot be updated through this contract. The separate
+    /// A resolver plans an entry built from a provider factory from the change
+    /// of its fingerprints ([`crate::graph::resource_update_plan`]). DrasiLib
+    /// accepts only `Recreate` with `Preserve`: reconciliation retires old users
+    /// and ownership before constructing the accepted target, and the users
+    /// keep their state. A plan that does not preserve data (a state change of
+    /// a store) is refused, so it needs the `retire` directive. Borrowed
+    /// providers cannot be updated through this contract. The separate
     /// `validate_transition` recovery-domain policy still applies.
     ///
     /// # Errors
@@ -403,7 +408,7 @@ pub trait ManagementResourceResolver: Send + Sync {
     /// The store objects this resolver supplies, by name, with what each
     /// provides at itself (a store's durability mapped to `persistence`): an
     /// `indexes` entry naming a host instance, which is what a definition's
-    /// `kind: application` store compiles to. A start refuses a
+    /// `drasi.state-store/application` store compiles to. A start refuses a
     /// configuration with an application store that neither this resolver
     /// nor the builder's state stores supply (R3). The default supplies
     /// none; wrappers must forward it.
@@ -540,7 +545,7 @@ pub(crate) struct ManagementOptions {
     /// The constructors of application components.
     pub(crate) applications: crate::application::ApplicationComponents,
     /// The builder's named state stores, which supply the definition's
-    /// `kind: application` stores of the same names.
+    /// `drasi.state-store/application` stores of the same names.
     pub(crate) application_stores: runtime::ApplicationStores,
     /// The host that runs the child instances of isolation groups (4.6).
     pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
@@ -868,7 +873,10 @@ impl crate::DrasiLib {
         options: crate::definition::ExportOptions,
     ) -> crate::Result<crate::definition::GraphDefinition> {
         let management = self.management()?;
-        let committed = management.configuration()?;
+        let committed = management.configuration().map_err(|error| {
+            crate::DrasiError::invalid_state("the configuration cannot be confirmed")
+                .with_cause(error)
+        })?;
         let (factories, context) = management.definition_context();
         let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
             .with_provider_registry(&context.providers);
@@ -877,13 +885,15 @@ impl crate::DrasiLib {
         })
     }
 
-    /// The entry a definition writes for the component `id` (6.1), with the
-    /// IDs the author wrote; refused, as an export is, for what its entry
-    /// cannot say, such as an object the program supplied.
+    /// What a definition writes for the component `id` (6.1), with the IDs
+    /// the author wrote: its entry, or why a definition has none (an object
+    /// the program supplied, a component outside the author's
+    /// configuration). Refused, as an export is, for what its entry cannot
+    /// say.
     pub(crate) fn export_component(
         &self,
         id: &ComponentId,
-    ) -> crate::Result<drasi_contracts::definition::ComponentEntry> {
+    ) -> crate::Result<crate::definition::ComponentExport> {
         let management = self.management()?;
         let committed = management.configuration()?;
         let (factories, context) = management.definition_context();

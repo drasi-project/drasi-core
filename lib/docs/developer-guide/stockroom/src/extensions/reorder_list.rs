@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-list`: a reaction that keeps a file listing the
+//! `stockroom.reaction/reorder-list`: a reaction that keeps a file listing the
 //! current reorders. Its input is a snapshot input, so at every start the
-//! host gives it the query's current results before any change.
+//! Host gives it the query's current results before any change.
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
@@ -19,7 +19,7 @@ use drasi_plugin_sdk::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const REORDER_LIST: &str = "stockroom/reorder-list";
+const REORDER_LIST: &str = "stockroom.reaction/reorder-list";
 
 fn schema() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::config::{Field, Schema, ValueType::*};

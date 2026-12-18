@@ -1,28 +1,35 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Conformance helpers for component tests (feature `test-support`).
+//! Conformance kits for every component and resource role (feature
+//! `test-support`).
 //!
-//! [`SourceConformance`] drives a source factory through the lifecycle
-//! scenarios every production source must pass: start/stop/restart,
-//! real Pause gating (or an explicit `unsupported`), Drain and Abort stops,
-//! cancelled starts, idempotent erasing disposal, configuration round-trips
-//! and the change classes the factory's fingerprints give. A plugin supplies only a
-//! [`SourceProbe`] that can offer one event to its source from outside.
+//! | Role | Kit |
+//! |---|---|
+//! | Source | [`SourceConformance`] with a [`SourceProbe`] |
+//! | Reaction | [`ReactionConformance`] with a [`ReactionProbe`] |
+//! | Continuous model | [`ContinuousModelConformance`] with a [`ModelProbe`]; [`TestTransaction`] for a transactional one |
+//! | Service | [`ServiceConformance`] |
+//! | Bootstrap provider | [`BootstrapConformance`] (standalone), [`PairedBootstrapConformance`] (paired) |
+//! | State store | `StateStoreConformance` (feature `state-stores`) |
+//! | Secret store | [`secret_store_conformance`] |
+//! | Identity provider | [`identity_conformance`] |
 //!
-//! [`ReactionConformance`] does the same for reactions: start/stop/restart, Pause
-//! (host-driven, gated or `unsupported`), Drain and Abort, retrying a failed
-//! input without a restart, idempotent erasure, configuration round-trips,
-//! the change classes and live updates. A plugin supplies a [`ReactionProbe`] that
-//! builds inputs and observes its destination.
+//! The component kits construct through the factory as a Host does: in the
+//! graph scope [`host::scope`], with exactly the Host services the factory
+//! declares bound to test doubles ([`TestHost`]), and through the source's
+//! bootstrap coordinator when it declares coordination. Each checks at every
+//! construction that the handlers the component returns are those its
+//! factory declares.
 //!
-//! Both suites run against a [`ConformanceTarget`]. [`SourceConformance::new`]
-//! and [`ReactionConformance::new`] wrap a linked [`Factory`]; the Host SDK's
-//! loaded-library driver (`drasi_host_sdk::plugins::conformance`, feature
-//! `test-support`) supplies a target that drives a built dynamic library
-//! through the exported C ABI. The same scenarios and probes then cover both
-//! the linked and the loaded path. Live update application (`apply`) needs
-//! the linked factory.
+//! The source and reaction kits run against a [`ConformanceTarget`].
+//! [`SourceConformance::new`] and [`ReactionConformance::new`] wrap a linked
+//! [`Factory`]; the Host SDK's loaded-library driver
+//! (`drasi_host_sdk::plugins::conformance`, feature `test-support`) supplies a
+//! target that drives a built dynamic library through the exported C ABI;
+//! it binds no Host service. The same scenarios and probes then cover
+//! both the linked and the loaded path. Live update application (`apply`)
+//! needs the linked factory.
 
 use crate::{
     config::PublishedDetails,
@@ -31,17 +38,18 @@ use crate::{
         InitializeContext, LifecycleResult, OperationScope, PauseContext, ResumeContext,
         StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
+    providers::identity::Credentials,
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
     wire::UpdateRequest,
-    Component, ControlSender, Factory, FactoryMetadata, PluginComponent, PluginReaction,
-    PluginSource, ServiceBindings,
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
+    PluginReaction, PluginSource, PluginSourceBootstrapCoordinator, ServiceBindings,
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use serde_json::Value;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use crate::config::ensure_camel_case;
 mod declaration;
@@ -51,18 +59,42 @@ pub use declaration::{
 };
 mod providers;
 pub use providers::{identity_conformance, secret_store_conformance, ProviderUnderTest};
+pub mod host;
+pub use host::{
+    host_source_progress, identity_credential_service, OptionalService, TestAdmission,
+    TestComponentState, TestHost, TestSourceProgress,
+};
+mod continuous_model;
+pub use continuous_model::{ContinuousModelConformance, ModelProbe, TestTransaction};
+mod service;
+pub use service::ServiceConformance;
+mod bootstrap;
+pub use bootstrap::{
+    BootstrapConformance, PairedBootstrapConformance, SnapshotExpectation, TestBootstrapState,
+};
+#[cfg(feature = "state-stores")]
+mod state_store;
+#[cfg(feature = "state-stores")]
+pub use state_store::{StateStoreCase, StateStoreConformance};
 
 /// Bound for each awaited step, so a hung component fails instead of hanging.
 pub const STEP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Every dispose reason, each with the state intent it permits.
-pub const DISPOSE_MATRIX: [(DisposeReason, StateIntent); 5] = [
+/// Every dispose reason, each with the state intents the Host requests for
+/// it: an erasing replacement is the replacement of a reset.
+pub const DISPOSE_MATRIX: [(DisposeReason, StateIntent); 6] = [
     (DisposeReason::Shutdown, StateIntent::Preserve),
     (DisposeReason::Removal, StateIntent::Preserve),
     (DisposeReason::Removal, StateIntent::Erase),
     (DisposeReason::Replacement, StateIntent::Preserve),
+    (DisposeReason::Replacement, StateIntent::Erase),
     (DisposeReason::InitializationFailure, StateIntent::Preserve),
 ];
+
+/// How long an accepted offer may take to reach the source's output after
+/// the source runs again, and how long the kit waits to see that nothing
+/// arrives.
+pub const SETTLE: Duration = Duration::from_millis(300);
 
 /// One constructed component under test, linked or loaded. Each hook takes
 /// the operation scope; the target builds its own context from it.
@@ -99,6 +131,11 @@ pub trait LifecycleSubject: Send {
 pub trait SourceSubject: LifecycleSubject {
     /// Waits for the next output. `false` means the source is exhausted.
     async fn next(&mut self) -> Result<bool>;
+    /// The admission bound to the source, when the target binds one: the
+    /// source's accepted inputs then reach it instead of `next`.
+    fn admission(&self) -> Option<Arc<TestAdmission>> {
+        None
+    }
 }
 
 /// A reaction under test.
@@ -110,6 +147,25 @@ pub trait ReactionSubject: LifecycleSubject {
     ///
     /// Returns the reaction's error.
     async fn handle(&mut self, input: InputEnvelope) -> Result<()>;
+    /// Hands a reaction that declares Host-collected batches one batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reaction's error, or an error when the target cannot
+    /// hand over a batch.
+    async fn handle_batch(&mut self, _inputs: Vec<InputEnvelope>) -> Result<()> {
+        anyhow::bail!("this target does not hand over Host-collected batches")
+    }
+    /// The batch limits a reaction that declares Host-collected batches
+    /// gives now; `None` takes inputs one at a time.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reaction's error, or an error when the target cannot
+    /// read the policy.
+    fn batch_policy(&mut self) -> Result<Option<crate::contracts::ReactionBatching>> {
+        anyhow::bail!("this target does not read batch policies")
+    }
 }
 
 /// Where conformance subjects come from: a linked factory or a loaded library.
@@ -148,6 +204,38 @@ pub trait ConformanceTarget: Send + Sync {
         configuration: Value,
         inputs: &[InputBinding],
     ) -> Result<Box<dyn ReactionSubject>>;
+    /// Constructs a source as a Host does, with the services its factory
+    /// declares bound from `host`. A target that binds its own Host's
+    /// services keeps the default, [`Self::create_source`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when construction fails or the factory makes no source.
+    fn create_bound_source(
+        &self,
+        _host: &TestHost,
+        id: &ComponentId,
+        configuration: Value,
+    ) -> Result<Box<dyn SourceSubject>> {
+        self.create_source(id, configuration)
+    }
+    /// Constructs a reaction as a Host does, with the services its factory
+    /// declares bound from `host`. A target that binds its own Host's
+    /// services keeps the default, [`Self::create_reaction`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when construction fails or the factory makes no
+    /// reaction.
+    fn create_bound_reaction(
+        &self,
+        _host: &TestHost,
+        id: &ComponentId,
+        configuration: Value,
+        inputs: &[InputBinding],
+    ) -> Result<Box<dyn ReactionSubject>> {
+        self.create_reaction(id, configuration, inputs)
+    }
     /// Returns the linked factory, when there is one. Live update application needs it.
     fn linked_factory(&self) -> Option<&dyn Factory> {
         None
@@ -203,7 +291,7 @@ impl ConformanceTarget for LinkedTarget<'_> {
         id: &ComponentId,
         configuration: Value,
     ) -> Result<Box<dyn SourceSubject>> {
-        Ok(Box::new(Linked(create_source(self.0, id, configuration)?)))
+        self.create_bound_source(&TestHost::default(), id, configuration)
     }
     fn create_reaction(
         &self,
@@ -211,43 +299,270 @@ impl ConformanceTarget for LinkedTarget<'_> {
         configuration: Value,
         inputs: &[InputBinding],
     ) -> Result<Box<dyn ReactionSubject>> {
-        Ok(Box::new(Linked(create_reaction(
+        self.create_bound_reaction(&TestHost::default(), id, configuration, inputs)
+    }
+    fn create_bound_source(
+        &self,
+        host: &TestHost,
+        id: &ComponentId,
+        configuration: Value,
+    ) -> Result<Box<dyn SourceSubject>> {
+        Ok(Box::new(bound_source(self.0, host, id, configuration)?))
+    }
+    fn create_bound_reaction(
+        &self,
+        host: &TestHost,
+        id: &ComponentId,
+        configuration: Value,
+        inputs: &[InputBinding],
+    ) -> Result<Box<dyn ReactionSubject>> {
+        Ok(Box::new(bound_reaction(
             self.0,
+            host,
             id,
             configuration,
             inputs,
-        )?)))
+        )?))
     }
 }
 
-struct Linked<T: ?Sized>(Box<T>);
+/// A linked component with what its Host bound: the activation credentials
+/// each Start and erasing Dispose receives, the admission its inputs reach
+/// and the bootstrap coordinator that built it, stopped once the component
+/// is disposed.
+struct Linked<T: ?Sized> {
+    component: Box<T>,
+    credentials: Option<Credentials>,
+    admission: Option<Arc<TestAdmission>>,
+    coordinator: Option<Arc<dyn PluginSourceBootstrapCoordinator>>,
+}
+
+/// A component constructed as a Host constructs it: in the kit's graph
+/// scope, with exactly the declared services bound, through the source's
+/// bootstrap coordinator when it declares coordination, and checked against
+/// its declared handlers.
+struct Constructed {
+    created: CreatedComponent,
+    bound: host::Bound,
+    coordinator: Option<Arc<dyn PluginSourceBootstrapCoordinator>>,
+}
+
+fn construct(
+    factory: &dyn Factory,
+    host: &TestHost,
+    mut request: CreateRequest,
+) -> Result<Constructed> {
+    let metadata = factory.metadata();
+    let services = metadata.capabilities.services.clone();
+    let bound = host.bind(&metadata, &mut request)?;
+    ensure!(
+        factory.activation_credentials().is_some() == services.activation_credentials,
+        "the activation credential endpoint must be present exactly when declared"
+    );
+    if let Some(endpoint) = factory
+        .activation_credentials()
+        .filter(|_| request.activation_credentials_bound)
+    {
+        endpoint
+            .activation_credential_context(&request)
+            .and_then(|context| context.validate())
+            .context("the activation credential endpoint must be named from configuration alone")?;
+    }
+    ensure!(
+        factory.bootstrap_coordination().is_some() == services.bootstrap_coordination,
+        "the bootstrap coordinator constructor must be present exactly when declared"
+    );
+    let coordination = factory.bootstrap_coordination().filter(|_| {
+        host.binds(
+            services.bootstrap_coordination,
+            host::OptionalService::BootstrapCoordination,
+        )
+    });
+    let (mut created, coordinator, bound) = match coordination {
+        Some(coordination) => {
+            let mut bound = bound;
+            let services = std::mem::take(&mut bound.bindings);
+            let progress = services
+                .source_progress
+                .clone()
+                .context("bootstrap coordination requires the source's progress")?;
+            bound.bindings.source_progress = Some(progress.clone());
+            let coordinator = coordination.create_bootstrap_coordinator(
+                &request,
+                crate::SourceBootstrapProgress::Single(progress.reader()),
+            )?;
+            let created = coordinator.create_source(
+                &request,
+                ControlSender::default(),
+                crate::SourceBootstrapLiveProgress::Single(progress.reader()),
+                services,
+            )?;
+            (created, Some(coordinator), bound)
+        }
+        None => {
+            let mut bound = bound;
+            let services = std::mem::take(&mut bound.bindings);
+            bound.bindings.source_progress = services.source_progress.clone();
+            let created = factory.create(&request, ControlSender::default(), services)?;
+            (created, None, bound)
+        }
+    };
+    check_handlers(
+        &metadata,
+        &mut created,
+        bound.bindings.source_progress.as_ref(),
+    )?;
+    Ok(Constructed {
+        created,
+        bound,
+        coordinator,
+    })
+}
+
+/// Checks that the constructed component returns exactly the handlers its
+/// factory declares, as the SDK checks a loaded component when it is
+/// constructed.
+fn check_handlers(
+    metadata: &FactoryMetadata,
+    created: &mut CreatedComponent,
+    progress: Option<&crate::HostSourceProgress>,
+) -> Result<()> {
+    let capabilities = &metadata.capabilities;
+    ensure!(
+        created.control_handler.is_some() == capabilities.control,
+        "the control handler must be present exactly when `control` is declared"
+    );
+    let component = created.component.base_mut();
+    ensure!(
+        component.management().is_some() == capabilities.management,
+        "management must be present exactly when declared"
+    );
+    ensure!(
+        component.input_bindings().is_some() == capabilities.input_binding_updates,
+        "the input-binding handler must be present exactly when declared"
+    );
+    let configuration = component.configuration()?;
+    metadata.configuration.validate(&configuration)?;
+    match &mut created.component {
+        Component::Source(source) => {
+            ensure!(
+                source.reread_check().is_some() == capabilities.reread_check,
+                "the reread check must be present exactly when declared"
+            );
+            match progress {
+                Some(progress) => ensure!(
+                    source
+                        .recovery_reader()
+                        .is_some_and(|reader| reader.same_owner(&progress.reader())),
+                    "a source bound to progress returns that progress from recovery_reader"
+                ),
+                None => ensure!(
+                    source.recovery_reader().is_none(),
+                    "a source without bound progress has no recovery reader"
+                ),
+            }
+        }
+        Component::Reaction(reaction) => {
+            ensure!(
+                metadata.completion == Some(reaction.completion()),
+                "the reaction's completion must be the declared one"
+            );
+            let batching = reaction.batching();
+            ensure!(
+                batching.is_some() == capabilities.services.reaction_batching,
+                "the batch handler must be present exactly when `reaction_batching` is declared"
+            );
+            if let Some(policy) = batching
+                .map(|handler| handler.policy())
+                .transpose()?
+                .flatten()
+            {
+                policy.validate()?;
+            }
+            for port in &metadata.ports {
+                if port.direction() == drasi_contracts::PortDirection::Input {
+                    ensure!(
+                        reaction.snapshot_reader(port.id()).is_some()
+                            == capabilities.snapshot_inputs.contains(port.id()),
+                        "a snapshot reader must be present exactly for the declared snapshot inputs"
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn bound_source(
+    factory: &dyn Factory,
+    host: &TestHost,
+    id: &ComponentId,
+    configuration: Value,
+) -> Result<Linked<dyn PluginSource>> {
+    let constructed = construct(factory, host, create_request(factory, id, configuration))?;
+    match constructed.created.component {
+        Component::Source(source) => Ok(Linked {
+            component: source,
+            credentials: constructed.bound.credentials,
+            admission: constructed.bound.admission,
+            coordinator: constructed.coordinator,
+        }),
+        _ => anyhow::bail!("factory did not create a source"),
+    }
+}
+
+fn bound_reaction(
+    factory: &dyn Factory,
+    host: &TestHost,
+    id: &ComponentId,
+    configuration: Value,
+    inputs: &[InputBinding],
+) -> Result<Linked<dyn PluginReaction>> {
+    let mut request = create_request(factory, id, configuration);
+    request.inputs = inputs.to_vec();
+    let constructed = construct(factory, host, request)?;
+    match constructed.created.component {
+        Component::Reaction(reaction) => Ok(Linked {
+            component: reaction,
+            credentials: constructed.bound.credentials,
+            admission: None,
+            coordinator: None,
+        }),
+        _ => anyhow::bail!(
+            "factory did not create a plain reaction; a delivery reaction runs through the Host's delivery runner"
+        ),
+    }
+}
 
 macro_rules! linked_lifecycle {
     ($component:ty) => {
         #[async_trait]
         impl LifecycleSubject for Linked<$component> {
             fn configuration(&self) -> Result<Value> {
-                self.0.configuration()
+                self.component.configuration()
             }
             async fn initialize(&mut self, scope: OperationScope) -> LifecycleResult {
-                self.0.initialize(&InitializeContext::new(scope)).await
+                self.component
+                    .initialize(&InitializeContext::new(scope))
+                    .await
             }
             async fn start(&mut self, scope: OperationScope) -> LifecycleResult {
-                self.0
+                self.component
                     .start(
-                        &mut StartContext::new(scope, None)
+                        &mut StartContext::new(scope, self.credentials.clone())
                             .with_output_incarnations(contexts::incarnations()),
                     )
                     .await
             }
             async fn pause(&mut self, scope: OperationScope) -> LifecycleResult {
-                self.0.pause(&PauseContext::new(scope)).await
+                self.component.pause(&PauseContext::new(scope)).await
             }
             async fn resume(&mut self, scope: OperationScope) -> LifecycleResult {
-                self.0.resume(&ResumeContext::new(scope)).await
+                self.component.resume(&ResumeContext::new(scope)).await
             }
             async fn stop(&mut self, scope: OperationScope, mode: StopMode) -> LifecycleResult {
-                self.0.stop(&StopContext::new(scope, mode)).await
+                self.component.stop(&StopContext::new(scope, mode)).await
             }
             async fn dispose(
                 &mut self,
@@ -256,9 +571,20 @@ macro_rules! linked_lifecycle {
                 intent: StateIntent,
                 attempt: u32,
             ) -> LifecycleResult {
-                self.0
-                    .dispose(&DisposeContext::new(scope, reason, intent, attempt)?)
-                    .await
+                let context = DisposeContext::new(scope, reason, intent, attempt)?
+                    .with_credentials(
+                        (intent == StateIntent::Erase)
+                            .then(|| self.credentials.clone())
+                            .flatten(),
+                    );
+                self.component.dispose(&context).await?;
+                if let Some(coordinator) = self.coordinator.take() {
+                    coordinator
+                        .stop()
+                        .await
+                        .map_err(crate::lifecycle::LifecycleError::from)?;
+                }
+                Ok(())
             }
         }
     };
@@ -269,14 +595,30 @@ linked_lifecycle!(dyn PluginReaction);
 #[async_trait]
 impl SourceSubject for Linked<dyn PluginSource> {
     async fn next(&mut self) -> Result<bool> {
-        Ok(self.0.next().await?.is_some())
+        Ok(self.component.next().await?.is_some())
+    }
+    fn admission(&self) -> Option<Arc<TestAdmission>> {
+        self.admission.clone()
     }
 }
 
 #[async_trait]
 impl ReactionSubject for Linked<dyn PluginReaction> {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        self.0.handle(input).await
+        self.component.handle(input).await
+    }
+    async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
+        self.component
+            .batching()
+            .context("the reaction declares no Host-collected batches")?
+            .handle_batch(inputs)
+            .await
+    }
+    fn batch_policy(&mut self) -> Result<Option<crate::contracts::ReactionBatching>> {
+        self.component
+            .batching()
+            .context("the reaction declares no Host-collected batches")?
+            .policy()
     }
 }
 
@@ -408,6 +750,22 @@ pub fn declared_fingerprints(
     factory: &dyn Factory,
     request: &CreateRequest,
 ) -> Result<drasi_contracts::Fingerprints> {
+    declared_declaration(factory, request)?
+        .fingerprints
+        .context("the SDK fills a declaration's fingerprints")
+}
+
+/// The declaration `factory` makes for `request`, checked as the SDK checks
+/// every declaration ([`crate::checked_declaration`]).
+///
+/// # Errors
+///
+/// Returns an error when the factory refuses the configuration or declares a
+/// defect.
+pub fn declared_declaration(
+    factory: &dyn Factory,
+    request: &CreateRequest,
+) -> Result<drasi_contracts::InstanceDeclaration> {
     let metadata = factory.metadata();
     let descriptor = metadata
         .for_configuration(&request.configuration)?
@@ -422,9 +780,7 @@ pub fn declared_fingerprints(
             unresolved: Vec::new(),
         },
     )? {
-        crate::wire::DeclareResponse::Declared(declaration) => declaration
-            .fingerprints
-            .context("the SDK fills a declaration's fingerprints"),
+        crate::wire::DeclareResponse::Declared(declaration) => Ok(declaration),
         crate::wire::DeclareResponse::Refused(refusal) => {
             anyhow::bail!("the configuration is refused: {refusal}")
         }
@@ -523,6 +879,7 @@ pub struct SourceConformance<'a, T = LinkedTarget<'a>> {
     target: T,
     _linked: std::marker::PhantomData<&'a ()>,
     id: ComponentId,
+    host: TestHost,
 }
 
 async fn step<T>(name: &str, future: impl std::future::Future<Output = T>) -> Result<T> {
@@ -531,14 +888,178 @@ async fn step<T>(name: &str, future: impl std::future::Future<Output = T>) -> Re
         .with_context(|| format!("conformance step `{name}` timed out"))
 }
 
+/// The dispose matrix of a component made by `create`: every dispose reason
+/// with each intent the Host requests for it ends a fresh, initialized
+/// object, an erasing one too.
+async fn dispose_matrix(
+    create: impl Fn(Value) -> Result<Box<dyn LifecycleSubject>>,
+    configuration: Value,
+) -> Result<()> {
+    for (reason, intent) in DISPOSE_MATRIX {
+        let mut subject = create(configuration.clone())?;
+        subject.initialize(contexts::scope("initialize")).await?;
+        if reason != DisposeReason::InitializationFailure {
+            step("start", subject.start(contexts::scope("start"))).await??;
+            step(
+                "stop",
+                subject.stop(contexts::scope("stop"), StopMode::Drain),
+            )
+            .await??;
+        }
+        step(
+            "dispose",
+            subject.dispose(contexts::scope("dispose"), reason, intent, 1),
+        )
+        .await?
+        .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
+    }
+    Ok(())
+}
+
+/// An erasing removal of a started and stopped object succeeds, and its
+/// retry with the next attempt number succeeds too.
+async fn erase_twice(subject: &mut (dyn LifecycleSubject + '_)) -> Result<()> {
+    subject.initialize(contexts::scope("initialize")).await?;
+    step("start", subject.start(contexts::scope("start"))).await??;
+    step(
+        "stop",
+        subject.stop(contexts::scope("stop"), StopMode::Drain),
+    )
+    .await??;
+    for attempt in [1, 2] {
+        step(
+            "erase",
+            subject.dispose(
+                contexts::scope("dispose"),
+                DisposeReason::Removal,
+                StateIntent::Erase,
+                attempt,
+            ),
+        )
+        .await?
+        .with_context(|| format!("erase attempt {attempt} failed"))?;
+    }
+    Ok(())
+}
+
+/// Initialize of `subject` must fail with a classified error and leave it
+/// disposable for `InitializationFailure`.
+async fn dispose_after_failed_initialize(subject: &mut (dyn LifecycleSubject + '_)) -> Result<()> {
+    let error = step(
+        "initialize",
+        subject.initialize(contexts::scope("initialize")),
+    )
+    .await?
+    .err()
+    .context("initialize was expected to fail for this configuration")?;
+    ensure!(
+        error.kind() != FailureKind::Unsupported,
+        "a failed initialize is retryable or terminal, not unsupported: {error:#}"
+    );
+    step(
+        "dispose",
+        subject.dispose(
+            contexts::scope("dispose"),
+            DisposeReason::InitializationFailure,
+            StateIntent::Preserve,
+            1,
+        ),
+    )
+    .await?
+    .context("an object whose initialize failed must dispose")?;
+    Ok(())
+}
+
+/// A Start whose cancellation was already requested reports `Cancelled`, or
+/// succeeds when `succeeds_without_waiting` and it has nothing to await.
+/// Either way Stop leaves nothing running and the object starts again.
+async fn cancelled_start(
+    subject: &mut (dyn LifecycleSubject + '_),
+    succeeds_without_waiting: bool,
+) -> Result<()> {
+    subject.initialize(contexts::scope("initialize")).await?;
+    match step(
+        "cancelled start",
+        subject.start(contexts::cancelled_scope("start")),
+    )
+    .await?
+    {
+        Err(error) => ensure!(
+            error.kind() == FailureKind::Cancelled,
+            "a pre-cancelled start must report cancellation: {error:#}"
+        ),
+        Ok(()) => ensure!(
+            succeeds_without_waiting,
+            "a pre-cancelled start must not succeed"
+        ),
+    }
+    step(
+        "stop after a cancelled start",
+        subject.stop(contexts::scope("stop"), StopMode::Abort),
+    )
+    .await?
+    .context("stop after a cancelled start must succeed")?;
+    step(
+        "start after cancellation",
+        subject.start(contexts::scope("start")),
+    )
+    .await?
+    .context("the object must start after a cancelled start and a stop")?;
+    Ok(())
+}
+
+/// Checks that construction by `create` from `configuration()` reproduces
+/// the same configuration, and published defaults agree with the constructed
+/// values. `role` names the target's components (`sources`, `reactions`).
+fn configuration_round_trip(
+    metadata: &FactoryMetadata,
+    details: Option<PublishedDetails>,
+    role: &str,
+    create: impl Fn(Value) -> Result<Box<dyn LifecycleSubject>>,
+    configurations: &[Value],
+) -> Result<()> {
+    let details =
+        details.with_context(|| format!("production {role} publish configuration details"))?;
+    details.validate_schema(&metadata.configuration)?;
+    ensure_camel_case(&metadata.configuration)?;
+    for configuration in configurations {
+        let exposed = create(configuration.clone())?.configuration()?;
+        ensure!(
+            details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
+            "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
+        );
+        let again = create(exposed.clone())?.configuration()?;
+        ensure!(
+            exposed == again,
+            "configuration() must round-trip through create"
+        );
+    }
+    Ok(())
+}
+
+/// A creation request in the kit's graph scope.
+fn scoped_request(
+    metadata: &FactoryMetadata,
+    id: &ComponentId,
+    configuration: Value,
+    inputs: &[InputBinding],
+) -> CreateRequest {
+    CreateRequest {
+        id: id.clone(),
+        implementation: metadata.implementation.clone(),
+        configuration_version: metadata.configuration_version,
+        configuration,
+        scope: Some(host::scope()),
+        inputs: inputs.to_vec(),
+        activation_credentials_bound: false,
+        update_directive: None,
+    }
+}
+
 impl<'a> SourceConformance<'a> {
     /// Runs against a linked factory, including live update application.
     pub fn new(factory: &'a dyn Factory, id: &str) -> Result<Self> {
-        Ok(Self {
-            target: LinkedTarget(factory),
-            _linked: std::marker::PhantomData,
-            id: ComponentId::try_new(id)?,
-        })
+        Self::with_target(LinkedTarget(factory), id)
     }
 }
 
@@ -550,7 +1071,20 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             target,
             _linked: std::marker::PhantomData,
             id: ComponentId::try_new(id)?,
+            host: TestHost::default(),
         })
+    }
+
+    /// Binds the Host services from `host`: a progress view the test keeps,
+    /// other credentials.
+    pub fn with_host(mut self, host: TestHost) -> Self {
+        self.host = host;
+        self
+    }
+
+    /// Returns the Host services the kit binds.
+    pub fn host(&self) -> &TestHost {
+        &self.host
     }
 
     /// Returns the identifier of the source under test.
@@ -559,7 +1093,8 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
     }
 
     fn create(&self, configuration: Value) -> Result<Box<dyn SourceSubject>> {
-        self.target.create_source(&self.id, configuration)
+        self.target
+            .create_bound_source(&self.host, &self.id, configuration)
     }
 
     fn linked(&self) -> Result<&dyn Factory> {
@@ -569,17 +1104,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
     }
 
     fn request(&self, configuration: Value) -> CreateRequest {
-        let metadata = self.target.metadata();
-        CreateRequest {
-            id: self.id.clone(),
-            implementation: metadata.implementation,
-            configuration_version: metadata.configuration_version,
-            configuration,
-            scope: None,
-            inputs: Vec::new(),
-            activation_credentials_bound: false,
-            update_directive: None,
-        }
+        scoped_request(&self.target.metadata(), &self.id, configuration, &[])
     }
 
     fn update_request(&self, current: Value, proposed: Value) -> UpdateRequest {
@@ -589,58 +1114,37 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         }
     }
 
-    /// Every dispose reason with each intent it permits ends a fresh,
-    /// initialized object, an erasing one too: a component that owns nothing
-    /// erases as a no-op.
+    /// Every dispose reason with each intent the Host requests for it
+    /// (`DISPOSE_MATRIX`) ends a fresh, initialized object, an erasing one
+    /// too: a component that owns nothing erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        for (reason, intent) in DISPOSE_MATRIX {
-            let mut subject = self.create(configuration.clone())?;
-            subject.initialize(contexts::scope("initialize")).await?;
-            if reason != DisposeReason::InitializationFailure {
-                step("start", subject.start(contexts::scope("start"))).await??;
-                step(
-                    "stop",
-                    subject.stop(contexts::scope("stop"), StopMode::Drain),
-                )
-                .await??;
-            }
-            step(
-                "dispose",
-                subject.dispose(contexts::scope("dispose"), reason, intent, 1),
-            )
-            .await?
-            .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
-        }
-        Ok(())
+        dispose_matrix(
+            |configuration| Ok(self.create(configuration)?),
+            configuration,
+        )
+        .await
     }
 
     /// `configuration` constructs but cannot initialize (for example an
     /// unreachable dependency). Initialize must fail with a classified error
     /// and leave the object disposable for `InitializationFailure`.
     pub async fn dispose_after_failed_initialize(&self, configuration: Value) -> Result<()> {
-        let mut subject = self.create(configuration)?;
-        let error = step(
-            "initialize",
-            subject.initialize(contexts::scope("initialize")),
-        )
-        .await?
-        .err()
-        .context("initialize was expected to fail for this configuration")?;
-        ensure!(
-            error.kind() != FailureKind::Unsupported,
-            "a failed initialize is retryable or terminal, not unsupported: {error:#}"
-        );
-        step(
-            "dispose",
-            subject.dispose(
-                contexts::scope("dispose"),
-                DisposeReason::InitializationFailure,
-                StateIntent::Preserve,
-                1,
+        dispose_after_failed_initialize(self.create(configuration)?.as_mut()).await
+    }
+
+    /// Waits for the next accepted event: at the bound admission when the
+    /// source admits through the Host, otherwise from `next`.
+    async fn receive(&self, source: &mut dyn SourceSubject, received: &mut usize) -> Result<()> {
+        *received += 1;
+        match source.admission() {
+            Some(admission) => step("admitted", admission.wait_for(*received))
+                .await?
+                .context("an accepted event must be admitted")?,
+            None => ensure!(
+                step("next", source.next()).await??,
+                "an accepted event must reach next"
             ),
-        )
-        .await?
-        .context("an object whose initialize failed must dispose")?;
+        }
         Ok(())
     }
 
@@ -648,23 +1152,55 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         &self,
         source: &mut dyn SourceSubject,
         probe: &dyn SourceProbe,
+        received: &mut usize,
     ) -> Result<()> {
         let configuration = source.configuration()?;
         ensure!(
             step("offer", probe.offer(&configuration)).await?? == Offer::Accepted,
             "a running source must accept an offered event"
         );
-        ensure!(
-            step("next", source.next()).await??,
-            "an accepted event must reach next"
-        );
-        Ok(())
+        self.receive(source, received).await
     }
 
-    /// Checks Initialize, Start, an offer, restart, Drain and Abort stops, and a
-    /// preserving dispose. Pause must gate admission or report `unsupported`.
+    /// Offers one event while the source is paused or stopped (`state`).
+    /// Returns whether it was accepted, so the caller checks that it is not
+    /// lost. A source bound to Host admission refuses: whatever it accepts
+    /// the graph admits, also while it is paused or stopped. Any other
+    /// source may refuse, or accept what its upstream keeps (a change feed
+    /// written while the source is paused) or what the graph pulls only
+    /// while it runs.
+    async fn offer_while_held(
+        &self,
+        source: &mut dyn SourceSubject,
+        probe: &dyn SourceProbe,
+        state: &str,
+        received: usize,
+    ) -> Result<bool> {
+        let configuration = source.configuration()?;
+        let offer = step(&format!("offer while {state}"), probe.offer(&configuration)).await??;
+        if let Some(admission) = source.admission() {
+            ensure!(
+                offer == Offer::Refused,
+                "a {state} source bound to admission must refuse client input"
+            );
+            tokio::time::sleep(SETTLE).await;
+            ensure!(
+                admission.admitted().len() == received,
+                "a {state} source must admit nothing"
+            );
+        }
+        Ok(offer == Offer::Accepted)
+    }
+
+    /// Checks Initialize, Stop before Start, Start, a repeated Start refused,
+    /// an offer that reaches the output, Pause (or `unsupported`), an offer
+    /// while paused that is refused or reaches the output after Resume,
+    /// Drain, an offer while stopped that is refused or reaches the output
+    /// after the restart, Abort and a preserving dispose. A source bound to
+    /// Host admission refuses every offer while paused or stopped.
     pub async fn lifecycle(&self, configuration: Value, probe: &dyn SourceProbe) -> Result<()> {
         let mut source = self.create(configuration)?;
+        let mut received = 0;
         source.initialize(contexts::scope("initialize")).await?;
         source
             .stop(contexts::scope("stop"), StopMode::Drain)
@@ -676,21 +1212,26 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             self.target.acknowledges_repeated_transitions(),
         )
         .await?;
-        self.offer_and_receive(source.as_mut(), probe).await?;
+        self.offer_and_receive(source.as_mut(), probe, &mut received)
+            .await?;
 
         match step("pause", source.pause(contexts::scope("pause"))).await? {
             Ok(()) => {
-                let configuration = source.configuration()?;
-                ensure!(
-                    step("offer while paused", probe.offer(&configuration)).await?? == Offer::Refused,
-                    "a paused source must refuse new events; return `unsupported` from pause if it cannot"
-                );
+                let held = self
+                    .offer_while_held(source.as_mut(), probe, "paused", received)
+                    .await?;
                 step("resume", source.resume(contexts::scope("resume"))).await??;
-                self.offer_and_receive(source.as_mut(), probe).await?;
+                if held {
+                    self.receive(source.as_mut(), &mut received)
+                        .await
+                        .context("an event accepted while paused must not be lost")?;
+                }
+                self.offer_and_receive(source.as_mut(), probe, &mut received)
+                    .await?;
             }
             Err(error) => ensure!(
                 error.kind() == FailureKind::Unsupported,
-                "pause must succeed with real gating or return unsupported: {error:#}"
+                "pause must succeed or return unsupported: {error:#}"
             ),
         }
 
@@ -699,13 +1240,17 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             source.stop(contexts::scope("stop"), StopMode::Drain),
         )
         .await??;
-        let configuration = source.configuration()?;
-        ensure!(
-            step("offer while stopped", probe.offer(&configuration)).await?? == Offer::Refused,
-            "a stopped source must not accept events"
-        );
+        let held = self
+            .offer_while_held(source.as_mut(), probe, "stopped", received)
+            .await?;
         step("restart", source.start(contexts::scope("start"))).await??;
-        self.offer_and_receive(source.as_mut(), probe).await?;
+        if held {
+            self.receive(source.as_mut(), &mut received)
+                .await
+                .context("an event accepted while stopped must not be lost")?;
+        }
+        self.offer_and_receive(source.as_mut(), probe, &mut received)
+            .await?;
         step(
             "abort stop",
             source.stop(contexts::scope("stop"), StopMode::Abort),
@@ -724,35 +1269,19 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// Checks that a Start cancelled before it ran leaves nothing listening and
-    /// the object startable.
+    /// Checks that a Start cancelled before it ran reports `Cancelled`,
+    /// leaves nothing listening, and that the object starts after Stop and
+    /// its offers reach the output.
     pub async fn cancelled_start(
         &self,
         configuration: Value,
         probe: &dyn SourceProbe,
     ) -> Result<()> {
         let mut source = self.create(configuration)?;
-        source.initialize(contexts::scope("initialize")).await?;
-        let error = step(
-            "cancelled start",
-            source.start(contexts::cancelled_scope("start")),
-        )
-        .await?
-        .err()
-        .context("a pre-cancelled start must not succeed")?;
-        ensure!(
-            error.kind() == FailureKind::Cancelled,
-            "a pre-cancelled start must report cancellation: {error:#}"
-        );
-        source
-            .stop(contexts::scope("stop"), StopMode::Abort)
+        let mut received = 0;
+        cancelled_start(source.as_mut(), false).await?;
+        self.offer_and_receive(source.as_mut(), probe, &mut received)
             .await?;
-        step(
-            "start after cancellation",
-            source.start(contexts::scope("start")),
-        )
-        .await??;
-        self.offer_and_receive(source.as_mut(), probe).await?;
         source
             .stop(contexts::scope("stop"), StopMode::Drain)
             .await?;
@@ -761,53 +1290,19 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
 
     /// Checks that a removal that erases owned state succeeds and is idempotent on retry.
     pub async fn erase(&self, configuration: Value) -> Result<()> {
-        let mut source = self.create(configuration)?;
-        source.initialize(contexts::scope("initialize")).await?;
-        step("start", source.start(contexts::scope("start"))).await??;
-        step(
-            "stop",
-            source.stop(contexts::scope("stop"), StopMode::Drain),
-        )
-        .await??;
-        for attempt in [1, 2] {
-            step(
-                "erase",
-                source.dispose(
-                    contexts::scope("dispose"),
-                    DisposeReason::Removal,
-                    StateIntent::Erase,
-                    attempt,
-                ),
-            )
-            .await?
-            .with_context(|| format!("erase attempt {attempt} failed"))?;
-        }
-        Ok(())
+        erase_twice(self.create(configuration)?.as_mut()).await
     }
 
     /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
-        let metadata = self.target.metadata();
-        let details = self
-            .target
-            .configuration_details()
-            .context("production sources publish configuration details")?;
-        details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case(&metadata.configuration)?;
-        for configuration in configurations {
-            let exposed = self.create(configuration.clone())?.configuration()?;
-            ensure!(
-                details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
-                "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
-            );
-            let again = self.create(exposed.clone())?.configuration()?;
-            ensure!(
-                exposed == again,
-                "configuration() must round-trip through create"
-            );
-        }
-        Ok(())
+        configuration_round_trip(
+            &self.target.metadata(),
+            self.target.configuration_details(),
+            "sources",
+            |configuration| Ok(self.create(configuration)?),
+            configurations,
+        )
     }
 
     /// Checks the class of each proposed change by the fingerprints the
@@ -835,12 +1330,13 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         probe: &dyn SourceProbe,
     ) -> Result<()> {
         let factory = self.linked()?;
-        let mut source = Linked(create_source(factory, &self.id, current.clone())?);
+        let mut source = bound_source(factory, &self.host, &self.id, current.clone())?;
+        let mut received = 0;
         source.initialize(contexts::scope("initialize")).await?;
         step("start", source.start(contexts::scope("start"))).await??;
         let request = self.update_request(current, proposed.clone());
         let assessment = source
-            .0
+            .component
             .management()
             .context("source must export management")?
             .assess(&request)?;
@@ -855,7 +1351,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         match boundary {
             UpdateBoundary::Pause => {
                 step("pause", source.pause(contexts::scope("pause"))).await??;
-                apply(source.0.as_mut(), boundary, &update).await?;
+                apply(source.component.as_mut(), boundary, &update).await?;
                 step("resume", source.resume(contexts::scope("resume"))).await??;
             }
             UpdateBoundary::Stop => {
@@ -864,7 +1360,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
                     source.stop(contexts::scope("stop"), StopMode::Drain),
                 )
                 .await??;
-                apply(source.0.as_mut(), boundary, &update).await?;
+                apply(source.component.as_mut(), boundary, &update).await?;
                 step("restart", source.start(contexts::scope("start"))).await??;
             }
             UpdateBoundary::Replace => anyhow::bail!("Replace is not a retained-object update"),
@@ -876,7 +1372,8 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             details.equivalent_with_defaults(&metadata.configuration, &proposed, &exposed)?,
             "configuration() must expose the applied configuration: {proposed} vs {exposed}"
         );
-        self.offer_and_receive(&mut source, probe).await?;
+        self.offer_and_receive(&mut source, probe, &mut received)
+            .await?;
         source
             .stop(contexts::scope("stop"), StopMode::Drain)
             .await?;
@@ -941,17 +1438,13 @@ pub struct ReactionConformance<'a, T = LinkedTarget<'a>> {
     _linked: std::marker::PhantomData<&'a ()>,
     id: ComponentId,
     inputs: Vec<InputBinding>,
+    host: TestHost,
 }
 
 impl<'a> ReactionConformance<'a> {
     /// Runs against a linked factory, including live update application.
     pub fn new(factory: &'a dyn Factory, id: &str, inputs: Vec<InputBinding>) -> Result<Self> {
-        Ok(Self {
-            target: LinkedTarget(factory),
-            _linked: std::marker::PhantomData,
-            id: ComponentId::try_new(id)?,
-            inputs,
-        })
+        Self::with_target(LinkedTarget(factory), id, inputs)
     }
 }
 
@@ -964,7 +1457,19 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
             _linked: std::marker::PhantomData,
             id: ComponentId::try_new(id)?,
             inputs,
+            host: TestHost::default(),
         })
+    }
+
+    /// Binds the Host services from `host`, for example other credentials.
+    pub fn with_host(mut self, host: TestHost) -> Self {
+        self.host = host;
+        self
+    }
+
+    /// Returns the Host services the kit binds.
+    pub fn host(&self) -> &TestHost {
+        &self.host
     }
 
     /// Returns the identifier of the reaction under test.
@@ -974,7 +1479,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
 
     fn create(&self, configuration: Value) -> Result<Box<dyn ReactionSubject>> {
         self.target
-            .create_reaction(&self.id, configuration, &self.inputs)
+            .create_bound_reaction(&self.host, &self.id, configuration, &self.inputs)
     }
 
     fn linked(&self) -> Result<&dyn Factory> {
@@ -984,17 +1489,12 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     }
 
     fn request(&self, configuration: Value) -> CreateRequest {
-        let metadata = self.target.metadata();
-        CreateRequest {
-            id: self.id.clone(),
-            implementation: metadata.implementation,
-            configuration_version: metadata.configuration_version,
+        scoped_request(
+            &self.target.metadata(),
+            &self.id,
             configuration,
-            scope: None,
-            inputs: self.inputs.clone(),
-            activation_credentials_bound: false,
-            update_directive: None,
-        }
+            &self.inputs,
+        )
     }
 
     fn update_request(&self, current: Value, proposed: Value) -> UpdateRequest {
@@ -1004,59 +1504,22 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         }
     }
 
-    /// Every dispose reason with each intent it permits ends a fresh,
-    /// initialized object, an erasing one too: a component that owns nothing
-    /// erases as a no-op.
+    /// Every dispose reason with each intent the Host requests for it
+    /// (`DISPOSE_MATRIX`) ends a fresh, initialized object, an erasing one
+    /// too: a component that owns nothing erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        for (reason, intent) in DISPOSE_MATRIX {
-            let mut subject = self.create(configuration.clone())?;
-            subject.initialize(contexts::scope("initialize")).await?;
-            if reason != DisposeReason::InitializationFailure {
-                step("start", subject.start(contexts::scope("start"))).await??;
-                step(
-                    "stop",
-                    subject.stop(contexts::scope("stop"), StopMode::Drain),
-                )
-                .await??;
-            }
-            step(
-                "dispose",
-                subject.dispose(contexts::scope("dispose"), reason, intent, 1),
-            )
-            .await?
-            .with_context(|| format!("dispose for {reason:?}/{intent:?} failed"))?;
-        }
-        Ok(())
+        dispose_matrix(
+            |configuration| Ok(self.create(configuration)?),
+            configuration,
+        )
+        .await
     }
 
     /// `configuration` constructs but cannot initialize (for example an
     /// unreachable dependency). Initialize must fail with a classified error
     /// and leave the object disposable for `InitializationFailure`.
     pub async fn dispose_after_failed_initialize(&self, configuration: Value) -> Result<()> {
-        let mut subject = self.create(configuration)?;
-        let error = step(
-            "initialize",
-            subject.initialize(contexts::scope("initialize")),
-        )
-        .await?
-        .err()
-        .context("initialize was expected to fail for this configuration")?;
-        ensure!(
-            error.kind() != FailureKind::Unsupported,
-            "a failed initialize is retryable or terminal, not unsupported: {error:#}"
-        );
-        step(
-            "dispose",
-            subject.dispose(
-                contexts::scope("dispose"),
-                DisposeReason::InitializationFailure,
-                StateIntent::Preserve,
-                1,
-            ),
-        )
-        .await?
-        .context("an object whose initialize failed must dispose")?;
-        Ok(())
+        dispose_after_failed_initialize(self.create(configuration)?.as_mut()).await
     }
 
     async fn deliver(
@@ -1139,6 +1602,100 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
+    /// Checks that a Start cancelled before it ran reports `Cancelled`,
+    /// leaves the reaction refusing input, and that the object starts after
+    /// Stop and delivers.
+    pub async fn cancelled_start(
+        &self,
+        configuration: Value,
+        probe: &dyn ReactionProbe,
+    ) -> Result<()> {
+        let mut reaction = self.create(configuration)?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        let error = step(
+            "cancelled start",
+            reaction.start(contexts::cancelled_scope("start")),
+        )
+        .await?
+        .err()
+        .context("a pre-cancelled start must not succeed")?;
+        ensure!(
+            error.kind() == FailureKind::Cancelled,
+            "a pre-cancelled start must report cancellation: {error:#}"
+        );
+        ensure!(
+            step(
+                "handle after a cancelled start",
+                reaction.handle(probe.input(1)?)
+            )
+            .await?
+            .is_err(),
+            "a reaction whose start was cancelled must refuse input"
+        );
+        step(
+            "stop after a cancelled start",
+            reaction.stop(contexts::scope("stop"), StopMode::Abort),
+        )
+        .await?
+        .context("stop after a cancelled start must succeed")?;
+        step("start", reaction.start(contexts::scope("start"))).await??;
+        self.deliver(reaction.as_mut(), probe, 2, 1).await?;
+        reaction
+            .stop(contexts::scope("stop"), StopMode::Drain)
+            .await?;
+        Ok(())
+    }
+
+    /// For a reaction that declares Host-collected batches, configured to
+    /// collect them: its policy is within the bounds and collects up to at
+    /// least `size` inputs, and one batch of `size` inputs is delivered whole,
+    /// which the probe observes as `delivered` deliveries.
+    pub async fn batching(
+        &self,
+        configuration: Value,
+        probe: &dyn ReactionProbe,
+        size: usize,
+        delivered: usize,
+    ) -> Result<()> {
+        ensure!(
+            self.target
+                .metadata()
+                .capabilities
+                .services
+                .reaction_batching,
+            "factory does not declare reaction_batching"
+        );
+        ensure!(size > 0, "a batch holds at least one input");
+        let mut reaction = self.create(configuration)?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        step("start", reaction.start(contexts::scope("start"))).await??;
+        let policy = reaction
+            .batch_policy()?
+            .context("this configuration takes inputs one at a time: give one that batches")?;
+        policy.validate()?;
+        ensure!(
+            policy.max_inputs >= size,
+            "the policy collects at most {} inputs, fewer than {size}",
+            policy.max_inputs
+        );
+        let inputs = (1..=size as u64)
+            .map(|sequence| probe.input(sequence))
+            .collect::<Result<Vec<_>>>()?;
+        step("handle batch", reaction.handle_batch(inputs))
+            .await?
+            .context("a batch must be delivered")?;
+        let configuration = reaction.configuration()?;
+        step(
+            "expect delivered",
+            probe.expect_delivered(&configuration, delivered),
+        )
+        .await??;
+        reaction
+            .stop(contexts::scope("stop"), StopMode::Drain)
+            .await?;
+        Ok(())
+    }
+
     /// Checks that a failed input is retried successfully on the same running object,
     /// without Stop/Start. Skipped when the probe cannot control the
     /// destination.
@@ -1181,58 +1738,22 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     }
 
     /// Checks that a removal that erases owned state succeeds and is idempotent on retry.
+    /// A reaction that owns nothing completes it as a no-op, so the scenario applies
+    /// whether or not the factory declares `erases_owned_state`.
     pub async fn erase(&self, configuration: Value) -> Result<()> {
-        ensure!(
-            self.target.metadata().capabilities.erases_owned_state,
-            "factory does not declare erases_owned_state"
-        );
-        let mut reaction = self.create(configuration)?;
-        reaction.initialize(contexts::scope("initialize")).await?;
-        step("start", reaction.start(contexts::scope("start"))).await??;
-        step(
-            "stop",
-            reaction.stop(contexts::scope("stop"), StopMode::Drain),
-        )
-        .await??;
-        for attempt in [1, 2] {
-            step(
-                "erase",
-                reaction.dispose(
-                    contexts::scope("dispose"),
-                    DisposeReason::Removal,
-                    StateIntent::Erase,
-                    attempt,
-                ),
-            )
-            .await?
-            .with_context(|| format!("erase attempt {attempt} failed"))?;
-        }
-        Ok(())
+        erase_twice(self.create(configuration)?.as_mut()).await
     }
 
     /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
-        let metadata = self.target.metadata();
-        let details = self
-            .target
-            .configuration_details()
-            .context("production reactions publish configuration details")?;
-        details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case(&metadata.configuration)?;
-        for configuration in configurations {
-            let exposed = self.create(configuration.clone())?.configuration()?;
-            ensure!(
-                details.equivalent_with_defaults(&metadata.configuration, configuration, &exposed)?,
-                "configuration() must equal the constructed configuration: {configuration} vs {exposed}"
-            );
-            let again = self.create(exposed.clone())?.configuration()?;
-            ensure!(
-                exposed == again,
-                "configuration() must round-trip through create"
-            );
-        }
-        Ok(())
+        configuration_round_trip(
+            &self.target.metadata(),
+            self.target.configuration_details(),
+            "reactions",
+            |configuration| Ok(self.create(configuration)?),
+            configurations,
+        )
     }
 
     /// Checks the class of each proposed change by the fingerprints the
@@ -1259,18 +1780,14 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         probe: &dyn ReactionProbe,
     ) -> Result<()> {
         let factory = self.linked()?;
-        let mut reaction = Linked(create_reaction(
-            factory,
-            &self.id,
-            current.clone(),
-            &self.inputs,
-        )?);
+        let mut reaction =
+            bound_reaction(factory, &self.host, &self.id, current.clone(), &self.inputs)?;
         reaction.initialize(contexts::scope("initialize")).await?;
         step("start", reaction.start(contexts::scope("start"))).await??;
         self.deliver(&mut reaction, probe, 1, 1).await?;
         let request = self.update_request(current, proposed.clone());
         let assessment = reaction
-            .0
+            .component
             .management()
             .context("reaction must export management")?
             .assess(&request)?;
@@ -1285,7 +1802,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         match boundary {
             UpdateBoundary::Pause => {
                 step("pause", reaction.pause(contexts::scope("pause"))).await??;
-                apply(reaction.0.as_mut(), boundary, &update).await?;
+                apply(reaction.component.as_mut(), boundary, &update).await?;
                 step("resume", reaction.resume(contexts::scope("resume"))).await??;
             }
             UpdateBoundary::Stop => {
@@ -1294,7 +1811,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
                     reaction.stop(contexts::scope("stop"), StopMode::Drain),
                 )
                 .await??;
-                apply(reaction.0.as_mut(), boundary, &update).await?;
+                apply(reaction.component.as_mut(), boundary, &update).await?;
                 step("restart", reaction.start(contexts::scope("start"))).await??;
             }
             UpdateBoundary::Replace => anyhow::bail!("Replace is not a retained-object update"),

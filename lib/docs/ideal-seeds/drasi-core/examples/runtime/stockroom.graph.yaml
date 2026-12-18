@@ -5,7 +5,7 @@
 # Note: `inventory`, `audit` and `alerts` are in-process objects (kind: application): a channel-fed
 #   source (capacity 8), a continuous model that re-emits each graph change with the annotation
 #   checked-by=stockroom, and a reaction that forwards results to the program (completion accepted).
-# Note: the query is built by the query plugin's authoring factory (in-memory index provider,
+# Note: the query is built by the query plugin's authoring factory (in-memory state store,
 #   outbox_capacity 128) and connected by data edges only, so it starts empty: bootstrap: none. Every
 #   connection is a bounded pipe of 8; the bound streams (<name>/out) are the default names.
 # Note: fixture UUIDs (inventory cid(1), low-stock cid(2), alerts cid(3), audit cid(4)) are not pinned.
@@ -17,17 +17,17 @@ defaults:
   pipeCapacity: 8
 sources:
   inventory:
-    kind: application
+    kind: drasi.source/application
     description: Emits the graph changes the program sends on its channel.
     config:
       capacity: 8
 continuousModels:
   audit:
-    kind: application
+    kind: drasi.continuous-model/application
     description: Re-emits each change with the annotation checked-by=stockroom.
     inputs: [inventory]
   low-stock:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [audit]
     bootstrap: none
     config:
@@ -38,7 +38,7 @@ continuousModels:
       outboxCapacity: 128
 reactions:
   alerts:
-    kind: application
+    kind: drasi.reaction/application
     description: Forwards each result to the program's channel.
     inputs: [low-stock]
     completion: accepted

@@ -31,7 +31,7 @@ use tokio::sync::Notify;
 use crate::graph::{continuous_models::middleware_recovery::TransformStore, *};
 
 /// The transaction model's kind.
-pub(in crate::graph) const LIB_TRANSACTION: &str = "drasi.continuous-model/transaction";
+pub(in crate::graph) const TRANSACTION_KIND: &str = "drasi.continuous-model/transaction";
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
 /// Explicit opt-in to execution inside another component's transaction.
@@ -187,7 +187,7 @@ impl TransactionModelDefinition {
             descriptor: prepared.descriptor.clone(),
             role: ComponentRole::ContinuousModel,
             completion: None,
-            implementation: ImplementationIdentity::try_new(LIB_TRANSACTION, "1")?,
+            implementation: ImplementationIdentity::try_new(TRANSACTION_KIND, "1")?,
             configuration_version: 1,
             configuration: TransactionSettings::of(self, &prepared).configuration()?,
             dependencies: BTreeMap::from([
@@ -608,7 +608,7 @@ impl LinearTransaction {
             },
             scope.clone(),
             serde_json::to_value((
-                LIB_TRANSACTION,
+                TRANSACTION_KIND,
                 1u32,
                 &scope,
                 &definition,
@@ -1173,7 +1173,7 @@ impl Default for TransactionModelFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(LIB_TRANSACTION, "1")
+                implementation: ImplementationIdentity::try_new(TRANSACTION_KIND, "1")
                     .expect("implementation"),
                 role: ComponentRole::ContinuousModel,
                 configuration_version: 1,
@@ -1404,7 +1404,7 @@ impl TransactionalContinuousModelFactory for TransactionalMiddlewareFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new(super::middleware::LIB_MIDDLEWARE, "1")
+        ImplementationIdentity::try_new(super::middleware::TRANSACTIONAL_MIDDLEWARE_KIND, "1")
             .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {

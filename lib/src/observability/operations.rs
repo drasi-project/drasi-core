@@ -229,9 +229,7 @@ pub(crate) struct OperationFields<'a> {
     pub publication_mode: Option<&'static str>,
     pub queue_id: Option<&'a str>,
     pub handling_outcome: Option<&'static str>,
-    pub target_count: Option<usize>,
     pub work_kind: Option<&'static str>,
-    pub source_count: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -449,7 +447,7 @@ impl ComponentObservations {
             || !self
                 .config
                 .scope()
-                .is_some_and(TelemetryScope::is_continuous_query)
+                .is_some_and(super::plugin_telemetry::observes_queries)
         {
             return Ok(());
         }
@@ -846,22 +844,25 @@ impl ComponentObservations {
             Kind::Bootstrap => self
                 .root(ObservedOperation::Bootstrap, parent, Default::default())
                 .map(Some),
-            Kind::FutureQueue | Kind::OutputReplay => self
-                .root(
-                    ObservedOperation::Scheduled,
-                    &ExecutionContext::default(),
-                    OperationFields {
-                        input_count: Some(0),
-                        work_kind: Some(match request.kind {
-                            Kind::FutureQueue => "future_queue",
-                            Kind::OutputReplay => "output_replay",
-                            _ => "input_replay",
-                        }),
-                        ..Default::default()
-                    },
-                )
-                .map(Some),
+            Kind::FutureQueue => self.begin_scheduled("future_queue").map(Some),
+            Kind::OutputReplay => self.begin_scheduled("output_replay").map(Some),
         }
+    }
+
+    /// A root `component.scheduled` observation of `work_kind` work.
+    fn begin_scheduled(
+        self: &Arc<Self>,
+        work_kind: &'static str,
+    ) -> Result<OperationObservation, TelemetryError> {
+        self.root(
+            ObservedOperation::Scheduled,
+            &ExecutionContext::default(),
+            OperationFields {
+                input_count: Some(0),
+                work_kind: Some(work_kind),
+                ..Default::default()
+            },
+        )
     }
 
     #[cfg(test)]
@@ -1359,9 +1360,7 @@ fn operation_span(
                 result_change_count = Empty,
                 completion = fields.completion, publication_mode = fields.publication_mode,
                 queue_id = fields.queue_id, handling_outcome = fields.handling_outcome,
-                target_count = fields.target_count.map(trace_count),
                 work_kind = fields.work_kind,
-                source_count = fields.source_count.map(trace_count),
                 links_truncated = truncated, acceptance = Empty)
         };
     }

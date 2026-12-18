@@ -13,7 +13,6 @@ crate-type = ["lib", "cdylib"]
 [features]
 default = []
 dynamic-plugin = []
-delivery-receiver = ["dep:drasi-lib", "dep:tokio-util"]
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
@@ -25,9 +24,7 @@ drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["http-reaction"] }
 drasi-http-common = { workspace = true, features = ["client"] }
 drasi-reaction-common = { workspace = true }
-drasi-lib = { workspace = true, optional = true }
 anyhow = "1"
-log = "0.4"
 bytes = "1"
 async-trait = "0.1"
 axum = "0.8"
@@ -37,7 +34,6 @@ serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"
 utoipa = { workspace = true }
 tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
-tokio-util = { version = "0.7", features = ["rt"], optional = true }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }

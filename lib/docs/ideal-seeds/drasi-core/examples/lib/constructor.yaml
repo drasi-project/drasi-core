@@ -3,7 +3,7 @@
 #   that post price changes to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events (change.http)
 # Note: the app builds an empty instance, then adds the source, the query (with its bootstrap provider) and the
 #   reaction with add_components before start(); the seed declares them up front.
-# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application): the app reads the Node
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (role-qualified application kind): the app reads the Node
 #   records of bootstrap_data.jsonl from its crate directory and binds the provider to the query (query_bootstrap);
 #   ${seed:dir} finds the file beside the seed, as if the seed shipped in the example's directory.
 # Note: all-prices: the app spells out every AssignedQueryConfig field. outboxCapacity 1000 (DrasiLib's default; the
@@ -20,7 +20,7 @@ instance:
   allowExternalComponentIds: true
 sources:
   stock-prices:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     id: 5704c000-0000-4000-8000-000000000001
     config:
       host: 127.0.0.1
@@ -28,13 +28,13 @@ sources:
       timeoutMs: 10000
 bootstrapProviders:
   stock-prices-bootstrap:
-    kind: application
+    kind: drasi.bootstrap-provider/application
     description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
     config:
       path: ${seed:dir}/bootstrap_data.jsonl
 continuousModels:
   all-prices:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [stock-prices]
     bootstrap:
       provider: stock-prices-bootstrap
@@ -48,7 +48,7 @@ continuousModels:
       outboxCapacity: 1000
 reactions:
   console-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs:
     - from: all-prices
       pipe: {capacity: 64}

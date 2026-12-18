@@ -249,7 +249,8 @@ pub use bootstrap::{
 };
 pub use component::transaction::TransactionContext;
 pub use continuous_models::middleware::{
-    MiddlewareModel, MiddlewareModelDefinition, MiddlewareModelFactory, LIB_MIDDLEWARE,
+    MiddlewareModel, MiddlewareModelDefinition, MiddlewareModelFactory,
+    TRANSACTIONAL_MIDDLEWARE_KIND,
 };
 pub use continuous_models::middleware_recovery::{
     DurableMiddlewareOptions, MiddlewareRecoveryError,
@@ -331,9 +332,9 @@ pub use query::construction::{
     QUERY_DECLARATION_FIELD,
 };
 #[cfg(test)]
-pub(crate) use query::fixture::{test_query_factory, ContinuousQueryModel, TEST_QUERY};
+pub(crate) use query::fixture::{test_query_factory, ContinuousQueryModel, TEST_QUERY_KIND};
 pub use query::pipeline::PipelineBuilder;
-pub(crate) use query::scheduling::LIB_QUERY_SCHEDULED_SOURCE;
+pub(crate) use query::scheduling::QUERY_SCHEDULED_KIND;
 pub use query::scheduling::{
     QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingObservation,
     QuerySchedulingResource, QuerySchedulingSession,
@@ -433,8 +434,9 @@ pub(crate) use engine::comparable_inputs;
 pub(crate) use engine::CreationCheck;
 pub(crate) use engine::RejectedResources;
 pub use engine::{
-    change_class, plan_for_change, specification_fallback, specification_fingerprints,
-    state_rebuild, takes_starting_state, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
+    change_class, plan_for_change, resource_update_plan, specification_fallback,
+    specification_fingerprints, state_rebuild, stored_configuration, takes_starting_state,
+    UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
 pub(crate) use engine::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,

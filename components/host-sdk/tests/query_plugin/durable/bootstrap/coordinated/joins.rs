@@ -88,7 +88,7 @@ async fn component_rows(component: &dyn Component) -> Result<Vec<serde_json::Val
 async fn joins_rows() -> Result<()> {
     for language in ["cypher", "gql"] {
         let joins = join_settings();
-        let mut query = plugin_factory(drasi_continuous_query::QUERY_INDEXED)?
+        let mut query = plugin_factory(drasi_continuous_model_query::QUERY_KIND)?
             .create_component_with_processing(
                 ComponentId::try_new("62180e0c-6690-5dff-9c21-c145e9a23680")?,
                 json!({
@@ -417,7 +417,7 @@ fn sqlite_snapshot(database: &Path, generation: u64) -> Result<Arc<PluginBootstr
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
         })
         .context("missing file bootstrap factory")?;
     let mut configuration = sqlite::provider_configuration(database);
@@ -436,7 +436,7 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
     let directory = tempfile::tempdir()?;
     let database = directory.path().join("source.sqlite");
     create_database(&database)?;
-    let mut query = plugin_factory(drasi_continuous_query::QUERY_INDEXED)?
+    let mut query = plugin_factory(drasi_continuous_model_query::QUERY_KIND)?
         .create_component_with_processing(
             component_id()?,
             json!({"query":JOIN_QUERY, "volatile":true, "bootstrap":true, "joins":join_settings()}),
@@ -462,7 +462,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
     let database = directory.path().join("source.sqlite");
     let indexes = directory.path().join("indexes");
     create_database(&database)?;
-    let factory = plugin_factory(drasi_continuous_query::QUERY_INDEXED)?;
+    let factory = plugin_factory(drasi_continuous_model_query::QUERY_KIND)?;
     let mut original = factory.create_component_with_processing(
         component_id()?,
         json!({"query":JOIN_QUERY, "bootstrap":true, "joins":join_settings()}),
@@ -527,7 +527,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
 fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let indexes = directory.path().join("unopened-indexes");
-    let indexed = plugin_factory(drasi_continuous_query::QUERY_INDEXED)?;
+    let indexed = plugin_factory(drasi_continuous_model_query::QUERY_KIND)?;
     assert_eq!(
         indexed.metadata().configuration.fields["joins"].value_type,
         drasi_plugin_sdk::config::ValueType::Array
@@ -575,7 +575,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
 #[tokio::test(flavor = "current_thread")]
 async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let factory = plugin_factory(drasi_continuous_query::QUERY_INDEXED)?;
+    let factory = plugin_factory(drasi_continuous_model_query::QUERY_KIND)?;
     let mut configuration = json!({"query":"MATCH (n:Item) RETURN n.value AS value"});
     let mut query = factory.create_component_with_processing(
         component_id()?,

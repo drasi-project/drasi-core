@@ -41,26 +41,26 @@ for path in sorted(p for p in glob.glob(ROOT + "/**/*.yaml", recursive=True) if 
                 target[kind].add(name)
     doc = yaml.safe_load(text) or {}
     use = lambda feature: features[feature].add(name)
-    for key in ("parameters", "defaults", "storage", "secretStores", "identityProviders"):
+    for key in ("parameters", "defaults", "stateStores", "secretStores", "identityProviders"):
         if doc.get(key):
             use(f"top-level `{key}`")
     instance = doc.get("instance") or {}
     for key in instance:
         if key != "id":
             use("instance timeouts" if key.endswith("TimeoutMs") else f"instance.{key}")
-    for store in (doc.get("storage") or {}).values():
+    for store in (doc.get("stateStores") or {}).values():
         use(f"store kind `{store.get('kind')}`")
         if store.get("temporary"):
             use("`temporary` store")
     defaults = doc.get("defaults") or {}
     for key in defaults:
-        use(f"defaults.{key}" + (" (per role)" if key == "storage" and isinstance(defaults[key], dict) else ""))
+        use(f"defaults.{key}" + (" (per role)" if key == "stateStore" and isinstance(defaults[key], dict) else ""))
     for section in SECTIONS:
         for cname, c in (doc.get(section) or {}).items():
             c = c or {}
             kinds[c.get("kind")] += 1
-            if c.get("kind") == "application":
-                use("`kind: application`")
+            if c.get("kind", "").startswith("drasi.") and c["kind"].endswith("/application"):
+                use("`kind: drasi.<role>/application`")
             if section == "services":
                 use("`services` section")
             for key in ("enabled", "streams", "version", "id", "description", "identity", "completion", "delivery",
@@ -69,9 +69,9 @@ for path in sorted(p for p in glob.glob(ROOT + "/**/*.yaml", recursive=True) if 
                     use(f"component `{key}`")
             if c.get("autoStart") is False:
                 use("component `autoStart: false`")
-            storage = c.get("storage")
+            storage = c.get("stateStore")
             if storage is not None:
-                use("component `storage`")
+                use("component `stateStore`")
             bootstrap = c.get("bootstrap")
             if bootstrap == "none":
                 use("`bootstrap: none`")
@@ -101,7 +101,7 @@ for path in sorted(p for p in glob.glob(ROOT + "/**/*.yaml", recursive=True) if 
                     if isinstance(pipe, dict):
                         use(f"pipe kind `{pipe.get('kind', 'bounded')}`")
             config = c.get("config") or {}
-            if c.get("kind") == "drasi.query/indexed":
+            if c.get("kind") == "drasi.continuous-model/query":
                 for key in ("joins", "result", "middleware", "sourceTransactions", "recovery", "publication",
                             "outboxCapacity"):
                     if config.get(key):
@@ -149,7 +149,7 @@ for feature in sorted(features, key=lambda f: (-len(features[f]), f)):
     print(f"| {feature} | {len(seeds)} | {sample}{', …' if len(seeds) > 3 else ''} |")
 DEFINED = ["top-level `identityProviders`", "top-level `secretStores`", "component `identity`",
            "instance timeouts", "instance.feedbackShutdown", "input option `port`", "input `name.port`",
-           "pipe kind `broadcast`", "pipe kind `qos`", "store kind `drasi.garnet/indexes`", "store kind `application`",
+           "pipe kind `broadcast`", "pipe kind `qos`", "store kind `drasi.state-store/garnet`", "store kind `drasi.state-store/application`",
            "`${secret:…}` reference", "reaction `bootstrap: inputs`", "`services` section", "`temporary` store",
            "`${seed:dir}` reference", "component `enabled`", "component `streams`", "`inputs` as '*' or a reference",
            "query `config.publication`"]

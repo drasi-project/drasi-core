@@ -299,7 +299,7 @@ async fn graph_with_options(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
         })
         .cloned()
         .context("coordinated SQLite source factory")?;
@@ -309,7 +309,7 @@ async fn graph_with_options(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND
         })
         .context("paired SQLite bootstrap factory")?;
     let mut settings = settings(path);
@@ -345,7 +345,7 @@ async fn graph_with_options(
         ResourceOwnership::Borrowed,
         drasi_lib::graph::QueryStateStoreResource::handle(
             ResourcePurpose::StateStore,
-            Arc::new(drasi_index_rocksdb::testing::provider(
+            Arc::new(drasi_state_store_rocksdb::testing::provider(
                 indexes.join("source-view"),
             )),
         ),
@@ -388,8 +388,9 @@ async fn graph_with_options(
     let query_factory = super::query_factory();
     for name in &names {
         let indexes_id = format!("{name}-indexes");
-        let indexes: Arc<dyn StateStore> =
-            Arc::new(drasi_index_rocksdb::testing::provider(indexes.join(name)));
+        let indexes: Arc<dyn StateStore> = Arc::new(drasi_state_store_rocksdb::testing::provider(
+            indexes.join(name),
+        ));
         builder = provide(
             builder,
             &indexes_id,
@@ -652,7 +653,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+                    == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS_KIND
             })
             .context("source factory")?;
         let bootstrap = plugins
@@ -661,7 +662,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP
+                    == drasi_bootstrap_provider_sqlite::SQLITE_COORDINATED_KIND
             })
             .context("bootstrap factory")?;
         let coordinator = factory.create_source_bootstrap(

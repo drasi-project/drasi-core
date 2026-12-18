@@ -290,7 +290,7 @@ async fn test_query_full_lifecycle_events() {
         &events,
         query_id.clone(),
         ComponentRole::ContinuousModel,
-        Some(crate::graph::TEST_QUERY),
+        Some(crate::graph::TEST_QUERY_KIND),
         &[(ComponentStatus::Added, "added")],
     );
 
@@ -360,7 +360,7 @@ async fn test_query_full_lifecycle_events() {
         &events,
         query_id,
         ComponentRole::ContinuousModel,
-        Some(crate::graph::TEST_QUERY),
+        Some(crate::graph::TEST_QUERY_KIND),
         &[(ComponentStatus::Removed, "removed")],
     );
     core.shutdown().await.unwrap();
@@ -544,7 +544,10 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .await;
     assert_eq!(qry_added[0].role, ComponentRole::ContinuousModel);
-    assert_eq!(qry_added[0].kind.as_deref(), Some(crate::graph::TEST_QUERY));
+    assert_eq!(
+        qry_added[0].kind.as_deref(),
+        Some(crate::graph::TEST_QUERY_KIND)
+    );
     assert_eq!(qry_added[0].status, ComponentStatus::Added);
 
     // Add reaction (depends on query)

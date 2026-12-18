@@ -40,9 +40,9 @@ pub use config::ProfilerReactionConfig;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The reaction's factory kind.
-pub const STANDARD_PROFILER: &str = "drasi.reaction/profiler";
+pub const PROFILER_KIND: &str = "drasi.reaction/profiler";
 
-/// Creates [`STANDARD_PROFILER`] reactions.
+/// Creates [`PROFILER_KIND`] reactions.
 pub struct ProfilerReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -78,7 +78,7 @@ impl Factory for ProfilerReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            STANDARD_PROFILER,
+            PROFILER_KIND,
             &config::definition(),
             ReactionCompletion::Handled,
         )
@@ -103,6 +103,7 @@ impl Factory for ProfilerReactionFactory {
 mod tests {
     use super::*;
 
+    mod conformance;
     mod declaration;
     use drasi_plugin_sdk::__host::ExportedPlugin;
     use drasi_plugin_sdk::contracts::ComponentRole;

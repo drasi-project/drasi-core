@@ -1,6 +1,6 @@
 # gRPC reaction: design
 
-`drasi.network/grpc-reaction` sends graph changes to a gRPC receiver. This
+`drasi.reaction/grpc` sends graph changes to a gRPC receiver. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
 every setting and how to operate the reaction.
 
@@ -159,10 +159,10 @@ different range ids; a receiver that needs exact deduplication across such chang
 track per-change `(component, port, sequence, ordinal)` from the items
 themselves (`Change.sequence` plus position).
 
-`drasi.network/grpc-delivery` sends a different identity; see the next
+`drasi.reaction/grpc-delivery` sends a different identity; see the next
 section.
 
-## Delivery reaction (`drasi.network/grpc-delivery`)
+## Delivery reaction (`drasi.reaction/grpc-delivery`)
 
 The same projection, transport and classification, with the host's delivery
 tracking (`HostServices::delivery_reaction`, `External`). The host
@@ -239,7 +239,7 @@ Failures are classified by `tonic::Code`, never by message text
 | `pause` | Succeeds (host-driven). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight attempt is bounded by `timeoutMs`. |
 | `resume` | Clears the pause flag. |
 | `stop` | Closes the channel. `Drain` and `Abort` both complete at once, because no delivery runs concurrently with Stop: the host awaits (Drain) or drops (Abort) the in-flight `handle` first. Stop before Start succeeds. A later `handle` is refused until Start. |
-| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared, so the host may request `Erase`, which has nothing to remove. |
+| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are no-ops that repeat safely; it declares no `erases_owned_state`. |
 | `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel was already rebuilt when its failure was classified. |
 
 Readiness is not reported through a status channel: the SDK offers reactions no
@@ -258,7 +258,7 @@ receiver that is down is visible as failing deliveries and warning logs.
 - **Stop (restart):** `endpoint`, TLS fields, `connectTimeoutMs`,
   `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`,
   `maxRequestBytes`. These are bound into the channel and client at Start.
-- **Replace:** `outputs` aliases, `onPermanentFailure`, and any change to the bound inputs
+- **Replace:** the input labels (`outputs`), `onPermanentFailure`, and any change to the bound inputs
   (`update::inputs_changed`; live rebinding is a host decision, CW-94).
 
 The factory and the live object use the same pure assessment. `apply`
@@ -306,7 +306,7 @@ metrics yet (X-11).
 ## Known limitations
 
 - The `ChangeService` acknowledgement does not echo a delivery identity.
-  `drasi.network/grpc-delivery` therefore confirms each operation by its own
+  `drasi.reaction/grpc-delivery` therefore confirms each operation by its own
   one-change request's exact acknowledgement, not by a batch identity the
   receiver returns, and sends one request per change.
 - An in-flight attempt is not interrupted by Pause; Pause waits for it, bounded

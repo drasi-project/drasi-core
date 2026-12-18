@@ -55,13 +55,6 @@ pub enum ProjectionClause {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SetClause {
-    pub name: Arc<str>,
-    pub key: Arc<str>,
-    pub value: Expression,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Annotation {
     pub name: Option<Arc<str>>,
 }
@@ -357,14 +350,23 @@ impl ParentExpression for UnaryExpression {
             UnaryExpression::Exists(expr) => vec![expr],
             UnaryExpression::IsNull(expr) => vec![expr],
             UnaryExpression::IsNotNull(expr) => vec![expr],
+            // A literal is a value: the expression of `Literal::Expression`
+            // is carried, never evaluated.
             UnaryExpression::Literal(_) => Vec::new(),
             UnaryExpression::Property { .. } => Vec::new(),
             UnaryExpression::Parameter(_) => Vec::new(),
             UnaryExpression::Identifier(_) => Vec::new(),
             UnaryExpression::Variable { name: _, value } => vec![value],
             UnaryExpression::Alias { source, .. } => vec![source],
-            UnaryExpression::ExpressionProperty { .. } => Vec::new(),
-            UnaryExpression::ListRange { .. } => Vec::new(),
+            UnaryExpression::ExpressionProperty { exp, .. } => vec![exp],
+            UnaryExpression::ListRange {
+                start_bound,
+                end_bound,
+            } => start_bound
+                .iter()
+                .chain(end_bound)
+                .map(|bound| bound.as_ref())
+                .collect(),
         }
     }
 }
@@ -683,6 +685,9 @@ impl ParentExpression for IteratorExpression {
         children.push(&*self.list_expression);
         if let Some(filter) = &self.filter {
             children.push(filter);
+        }
+        if let Some(map_expression) = &self.map_expression {
+            children.push(map_expression);
         }
         children
     }

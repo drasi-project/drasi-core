@@ -293,8 +293,8 @@ pub enum KindError {
         /// The refused kind.
         kind: String,
     },
-    /// The publisher is not one lowercase word.
-    #[error("kind `{kind}` has the publisher `{publisher}`, which is not one lowercase word of letters, digits and hyphens")]
+    /// The publisher is not lowercase kebab case.
+    #[error("kind `{kind}` has the publisher `{publisher}`, which is not lowercase words of letters and digits joined by hyphens")]
     Publisher {
         /// The refused kind.
         kind: String,
@@ -540,7 +540,7 @@ mod tests {
             }
         }
         // A package that carries no role provides kinds of any role. A role
-        // is the whole word after `drasi-`, written as in a kind.
+        // uses its full spelling after `drasi-`, not an abbreviation.
         for package in [
             "drasi-mock",
             "drasi-kafka",
@@ -607,6 +607,12 @@ mod tests {
             refused(".source/changes"),
             KindError::Publisher { .. }
         ));
+        // The publisher follows the name's rule, and its message says so.
+        assert_eq!(
+            refused("acme-.source/changes").to_string(),
+            "kind `acme-.source/changes` has the publisher `acme-`, which is not lowercase words of letters and digits joined by hyphens"
+        );
+        assert!(Kind::parse("acme-labs.source/changes").is_ok());
         assert!(matches!(
             refused("drasi.source/Changes"),
             KindError::Name { .. }

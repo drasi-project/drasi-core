@@ -21,13 +21,13 @@ defaults:
   autoStart: false
 sources:
   source:
-    kind: application
+    kind: drasi.source/application
     description: Finite readings; emits one reading per value, then is exhausted.
     config:
       values: [2, 4]
 reactions:
   reaction:
-    kind: application
+    kind: drasi.reaction/application
     description: Collects the reading values in memory.
     inputs: [source]
     completion: handled

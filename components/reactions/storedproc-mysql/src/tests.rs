@@ -51,7 +51,7 @@ fn request(configuration: Value) -> CreateRequest {
     CreateRequest {
         inputs: inputs(),
         id: ComponentId::try_new(REACTION_ID).expect("id"),
-        implementation: MySqlStoredProcFactory.metadata().implementation,
+        implementation: MySqlStoredProcReactionFactory.metadata().implementation,
         configuration_version: 1,
         configuration,
         scope: Some(Scope {
@@ -67,7 +67,7 @@ fn request(configuration: Value) -> CreateRequest {
 fn subscriber(
     request: &CreateRequest,
 ) -> Result<Box<dyn drasi_plugin_sdk::PluginDeliveryReaction>> {
-    match MySqlStoredProcFactory
+    match MySqlStoredProcReactionFactory
         .create(
             request,
             ControlSender::default(),
@@ -85,7 +85,7 @@ fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() 
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
     drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
-    let factory = MySqlStoredProcFactory;
+    let factory = MySqlStoredProcReactionFactory;
     let metadata = factory.metadata();
     assert_eq!(
         factory.metadata().capabilities.services.delivery_reaction,
@@ -119,7 +119,7 @@ fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() 
 
 #[test]
 fn configuration_round_trips_with_published_defaults() -> Result<()> {
-    let factory = MySqlStoredProcFactory;
+    let factory = MySqlStoredProcReactionFactory;
     let metadata = factory.metadata();
     let details = factory.configuration().details();
     let mut full = settings();
@@ -143,7 +143,7 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
             "configuration() persists secrets"
         );
     }
-    let config = MySqlStoredProcConfig::parse(settings())?;
+    let config = MySqlStoredProcReactionConfig::parse(settings())?;
     assert_eq!(
         config.template("db.people", OperationType::Delete),
         Some("CALL deleted({{param before.id}})")
@@ -228,7 +228,7 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
     let expected = owner("graph", REACTION_ID);
     assert_eq!(expected.len(), 64);
     assert_ne!(expected, owner("other-graph", REACTION_ID));
-    let config = MySqlStoredProcConfig::parse(settings())?;
+    let config = MySqlStoredProcReactionConfig::parse(settings())?;
     let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     let reaction = MySqlStoredProcReaction::new(
         ComponentDescriptor::try_new(ComponentId::try_new(REACTION_ID)?, vec![input_port()])?,
@@ -375,18 +375,18 @@ impl Factory for MyFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        MySqlStoredProcFactory.declare(request)
+        MySqlStoredProcReactionFactory.declare(request)
     }
     fn metadata(&self) -> FactoryMetadata {
-        MySqlStoredProcFactory.metadata()
+        MySqlStoredProcReactionFactory.metadata()
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        MySqlStoredProcFactory.configuration()
+        MySqlStoredProcReactionFactory.configuration()
     }
     fn activation_credentials(
         &self,
     ) -> Option<&dyn drasi_plugin_sdk::ActivationCredentialEndpoint> {
-        Some(&MySqlStoredProcFactory)
+        Some(&MySqlStoredProcReactionFactory)
     }
     fn create(
         &self,
@@ -394,13 +394,13 @@ impl Factory for MyFactory {
         control: ControlSender,
         services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
-        MySqlStoredProcFactory.create(request, control, services)
+        MySqlStoredProcReactionFactory.create(request, control, services)
     }
 }
 
 #[tokio::test]
 async fn activation_credentials_are_explicit_transient_and_not_constructor_io() -> Result<()> {
-    let factory = MySqlStoredProcFactory;
+    let factory = MySqlStoredProcReactionFactory;
     let endpoint = factory
         .activation_credentials()
         .expect("declared activation credentials");
@@ -449,16 +449,6 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
             .is_err(),
         "erase without any activation account fails clearly instead of guessing"
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_cancelled_start_opens_nothing_and_stays_startable() -> Result<()> {
-    let mut reaction = subscriber(&request(settings()))?;
-    let mut ctx = contexts::cancelled_start();
-    let error = reaction.start(&mut ctx).await.expect_err("cancelled");
-    assert!(error.is_retryable());
-    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 

@@ -298,17 +298,17 @@ impl Middle {
         match self {
             Self::Query => unreachable!("the query is created through its own factory"),
             Self::Middleware => (
-                "drasi_continuous_middleware",
+                "drasi_continuous_model_middleware",
                 "drasi.continuous-model/stateful-middleware",
                 relabel(),
             ),
             Self::View => (
-                "drasi_continuous_view",
+                "drasi_continuous_model_view",
                 "drasi.continuous-model/view",
                 relabel(),
             ),
             Self::Geometry => (
-                "drasi_continuous_geometry",
+                "drasi_continuous_model_geometry",
                 "drasi.continuous-model/geometry",
                 intersect_total(),
             ),

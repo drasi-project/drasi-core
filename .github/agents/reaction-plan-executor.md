@@ -109,7 +109,7 @@ Run the SDK conformance kit (`drasi_plugin_sdk::testing::ReactionConformance`, f
 Wire the reaction into a real graph and assert what the target receives:
 
 1. Register the reaction statically: `PluginLibrary::from_definition(drasi_reaction_[name]::plugin()?)?.register_factories(&mut factories)?`
-2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?.query_factory()?`
+2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?.query_factory()?`
 3. Build `DrasiLib` with `with_component_factories` and `with_query_factory`; publish input with the built-in application source (`drasi_lib::application`) or a source plugin
 4. Add a simple query and declare the reaction with its input bound to the query's output
 5. Perform **INSERT**, **UPDATE** and **DELETE** through the source

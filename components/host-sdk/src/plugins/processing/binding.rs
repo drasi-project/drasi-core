@@ -557,7 +557,13 @@ impl ProcessingBinding {
             (None, None) => None,
         };
         if let Some(owner) = owner {
-            if self.volatile_processing && !owner.recovery_required() {
+            // A healthy volatile owner the progress adopted is kept, quiesced,
+            // for the next start; one a failed start never adopted is closed.
+            let adopted = match &self.state.progress {
+                Some(progress) => progress.is_bound_to(&owner)?,
+                None => false,
+            };
+            if self.volatile_processing && !owner.recovery_required() && adopted {
                 owner.quiesce().await?;
                 {
                     let mut live = self.state.live.lock_checked("processing state")?;
@@ -602,16 +608,18 @@ impl Drop for ProcessingBinding {
             Ok(true) => self.fence_progress(),
             Err(error) => {
                 log::error!(
-                    "processing cleanup state of {} unavailable: {error:#}",
-                    self.component
+                    "processing cleanup state of {} unavailable: {chain_error}",
+                    self.component,
+                    chain_error = drasi_contracts::ErrorChain(&error)
                 );
                 self.fence_progress()
             }
         };
         if let Err(error) = retirement {
             log::error!(
-                "committed progress retirement of {} failed: {error:#}",
-                self.component
+                "committed progress retirement of {} failed: {chain_error}",
+                self.component,
+                chain_error = drasi_contracts::ErrorChain(&error)
             );
         }
         let (owner, quiesced) = {

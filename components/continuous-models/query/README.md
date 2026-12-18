@@ -9,9 +9,9 @@ it through `DrasiLib`, computation pipelines and Server query APIs. There is no
 implicit query factory or fallback evaluator. Every field, default and an
 example definition are in [CONFIGURATION.md](CONFIGURATION.md).
 
-`drasi.query/indexed` requires `query` and a host-provided
+`drasi.continuous-model/query` requires `query` and a host-provided
 `processing` resource. The query factory adapter supplies the actual selected
-index provider. In-memory providers use the explicitly volatile profile and
+state store. In-memory providers use the explicitly volatile profile and
 retain their evaluator and state across healthy stop/start. Persistent providers
 use atomic publication by default, requiring a proven atomic result domain and
 process-restart durability. Explicit non-atomic publication is described below.
@@ -22,7 +22,7 @@ existing provider as `bootstrap`; initialization is durable and remains hidden
 until the provider finishes and its completion state and watermarks commit.
 Simple, grouped, minimum-aggregate, GQL and relationship queries run through
 the loaded library. Archive queries use the actual provider's archive index.
-`drasi.query/indexed` is the plugin's only kind: through the Host SDK, the
+`drasi.continuous-model/query` is the plugin's only kind: through the Host SDK, the
 same factory also accepts declared queries (`QueryConfig`) and their graph
 resources, including the result catalog.
 
@@ -67,7 +67,7 @@ source-only instance needs no query factory; creating a configured query without
 one returns `QueryFactoryNotRegistered`. An existing instance can register its
 factory once with `register_query_factory`. Explicit computation pipelines use
 `query_factory`; `DrasiLib::pipeline()` inherits the instance's choice.
-A declared query's specification names `drasi.query/indexed` and carries the
+A declared query's specification names `drasi.continuous-model/query` and carries the
 plugin configuration below, which DrasiLib produces from the `QueryConfig`
 declaration, plus the declaration itself (`queryConfig`), which stays with the
 host. Its bound graph resources decide `bootstrap` and `volatile`; the Host
@@ -198,7 +198,7 @@ ABI and telemetry extension layouts are unchanged.
 After rebuilding the actual cdylib from the same SDK/Host contracts:
 
 ```bash
-cargo build --locked -p drasi-continuous-query --features dynamic-plugin
+cargo build --locked -p drasi-continuous-model-query --features dynamic-plugin
 cargo test --locked -p drasi-host-sdk --features otel-context --test query_observability
 cargo test --locked -p drasi-host-sdk --no-default-features --test query_observability
 ```
@@ -537,7 +537,7 @@ partial rows nor snapshot item ordinals become published progress.
 The loaded [file bootstrap](../../host-sdk/tests/query_plugin/durable/bootstrap.rs)
 and [coordinated SQLite](../../host-sdk/tests/query_plugin/durable/bootstrap/coordinated.rs)
 cases use the existing provider libraries. The coordinated case binds
-`drasi.sqlite/replay-transactions` and `drasi.sqlite/coordinated-bootstrap` to the
+`drasi.source/sqlite-replay-transactions` and `drasi.bootstrap-provider/sqlite-coordinated` to the
 indexed query's actual local progress owner. It proves source watermark zero
 with opaque journal identity, a real SQL batch through the source-owned API,
 net aggregate output, completed reopen and another live transaction on both

@@ -17,7 +17,7 @@ fn pipe(replay: bool) -> PipeCapabilities {
         )
         .unwrap()
     } else {
-        PipeCapabilities::try_new([], None).unwrap()
+        PipeCapabilities::try_new([FifoPerStream, Backpressure], None).unwrap()
     }
 }
 
@@ -97,6 +97,13 @@ fn edges_compare_identity_replay_and_pipe() {
         Err(Incompatibility::ConnectionReplay)
     );
     assert_eq!(edge(&unreplayable, &pipe(true), &exactly_once), Ok(()));
+    // A replaying producer behind a pipe that can drop entries it accepted
+    // cannot give it either.
+    let lossy = PipeCapabilities::try_new([crate::PipeCapability::FifoPerStream], None).unwrap();
+    assert_eq!(
+        edge(&durable, &lossy, &exactly_once),
+        Err(Incompatibility::ConnectionReplay)
+    );
     // A requirement at every input holds at this one.
     let every = InstanceClaims::new().requiring(Claim::any_input(Capability::ExactlyOnceDelivery));
     assert!(edge(&volatile, &pipe(true), &every).is_err());

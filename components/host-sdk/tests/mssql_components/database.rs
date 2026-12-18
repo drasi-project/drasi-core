@@ -464,10 +464,17 @@ impl Database {
     }
     pub fn read_only_settings(&self) -> Value {
         let mut settings = self.settings();
-        settings
-            .as_object_mut()
-            .expect("settings")
-            .remove("barrierTable");
+        let object = settings.as_object_mut().expect("settings");
+        // The snapshot refuses the source's own settings.
+        for key in [
+            "barrierTable",
+            "pollIntervalMs",
+            "reconnectBudgetMs",
+            "serverTimeZone",
+            "startPosition",
+        ] {
+            object.remove(key);
+        }
         settings["user"] = json!(self.reader.user);
         settings["password"] = json!(self.reader.password);
         settings["tables"] = json!([format!("{}.ReadOnlyItems", self.schema)]);

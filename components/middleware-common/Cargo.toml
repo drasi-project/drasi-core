@@ -9,9 +9,7 @@ description = "The declared middleware kinds, configuration and pipeline shared 
 readme = "README.md"
 
 [dependencies]
-drasi-contracts = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
-drasi-core-types = { workspace = true }
 # The fixed stateless kinds this crate declares; see STATELESS_KINDS.
 drasi-middleware = { workspace = true, features = ["map", "relabel", "decoder", "parse_json", "promote"] }
 anyhow = "1"

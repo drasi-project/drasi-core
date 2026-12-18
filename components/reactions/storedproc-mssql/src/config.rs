@@ -67,7 +67,7 @@ pub use drasi_mssql_common::client::Encryption;
 /// Settings of the SQL Server stored-procedure reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MsSqlStoredProcConfig {
+pub struct MsSqlStoredProcReactionConfig {
     /// SQL Server host name or IP address. Also the endpoint passed to an activation identity
     /// provider.
     pub host: String,
@@ -114,9 +114,9 @@ pub struct MsSqlStoredProcConfig {
     /// dead-letter table atomically with the cursor advance.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
-    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
-    /// edge is accepted; an unaliased output is named after its producing component. Routes match
-    /// the alias.
+    /// The derived `inputLabels` setting, which DrasiLib fills from the graph
+    /// definition's input labels; an author never writes it. Maps each label
+    /// to the output it names, `{component, port}`.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     /// Per-output-alias command templates: {alias: {added?, updated?, deleted?: {template}}}. A
@@ -139,7 +139,7 @@ pub struct MsSqlStoredProcConfig {
     pub shutdown_timeout_ms: u64,
 }
 
-impl MsSqlStoredProcConfig {
+impl MsSqlStoredProcReactionConfig {
     /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::ValueType::*};
@@ -159,7 +159,7 @@ impl MsSqlStoredProcConfig {
             Field::new("maxStreams", Integer, false, "Delivery streams this reaction may keep in the progress table (one per producer output).").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_MAX_STREAMS as u64),
             Field::new("deliveryGuarantee", String, false, "exactlyOnce accepts only producers with a durable output identity (for example persistent queries). atLeastOnce also accepts producers with a volatile identity (for example in-memory queries): their outputs are delivered at least once, deduplicated within one producer run, and not resumed across a process restart. An incompatible producer is refused when the edge is configured.").default(json!(DeliveryGuarantee::ExactlyOnce)).allowed([json!(DeliveryGuarantee::ExactlyOnce), json!(DeliveryGuarantee::AtLeastOnce)]),
             Field::on_permanent_failure(),
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming edge is accepted; an unaliased output is named after its producing component. Routes match the alias.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "The derived `inputLabels` setting: DrasiLib fills it from the graph definition's inputs, mapping each input's label (its `as`, or the producer's name) to {component, port}, and refuses a definition that writes it. A host that builds the configuration outside a definition supplies it; an output it leaves out is named after its producing component. The label names the output in routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias command templates: {alias: {added?, updated?, deleted?: {template}}}. A route may also name the last dotted segment of an alias.").default(json!({})).try_constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::input_label_keys(json!({}))),
             Field::new("defaultTemplate", Object, false, "Command templates used when no route matches: {added?, updated?, deleted?: {template}}. At least one template must be configured across routes and defaultTemplate."),
             Field::new("commandTimeoutMs", Integer, false, "Deadline for each server round trip of a delivery statement (never for a whole input). An expired command drops the connection.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_COMMAND_TIMEOUT_MS),

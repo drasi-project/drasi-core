@@ -51,22 +51,23 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use config::{
-    Compression, GrpcDeliveryConfig, GrpcReactionConfig, OutputFormat, PermanentFailurePolicy,
+    Compression, GrpcDeliveryReactionConfig, GrpcReactionConfig, OutputFormat,
+    PermanentFailurePolicy,
 };
 pub use drasi_network_common::proto;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind `drasi.reaction/grpc`.
-pub const NETWORK_GRPC_REACTION: &str = "drasi.reaction/grpc";
+pub const GRPC_KIND: &str = "drasi.reaction/grpc";
 
 /// Factory kind `drasi.reaction/grpc-delivery`.
-pub const NETWORK_GRPC_DELIVERY: &str = "drasi.reaction/grpc-delivery";
+pub const GRPC_DELIVERY_KIND: &str = "drasi.reaction/grpc-delivery";
 
-/// Creates [`NETWORK_GRPC_REACTION`] reactions.
+/// Creates [`GRPC_KIND`] reactions.
 pub struct GrpcReactionFactory;
 
-/// Creates [`NETWORK_GRPC_DELIVERY`] delivery reactions.
+/// Creates [`GRPC_DELIVERY_KIND`] delivery reactions.
 pub struct GrpcDeliveryReactionFactory;
 
 /// Returns the plugin definition, linked statically or exported by the
@@ -95,7 +96,6 @@ fn managed() -> Capabilities {
         binds_inputs: true,
         management: true,
         update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
-        erases_owned_state: true,
         ..Capabilities::default()
     }
 }
@@ -129,7 +129,7 @@ impl Factory for GrpcReactionFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_GRPC_REACTION,
+            GRPC_KIND,
             &GrpcReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
@@ -159,7 +159,7 @@ impl Factory for GrpcReactionFactory {
     }
 }
 
-/// The lists of [`NETWORK_GRPC_DELIVERY`]: its input always requires
+/// The lists of [`GRPC_DELIVERY_KIND`]: its input always requires
 /// `exactlyOnceDelivery`, since it delivers through the host's delivery
 /// runner keyed on durable producer identity.
 pub fn delivery_kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
@@ -173,7 +173,7 @@ impl Factory for GrpcDeliveryReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        let config = GrpcDeliveryConfig::parse(request.request.configuration.clone())?;
+        let config = GrpcDeliveryReactionConfig::parse(request.request.configuration.clone())?;
         check_outputs(config.settings(), &request.request.inputs)?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
@@ -181,13 +181,13 @@ impl Factory for GrpcDeliveryReactionFactory {
         ))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        GrpcDeliveryConfig::definition()
+        GrpcDeliveryReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
-            NETWORK_GRPC_DELIVERY,
-            &GrpcDeliveryConfig::definition(),
+            GRPC_DELIVERY_KIND,
+            &GrpcDeliveryReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -206,7 +206,7 @@ impl Factory for GrpcDeliveryReactionFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = GrpcDeliveryConfig::parse(request.configuration.clone())?;
+        let config = GrpcDeliveryReactionConfig::parse(request.configuration.clone())?;
         let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.settings().outputs)?;
         Ok(
             Component::DeliveryReaction(Box::new(delivery::GrpcDeliveryReaction::new(

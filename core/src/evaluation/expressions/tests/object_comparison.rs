@@ -9,6 +9,7 @@ use crate::{
         ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock,
     },
     in_memory_index::in_memory_result_index::InMemoryResultIndex,
+    models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
 use serde_json::json;
 
@@ -57,6 +58,41 @@ async fn object_equality_and_inequality_compare_all_keys_and_nested_values() {
         assert_eq!(
             evaluate("left <> right", &variables).await,
             VariableValue::Bool(!equal)
+        );
+    }
+}
+
+fn node(id: &str, properties: serde_json::Value) -> VariableValue {
+    Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new("test", id),
+            labels: Arc::new([Arc::from("P")]),
+            effective_from: 0,
+        },
+        properties: ElementPropertyMap::from(properties),
+    }
+    .to_expression_variable()
+}
+
+/// Two node or relation variables are equal when they are the same element,
+/// whatever their properties.
+#[tokio::test]
+async fn element_equality_and_inequality_compare_element_identity() {
+    let variables = QueryVariables::from([
+        ("a".into(), node("p1", json!({"name": "x"}))),
+        ("a2".into(), node("p1", json!({"name": "y"}))),
+        ("b".into(), node("p2", json!({"name": "x"}))),
+    ]);
+    for (left, right, equal) in [("a", "a", true), ("a", "a2", true), ("a", "b", false)] {
+        assert_eq!(
+            evaluate(&format!("{left} = {right}"), &variables).await,
+            VariableValue::Bool(equal),
+            "{left} = {right}"
+        );
+        assert_eq!(
+            evaluate(&format!("{left} <> {right}"), &variables).await,
+            VariableValue::Bool(!equal),
+            "{left} <> {right}"
         );
     }
 }

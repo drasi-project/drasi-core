@@ -186,15 +186,15 @@ pub const SPANS: &[SpanDefinition] = &[
     span!("reaction.handle", Basic, "graph reaction execution", "One input handler call to its declared accepted or handled boundary", ["input_port", "input_count", "change_count", "completion"]),
     span!("reaction.handle_batch", Basic, "graph reaction execution", "One actual batch handler call, excluding batch collection", ["input_port", "input_count", "change_count", "completion", "links_truncated"]),
     span!("pipe.acknowledge", Debug, "acknowledgement provider", "One supported acknowledgement completion; dropping a delivery is not acknowledgement", ["queue_id", "input_port", "handling_outcome"]),
-    span!("query.bootstrap", Basic, "query bootstrap owner", "One aggregate bootstrap run, not a span per snapshot row", ["source_count", "input_count", "change_count"]),
+    span!("query.bootstrap", Basic, "query bootstrap owner", "One aggregate bootstrap run, not a span per snapshot row", ["input_count", "change_count"]),
     span!("component.scheduled", Basic, "graph/query scheduled execution", "One actual due-work unit, not an idle wakeup; do not duplicate query.process, continuous_model.process or component.process", ["work_kind", "output_count"]),
-    span!("bootstrap.snapshot", Basic, "bootstrap provider", "One bounded provider snapshot run, not one span per row", ["source_count", "input_count", "change_count"]),
+    span!("bootstrap.snapshot", Basic, "bootstrap provider", "One bounded provider snapshot run, not one span per row", ["input_count", "change_count"]),
     span!("reaction.process", Basic, "reaction worker", "Actual dequeued result handling, distinct from graph acceptance", ["input_count", "change_count", "completion"]),
     span!("reaction.process_batch", Basic, "reaction worker", "Actual batch handling, excluding collection", ["input_count", "change_count", "completion", "links_truncated"]),
     span!("component.start", Basic, "graph lifecycle execution", "Actual startup call including awaited initialization; success is not unconditional readiness", []),
     span!("component.stop", Basic, "graph lifecycle execution", "Actual stop call; interruption does not establish completed cleanup", []),
     span!("component.reconfigure", Basic, "graph lifecycle execution", "One reconfiguration call, without configuration contents", []),
-    span!("control.apply", Basic, "graph/library control boundary", "One control request to its declared response boundary, not component readiness", ["target_count"]),
+    span!("control.apply", Basic, "graph/library control boundary", "One control request to its declared response boundary, not component readiness", []),
 ];
 
 /// A catalogue metric: its name, kind, unit, detail level, labels and meaning.

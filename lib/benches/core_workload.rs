@@ -363,7 +363,7 @@ async fn exercise(
 
 /// The continuous query plugin, loaded statically.
 fn query_plugin() -> Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)
         .map_err(anyhow::Error::from)
 }
 
@@ -554,12 +554,14 @@ async fn run_plugins(options: &Options) -> Result<Value> {
     };
     let provider: Arc<dyn StateStore> = if let Some(directory) = &directory {
         Arc::new(
-            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
+            drasi_state_store_rocksdb::provider::RocksDbGraphStateStore::new(
                 directory.path(),
-                drasi_index_rocksdb::RocksIndexOptions::new(
+                drasi_state_store_rocksdb::RocksIndexOptions::new(
                     false,
                     false,
-                    drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                    drasi_state_store_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
+                        32 << 20,
+                    )?,
                 ),
             ),
         )

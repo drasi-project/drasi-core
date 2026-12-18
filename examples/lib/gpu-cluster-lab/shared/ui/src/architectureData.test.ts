@@ -147,12 +147,12 @@ describe('architecture inventory and contracts', () => {
       for (const name of n.components) {
         expect(n.implementation, name).toContain(kind(name));
         if (!/^ui-/.test(name)) expect(n.implementation, name).toContain(name);
-        const storage = entry(name).match(/\n {4}storage: (\S+)/)?.[1];
-        if (storage) expect(n.implementation).toContain(`${storage} (${kind(storage)})`);
+        const stateStore = entry(name).match(/\n {4}stateStore: (\S+)/)?.[1];
+        if (stateStore) expect(n.implementation).toContain(`${stateStore} (${kind(stateStore)})`);
       }
       expect(n.queryIds ?? [], n.id).toEqual(n.components.filter(name => queries.includes(name)));
     }
-    expect(sections.storage).toEqual(['gpu-db-indexes']);
+    expect(sections.stateStores).toEqual(['gpu-db-indexes']);
     expect(node('postgres').components).toEqual(['postgres', entry('postgres').match(/bootstrap: \{provider: ([\w-]+)\}/)?.[1]]);
   });
 
@@ -201,8 +201,8 @@ describe('architecture inventory and contracts', () => {
     expect(node('simulator').implementation).toContain('gpu-lab.continuous-model/telemetry-simulator');
     expect(kind('tables')).toBe('drasi.continuous-model/stateful-middleware');
     expect(kind('policy')).toBe('drasi.continuous-model/policy');
-    expect(kind('solver')).toBe('drasi.continuous-model/optimization');
-    expect(kind('capacity-check')).toBe('drasi.continuous-model/optimization');
+    expect(kind('solver')).toBe('drasi.continuous-model/optimizer');
+    expect(kind('capacity-check')).toBe('drasi.continuous-model/optimizer');
     expect(kind('plan-proposals')).toBe('drasi.reaction/http');
     for (const module of entry('policy').matchAll(/- name: (\S+\.rego)/g)) expect(node('policy').detail).toContain(module[1]);
     const published = entry('postgres').split('      tableKeys:')[0].split('      tables:\n')[1].match(/[a-z_]+/g);

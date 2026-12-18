@@ -1,7 +1,7 @@
 # Optional managed configuration
 
 DrasiLib can accept desired component definitions, reconcile them with its
-ComputationGraph, and optionally commit every accepted definition
+Computation Graph, and optionally commit every accepted definition
 to an external transactional store. **Persistence is off by default.**
 
 This is configuration durability, not automatic persistence of event data or
@@ -36,7 +36,10 @@ independently (the last call wins):
 - `with_temporary_directory(path)`: where the instance may create temporary
   content; required only when its configuration uses it.
 - `with_application_component(name, constructor)`: the constructor of a
-  definition's `kind: application` component.
+  definition's `kind: drasi.<role>/application` component.
+- `with_plugins(&registry)`: the component factories, provider registry,
+  management resources and query factory a host's registered plugins
+  supply, each only where its own method is not called.
 
 The builder restores saved declarations and attempts their construction. It does
 not require every component to construct successfully. Call `start()` to activate
@@ -61,8 +64,9 @@ and the whole definition, `instance` included, is ignored.
 `DrasiLib::seed_outcome()` reports which happened. Seeding compiles the
 definition with the provider registry, the parameters and the temporary
 directory of this run, allocates every component ID, and commits the complete
-desired state (topology, configuration record, parameters, stores and
-providers, defaults and `instance`) in one request through the session's
+desired state (topology, configuration record, parameters, isolation
+groups, stores and providers, defaults and `instance`) in one request
+through the session's
 `ConfigurationSession::initialize_if_absent`, which every store implements. The
 authored settings it keeps are kept in normal form: a setting equal to its
 default is left out, and a provider's `version` is the one the host resolved,
@@ -74,9 +78,12 @@ The instance's ID is the builder's `with_id`, else the definition's
 refused. Every other stored `instance` setting applies unless the builder sets
 it, which overrides it for that process only; the stored value is unchanged.
 
-An application component (`kind: application`) is stored as a component of
-DrasiLib's application kind of its role (`drasi.lib/application-source`, ...),
-which names it and records its output streams, so a durable store keeps it.
+An application component (`kind: drasi.<role>/application`) is stored as a
+component of DrasiLib's application kind of its role
+(`drasi.source/application`, ...), whose specification records its output
+streams, so a durable store keeps it. The specification does not name the
+component: each creation finds the constructor by the component's current
+name, so a rename with `id` changes nothing stored.
 Whenever the graph creates it, DrasiLib calls the program's
 `ApplicationConstructor` with an `ApplicationContext`: its name, ID, the
 instance and graph IDs, the stream of each output port, a source's admission
@@ -98,14 +105,16 @@ temporary directory (CW-136).
 ### Exporting a definition
 
 `DrasiLib::export_definition(ExportOptions)` writes the stored configuration
-back as a graph definition in normal form (specification 3.13). It reads only
+back as a graph definition in
+[normal form](graph-definition.md#normal-form-and-export). It reads only
 the stored desired state, never the running graph: each component by its role
 section and name with its `kind`, `version` and `config` (derived settings left
 out, component IDs written as names, references in their `${...}` spelling),
 its inputs in rank order, each setting the author wrote (even one equal to its
 default, so that a later change of `defaults` does not move it) or that differs
 from its default, the
-declared stores and providers, `defaults`, `instance` and `parameters`. It
+declared stores and providers, the isolation groups, `defaults`, `instance`
+and `parameters`. It
 writes no generated component, resource entry, port or default stream, never a
 secret (the stored state holds only references) and never the value an
 environment or parameter reference last resolved to. `ExportOptions::exact()`
@@ -129,8 +138,11 @@ omitted versions filled from the instance's registered factories, and
 `DrasiLib::definition_schema` the definition schema with one `config` branch
 for each registered kind. A branch's `config` schema is the one the kind's
 plugin publishes (`ComponentFactory::configuration_json_schema`, a provider's
-`ProviderDescriptor::json_schema`) without its derived settings. Each value
-position that takes a reference (3.10 of the specification) is written
+`ProviderDescriptor::json_schema`) without its derived settings; a plugin's
+carries each field's description, default, range and allowed values, a
+bootstrap provider's included. Each value
+position that takes a
+[reference](graph-definition.md#values-and-references) is written
 `if <reference> then <reference text> else <value schema>`, with the
 position's description and default beside it; a secret setting takes only a
 secret or environment reference, and a position that names a component, or
@@ -164,7 +176,7 @@ public wrapper class.
 ### Host-owned components
 
 A host may add components, stores and providers of its own for a feature it
-provides (specification 4.7); Drasi Server's live views are one SSE reaction
+provides; Drasi Server's live views are one SSE reaction
 per instance, whose token comes from a secret store of the Server's own. The
 program declares the host with `DrasiLibBuilder::with_host_owner("drasi-server")`,
 and the host changes its parts with `DrasiLib::apply_host_change(HostChange {
@@ -194,10 +206,10 @@ restore take the whole state, host parts included.
 ### QoS resource entries
 
 Managed definitions can use `DesiredPipe::Qos` and a graph-owned `qos` resource
-entry. `HostManagementResources::with_index_provider(name, provider)` registers
+entry. `HostManagementResources::with_state_store(name, provider)` registers
 external processing storage for durable channels; a volatile channel needs none.
 The same provider can back query resources with
-`{"kind":"indexes","provider":"processing-storage"}`.
+`{"kind":"stateStore","provider":"processing-storage"}`.
 These are independent of the configuration store. Factory `record_schemas()`
 supplies executable validators for custom persisted records. See the
 [QoS guide](pipe-qos.md) for the complete entry and retention rules.
@@ -211,7 +223,7 @@ their existing behavior. For example:
 ```yaml
 resource_dependencies:
   outgoing-journal:
-    processing-storage: IndexBackend
+    processing-storage: StateStore
 ```
 
 The graph validates missing resources, roles, cycles and ownership before
@@ -235,15 +247,44 @@ inspection exposes resource-to-resource links. Direct builders support
 `resource_dependency`, and desired definitions expose
 `resource_construction_order` for validation.
 
-For recipe changes affecting constructed component users, the provider's
-`ManagementResourceResolver::plan_update` must assess the explicit change.
-The supported plan is `Recreate` (the Replace boundary) with `Preserve`, retaining the graph-owned
-resource's ID, role and binding interface. The default assessment rejects live
-changes. Subscribers do not reconfigure their injected provider or approve its
-configuration: their unchanged recipes are reconstructed as dependency effects.
-Their registered factories must still support the reconstruction's safety
-contract. Concurrent changes to a subscriber's own configuration require its
-ordinary factory assessment and a compatible `Recreate`/`Preserve` plan.
+For a recipe change with constructed component users, the resolver's
+`ManagementResourceResolver::plan_update` plans the change; the default
+refuses every update. `HostManagementResources` plans a changed state store,
+secret store or identity provider entry from the change of its fingerprints,
+computed over the entry as stored (`graph::stored_configuration`: a
+reference as written, a secret as a placeholder), with
+`graph::resource_update_plan`. A resource has no operation that takes a
+change in place, so every accepted change builds it again (`Recreate`) and
+rebuilds its running users over it:
+
+- A state store's `runtime` change, or a change no fingerprint sees (a
+  `live` setting, a secret's value, which secret a reference names), is
+  `Preserve`: the users get a new generation and keep their state.
+- A state store's `state` change (every unmarked setting), or another kind,
+  version, configuration version, provider instance or `temporary`, is
+  `Reset`: it discards the data its users keep there, which changes their
+  recovery domain, so it is refused unless the `retire` directive retires
+  that domain ("a state change of resource … discards the data its users
+  keep in it, which changes their recovery domain; only the `retire`
+  directive allows that").
+- Any change of a secret store or identity provider (an identity provider's
+  `context` included) is `Preserve`: the components that use it are rebuilt
+  and keep their state.
+
+Only running users are checked, so a change to a resource none of them uses
+is accepted without a plan. The plan retains the graph-owned resource's ID,
+role, ownership and binding interface; a borrowed resource is never updated
+live. Users do not reconfigure their injected provider or approve its
+configuration: their unchanged recipes are reconstructed as dependency
+effects, and their registered factories must accept `Recreate` with
+`Preserve`. A user with an incomplete accepted update, or one not built by a
+factory, refuses the change. A changed value behind an unchanged reference
+is not a change of the entry. Concurrent changes to a user's own
+configuration require its ordinary factory assessment and a compatible
+`Recreate`/`Preserve` plan. The role standards describe each kind's plan:
+[state stores](../../components/state-stores/STANDARD.md#updates),
+[secret stores](../../components/secret_stores/STANDARD.md#changes-to-the-entry)
+and [identity providers](../../components/identity-providers/STANDARD.md#changes-to-the-entry).
 
 Acceptance persists the desired provider recipe and original request receipt
 before cleanup or construction. Failed cleanup retains the old owner; failed
@@ -263,9 +304,16 @@ across accepted-definition restart.
 
 ## Desired-state API
 
-`management::DesiredInstance` (stored version 3) contains a `topology`
-describing managed components, their connections and resource recipes, and the
-authored `providers`, `defaults` and `instance` settings. Each component has
+`management::DesiredInstance` (stored version 3,
+`DESIRED_INSTANCE_VERSION`) contains a `topology` describing managed
+components, their connections and resource recipes, and the authored
+`providers`, `defaults`, `instance`, `parameters` and `isolation` groups.
+A record of another version is refused before any other field is read, and
+is not migrated: "unsupported desired instance version …; this release reads
+version 3. Configuration written by earlier releases, including their source
+and reaction records, is not migrated: use fresh configuration and state
+without deleting the old data" (`UnsupportedDesiredInstanceVersion`). Each
+component has
 its own `lifecycle.auto_start` policy. Facts only configuration needs, such as a
 component's authored description and bindings, the rank order of its inputs
 where its plugin keeps none, the component a generated component serves and
@@ -295,7 +343,7 @@ The supplied definition is authoritative for its managed members:
 
 - Omitted managed components and resources are removed.
 - Unchanged healthy components are preserved rather than reconstructed.
-- Changed definitions use ComputationGraph's scoped reconciliation.
+- Changed definitions use the Computation Graph's scoped reconciliation.
 - Missing factories and constructor failures remain declared and inspectable.
 - Registering an unavailable factory later triggers another reconciliation pass.
 - Failed cleanup remains visible and retryable; persistence does not make
@@ -305,7 +353,7 @@ Generated query helper components and the internal observability source are runt
 implementation details, not user reconstruction recipes. In memory-only mode,
 unmanaged object-injected components may coexist; applying managed definitions
 does not implicitly adopt or delete them. Conflicting component or resource IDs
-are rejected. All members belong to the same ComputationGraph.
+are rejected. All members belong to the same Computation Graph.
 
 In persistent mode, preconstructed builder components and ordinary imperative
 configuration mutations are rejected with guidance to use `apply_desired_state`;
@@ -395,35 +443,78 @@ graph lifecycle changes. It then reconciles in an owned task, so cancelling the
 caller waiting for a response or a reconciliation pass does not abandon accepted
 work.
 
-`AcceptanceReceipt` contains the request ID, definition revision, `durable`
-and the configuration change the request produced (`change`; `updates()` lists
-the component updates it accepted).
+`AcceptanceReceipt` contains the request ID, definition revision, `durable`,
+the identities an authoring request assigned (`creation`) and the
+configuration change the request produced (`change`, none when the request
+changed nothing and carried no directive; `updates()` lists the component
+updates it accepted).
 Acceptance does not mean readiness. `management_status().await` combines the last
 management pass with live component observations; `reconcile_desired_state()`
 waits for another pass. Inspect operation, resource and component failures rather than
 treating an accepted request as a fully operational graph.
 
 If loading or validating the initial saved definition fails, the builder still
-attempts to close the acquired configuration session. A second failure during
-close no longer replaces the original restore error. `DrasiError::downcast_ref`
-can recover the original typed cause; an attached `OperationFailures` retains
-the cleanup cause for separate inspection. If closing succeeds, the original
-error is returned without a cleanup-failure wrapper.
+attempts to close the acquired configuration session. A failure to close does
+not replace the original error: `DrasiError::downcast_ref` can recover the
+original typed cause, and an attached `OperationFailures` ("configuration
+restore cleanup also failed") retains the cleanup cause for separate
+inspection. If closing succeeds, the original error is returned without a
+cleanup-failure wrapper.
 This preserves diagnostics; it does not claim that failed cleanup released
 ownership or that cancelled management close is fully resolved.
 
-Definition revisions differ from the ComputationGraph's `GraphRevision`.
+Definition revisions differ from the Computation Graph's `GraphRevision`.
 Expected-revision checks prevent lost concurrent updates. Reusing a request ID
 with the same definition returns its original receipt and change; different
 content under that ID is an error. An identical current target keeps the
 definition revision, records no change and restarts no healthy component.
 
+### Change records and comparison
+
+A configuration change compares stored configuration, not the live objects or
+their observations. `management::configuration_records` splits a desired state
+into records:
+
+| Record | Contents |
+|---|---|
+| Instance | Instance settings |
+| Graph | Graph ID, defaults, parameter declarations, pipe requirements and isolation groups |
+| Resource | One resource ID's declaration, entry, dependencies, generated origin and declared store or provider, including an unused declaration |
+| Component | One component ID's stored recipe, bindings, ports, streams, lifecycle and recovery settings, control inputs, subscriptions and authored metadata |
+| Connection | One connection's pipe and policy |
+
+Generated components and resources participate in the comparison like authored
+ones. An environment or parameter reference belongs to the record containing
+its setting and is compared by expression: changing the expression is an update
+even if both expressions resolve to the same value.
+
+`management::diff` returns additions, updates with before- and after-images, and
+deletions with before-images, ordered by record kind as above and then by key.
+It is pure and deterministic. Use `diff_in_run` for states saved in different
+runs: it refreshes both states' references with this run's environment and
+parameters before comparing, so a new environment value alone is not treated
+as an authored edit. Plain `diff` assumes that refresh has already happened.
+
+`management::apply_change` checks each operation against the current records:
+an addition must be absent, and an update or deletion must match its
+before-image. Applying the diff reconstructs the target's configuration facts;
+a self-diff is empty, the inverse reconstructs the original facts, and
+successive changes compose. This does not migrate stored formats or advance a
+revision: `apply_change` keeps the base state's format versions and runtime
+graph revision. The management driver assigns definition revisions at
+acceptance and attaches update plans and directives.
+
+See the [record implementation](../../lib/src/management/change.rs) and its
+[change-law tests](../../lib/src/management/change/tests/properties.rs).
+
 ### The configuration change journal
 
 Every accepted request, whichever API it arrives through (seeding,
+`apply_definition`, `make_values_permanent`, `apply_host_change`,
 `apply_desired_state`, `apply_configuration`, `create_managed_component(s)`,
-`create_components`, `add_component`, `remove_component`, `restore_configuration_snapshot`, the
-query calls, the start-time resolution of references), is committed by one
+`create_components`, `add_component`, `remove_component`,
+`restore_configuration_snapshot`, the query calls, the start-time resolution
+of references), is committed by one
 driver step that computes its configuration change
 (`management::configuration_change`): the operations from the current stored
 state to the proposed one, the plan of each accepted component update, and the
@@ -438,10 +529,10 @@ keeps its revision and writes no entry; one with directives and no difference
 gets a revision and an entry.
 
 `configuration_changes(after_revision)` returns the changes after a revision,
-oldest first. The memory store keeps the latest 1024 entries, and keeps an older
-entry while one of its component updates is incomplete; asking for changes it
-no longer holds fails with `ManagementError::ChangesNotRetained`. The redb store
-keeps every entry.
+oldest first. The memory store keeps the latest 1024 entries, and more only
+while its oldest entry has an incomplete update or directive; asking for
+changes it does not hold fails with `ManagementError::ChangesNotRetained`.
+The redb store keeps every entry.
 
 Accepted component updates are not a list of their own: they are the planned
 component updates of the journal that `complete_updates` has not marked
@@ -492,6 +583,34 @@ their authoritative decision. A stop request does not justify abandoning an
 uncertain durable commit, closing storage beneath processing, or force-aborting
 an arbitrary call.
 
+### Reconciliation order
+
+The controller orders the steps of an accepted change by its data
+dependencies (connections, subscriptions and resource dependencies), never by
+IDs or storage order. With the `test-support` feature,
+`drasi_lib::test_support::reconciliation` records the steps it executes, and
+its `checks::Rule` values are these rules:
+
+| Rule | Order |
+|---|---|
+| `ResourcesBeforeUsers` | A component is created, updated or started only after every resource it uses that the change constructs |
+| `UsersBeforeRelease` | A resource is released only after every user the change retires |
+| `ResourceDependencies` | A resource is constructed after the resources it depends on, and released before them |
+| `ProducersBeforeSubscribers` | Of a producer and its subscriber that one commit creates (new or replaced), the producer is created first |
+| `BindAfterEndpoints` | A connection is bound after each of its endpoints the commit creates |
+| `UpstreamBindsFirst` | Of two connections in a chain that the change binds, the upstream one is bound first |
+| `SubscribersRemovedFirst` | Of a subscriber and its producer that one commit removes or replaces, the subscriber is stopped and disposed first |
+| `UnbindBeforeRemoval` | A connection of a component the commit removes or replaces is unbound before that component is stopped and disposed |
+| `ReplaceRetiresFirst` | A replaced component is retired before its commit and created again after it |
+| `RestartAndUpdateOrder` | A restarted component is stopped before it starts again, and an update is applied after its commit |
+| `DirectivesAfterCommit` | The directives run after the commit, in their accepted order |
+| `StartAfterBinds` | Nothing starts while a connection in its part of the graph, whose endpoints are built, is still to be bound |
+| `ReadersStartFirst` | A subscriber starts before its producer, unless its connection requires the producer to be running first (`requiresRunning`) or it waits for another producer it requires running |
+
+A deleted connection whose subscriber stays and is not running takes with it
+the changes that subscriber has not read; a preview lists those connections in
+`ConfigurationChange::erased_unread`.
+
 ## Shared encrypted redb storage
 
 The external `drasi-config-store-redb` crate exposes `RedbConfigurationStore`:
@@ -500,7 +619,8 @@ The external `drasi-config-store-redb` crate exposes `RedbConfigurationStore`:
 drasi-config-store-redb = "0.1"
 ```
 
-Use the matching local workspace dependency until the crate is released.
+Inside this workspace, depend on it through the workspace
+(`drasi-config-store-redb.workspace = true`).
 
 ```rust,ignore
 let store = Arc::new(RedbConfigurationStore::new("graphs.redb", key_from_host)?);
@@ -525,7 +645,10 @@ definition, its journal entry and the request receipt commit together.
 Snapshots are atomic immutable copies of committed configuration.
 Request/snapshot records and journal entries are retained; there is no
 automatic history pruning unless receipt expiry is explicitly enabled, which
-expires receipts only. Databases in formats other than 9 and 10 are refused.
+expires receipts only. Databases in formats other than 9 and 10 are refused,
+not migrated: "unsupported configuration database format …; this release
+reads formats 9 and 10. Databases written by earlier releases, including
+their source and reaction records, are not migrated: use a fresh database".
 
 All definition, journal, receipt and snapshot values use authenticated XChaCha20-Poly1305
 encryption. The host supplies a 32-byte key; no key or plaintext fallback is
@@ -576,8 +699,9 @@ Standard Host/Server configuration recipes do not expose these owner options.
 ### Snapshot cleanup
 
 `list_configuration_snapshots(after, limit)` returns a bounded page of names and
-saved revisions, without returning definitions. Pass the last returned name as the
-next exclusive cursor; ordering is provider-defined.
+saved revisions, without returning definitions. Pass the last returned name as
+`after` to read the next page, which starts after that name; ordering is
+provider-defined.
 `delete_configuration_snapshot(name, expected_revision)` removes only the matching
 saved revision, returns false for an absent name, and rejects a revision mismatch.
 Both memory management and redb support these operations. There is no automatic
@@ -658,21 +782,36 @@ housekeeping to preserve their provider's policy. Snapshot housekeeping defaults
 to an explicit unsupported-operation error for providers that do not implement it.
 
 `HostManagementResources` resolves the shared resource entry kinds, such as
-memory indexes, middleware, transactional registries and configuration
-resolvers, and refuses other kinds by name (`UnsupportedResourceEntry`).
+memory stores, middleware, transactional registries and configuration
+resolvers, and refuses other kinds by name
+(`drasi_lib::management::UnsupportedResourceEntry`: "this resolver does not
+resolve resource entries of kind `…`", or "resource entry kind `…` is
+resolved by DrasiLib, not by a host resolver" for the `inspection`,
+`configurationJournal` and `scheduling` entries DrasiLib resolves itself).
 Applications supply additional `ManagementResourceResolver` implementations
-for their own `custom` entry kinds (`<family>/<name>`).
+for their own `custom` entry identifiers (not plugin factory kinds).
 No opaque provider object is inferred from its type or serialized as a pointer.
 Plugin factories come from libraries loaded or linked through the Host SDK; a
 library of any other ABI is rejected.
 
-Single recipe declarations use `add_component`; preconstructed
-objects use `ComponentBatch`.
+`add_component` adds one component, an owned object or a factory
+declaration, through the same acceptance path as `add_components`, which
+takes a `ComponentBatch`; `create_components` accepts a process-local batch
+of factory declarations, and `create_managed_component(s)` reconstructible
+recipes.
 `GraphConfigurationSnapshot::reconstructible_topology()` exports explicit
 component/resource/pipe recipes and preserves secret references, rejecting opaque
 external objects rather than inventing configuration. Host's
-`with_versioned_index_provider` binds actual implementation/configuration versions
-for pinned index recipes; an unversioned registration cannot satisfy them.
-Host and Server share the [source-time merger storage recipe](time-merge.md),
-including its real provider dependency, owner scope and retained acquisition/
-cleanup leases. Configuration reconstruction never rewinds that processing state.
+`with_versioned_state_store` binds actual implementation/configuration versions
+for pinned state-store recipes; an unversioned registration cannot satisfy them.
+A durable source-time merger keeps its buffer in a `sourceTimeMergeStorage`
+resource entry, which names the merger by its component UUID (`component`)
+and the store that holds the buffer (`stateStore`, the entry's one
+`StateStore` dependency). DrasiLib generates the entry when a graph definition
+puts the merger on a durable store; see
+[In a graph definition](time-merge.md#in-a-graph-definition).
+`HostManagementResources` resolves it, for Drasi Server as for any other host.
+The storage serves only its own instance, graph and component, and one
+constructed merger at a time; it keeps a transaction it acquired, even when
+construction fails or is cancelled, until graph cleanup releases it.
+Restoring a configuration never rewinds that processing state.

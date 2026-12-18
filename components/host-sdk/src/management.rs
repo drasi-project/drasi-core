@@ -50,7 +50,7 @@ fn validate_shared_qos(
     anyhow::ensure!(
         specification.purpose == ResourcePurpose::State
             && specification.ownership == ResourceOwnership::Graph,
-        "shared QoS requires a graph-owned state-store declaration"
+        "shared QoS requires a graph-owned declaration of state kept in a store (purpose State)"
     );
     let QosRecovery::Replay { receipt_capacity } = &config.recovery else {
         anyhow::bail!("shared QoS requires output replay, not client admission");
@@ -111,7 +111,7 @@ fn delivery_options(config: &DeliveryReactionConfig) -> DeliveryOptions {
     }
 }
 
-/// A `deliveryReaction` entry needs a graph-owned index-backend declaration
+/// A `deliveryReaction` entry needs a graph-owned state-store declaration
 /// and exactly one state-store dependency.
 fn validate_delivery_reaction(
     config: &DeliveryReactionConfig,
@@ -121,7 +121,7 @@ fn validate_delivery_reaction(
     anyhow::ensure!(
         specification.purpose == ResourcePurpose::StateStore
             && specification.ownership == ResourceOwnership::Graph,
-        "delivery reaction requires a graph-owned index-backend declaration"
+        "delivery reaction requires a graph-owned state-store declaration"
     );
     delivery_options(config).validate()?;
     anyhow::ensure!(
@@ -147,7 +147,7 @@ fn resolve_delivery_reaction(
     let dependency = dependencies
         .values()
         .next()
-        .context("missing delivery reaction indexes")?;
+        .context("missing delivery reaction state store")?;
     let provider = dependency.get::<QueryStateStoreResource>()?.0.clone();
     anyhow::ensure!(
         provider.transaction_group().is_none(),
@@ -247,15 +247,18 @@ fn store_provider(
         .values()
         .next()
         .context("the journal's store dependency is unavailable")?;
+    require_indexed_state(store.claims())?;
+    Ok(store.get::<QueryStateStoreResource>()?.0.clone())
+}
+
+fn require_indexed_state(claims: &[drasi_lib::graph::Claim]) -> Result<()> {
     anyhow::ensure!(
-        store
-            .claims()
+        claims
             .iter()
             .any(|claim| claim.capability == drasi_lib::graph::Capability::IndexedState),
-        "a durable journal is kept in its store's indexes and requires `indexedState` of its \
-         store [M1.h], which does not provide it"
+        "indexed storage requires `indexedState` of its store [M1.h], which does not provide it"
     );
-    Ok(store.get::<QueryStateStoreResource>()?.0.clone())
+    Ok(())
 }
 
 fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> RetentionPolicy {
@@ -374,9 +377,9 @@ impl HostManagementResources {
 
     /// Register a provider object the program built itself under `name`: the
     /// object of a store, secret store or identity provider declared
-    /// `kind: application`. An `indexes`, `secretStore` or `identity` entry
-    /// whose provider names it resolves to this object, which the host keeps
-    /// owning: the graph never closes it.
+    /// `kind: application`. A `stateStore`, `secretStore` or `identityProvider`
+    /// entry whose provider names it resolves to this object, which the host
+    /// keeps owning: the graph never closes it.
     pub fn with_application_provider(
         mut self,
         name: impl Into<String>,
@@ -399,7 +402,7 @@ impl HostManagementResources {
     }
 
     /// Register the actual implementation/configuration identity used by a host
-    /// index entry. An `indexes` entry can pin `implementation` and
+    /// index entry. A `stateStore` entry can pin `implementation` and
     /// `configurationVersion`; mismatches fail resource construction without
     /// discarding the accepted declaration. Unversioned registrations remain
     /// supported but cannot satisfy a version-pinned entry.
@@ -413,7 +416,7 @@ impl HostManagementResources {
         implementation.validate()?;
         anyhow::ensure!(
             configuration_version > 0,
-            "invalid index configuration version"
+            "invalid state store configuration version"
         );
         self.register_indexes(
             name.into(),
@@ -571,7 +574,7 @@ impl HostManagementResources {
             ProviderReference::Factory(_) => {
                 anyhow::ensure!(
                     implementation.is_none() && configuration_version.is_none(),
-                    "indexes pins apply only to a host provider instance"
+                    "state store pins apply only to a host provider instance"
                 );
                 let handle = self
                     .construct_provider(
@@ -627,7 +630,7 @@ impl HostManagementResources {
                 );
             }
             _ => anyhow::bail!(
-                "version-pinned indexes require implementation and a positive configurationVersion"
+                "a version-pinned state store requires implementation and a positive configurationVersion"
             ),
         }
         instance.handle(&BTreeMap::new(), false)
@@ -645,7 +648,7 @@ impl HostManagementResources {
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::State,
-            "QoS entries require the state-store resource role"
+            "QoS entries require a declaration of state kept in a store (purpose State)"
         );
         anyhow::ensure!(
             specification.ownership == ResourceOwnership::Graph,
@@ -672,7 +675,7 @@ impl HostManagementResources {
             };
             anyhow::ensure!(
                 !indexes.durability().is_volatile(),
-                "durable QoS cannot use volatile indexes"
+                "durable QoS cannot use a volatile state store"
             );
             let scope = format!("qos/{}/{instance}/{graph}", instance.len());
             let component =
@@ -704,7 +707,7 @@ impl HostManagementResources {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::State
                 && specification.ownership == ResourceOwnership::Graph,
-            "retained history requires a graph-owned state-store declaration"
+            "retained history requires a graph-owned declaration of state kept in a store (purpose State)"
         );
         validate_journal_storage(
             "retainedHistory",
@@ -716,7 +719,7 @@ impl HostManagementResources {
             let provider = store_provider(dependencies)?;
             anyhow::ensure!(
                 !provider.durability().is_volatile(),
-                "durable retained history cannot use volatile indexes"
+                "durable retained history cannot use a volatile state store"
             );
             let scope = format!("retained/{}/{instance}/{graph}", instance.len());
             let component =
@@ -750,10 +753,16 @@ impl HostManagementResources {
         anyhow::ensure!(
             specification.purpose == ResourcePurpose::StateStore
                 && specification.ownership == ResourceOwnership::Graph,
-            "shared storage requires a graph-owned index-backend declaration"
+            "shared storage requires a graph-owned state-store declaration"
         );
-        let provider = self
-            .state_store(provider)
+        let registered = self
+            .instances
+            .get(provider)
+            .filter(|registered| registered.indexes().is_some())
+            .context("shared storage state store is not registered")?;
+        require_indexed_state(&registered.claims)?;
+        let provider = registered
+            .indexes()
             .context("shared storage state store is not registered")?;
         let scope = format!("shared/{}/{instance}/{graph}", instance.len());
         let indexes = provider.create_indexes(&scope, component).await?;
@@ -938,6 +947,95 @@ impl ConfigurationResolver for HostConfigurationResolver {
     }
 }
 
+/// The class of the change from one provider entry to another: that of
+/// the fingerprints of a provider factory's configuration
+/// (`ProviderFactoryMetadata::fingerprints`, over the values as stored, a
+/// reference as written and a secret as a placeholder). An entry that names
+/// another provider, factory, version or configuration version, another
+/// host instance or other pins, or changes whether a store is temporary, is
+/// a state change; an identity provider's changed `context` is a runtime
+/// change.
+fn provider_change(
+    registry: &crate::plugins::ProviderRegistry,
+    before: &ResourceEntry,
+    after: &ResourceEntry,
+) -> Result<drasi_lib::graph::FingerprintChange> {
+    use drasi_lib::graph::FingerprintChange;
+    let (before_provider, after_provider, floor) = match (before, after) {
+        (
+            ResourceEntry::SecretStore { provider: before },
+            ResourceEntry::SecretStore { provider: after },
+        ) => (before, after, FingerprintChange::None),
+        (
+            ResourceEntry::IdentityProvider {
+                provider: before,
+                context: before_context,
+            },
+            ResourceEntry::IdentityProvider {
+                provider: after,
+                context: after_context,
+            },
+        ) => (
+            before,
+            after,
+            if before_context == after_context {
+                FingerprintChange::None
+            } else {
+                FingerprintChange::Runtime
+            },
+        ),
+        (
+            ResourceEntry::StateStore {
+                provider: before,
+                implementation: before_implementation,
+                configuration_version: before_version,
+                temporary: before_temporary,
+            },
+            ResourceEntry::StateStore {
+                provider: after,
+                implementation: after_implementation,
+                configuration_version: after_version,
+                temporary: after_temporary,
+            },
+        ) => {
+            if (before_implementation, before_version, before_temporary)
+                != (after_implementation, after_version, after_temporary)
+            {
+                return Ok(FingerprintChange::State);
+            }
+            (before, after, FingerprintChange::None)
+        }
+        _ => return Ok(FingerprintChange::State),
+    };
+    let change = match (before_provider, after_provider) {
+        (ProviderReference::Instance(before), ProviderReference::Instance(after))
+            if before == after =>
+        {
+            FingerprintChange::None
+        }
+        (ProviderReference::Factory(before), ProviderReference::Factory(after))
+            if (&before.kind, &before.version, before.configuration_version)
+                == (&after.kind, &after.version, after.configuration_version) =>
+        {
+            let metadata = providers::selector_entry(after, registry)?.metadata();
+            let fingerprints = |selector: &ProviderSelector| {
+                let (values, unresolved) =
+                    drasi_lib::graph::stored_configuration(&selector.configuration);
+                let values = serde_json::Value::Object(
+                    values
+                        .into_iter()
+                        .map(|(name, value)| (name.to_string(), value))
+                        .collect(),
+                );
+                metadata.fingerprints(&values, &unresolved)
+            };
+            fingerprints(after).change_from(&fingerprints(before))
+        }
+        _ => FingerprintChange::State,
+    };
+    Ok(change.max(floor))
+}
+
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
     /// The instances that hold a state store, with what each provides:
@@ -953,28 +1051,40 @@ impl ManagementResourceResolver for HostManagementResources {
             .collect()
     }
 
-    /// Secret-store and identity providers and the allow-list of current
-    /// output readers hold no recoverable state, so a changed entry
-    /// recreates the resource and its users keep their state.
+    /// A changed state store, secret store or identity provider entry is
+    /// planned from the change of its fingerprints
+    /// ([`drasi_lib::graph::resource_update_plan`], [`provider_change`]): it
+    /// is built again and its users keep their state, unless a state store's
+    /// state changed, which discards their data. The allow-list of current
+    /// output readers holds no recoverable state, so a changed entry
+    /// recreates it and its users keep their state.
     fn plan_update(
         &self,
         resource: &ResourceId,
-        _previous: &DesiredTopology,
+        previous: &DesiredTopology,
         desired: &DesiredTopology,
     ) -> Result<ComponentUpdatePlan> {
         let entry = desired
             .resource_configurations
             .get(resource)
             .context("managed resource entry is unavailable")?;
-        match entry {
-            ResourceEntry::SecretStore { .. }
-            | ResourceEntry::IdentityProvider { .. }
-            | ResourceEntry::OutputSnapshots(_) => Ok(ComponentUpdatePlan {
-                mode: ComponentUpdateMode::Recreate,
-                data: ComponentUpdateData::Preserve,
-            }),
+        let before = previous.resource_configurations.get(resource);
+        let keeps_data = match entry {
+            ResourceEntry::OutputSnapshots(_) => {
+                return Ok(ComponentUpdatePlan {
+                    mode: ComponentUpdateMode::Recreate,
+                    data: ComponentUpdateData::Preserve,
+                })
+            }
+            ResourceEntry::SecretStore { .. } | ResourceEntry::IdentityProvider { .. } => false,
+            ResourceEntry::StateStore { .. } => true,
             _ => anyhow::bail!("resource {resource} owner does not support live entry updates"),
-        }
+        };
+        let change = match before {
+            Some(before) => provider_change(&self.providers, before, entry)?,
+            None => drasi_lib::graph::FingerprintChange::None,
+        };
+        Ok(drasi_lib::graph::resource_update_plan(change, keeps_data))
     }
 
     /// Checks the resources built from entries. A resource without an entry
@@ -1043,7 +1153,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     if let ProviderReference::Factory(_) = provider {
                         anyhow::ensure!(
                             implementation.is_none() && configuration_version.is_none(),
-                            "indexes pins apply only to a host provider instance"
+                            "state store pins apply only to a host provider instance"
                         );
                         self.validate_provider(
                             resource,

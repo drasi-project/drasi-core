@@ -8,13 +8,13 @@
 mod support;
 
 use super::{inputs, OUTPUT_ID};
-use crate::{plugin, MsSqlStoredProcFactory};
+use crate::{plugin, MsSqlStoredProcReactionFactory};
 use drasi_plugin_sdk::testing::network::TestCa;
 use serde_json::{json, Value};
 use support::{merged, Kind};
 
 fn kind() -> Kind<'static> {
-    Kind::of(plugin(), &MsSqlStoredProcFactory).with_inputs(inputs())
+    Kind::of(plugin(), &MsSqlStoredProcReactionFactory).with_inputs(inputs())
 }
 
 fn base() -> Value {
@@ -80,4 +80,9 @@ fn change_classes_move_their_fingerprints_and_agree_with_update_planning() {
             ("shutdownTimeoutMs", json!(3000)),
         ],
     );
+}
+
+#[test]
+fn outputs_is_the_derived_input_labels_setting() {
+    kind().assert_outputs_are_the_input_labels();
 }

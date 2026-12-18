@@ -21,12 +21,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use crate::loader::{is_plugin_binary, plugin_kind_from_filename, scan_plugin_metadata};
+use crate::loader::{is_plugin_binary, plugin_reference_from_filename, scan_plugin_metadata};
 
 /// A plugin search result from a local directory.
 #[derive(Debug, Clone)]
 pub struct LocalPluginInfo {
-    /// Plugin reference (e.g., "source/postgres").
+    /// Plugin reference (e.g., "plugin/source-postgres").
     pub reference: String,
     /// Filename of the binary (e.g., "libdrasi_source_postgres.dylib").
     pub filename: String,
@@ -55,9 +55,9 @@ impl LocalDirRegistry {
         }
     }
 
-    /// Search for plugins matching a pattern (e.g., "source/*", "*", "reaction/log").
+    /// Search for plugins matching a pattern (e.g., "plugin/source-*", "*", "plugin/reaction-log").
     ///
-    /// The pattern is matched against the derived plugin reference (e.g., "source/postgres").
+    /// The pattern is matched against the derived plugin reference (e.g., "plugin/source-postgres").
     /// A `*` wildcard matches any character sequence (including `/` path separators).
     pub fn search(&self, pattern: &str) -> Result<Vec<LocalPluginInfo>, crate::HostError> {
         let result: anyhow::Result<Vec<LocalPluginInfo>> = (move || {
@@ -88,7 +88,7 @@ impl LocalDirRegistry {
                     continue;
                 }
 
-                let reference = match plugin_kind_from_filename(&filename) {
+                let reference = match plugin_reference_from_filename(&filename) {
                     Some(r) => r,
                     None => continue,
                 };
@@ -119,7 +119,7 @@ impl LocalDirRegistry {
         result.map_err(crate::HostError::registry)
     }
 
-    /// Resolve a reference (e.g., "source/postgres") to a specific local file.
+    /// Resolve a reference (e.g., "plugin/source-postgres") to a specific local file.
     pub fn resolve(&self, reference: &str) -> Result<LocalPluginInfo, crate::HostError> {
         let result: anyhow::Result<LocalPluginInfo> = (move || {
             let results = self.search(reference)?;
@@ -221,27 +221,34 @@ mod tests {
 
     #[test]
     fn test_pattern_wildcard_all() {
-        assert!(pattern_matches("*", "source/postgres"));
-        assert!(pattern_matches("*", "reaction/log"));
+        assert!(pattern_matches("*", "plugin/source-postgres"));
+        assert!(pattern_matches("*", "plugin/reaction-log"));
     }
 
     #[test]
-    fn test_pattern_type_wildcard() {
-        assert!(pattern_matches("source/*", "source/postgres"));
-        assert!(pattern_matches("source/*", "source/mock"));
-        assert!(!pattern_matches("source/*", "reaction/log"));
+    fn test_pattern_role_wildcard() {
+        assert!(pattern_matches("plugin/source-*", "plugin/source-postgres"));
+        assert!(pattern_matches("plugin/source-*", "plugin/source-sqlite"));
+        assert!(!pattern_matches("plugin/source-*", "plugin/mock"));
+        assert!(!pattern_matches("plugin/source-*", "plugin/reaction-log"));
     }
 
     #[test]
     fn test_pattern_exact() {
-        assert!(pattern_matches("source/postgres", "source/postgres"));
-        assert!(!pattern_matches("source/postgres", "source/mock"));
+        assert!(pattern_matches(
+            "plugin/source-postgres",
+            "plugin/source-postgres"
+        ));
+        assert!(!pattern_matches("plugin/source-postgres", "plugin/mock"));
     }
 
     #[test]
-    fn test_pattern_kind_wildcard() {
-        assert!(pattern_matches("*/postgres", "source/postgres"));
-        assert!(!pattern_matches("*/postgres", "source/mock"));
+    fn test_pattern_package_suffix_wildcard() {
+        assert!(pattern_matches(
+            "plugin/*-postgres",
+            "plugin/source-postgres"
+        ));
+        assert!(!pattern_matches("plugin/*-postgres", "plugin/mock"));
     }
 
     // ── LocalDirRegistry tests ──
@@ -250,7 +257,7 @@ mod tests {
     fn test_search_finds_plugins() {
         let dir = setup_temp_dir(&[
             "libdrasi_source_postgres.dylib",
-            "libdrasi_source_mock.dylib",
+            "libdrasi_mock.dylib",
             "libdrasi_reaction_log.dylib",
             "readme.txt",
         ]);
@@ -260,24 +267,55 @@ mod tests {
 
         assert_eq!(results.len(), 3);
         let refs: Vec<&str> = results.iter().map(|r| r.reference.as_str()).collect();
-        assert!(refs.contains(&"source/postgres"));
-        assert!(refs.contains(&"source/mock"));
-        assert!(refs.contains(&"reaction/log"));
+        assert!(refs.contains(&"plugin/source-postgres"));
+        assert!(refs.contains(&"plugin/mock"));
+        assert!(refs.contains(&"plugin/reaction-log"));
     }
 
     #[test]
-    fn test_search_filters_by_type() {
+    fn test_search_filters_by_role_prefix_without_assigning_mock_a_role() {
         let dir = setup_temp_dir(&[
             "libdrasi_source_postgres.dylib",
-            "libdrasi_source_mock.dylib",
+            "libdrasi_source_sqlite.dylib",
+            "libdrasi_mock.dylib",
             "libdrasi_reaction_log.dylib",
         ]);
 
         let registry = LocalDirRegistry::new(dir.path());
-        let results = registry.search("source/*").unwrap();
+        let results = registry.search("plugin/source-*").unwrap();
 
         assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|r| r.reference.starts_with("source/")));
+        assert!(results
+            .iter()
+            .all(|r| r.reference.starts_with("plugin/source-")));
+    }
+
+    #[test]
+    fn test_resolve_preserves_full_role_names_and_refuses_other_references() {
+        let dir = setup_temp_dir(&[
+            "libdrasi_mock.dylib",
+            "libdrasi_bootstrap_provider_postgres.dylib",
+            "libdrasi_continuous_model_query.dylib",
+            "libdrasi_identity_provider_test_fixture.dylib",
+        ]);
+        let registry = LocalDirRegistry::new(dir.path());
+        for reference in [
+            "plugin/mock",
+            "plugin/bootstrap-provider-postgres",
+            "plugin/continuous-model-query",
+            "plugin/identity-provider-test-fixture",
+        ] {
+            assert_eq!(registry.resolve(reference).unwrap().reference, reference);
+        }
+        for unrecognized in [
+            "source/mock",
+            "source/postgres",
+            "bootstrap/postgres",
+            "plugin/bootstrap-postgres",
+            "plugin/continuous-query",
+        ] {
+            assert!(registry.resolve(unrecognized).is_err());
+        }
     }
 
     #[test]
@@ -297,37 +335,34 @@ mod tests {
 
     #[test]
     fn test_resolve_found() {
-        let dir = setup_temp_dir(&[
-            "libdrasi_source_postgres.dylib",
-            "libdrasi_source_mock.dylib",
-        ]);
+        let dir = setup_temp_dir(&["libdrasi_source_postgres.dylib", "libdrasi_mock.dylib"]);
 
         let registry = LocalDirRegistry::new(dir.path());
-        let info = registry.resolve("source/postgres").unwrap();
-        assert_eq!(info.reference, "source/postgres");
+        let info = registry.resolve("plugin/source-postgres").unwrap();
+        assert_eq!(info.reference, "plugin/source-postgres");
         assert_eq!(info.filename, "libdrasi_source_postgres.dylib");
     }
 
     #[test]
     fn test_resolve_not_found() {
-        let dir = setup_temp_dir(&["libdrasi_source_mock.dylib"]);
+        let dir = setup_temp_dir(&["libdrasi_mock.dylib"]);
 
         let registry = LocalDirRegistry::new(dir.path());
-        let result = registry.resolve("source/postgres");
+        let result = registry.resolve("plugin/source-postgres");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_install_copies_file() {
-        let src_dir = setup_temp_dir(&["libdrasi_source_mock.dylib"]);
+        let src_dir = setup_temp_dir(&["libdrasi_mock.dylib"]);
         let dest_dir = tempfile::tempdir().unwrap();
 
         let registry = LocalDirRegistry::new(src_dir.path());
-        let info = registry.resolve("source/mock").unwrap();
+        let info = registry.resolve("plugin/mock").unwrap();
         let dest = registry.install(&info, dest_dir.path()).unwrap();
 
         assert!(dest.exists());
-        assert_eq!(dest.file_name().unwrap(), "libdrasi_source_mock.dylib");
+        assert_eq!(dest.file_name().unwrap(), "libdrasi_mock.dylib");
 
         let content = fs::read(&dest).unwrap();
         assert_eq!(content, b"fake-plugin-binary");
@@ -338,11 +373,11 @@ mod tests {
     fn test_install_sets_permissions() {
         use std::os::unix::fs::PermissionsExt;
 
-        let src_dir = setup_temp_dir(&["libdrasi_source_mock.dylib"]);
+        let src_dir = setup_temp_dir(&["libdrasi_mock.dylib"]);
         let dest_dir = tempfile::tempdir().unwrap();
 
         let registry = LocalDirRegistry::new(src_dir.path());
-        let info = registry.resolve("source/mock").unwrap();
+        let info = registry.resolve("plugin/mock").unwrap();
         let dest = registry.install(&info, dest_dir.path()).unwrap();
 
         let mode = fs::metadata(&dest).unwrap().permissions().mode();

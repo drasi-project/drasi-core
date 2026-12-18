@@ -107,7 +107,7 @@ fn change(value: u64) -> SourceChange {
 
 /// The query plugin's query factory.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .query_factory()
 }
 

@@ -1,65 +1,50 @@
 # Seed for learning-drasi-server/tutorials/high-risk-containers/server-config.yaml (instance high-risk-containers-server)
-# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
-# No plugin yet: drasi.kubernetes/changes, drasi.kubernetes/snapshot, drasi.network/dashboard
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, port
+# Note: Instance host settings not in the seed: predictableComponentIds
 
 version: 1
 instance:
   id: high-risk-containers-server
-  allowExternalComponentIds: true
+stateStores:
+  durable:
+    kind: drasi.state-store/rocksdb
+    config:
+      path: ./data/durable
 sources:
   devops:
-    kind: drasi.postgres/changes
-    id: 28df43fc-8635-46b0-8e0c-251857bd0567
+    kind: drasi.source/postgres-changes
+    stateStore: durable
     bootstrap:
       provider: devops-bootstrap
     config:
-      host: ${env:POSTGRES_HOST:-localhost}
+      host: ${env:POSTGRES_HOST:-127.0.0.1}
       port: ${env:POSTGRES_PORT:-5732}
-      database: ${env:POSTGRES_DATABASE:-high_risk_containers}
-      user: ${env:POSTGRES_USER:-drasi_user}
-      password: ${env:POSTGRES_PASSWORD:-drasi_password}
-      sslMode: prefer
+      database: high_risk_containers
+      user: drasi_user
+      password: ${env:POSTGRES_PASSWORD}
+      sslMode: disable
+      publication: drasi_high_risk_containers_pub
+      coordinatedSnapshot: true
+      persistent: true
       tables: [RiskyImage]
-      slotName: drasi_high_risk_containers_slot
-      publicationName: drasi_high_risk_containers_pub
       tableKeys:
       - table: RiskyImage
         keyColumns: [Id]
   k8s:
-    kind: drasi.kubernetes/changes
-    id: cea0f028-8811-42a6-8b67-88e20a7b9a78
-    bootstrap:
-      provider: k8s-bootstrap
+    kind: drasi.source/http
     config:
-      resources:
-      - apiVersion: v1
-        kind: Pod
-      namespaces: [default]
-      authMode: kubeconfig
-      kubeconfigPath: bin/kubeconfig.yaml
+      host: 127.0.0.1
+      port: ${env:K8S_SOURCE_PORT:-8382}
 bootstrapProviders:
   devops-bootstrap:
-    kind: drasi.postgres/snapshot
-  k8s-bootstrap:
-    kind: drasi.kubernetes/snapshot
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   pod-containers:
-    kind: drasi.query/indexed
-    id: e670943a-e9b5-45d4-9b88-c55ac28ce994
+    kind: drasi.continuous-model/query
     inputs:
     - from: k8s
-      nodes: [Pod]
       pipeline: [extract-containers]
     config:
-      query: |
-        MATCH (p:Pod)-[:OWNS]->(c:Container)
-        RETURN
-          p.name AS pod,
-          p.namespace AS namespace,
-          c.name AS container,
-          c.image AS image
-      result:
-        label: ContainerImage
       middleware:
       - kind: unwind
         name: extract-containers
@@ -69,14 +54,26 @@ continuousModels:
             label: Container
             key: $.name
             relation: OWNS
+      query: |
+        MATCH (p:Pod)-[:OWNS]->(c:Container)
+        RETURN
+          p.name AS pod,
+          p.namespace AS namespace,
+          c.name AS container,
+          c.image AS image
+      result:
+        label: ContainerImage
   high-risk-containers:
-    kind: drasi.query/indexed
-    id: 445f4635-64b3-48c4-9218-18c85c58b6f9
-    inputs:
-    - pod-containers
-    - from: devops
-      nodes: [RiskyImage]
+    kind: drasi.continuous-model/query
+    inputs: [pod-containers, devops]
     config:
+      joins:
+      - id: HAS_IMAGE
+        keys:
+        - label: ContainerImage
+          property: image
+        - label: RiskyImage
+          property: Image
       query: |
         MATCH (c:ContainerImage)-[:HAS_IMAGE]->(i:RiskyImage)
         RETURN
@@ -86,71 +83,15 @@ continuousModels:
           c.image AS image,
           i.Reason AS reason,
           i.Mitigation AS mitigation
-      joins:
-      - id: HAS_IMAGE
-        keys:
-        - label: ContainerImage
-          property: image
-        - label: RiskyImage
-          property: Image
       result:
         label: HighRiskContainer
 reactions:
-  high-risk-containers-dashboard:
-    kind: drasi.network/dashboard
-    id: 9eb5ad98-218d-4e02-8c2b-1e7e1bfc12ce
+  dashboard:
+    kind: drasi.reaction/sse
     inputs: [high-risk-containers]
     config:
-      host: ${env:DASHBOARD_HOST:-0.0.0.0}
-      port: ${env:DASHBOARD_PORT:-3000}
+      host: 127.0.0.1
+      port: ${env:DASHBOARD_SSE_PORT:-8381}
       heartbeatIntervalMs: 15000
-      predefinedDashboards:
-      - id: high-risk-containers
-        name: High Risk Containers
-        gridOptions:
-          columns: 12
-          rowHeight: 60
-          margin: 10
-        widgets:
-        - id: risky-count
-          type: kpi
-          title: High Risk Containers
-          grid:
-            x: 0
-            y: 0
-            w: 4
-            h: 2
-          config:
-            queryId: 445f4635-64b3-48c4-9218-18c85c58b6f9
-            valueField: image
-            aggregation: count
-            label: Running & Risky
-        - id: risky-table
-          type: table
-          title: Running High Risk Containers
-          grid:
-            x: 0
-            y: 2
-            w: 12
-            h: 8
-          config:
-            queryId: 445f4635-64b3-48c4-9218-18c85c58b6f9
-            columns: [pod, namespace, container, image, reason, mitigation]
-        - id: risky-detail
-          type: text
-          title: Detail
-          grid:
-            x: 4
-            y: 0
-            w: 8
-            h: 2
-          config:
-            queryId: 445f4635-64b3-48c4-9218-18c85c58b6f9
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - 🚨 **{{this.pod}}** (`{{this.image}}`): {{this.reason}} _( {{this.mitigation}} )_
-              {{/each}}
-              {{else}}
-              ✅ No running containers match a high risk image.
-              {{/if}}
+      corsAllowedOrigins:
+      - ${env:DASHBOARD_ORIGIN:-http://127.0.0.1:3000}

@@ -5,15 +5,17 @@
 - **117 seed files**, one per DrasiLib instance, cover 90 example programs and
   configs: the sample apps in drasi-core and drasi-server and the
   learning-drasi-server tutorials. Folders mirror each repository's paths.
-- **The format** is [FORMAT.md](FORMAT.md): one human-writable file per
-  instance, which Drasi Server also uses for each instance it hosts. Component
+- **The proposed format** is [FORMAT.md](FORMAT.md): one human-writable file per
+  instance, sharing role-qualified kinds and `stateStores`/`stateStore` with
+  the shipped graph definition. Component
   fields are the graph's settings; each plugin's own settings are in `config`,
   under the names the plugin's configuration schema declares, and are checked
   against that schema. [PLAN.md](PLAN.md) is the plan to implement it.
 - **Every seed passes the format's checks:**
   - the JSON Schema [seed.schema.json](seed.schema.json): only allowed
     sections and fields, value types and allowed values;
-  - every kind is a drasi-core plugin in the section for its role, `application`,
+  - every kind is a drasi-core plugin in the section for its role, a
+    role-qualified application kind,
     or listed in the seed's header ([tools/plugins.yaml](tools/plugins.yaml) is
     the catalogue); settings DrasiLib fills from the graph are not written;
   - every component, store, provider, middleware name and parameter a seed
@@ -22,11 +24,11 @@
 
   With a catalogue of the plugins' published configuration schemas,
   `tools/validate.py --plugins <catalogue.json>` also checks each `config`.
-  The format isn't implemented, so no seed has been run.
+  The corpus's seed-specific proposals are not all implemented; this
+  validation does not execute the seeds.
 - **Plugin settings.** Seeds written from Rust programs use the plugins'
   current setting names. Converted seeds copy each Drasi Server or tutorial
-  config as it is written, and those configs predate the current plugins (see
-  Limits).
+  config as it is written (see Limits).
 
 ## Reading a seed
 
@@ -42,24 +44,28 @@ Each file starts with comment lines, then the YAML:
 | `# Runtime-only (not in the seed): …` | What the app does after startup: pushing data, reading results, UIs, runtime changes |
 | `# Note: …` | Mapping decisions, assumptions, and places where an example is stale or inconsistent |
 
-Kinds with no plugin are named `drasi.<technology>/changes` or `/snapshot`,
-plus `drasi.standard/script-file-bootstrap` and `drasi.network/dashboard`.
-Components a program constructs itself are `kind: application`.
+Kinds with no plugin are named `drasi.source/<technology>-changes` or
+`drasi.bootstrap-provider/<technology>-snapshot`,
+plus `drasi.bootstrap-provider/script-file` and `drasi.reaction/dashboard`.
+Components a program constructs itself are `kind: drasi.<role>/application`.
 
 ## How the seeds are made
 
-- **Converted seeds.** `tools/convert.py` converts the Drasi Server and
-  tutorial YAML configs: the simple `sources/queries/reactions` form, DrasiLib's
-  stored topology (`computation.definition`) and solution templates. Settings
+- **Converted seeds.** `tools/convert.py` copies current instance `definition`
+  documents and standalone solution definitions. It also converts earlier
+  simple `sources/queries/reactions` configs and stored topology
+  (`computation.definition`). Those conversion spellings are not runtime aliases. Settings
   are mapped as follows:
 
   | Drasi Server setting | Seed equivalent |
   |---|---|
   | `inputs` / `queries` | subscriber-declared `inputs` |
+  | Current input `config.nodes`, `config.relations`, `config.pipeline` | Existing seed input fields `nodes`, `relations`, `pipeline`; unsupported input config is refused |
+  | Current `stateStores` / `stateStore` | Preserved unchanged |
   | A source's `bootstrapProvider` | a `bootstrapProviders` entry plus the source's `bootstrap` |
-  | A query | `drasi.query/indexed`; its query settings in `config` |
-  | `persistIndex` | a `drasi.rocksdb/indexes` store used by the continuous models |
-  | `stateStore`, queue capacities, `dispatchMode`, `bootstrapTimeoutSecs` | dropped, with a Note: drasi-core has no equivalent |
+  | A query | `drasi.continuous-model/query`; its query settings in `config` |
+  | `persistIndex` | a `drasi.state-store/rocksdb` store used by the continuous models |
+  | Former simple-server `stateStore`, queue capacities, `dispatchMode`, `bootstrapTimeoutSecs` | dropped, with a Note; not the current definition's `stateStore` selector |
   | `*TimeoutSecs` | `instance.*TimeoutMs` |
   | Older kind names | current kinds ([tools/plugins.yaml](tools/plugins.yaml) `replaces`) |
   | `${VAR:-default}` | `${env:VAR:-default}` |
@@ -74,10 +80,12 @@ Components a program constructs itself are `kind: application`.
     at startup;
   - move-a-wall, written from its readable graph.
 - **Commands.** They work from any directory and need Python 3 with PyYAML
-  and jsonschema. `run.sh` reads the `drasi-server` and `learning-drasi-server`
-  checkouts next to this folder.
+  and jsonschema. `run.sh` finds the `drasi-server` and `learning-drasi-server`
+  checkouts next to the containing `drasi-core` checkout.
   - `tools/run.sh` regenerates the converted seeds, then checks every seed
     with `tools/validate.py`.
+    Component-only REST fragments are skipped rather than emitted as empty instances.
+  - `python3 tools/test_validate.py` checks taxonomy refusals and current-definition conversion without Cargo.
   - `tools/plugin_schema.py <catalogue.json>` combines `seed.schema.json` with
     the plugins' configuration schemas into one schema for editors.
   - `tools/readme.sh` rebuilds this README. It combines `tools/README.head.md`
@@ -91,9 +99,9 @@ Components a program constructs itself are `kind: application`.
 | Inputs per named input port; `select`/`except` selectors; `inputs: '*'` | Diagnostics and query logs that read whatever a graph holds (an earlier gpu-cluster-lab) |
 | `bootstrap` on sources (a source's provider) and providers per input | Every Drasi Server config with a bootstrap provider, gpu-cluster-lab |
 | Empty baseline from stateless inputs; `bootstrap: none` | Mock, counter and HTTP sources; queries that disable bootstrap |
-| Named stores (storage provider plugins) and per-role `defaults.storage`; `temporary` stores | Persistent configs, with-rocksdb-index, core_workload, stockroom |
+| Named stores (state store plugins) and per-role `defaults.stateStore`; `temporary` stores | Persistent configs, with-rocksdb-index, core_workload, stockroom |
 | Pipe settings: `pipeCapacity`, `bootstrapPipeCapacity`, per-input `pipe` including durable QoS queues | Native graphs, trading, stockroom persistence |
-| `kind: application` and `services` | Programs that pass in their own sources, reactions and workers; resource soak |
+| `kind: drasi.<role>/application` and `services` | Programs that pass in their own sources, reactions and workers; resource soak |
 | Pinned `id` with `allowExternalComponentIds` | HTTP sources whose clients post to `/sources/<UUID>/events`, tutorials (dashboards and scripts use UUIDs), move-a-wall's browser check |
 | Component names in plugin settings (`outputs` aliases) | Log, SSE and HTTP reactions in the drasi-core examples and Stockroom |
 | `parameters` and `${param:…}` | Solutions, program generators |
@@ -128,21 +136,24 @@ The getting-started tutorial appears in three places, and each has its own seeds
 - **Not run.** The seeds are checked against the format's rules, not executed,
   and their `config` blocks are checked against plugin schemas only by hand
   (written seeds) or not at all (converted seeds).
-- **Converted seeds use the examples' setting names.** Drasi Server and the
-  tutorials have not moved to the current plugins, so their configs use older
-  setting names (for example `adaptive*` keys where the HTTP source now takes
-  an `adaptive` object, snake_case keys, `sourceId`). Each converted seed is
-  correct once its example is updated; `--plugins` will list the differences.
+- **Capabilities are not checked.** Structural validation is not graph
+  compilation. In particular, the programmatic MySQL snapshot retains its
+  original temporary `source-progress` store, which provides no `persistence`;
+  current MySQL transactions require a durable progress binding. Choosing
+  that store's persistent lifecycle is outside this terminology alignment.
+- **Converted seeds preserve plugin settings.** The converter does not infer
+  setting renames or backend behavior. `--plugins` checks copied settings
+  against a supplied catalogue of the current plugins' schemas.
 - **Removed kinds have no exact replacement.** The shared-* source kinds are
   gone because every source now serves any number of subscribers; converted
   seeds use the usual replacement, but some settings need the transaction kind
-  instead (`drasi.mysql/transactions`, `drasi.sqlite/replay-transactions`).
+  instead (`drasi.source/mysql-transactions`, `drasi.source/sqlite-replay-transactions`).
 - **Stale examples.** Notes in the seeds record where an example no longer
   matches current code. The common cases:
   - HTTP source event URLs are keyed by component UUID, not by name.
   - Reactions refuse unauthenticated `0.0.0.0` listeners.
-  - The Stockroom guide crate and some Drasi Server examples still use older
-    kind names and APIs and do not build against current drasi-core.
+  - Static corpus validation does not establish that an example builds or
+    that its external services are available.
 - **Not in the format**, by choice:
   - repeating a component N times (benchmark counts);
   - the apps' lenient parsing of environment values (recorded in Notes);

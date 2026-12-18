@@ -5,7 +5,7 @@
 //! model over the current input dataset is re-solved in the background when
 //! inputs change; solution, status and scenario rows are emitted
 //! incrementally. Factory: [`ContinuousOptimizerFactory`]
-//! (`drasi.continuous-model/optimization`). See the crate README for the model and
+//! (`drasi.continuous-model/optimizer`). See the crate README for the model and
 //! its semantics.
 
 #![deny(unused, missing_docs)]
@@ -36,13 +36,13 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-use crate::config::OptimizationConfig;
+use crate::config::OptimizerConfig;
 
 /// Plugin library identity.
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The continuous model's factory kind.
-pub const STANDARD_OPTIMIZATION: &str = "drasi.continuous-model/optimization";
+pub const OPTIMIZER_KIND: &str = "drasi.continuous-model/optimizer";
 
 /// Constructs independent, initially empty Continuous Optimizers.
 pub struct ContinuousOptimizerFactory;
@@ -81,8 +81,8 @@ impl ContinuousOptimizerFactory {
     fn check(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
-    ) -> anyhow::Result<OptimizationConfig> {
-        OptimizationConfig::parse(request.request.configuration.clone())
+    ) -> anyhow::Result<OptimizerConfig> {
+        OptimizerConfig::parse(request.request.configuration.clone())
     }
 }
 
@@ -106,22 +106,24 @@ impl Factory for ContinuousOptimizerFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        OptimizationConfig::definition()
+        OptimizerConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(STANDARD_OPTIMIZATION, &OptimizationConfig::definition())
+        FactoryMetadata::continuous_model(OPTIMIZER_KIND, &OptimizerConfig::definition())
             .with_capabilities(Capabilities {
                 wakeups: true,
                 bounded_bootstrap: Some(PortId::input()),
                 bootstrap_optional: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
-                erases_owned_state: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 ..Capabilities::default()
             })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
             .with_kind_capabilities(
                 drasi_plugin_sdk::wire::kind_lists::volatile_continuous_model()
                     .with_provides(starting_state()),
@@ -133,7 +135,7 @@ impl Factory for ContinuousOptimizerFactory {
         _control: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = OptimizationConfig::parse(request.configuration.clone())?;
+        let config = OptimizerConfig::parse(request.configuration.clone())?;
         Ok(
             Component::ContinuousModel(Box::new(component::ContinuousOptimizer::new(
                 self.metadata().descriptor(request.id.clone())?,

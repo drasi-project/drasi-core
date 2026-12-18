@@ -1,6 +1,6 @@
 [package]
 rust-version.workspace = true
-name = "drasi-continuous-arithmetic"
+name = "drasi-continuous-model-arithmetic"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-name = "continuous-arithmetic"
+name = "continuous-model-arithmetic"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
@@ -25,8 +25,12 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# The recovery suite (tests/recovery.rs) drives the plugin through a DrasiLib
+# instance and the Host SDK. Dev-only edges are outside the native dependency
+# boundary (ci/check_plugin_dependencies.py).
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

@@ -803,9 +803,17 @@ impl Driver {
                 self.resolver
                     .plan_update(resource, previous, &desired.topology)
             })?;
+            // The resolver plans the change from the entry's fingerprints
+            // (`resource_update_plan`): a state change of a store discards
+            // the data its users keep there.
             anyhow::ensure!(
-                plan.mode == ComponentUpdateMode::Recreate && plan.data == ComponentUpdateData::Preserve,
-                "resource owner updates require Recreate with Preserve; replacement does not authorize data loss"
+                plan.data == ComponentUpdateData::Preserve,
+                "a state change of resource {resource} discards the data its users keep in it, \
+                 which changes their recovery domain; only the `retire` directive allows that"
+            );
+            anyhow::ensure!(
+                plan.mode == ComponentUpdateMode::Recreate,
+                "resource owner updates require Recreate with Preserve: a resource has no operation that takes a change in place"
             );
             resource_users.extend(users);
         }
@@ -1599,7 +1607,17 @@ impl Driver {
             if before == recipe(&unchanged) {
                 continue;
             }
-            let side = if before.0.is_some() && recipe(&unchanged).0.is_none() {
+            // A store keeps data: one the request adds or removes is a
+            // change of its recovery domain, whatever its owner plans.
+            let after = recipe(&unchanged);
+            if before.0.is_none() != after.0.is_none()
+                && [&before.1, &after.1]
+                    .into_iter()
+                    .any(|entry| matches!(entry, Some(ResourceEntry::StateStore { .. })))
+            {
+                continue;
+            }
+            let side = if before.0.is_some() && after.0.is_none() {
                 &remaining
             } else {
                 &unchanged

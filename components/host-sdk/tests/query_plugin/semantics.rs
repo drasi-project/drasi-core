@@ -12,14 +12,14 @@ async fn semantics() -> Result<()> {
         let plugin = if loaded {
             plugins::load(library())?
         } else {
-            plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?
+            plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         };
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_continuous_query::QUERY_INDEXED
+                    == drasi_continuous_model_query::QUERY_KIND
             })
             .context("indexed factory")?;
         for persistent in [false, true] {
@@ -45,9 +45,9 @@ async fn semantics() -> Result<()> {
                 config["outboxCapacity"] = json!(8);
                 config["volatile"] = json!(!persistent);
                 let provider: Arc<dyn drasi_core::graph::StateStore> = if persistent {
-                    Arc::new(RocksDbGraphIndexProvider::new(
+                    Arc::new(RocksDbGraphStateStore::new(
                         directory.path(),
-                        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
+                        drasi_state_store_rocksdb::testing::options_with_budget(16 << 20),
                     ))
                 } else {
                     Arc::new(drasi_core::graph::InMemoryStateStore)

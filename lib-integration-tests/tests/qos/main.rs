@@ -1645,11 +1645,11 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
 async fn synced_rocksdb_admission_replays_after_reopen() -> Result<()> {
     use drasi_core::graph::StateStore;
     use drasi_core::interface::StorageDurability;
-    use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
+    use drasi_state_store_rocksdb::{provider::RocksDbGraphStateStore, RocksIndexOptions};
 
     let directory = tempfile::tempdir()?;
     let open = || async {
-        let provider = RocksDbGraphIndexProvider::new(
+        let provider = RocksDbGraphStateStore::new(
             directory.path(),
             RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(true),
         );

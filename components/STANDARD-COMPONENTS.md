@@ -21,7 +21,8 @@ lifecycle/data operations.
 
 The counter emits a finite sequence of inserted `Counter` nodes. Each has an
 integer `value`, an element ID derived from its emission number, and the configured
-output stream. It rejects negative counts and ranges overflowing `i64`.
+output stream. It rejects negative counts, ranges overflowing `i64` and an
+`intervalMs` above one day, a fixed maximum, so `declare` never reads the clock.
 
 **The counter is a volatile example, not a persistent or replayable source.**
 Reconstruction resets its position. Its `drasi.standard.counter.volatile`
@@ -42,14 +43,16 @@ in-flight operation. Control handling remains independent of a blocked `next()`.
 Ordinary peer status notifications are advisory. Unknown custom commands and
 non-null payloads fail explicitly.
 
-The counter factory supports managed `intervalMs` updates using
-`InPlace`/`Preserve`. The host pauses processing around the update; the component
-keeps its UUID, emitted count, next value, sequence, and explicit control pause
-state. Changes to count, start, step, stream, or the initial paused setting are
-rejected rather than silently resetting the source. Stop/start of this same
-object does not repeat `initialize`; final `dispose` does not delete other
-components' state. Factory registration and an accepted factory-backed recipe
-are required for managed updates.
+The counter's management applies only an `intervalMs` change to the live
+object (`InPlace`, data `Preserve`), inside a completed Host Pause or while the
+counter is stopped. It keeps its component ID, emitted count, next value,
+sequence and control hold. `assess` answers any other change (`count`,
+`start`, `step` or `paused`) as unsupported, so the Host builds a new counter
+and the change's fingerprint class decides what its subscribers rebuild.
+`apply` refuses, leaving the counter unchanged, an update whose current
+configuration is no longer the counter's, whose plan no longer matches, or
+which arrives outside that boundary. The counter owns no state: a preserving
+and an erasing dispose are the same no-op.
 
 The middleware factory reuses `MiddlewareModel`. For example:
 

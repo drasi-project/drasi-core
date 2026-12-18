@@ -178,7 +178,7 @@ fn unsupported_plugin_abi(path: &Path) -> anyhow::Error {
 /// Scan the plugin directory and group files by plugin base name.
 ///
 /// Returns an ordered map of plugin_name → Vec<PathBuf> where plugin_name is
-/// the filename with all known extensions stripped (e.g., "libdrasi_source_mock").
+/// the filename with all known extensions stripped (e.g., "libdrasi_mock").
 fn discover_plugin_candidates(dir: &Path, patterns: &[String]) -> IndexMap<String, Vec<PathBuf>> {
     let mut groups: IndexMap<String, Vec<PathBuf>> = IndexMap::new();
 
@@ -248,11 +248,11 @@ pub fn plugin_path(dir: &Path, name: &str) -> PathBuf {
 /// Default file patterns for discovering Drasi cdylib plugins.
 ///
 /// These match the shared `drasi_` prefix generically rather than enumerating
-/// each plugin type. Every Drasi plugin follows the `drasi_<type>_<kind>`
-/// naming convention (`libdrasi_source_postgres`, `libdrasi_secret_store_file`,
-/// `libdrasi_identity_test_fixture`, …), so any plugin — including types added in the
-/// future — is discovered without ever revisiting this list. The final say on a
-/// candidate's type comes from the FFI descriptors it registers at load time,
+/// each plugin role. Drasi plugin packages share the `drasi-` prefix
+/// (`libdrasi_mock`, `libdrasi_source_postgres`, `libdrasi_secret_store_file`,
+/// `libdrasi_identity_provider_test_fixture`, …), so future plugins are
+/// discovered without revisiting this list. The final say on a
+/// candidate's roles comes from the FFI descriptors it registers at load time,
 /// not from its filename; a file that matches but does not export the plugin
 /// ABI fails to load with a logged error rather than being silently skipped.
 ///
@@ -281,15 +281,17 @@ pub fn is_plugin_binary(name: &str) -> bool {
     CDYLIB_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
 }
 
-/// Extract a `"type/kind"` string from a Drasi plugin filename.
+/// Derive a canonical `plugin/<metadata.name>` reference from a package filename.
 ///
 /// For example:
-/// - `"libdrasi_source_postgres.so"` → `Some("source/postgres")`
-/// - `"drasi_reaction_log.dll"` → `Some("reaction/log")`
+/// - `"libdrasi_source_postgres.so"` → `Some("plugin/source-postgres")`
+/// - `"drasi_reaction_log.dll"` → `Some("plugin/reaction-log")`
+/// - `"libdrasi_mock.dylib"` → `Some("plugin/mock")`
 /// - `"not_a_plugin.txt"` → `None`
 ///
-/// Underscores in the kind portion are converted to hyphens.
-pub fn plugin_kind_from_filename(filename: &str) -> Option<String> {
+/// The complete package suffix is preserved; no role or component kind is
+/// inferred from it.
+pub fn plugin_reference_from_filename(filename: &str) -> Option<String> {
     let stem = if let Some(stem) = filename.strip_suffix(".so") {
         stem.strip_prefix("lib")?
     } else if let Some(stem) = filename.strip_suffix(".dll") {
@@ -300,11 +302,11 @@ pub fn plugin_kind_from_filename(filename: &str) -> Option<String> {
         return None;
     };
 
-    let stem = stem.strip_prefix("drasi_")?;
-    let mut parts = stem.splitn(2, '_');
-    let ptype = parts.next()?;
-    let kind = parts.next()?.replace('_', "-");
-    Some(format!("{ptype}/{kind}"))
+    let name = stem.strip_prefix("drasi_")?;
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!("plugin/{}", name.replace('_', "-")))
 }
 
 /// Summary of a plugin's metadata read without full initialization.
@@ -376,7 +378,11 @@ pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
             None
         }
         Err(error) => {
-            log::error!("Invalid plugin metadata in {}: {error:#}", path.display());
+            log::error!(
+                "Invalid plugin metadata in {}: {chain_error}",
+                path.display(),
+                chain_error = drasi_contracts::ErrorChain(&error)
+            );
             None
         }
     }

@@ -401,7 +401,7 @@ impl JqFactory {
         };
 
         log::info!(
-            "Map middleware {} mappings loaded: {:#?}",
+            "Jq middleware {} mappings loaded: {:#?}",
             config.name,
             mappings
         );

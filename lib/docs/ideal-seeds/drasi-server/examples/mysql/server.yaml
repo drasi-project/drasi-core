@@ -1,53 +1,61 @@
 # Seed for drasi-server/examples/mysql/server.yaml (instance mysql)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, hotReloadDebounceMs, hotReloadPlugins, logLevel, persistConfig, pluginRegistry, port, verifyPlugins
-# Renamed kinds: drasi.mysql/shared-changes is now drasi.mysql/changes; drasi.mysql/shared-row-bootstrap is now drasi.mysql/coordinated-bootstrap; drasi.query/continuous is now drasi.query/indexed
-# Note: Dropped Drasi Server's generated plumbing: mysql-query-results (query-results outlet), and its generated progress, index and catalog resources.
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: mysql
+stateStores:
+  main:
+    kind: drasi.state-store/rocksdb
+    config:
+      path: ./data/mysql/state
 sources:
   mysql-source:
-    kind: drasi.mysql/changes
+    kind: drasi.source/mysql-transactions
+    stateStore: main
     bootstrap:
       provider: mysql-source-bootstrap
     config:
-      database: ${env:DRASI_MYSQL_DATABASE}
-      host: ${env:DRASI_MYSQL_HOST}
-      password: ${env:DRASI_MYSQL_PASSWORD}
-      persistent: false
-      port: ${env:DRASI_MYSQL_PORT}
-      serverId: ${env:DRASI_MYSQL_SERVER_ID}
-      sslMode: ${env:DRASI_MYSQL_SSL_MODE}
-      startFrom: ${env:DRASI_MYSQL_START_FROM}
-      tables: ${env:DRASI_MYSQL_TABLES}
-      user: ${env:DRASI_MYSQL_USER}
+      database: ${env-json:DRASI_MYSQL_DATABASE}
+      host: ${env-json:DRASI_MYSQL_HOST}
+      password: ${env-json:DRASI_MYSQL_PASSWORD}
+      port: ${env-json:DRASI_MYSQL_PORT}
+      serverId: ${env-json:DRASI_MYSQL_SERVER_ID}
+      sslMode: ${env-json:DRASI_MYSQL_SSL_MODE}
+      startFrom: ${env-json:DRASI_MYSQL_START_FROM}
+      tables: ${env-json:DRASI_MYSQL_TABLES}
+      user: ${env-json:DRASI_MYSQL_USER}
 bootstrapProviders:
   mysql-source-bootstrap:
-    kind: drasi.mysql/coordinated-bootstrap
+    kind: drasi.bootstrap-provider/mysql-coordinated
 continuousModels:
   all-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value
       outboxCapacity: 32
   selected-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [mysql-source]
     config:
       query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
       outboxCapacity: 32
 reactions:
   mysql-procedures:
-    kind: drasi.mysql/storedproc
+    kind: drasi.reaction/mysql-storedproc
     inputs: [all-items, selected-items]
+    stateStore: main
+    delivery:
+      maxStreams: 2
+      receiptsPerStream: 64
     config:
-      database: ${env:DRASI_MYSQL_SINK_DATABASE}
-      defaultTemplate: ${env:DRASI_MYSQL_SINK_DEFAULT_TEMPLATE}
-      host: ${env:DRASI_MYSQL_SINK_HOST}
-      outputs: ${env:DRASI_MYSQL_SINK_OUTPUTS}
-      password: ${env:DRASI_MYSQL_SINK_PASSWORD}
-      port: ${env:DRASI_MYSQL_SINK_PORT}
-      sslMode: ${env:DRASI_MYSQL_SINK_SSL_MODE}
-      user: ${env:DRASI_MYSQL_SINK_USER}
+      database: ${env-json:DRASI_MYSQL_REACTION_DATABASE}
+      defaultTemplate: ${env-json:DRASI_MYSQL_REACTION_DEFAULT_TEMPLATE}
+      host: ${env-json:DRASI_MYSQL_REACTION_HOST}
+      password: ${env-json:DRASI_MYSQL_REACTION_PASSWORD}
+      port: ${env-json:DRASI_MYSQL_REACTION_PORT}
+      sslMode: ${env-json:DRASI_MYSQL_REACTION_SSL_MODE}
+      user: ${env-json:DRASI_MYSQL_REACTION_USER}
+      deliveryGuarantee: atLeastOnce

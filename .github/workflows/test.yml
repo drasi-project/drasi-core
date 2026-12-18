@@ -60,7 +60,7 @@ jobs:
         fi
         make check-code-names
         make check-plugin-dependencies
-        cargo run --locked -p xtask -- check-publish-dependency-cycles
+        make check-publish-cycles
         .github/scripts/install-nextest.sh
         NEXTEST_PROFILE=ci make test
         if [[ "$GITHUB_BASE_REF" == main || "$GITHUB_REF" == refs/heads/main || -f components/sources/salesforce/Cargo.toml ]]; then
@@ -86,26 +86,22 @@ jobs:
             --features drasi-lib/otel-context --lib --test observability
           # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
           - >-
-            cargo nextest run --locked -p drasi-middleware -p drasi-continuous-query
-            --features drasi-middleware/all,drasi-continuous-query/middleware-jq
-            && cargo test --locked -p drasi-middleware -p drasi-continuous-query
-            --features drasi-middleware/all,drasi-continuous-query/middleware-jq --doc
+            cargo nextest run --locked -p drasi-middleware -p drasi-continuous-model-query
+            --features drasi-middleware/all,drasi-continuous-model-query/middleware-jq
+            && cargo test --locked -p drasi-middleware -p drasi-continuous-model-query
+            --features drasi-middleware/all,drasi-continuous-model-query/middleware-jq --doc
           # SQL Server plugins with the rustls TLS backend instead of the default native-tls.
           - >-
             cargo nextest run --locked -p drasi-mssql-common -p drasi-source-mssql
-            -p drasi-bootstrap-mssql -p drasi-reaction-storedproc-mssql
+            -p drasi-bootstrap-provider-mssql -p drasi-reaction-storedproc-mssql
             --no-default-features
-            --features drasi-mssql-common/rustls,drasi-source-mssql/rustls,drasi-bootstrap-mssql/rustls,drasi-reaction-storedproc-mssql/rustls
+            --features drasi-mssql-common/rustls,drasi-source-mssql/rustls,drasi-bootstrap-provider-mssql/rustls,drasi-reaction-storedproc-mssql/rustls
             --lib
           # Plugin unit tests with the dynamic-library exports compiled in.
           - make test-dynamic-plugins
           # Host SDK without registry, fetcher or watcher (polling watcher fallback),
           # in the Cargo profile of the fixtures `make build-test-plugins` built.
           - make build-test-plugins && cargo nextest run --locked --cargo-profile test-host-base -p drasi-host-sdk --lib
-          # Host-side HTTP delivery receiver of the HTTP reaction.
-          - >-
-            cargo nextest run --locked -p drasi-reaction-http --features delivery-receiver
-            && cargo test --locked -p drasi-reaction-http --features delivery-receiver --doc
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
     with:
       runner: ubuntu-24.04

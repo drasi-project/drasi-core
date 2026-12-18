@@ -598,7 +598,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-arithmetic"
+name = "drasi-continuous-model-arithmetic"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -609,7 +609,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-query"
+name = "drasi-continuous-model-query"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -621,7 +621,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "log",
  "ordered-float",
  "serde",
  "serde_json",
@@ -736,6 +735,7 @@ dependencies = [
  "drasi-core",
  "drasi-core-types",
  "drasi-lib",
+ "drasi-middleware",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
  "drasi-query-common",
@@ -1012,8 +1012,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum 0.7.9",
- "drasi-continuous-arithmetic",
- "drasi-continuous-query",
+ "drasi-continuous-model-arithmetic",
+ "drasi-continuous-model-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-lib",

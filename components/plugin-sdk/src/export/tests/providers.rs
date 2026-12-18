@@ -35,7 +35,7 @@ fn metadata(kind: &str, role: ResourceRole) -> ProviderFactoryMetadata {
         1,
         &configuration(),
     );
-    metadata.max_concurrency = 2;
+    metadata.max_concurrency = Some(2);
     metadata
 }
 
@@ -65,6 +65,13 @@ struct StoreFactory(ProviderFactoryMetadata);
 impl SecretStoreFactory for StoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         self.0.clone()
+    }
+    fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
+        crate::contracts::ConfigurationRefusal::ensure(
+            request.configuration["prefix"] != "forbidden-",
+            "prefix",
+            "prefix must not be forbidden-",
+        )
     }
     fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn SecretStore>> {
         Ok(Arc::new(Store {
@@ -147,8 +154,32 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
     };
     assert!(invalid(|metadata| metadata.protocol_version = 9));
     assert!(invalid(|metadata| metadata.configuration_version = 0));
-    assert!(invalid(|metadata| metadata.max_concurrency = 0));
-    assert!(invalid(|metadata| metadata.max_concurrency = 65));
+    assert!(invalid(|metadata| metadata.max_concurrency = Some(0)));
+    assert!(invalid(|metadata| metadata.max_concurrency = Some(65)));
+    assert!(invalid(|metadata| metadata.max_concurrency = None));
+    // An identity provider's kind provides exactly `identity`.
+    let mut wrong = metadata(
+        "test.identity-provider/identity",
+        ResourceRole::IdentityProvider,
+    );
+    wrong.kind_capabilities = crate::contracts::KindCapabilities::secret_store();
+    assert!(definition(vec![ProviderFactory::IdentityProvider(Arc::new(
+        EchoFactory(wrong)
+    ))])
+    .is_err());
+    // A secret store's kind provides exactly `secrets`.
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::new()
+    }));
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::identity_provider()
+    }));
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::secret_store()
+            .with_provides(crate::contracts::Claim::component(
+                crate::contracts::Capability::Identity,
+            ))
+    }));
     assert!(invalid(|metadata| metadata.fingerprint_version = 0));
     // A provider has no ports or slots, and claims only at itself.
     assert!(invalid(|metadata| {
@@ -257,6 +288,12 @@ fn state_stores_are_static_only() -> anyhow::Result<()> {
         fn metadata(&self) -> ProviderFactoryMetadata {
             self.0.clone()
         }
+        fn durability(
+            &self,
+            _: &serde_json::Value,
+        ) -> anyhow::Result<drasi_core_types::interface::StorageDurability> {
+            Ok(drasi_core_types::interface::StorageDurability::UNKNOWN)
+        }
         async fn create(
             &self,
             _: &crate::StateStoreRequest,
@@ -264,7 +301,15 @@ fn state_stores_are_static_only() -> anyhow::Result<()> {
             Ok(Arc::new(drasi_core::graph::InMemoryStateStore))
         }
     }
-    let declaration = metadata("test.state-store/indexes", ResourceRole::StateStore);
+    let mut declaration = metadata("test.state-store/indexes", ResourceRole::StateStore);
+    // A state store is called in process and declares no request concurrency.
+    assert!(
+        definition(vec![ProviderFactory::StateStore(Arc::new(Indexes(
+            declaration.clone()
+        )))])
+        .is_err()
+    );
+    declaration.max_concurrency = None;
     let indexes = || ProviderFactory::StateStore(Arc::new(Indexes(declaration.clone())));
     let error = ExportedPlugin::new(definition(vec![
         indexes(),
@@ -386,6 +431,22 @@ async fn provider_failures_keep_their_reason_and_panics_damage_the_provider() ->
         serde_json::json!({"unknown": true}),
     )
     .is_err());
+    // A refusal crosses the ABI structured, naming its setting.
+    let refused = crate::testing::ProviderUnderTest::create(
+        definition(vec![store("test.secret-store/store")])?,
+        "test.secret-store/store",
+        serde_json::json!({"prefix": "forbidden-"}),
+    )
+    .err()
+    .expect("the factory refuses the prefix");
+    assert_eq!(
+        crate::contracts::ConfigurationRefusal::of(&refused)
+            .and_then(|refusal| refusal.field.as_deref()),
+        Some("prefix"),
+        "{refused:#}"
+    );
+    let early = provider.secret("db").await.unwrap_err();
+    assert_eq!(early.code, abi::status::PROTOCOL, "requests wait for OPEN");
     provider.open().await?;
     let later = provider.secret("later").await.unwrap_err();
     assert!(later.retryable);

@@ -1019,7 +1019,11 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
 async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() {
     let directory = tempfile::tempdir().unwrap();
     let spans = record(async {
-        let make = || Arc::new(drasi_index_rocksdb::testing::provider(directory.path()));
+        let make = || {
+            Arc::new(drasi_state_store_rocksdb::testing::provider(
+                directory.path(),
+            ))
+        };
         let mut first =
             ContinuousQueryModel::new(definition("MATCH (n:Item) RETURN n.name AS name"), make())
                 .await

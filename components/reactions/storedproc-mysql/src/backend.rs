@@ -5,7 +5,7 @@
 //! (`drasi_storedproc_common::reaction`): the configuration, the endpoint login,
 //! the connector with the session KILL proof, and positional `?` parameters.
 
-use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
+use crate::{config::MySqlStoredProcReactionConfig, management, MYSQL_STOREDPROC_KIND};
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mysql_common::{
@@ -30,7 +30,7 @@ use std::{
 /// The MySQL backend of the stored-procedure reaction.
 pub struct MySql;
 
-fn timeouts(config: &MySqlStoredProcConfig) -> Timeouts {
+fn timeouts(config: &MySqlStoredProcReactionConfig) -> Timeouts {
     Timeouts {
         connect: Duration::from_millis(config.connect_timeout_ms),
         command: Duration::from_millis(config.command_timeout_ms),
@@ -40,7 +40,7 @@ fn timeouts(config: &MySqlStoredProcConfig) -> Timeouts {
 
 /// Returns the endpoint of `config` with an account.
 pub fn endpoint(
-    config: &MySqlStoredProcConfig,
+    config: &MySqlStoredProcReactionConfig,
     user: String,
     password: SecretString,
 ) -> Result<Endpoint> {
@@ -67,24 +67,27 @@ pub fn endpoint(
 
 #[async_trait]
 impl StoredProcBackend for MySql {
-    type Config = MySqlStoredProcConfig;
+    type Config = MySqlStoredProcReactionConfig;
     type Login = Endpoint;
     type Session = MySqlSession;
     type Connector = MySqlConnector;
 
     const NAME: &'static str = "MySQL reaction";
-    const IMPLEMENTATION: &'static str = MYSQL_STOREDPROC;
+    const IMPLEMENTATION: &'static str = MYSQL_STOREDPROC_KIND;
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
     fn definition() -> Schema {
         crate::config::definition()
     }
 
-    fn parse(value: &Value, credentials_bound: bool) -> Result<MySqlStoredProcConfig> {
-        MySqlStoredProcConfig::parse_with_activation_credentials(value.clone(), credentials_bound)
+    fn parse(value: &Value, credentials_bound: bool) -> Result<MySqlStoredProcReactionConfig> {
+        MySqlStoredProcReactionConfig::parse_with_activation_credentials(
+            value.clone(),
+            credentials_bound,
+        )
     }
 
-    fn settings(config: &MySqlStoredProcConfig) -> Settings<'_> {
+    fn settings(config: &MySqlStoredProcReactionConfig) -> Settings<'_> {
         Settings {
             host: &config.host,
             port: config.port,
@@ -100,16 +103,19 @@ impl StoredProcBackend for MySql {
         }
     }
 
-    fn validate_outputs(config: &MySqlStoredProcConfig, outputs: &ReactionOutputs) -> Result<()> {
+    fn validate_outputs(
+        config: &MySqlStoredProcReactionConfig,
+        outputs: &ReactionOutputs,
+    ) -> Result<()> {
         config.validate_outputs(outputs)
     }
 
-    fn templates(config: &MySqlStoredProcConfig) -> Vec<(String, &str)> {
+    fn templates(config: &MySqlStoredProcReactionConfig) -> Vec<(String, &str)> {
         config.located_templates()
     }
 
     fn template<'a>(
-        config: &'a MySqlStoredProcConfig,
+        config: &'a MySqlStoredProcReactionConfig,
         alias: &str,
         operation: OperationType,
     ) -> Option<&'a str> {
@@ -126,7 +132,7 @@ impl StoredProcBackend for MySql {
     /// Bound activation credentials are required; without a binding the
     /// configured account is used and credentials are refused.
     fn login(
-        config: &MySqlStoredProcConfig,
+        config: &MySqlStoredProcReactionConfig,
         credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<Endpoint> {
@@ -147,7 +153,7 @@ impl StoredProcBackend for MySql {
     }
 
     fn connector(
-        config: &MySqlStoredProcConfig,
+        config: &MySqlStoredProcReactionConfig,
         login: &Endpoint,
         owner: &str,
     ) -> Result<MySqlConnector> {
@@ -162,13 +168,13 @@ impl StoredProcBackend for MySql {
 
     fn plan(
         planner: &mut BoundaryPlanner,
-        current: &MySqlStoredProcConfig,
-        proposed: &MySqlStoredProcConfig,
+        current: &MySqlStoredProcReactionConfig,
+        proposed: &MySqlStoredProcReactionConfig,
     ) {
         management::fields(planner, current, proposed);
     }
 
-    fn erase_statements(config: &MySqlStoredProcConfig, owner: &str) -> Result<String> {
+    fn erase_statements(config: &MySqlStoredProcReactionConfig, owner: &str) -> Result<String> {
         let table = config.progress()?;
         Ok(format!(
             "DELETE FROM {} WHERE owner = '{owner}'; DELETE FROM {} WHERE owner = '{owner}';",
@@ -178,13 +184,16 @@ impl StoredProcBackend for MySql {
     }
 
     /// Timeouts are read per session and per command: nothing reconnects.
-    fn reconnects(_current: &MySqlStoredProcConfig, _proposed: &MySqlStoredProcConfig) -> bool {
+    fn reconnects(
+        _current: &MySqlStoredProcReactionConfig,
+        _proposed: &MySqlStoredProcReactionConfig,
+    ) -> bool {
         false
     }
 
     fn reconfigure(
         connector: &mut MySqlConnector,
-        proposed: &MySqlStoredProcConfig,
+        proposed: &MySqlStoredProcReactionConfig,
         _login: &Endpoint,
         _owner: &str,
     ) -> Result<()> {

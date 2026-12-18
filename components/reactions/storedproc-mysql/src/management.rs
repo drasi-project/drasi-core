@@ -24,7 +24,7 @@
 //! (`drasi_storedproc_common::update`); each configuration is parsed with its
 //! own activation-credential binding.
 
-use crate::{backend::MySql, config::MySqlStoredProcConfig};
+use crate::{backend::MySql, config::MySqlStoredProcReactionConfig};
 use anyhow::Result;
 use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{
@@ -39,8 +39,8 @@ use drasi_plugin_sdk::{
 /// and the timeouts.
 pub(crate) fn fields(
     planner: &mut BoundaryPlanner,
-    c: &MySqlStoredProcConfig,
-    p: &MySqlStoredProcConfig,
+    c: &MySqlStoredProcReactionConfig,
+    p: &MySqlStoredProcReactionConfig,
 ) {
     use UpdateBoundary::*;
     planner.field("user", c.user != p.user, Stop);
@@ -69,8 +69,8 @@ pub(crate) fn fields(
 
 /// Classifies each changed field by the weakest safe boundary.
 pub fn plan(
-    current: &MySqlStoredProcConfig,
-    proposed: &MySqlStoredProcConfig,
+    current: &MySqlStoredProcReactionConfig,
+    proposed: &MySqlStoredProcReactionConfig,
     inputs_changed: bool,
 ) -> Assessment {
     drasi_storedproc_common::reaction::plan::<MySql>(current, proposed, inputs_changed)

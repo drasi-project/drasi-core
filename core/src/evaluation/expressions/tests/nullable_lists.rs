@@ -17,7 +17,10 @@ async fn evaluate(text: &str) -> Result<VariableValue, EvaluationError> {
     let expression = drasi_query_cypher::parse_expression(text).expect("expression");
     let functions = Arc::new(FunctionRegistry::new());
     functions.register_function("size", Function::Scalar(Arc::new(Size {})));
-    functions.register_function("reduce", Function::LazyScalar(Arc::new(Reduce::new())));
+    functions.register_function(
+        "reduce",
+        Function::LazyScalar(Arc::new(Reduce::new(Arc::downgrade(&functions)))),
+    );
     let evaluator = ExpressionEvaluator::new(functions, Arc::new(InMemoryResultIndex::new()));
     let variables = QueryVariables::new();
     let context =

@@ -1,19 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/warehouse-identity`: an identity provider that answers the
+//! `stockroom.identity-provider/warehouse-identity`: an identity provider that answers the
 //! warehouse's credential requests with a token from its configuration.
 
 use async_trait::async_trait;
-use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory, ProviderCategory,
-    ProviderCreateRequest, ProviderError, ProviderFactoryMetadata,
+    CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory,
+    ProviderCreateRequest, ProviderError, ProviderFactoryMetadata, ResourceRole,
 };
 use std::sync::Arc;
 
-pub(super) const WAREHOUSE_IDENTITY: &str = "stockroom/warehouse-identity";
+pub(super) const WAREHOUSE_IDENTITY: &str = "stockroom.identity-provider/warehouse-identity";
 
 // ANCHOR: identity-provider
 struct WarehouseIdentity {
@@ -42,14 +41,12 @@ pub(crate) struct WarehouseIdentityFactory;
 impl IdentityProviderFactory for WarehouseIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         let token = Field::new("token", ValueType::String, true, "The warehouse API token.");
+        // Every identity provider provides `identity`, which `new` declares.
         ProviderFactoryMetadata::new(
             drasi_plugin_sdk::implementation(WAREHOUSE_IDENTITY),
-            ProviderCategory::Identity,
+            ResourceRole::IdentityProvider,
             1,
             &Schema::new([token.secret()]),
-        )
-        .with_kind_capabilities(
-            KindCapabilities::new().with_provides(Claim::component(Capability::Identity)),
         )
     }
 

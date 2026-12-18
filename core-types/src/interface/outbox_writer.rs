@@ -17,7 +17,7 @@
 //! The outbox is a bounded ring buffer of serialized results, keyed by output
 //! partition and sequence number. Reactions read it on restart to replay
 //! results they missed while stopped. The trait works on serialized bytes so
-//! storage backends (RocksDB, Garnet) do not depend on `drasi-lib`.
+//! state stores (RocksDB, Garnet) do not depend on `drasi-lib`.
 //!
 //! ## Key semantics
 //!

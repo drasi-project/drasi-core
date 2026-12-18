@@ -1,35 +1,35 @@
 # Seed for learning-drasi-server/tutorials/building-comfort/server-config.yaml (instance building-comfort-server)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
-# No plugin yet: drasi.network/dashboard
+# Note: Instance host settings not in the seed: configurationStore
 
 version: 1
 instance:
   id: building-comfort-server
-  allowExternalComponentIds: true
 defaults:
-  storage:
-    continuousModels: indexes
-storage:
-  indexes:
-    kind: drasi.rocksdb/indexes
+  stateStore:
+    continuousModels: durable
+stateStores:
+  durable:
+    kind: drasi.state-store/rocksdb
     config:
-      path: ./data/building-comfort-server/index
+      path: ./data/durable
 sources:
   building-facilities:
-    kind: drasi.postgres/changes
-    id: eb634274-874f-4ca9-827f-ec4b57625581
+    kind: drasi.source/postgres-changes
+    stateStore: durable
     bootstrap:
       provider: building-facilities-bootstrap
     config:
-      host: ${env:POSTGRES_HOST:-localhost}
+      host: ${env:POSTGRES_HOST:-127.0.0.1}
       port: ${env:POSTGRES_PORT:-5732}
-      database: ${env:POSTGRES_DATABASE:-building_comfort}
-      user: ${env:POSTGRES_USER:-drasi_user}
-      password: ${env:POSTGRES_PASSWORD:-drasi_password}
-      sslMode: prefer
+      database: building_comfort
+      user: drasi_user
+      password: ${env:POSTGRES_PASSWORD}
+      sslMode: disable
+      publication: drasi_building_comfort_pub
+      coordinatedSnapshot: true
+      persistent: true
       tables: [Building, Floor, Room]
-      slotName: drasi_building_comfort_slot
-      publicationName: drasi_building_comfort_pub
       tableKeys:
       - table: Building
         keyColumns: [id]
@@ -39,14 +39,11 @@ sources:
         keyColumns: [id]
 bootstrapProviders:
   building-facilities-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-coordinated-changes
 continuousModels:
   room-comfort:
-    kind: drasi.query/indexed
-    id: fc6b056c-0407-41e6-a7d2-19e579239be9
-    inputs:
-    - from: building-facilities
-      nodes: [Room, Floor, Building]
+    kind: drasi.continuous-model/query
+    inputs: [building-facilities]
     config:
       query: |
         MATCH
@@ -81,8 +78,7 @@ continuousModels:
       result:
         label: RoomComfort
   floor-comfort-level-calc:
-    kind: drasi.query/indexed
-    id: 4fc5870a-7f57-4cbf-80a4-229dc4586535
+    kind: drasi.continuous-model/query
     inputs: [room-comfort]
     config:
       query: |
@@ -96,8 +92,7 @@ continuousModels:
       result:
         label: FloorComfort
   building-comfort-level-calc:
-    kind: drasi.query/indexed
-    id: a9955885-c056-4547-9460-cd5e3b48804c
+    kind: drasi.continuous-model/query
     inputs: [floor-comfort-level-calc]
     config:
       query: |
@@ -109,8 +104,7 @@ continuousModels:
       result:
         label: BuildingComfort
   room-alert:
-    kind: drasi.query/indexed
-    id: c0633cf1-cf23-42e5-80c3-5b5b7d8cd983
+    kind: drasi.continuous-model/query
     inputs: [room-comfort]
     config:
       query: |
@@ -123,8 +117,7 @@ continuousModels:
       result:
         label: RoomAlert
   floor-alert:
-    kind: drasi.query/indexed
-    id: 2af6308b-731f-4cbb-bdca-edf6dfb77d42
+    kind: drasi.continuous-model/query
     inputs: [floor-comfort-level-calc]
     config:
       query: |
@@ -137,8 +130,7 @@ continuousModels:
       result:
         label: FloorAlert
   building-alert:
-    kind: drasi.query/indexed
-    id: fa96e5c9-706c-4aeb-a7ec-b31d38207f26
+    kind: drasi.continuous-model/query
     inputs: [building-comfort-level-calc]
     config:
       query: |
@@ -151,143 +143,42 @@ continuousModels:
       result:
         label: BuildingAlert
 reactions:
-  building-comfort-dashboard:
-    kind: drasi.network/dashboard
-    id: 16e3bc1a-48d2-40f9-8019-a4f8d5c16487
+  dashboard:
+    kind: drasi.reaction/sse
     inputs:
     - room-comfort
-    - building-comfort-level-calc
     - floor-comfort-level-calc
+    - building-comfort-level-calc
     - room-alert
     - floor-alert
     - building-alert
     config:
-      host: ${env:DASHBOARD_HOST:-127.0.0.1}
-      port: ${env:DASHBOARD_PORT:-3000}
+      host: 127.0.0.1
+      port: ${env:DASHBOARD_SSE_PORT:-8381}
       heartbeatIntervalMs: 15000
-      predefinedDashboards:
-      - id: building-comfort
-        name: Building Comfort
-        gridOptions:
-          columns: 12
-          rowHeight: 60
-          margin: 10
-        widgets:
-        - id: building-view
-          type: text
-          title: Building Comfort
-          grid:
-            x: 0
-            y: 0
-            w: 8
-            h: 10
-          config:
-            queryId: fc6b056c-0407-41e6-a7d2-19e579239be9
-            template: |
-              # {{#if count}}{{rows.0.BuildingName}}{{else}}Waiting for data...{{/if}}
-
-              {{#groupBy rows "FloorName"}}
-              ### {{@key}}
-              {{#each this}}
-              - **{{this.RoomName}}** — comfort **{{this.ComfortLevel}}** {{#if (gt this.ComfortLevel 50)}}🔴 too hot{{else}}{{#if (lt this.ComfortLevel 40)}}🔵 too cold{{else}}🟢 comfortable{{/if}}{{/if}}  ·  🌡️ {{this.Temperature}}°F  💧 {{this.Humidity}}%  🫧 {{this.CO2}} ppm
-              {{/each}}
-
-              {{/groupBy}}
-        - id: building-kpi
-          type: kpi
-          title: Building Comfort
-          grid:
-            x: 8
-            y: 0
-            w: 4
-            h: 2
-          config:
-            queryId: a9955885-c056-4547-9460-cd5e3b48804c
-            valueField: ComfortLevel
-            aggregation: last
-            label: Comfort Level
-        - id: building-gauge
-          type: gauge
-          title: Building Comfort Gauge
-          grid:
-            x: 8
-            y: 2
-            w: 4
-            h: 4
-          config:
-            queryId: a9955885-c056-4547-9460-cd5e3b48804c
-            valueField: ComfortLevel
-            aggregation: last
-            min: 0
-            max: 100
-        - id: comfort-alerts
-          type: text
-          title: Comfort Alerts
-          grid:
-            x: 8
-            y: 6
-            w: 4
-            h: 4
-          config:
-            queryId: c0633cf1-cf23-42e5-80c3-5b5b7d8cd983
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - ⚠️ **{{this.RoomName}}** (`{{this.RoomId}}`) — comfort **{{this.ComfortLevel}}**
-              {{/each}}
-              {{else}}
-              ✅ All rooms are comfortable.
-              {{/if}}
-        - id: floor-comfort-table
-          type: table
-          title: Floor Comfort
-          grid:
-            x: 0
-            y: 10
-            w: 6
-            h: 4
-          config:
-            queryId: 4fc5870a-7f57-4cbf-80a4-229dc4586535
-            columns: [FloorId, ComfortLevel]
-        - id: floor-alerts
-          type: text
-          title: Floor Alerts
-          grid:
-            x: 6
-            y: 10
-            w: 6
-            h: 4
-          config:
-            queryId: 2af6308b-731f-4cbb-bdca-edf6dfb77d42
-            template: |
-              {{#if count}}
-              {{#each rows}}
-              - ⚠️ **{{this.FloorName}}** (`{{this.FloorId}}`) — comfort **{{this.ComfortLevel}}**
-              {{/each}}
-              {{else}}
-              ✅ All floors are comfortable.
-              {{/if}}
+      corsAllowedOrigins:
+      - ${env:DASHBOARD_ORIGIN:-http://127.0.0.1:3000}
   console-log:
-    kind: drasi.standard/log
-    id: 45eab8b6-ae1e-4273-a761-8e35015d6ff0
+    kind: drasi.reaction/log
     inputs: [room-alert, floor-alert, building-alert]
     config:
+      output: stdout
       routes:
-        c0633cf1-cf23-42e5-80c3-5b5b7d8cd983:
+        room-alert:
           added:
             template: 'ALERT {{after.RoomName}} ({{after.RoomId}}): comfort {{after.ComfortLevel}}'
           updated:
             template: 'ALERT {{after.RoomName}} ({{after.RoomId}}): comfort {{before.ComfortLevel}} -> {{after.ComfortLevel}}'
           deleted:
             template: CLEARED {{before.RoomName}} ({{before.RoomId}}) is comfortable again
-        2af6308b-731f-4cbb-bdca-edf6dfb77d42:
+        floor-alert:
           added:
             template: 'ALERT {{after.FloorName}} ({{after.FloorId}}): comfort {{after.ComfortLevel}}'
           updated:
             template: 'ALERT {{after.FloorName}} ({{after.FloorId}}): comfort {{before.ComfortLevel}} -> {{after.ComfortLevel}}'
           deleted:
             template: CLEARED {{before.FloorName}} ({{before.FloorId}}) is comfortable again
-        fa96e5c9-706c-4aeb-a7ec-b31d38207f26:
+        building-alert:
           added:
             template: 'ALERT {{after.BuildingName}} ({{after.BuildingId}}): comfort {{after.ComfortLevel}}'
           updated:

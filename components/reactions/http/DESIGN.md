@@ -6,8 +6,8 @@ lists every setting and how to operate them.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.network/http-reaction` | `Component::Reaction` (plain `PluginReaction`) | `Handled` |
-| `drasi.network/http-delivery` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` through the host `DeliveryRunner` |
+| `drasi.reaction/http` | `Component::Reaction` (plain `PluginReaction`) | `Handled` |
+| `drasi.reaction/http-delivery` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` through the host `DeliveryRunner` |
 
 Both have implementation version `1`, configuration version `1` and plugin
 ABI 0.1, and both consume the standard `GraphChangeCodec` schema on their `in`
@@ -25,8 +25,9 @@ factory.
   success status.
 - **HTTP delivery reaction**: deliver whole input batches to an endpoint that
   speaks Drasi's confirmation protocol (for example the reference
-  `HttpDeliveryEndpoint`), so that operation completion is tracked by the host
-  `DeliveryRunner` and only an exact confirmation advances progress.
+  `HttpDeliveryEndpoint` in `drasi-http-delivery-receiver`), so that
+  operation completion is tracked by the host `DeliveryRunner` and only an
+  exact confirmation advances progress.
 
 Neither component owns external state, runs a worker or opens a listener.
 
@@ -58,9 +59,9 @@ Neither component owns external state, runs a worker or opens a listener.
 | `HttpReactionConfig` | `src/config.rs` | Fields, published defaults, validation (URLs, headers, secrets, TLS, templates) |
 | `Renderer` | `src/render.rs` | Compiles every template once at construction and checks helper names |
 | Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), one delivery attempt, classification, capped body reads |
-| `HttpDeliveryReaction`, `HttpDeliveryConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
-| `HttpDeliveryHandler` | `src/delivery.rs` | Confirmation protocol client |
-| `HttpDeliveryEndpoint` | `src/delivery/receiver.rs` | Reference receiver (feature `delivery-receiver`, depends on `drasi-lib`) |
+| `HttpDeliveryReaction`, `HttpDeliveryReactionConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
+| `HttpDeliveryHandler`, `DeliveryRequest` | `src/delivery.rs` | Confirmation protocol client and its request |
+| `HttpDeliveryEndpoint` | `drasi-http-delivery-receiver` (`components/http-delivery-receiver`) | Reference receiver an application hosts beside a DrasiLib `DeliveryRunner`; a separate crate, so the plugin does not depend on DrasiLib |
 | Per-input outcome, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
 
 ## Input decoding and change projection
@@ -216,7 +217,7 @@ error for the failure policy. Rendering is strict, as in every reaction: a
 missing field is a render failure. Values are not HTML-escaped; use
 `{{json x}}` for a JSON value.
 
-## Delivery reaction (`drasi.network/http-delivery`)
+## Delivery reaction (`drasi.reaction/http-delivery`)
 
 The host `DeliveryRunner` records each input's identity before any effect and
 calls the delivery reaction once per operation. On the first operation of a batch the
@@ -249,8 +250,8 @@ again from its configured delivery scope, is described in
 ## Owned and borrowed state
 
 Neither component owns destination state. Delivery progress for the delivery reaction
-belongs to the host runner. Both declare `erases_owned_state`: erasing
-disposal has nothing to remove and is idempotent.
+belongs to the host runner. Neither declares `erases_owned_state`: an erasing
+disposal has nothing to remove and repeats safely.
 
 ## Lifecycle
 
@@ -266,8 +267,9 @@ disposal has nothing to remove and is idempotent.
 
 ## Management
 
-Updates are planned from the fingerprints the schema's change marks give
-(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+Updates are planned from the fingerprints the schema's
+[change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)
+give: a `live` field changes no fingerprint and is applied where the live
 object takes it, a `runtime` field restarts or recreates the component keeping
 its state, and a `state` field recreates it with its state reset. The live
 object's `PluginManagement::assess` may only lower the boundary within that
@@ -288,7 +290,7 @@ HTTP reaction:
 - **Stop (Restart):** `url`, `baseUrl`, `batchEndpoint` (so enabling or
   disabling `adaptive` restarts), TLS fields, `connectTimeoutMs`,
   `poolIdleTimeoutMs`, `poolMaxIdlePerHost`.
-- **Replace (Recreate):** `outputs`, or changed input bindings.
+- **Replace (Recreate):** the input labels (`outputs`), or changed input bindings.
 
 Delivery reaction: Pause for `token`, `timeoutMs`, `maxMessageBytes`; Stop for
 `url`, TLS fields and `connectTimeoutMs`.

@@ -9,7 +9,7 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryIndexProvider,
+    graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, DrasiLib};
@@ -67,6 +67,7 @@ enum Scenario {
     Totals,
     Audit,
     Join,
+    Merge,
     Sustained,
     Normalize,
     Reorders,
@@ -80,7 +81,7 @@ impl Scenario {
         match self {
             Self::Totals => ("stock-by-warehouse", WAREHOUSE_TOTALS),
             Self::NonemptyTotals => ("stock-by-warehouse", NONEMPTY_TOTALS),
-            Self::Join => ("warehouse-alerts", WAREHOUSE_ALERTS),
+            Self::Join | Self::Merge => ("warehouse-alerts", WAREHOUSE_ALERTS),
             Self::Sustained => ("sustained-low-stock", SUSTAINED),
             Self::LowStock
             | Self::Audit
@@ -265,6 +266,8 @@ struct FileSource<T: FileRow> {
     pending: VecDeque<SourceChange>,
     poll: tokio::time::Interval,
     sequence: u64,
+    /// When the file was last read: each change's source-change time.
+    read_at: SystemTime,
     last_error: Option<String>,
 }
 
@@ -297,6 +300,7 @@ impl<T: FileRow> FileSource<T> {
             pending: VecDeque::new(),
             poll,
             sequence: 0,
+            read_at: UNIX_EPOCH,
             last_error: None,
         })
     }
@@ -306,8 +310,10 @@ impl<T: FileRow> FileSource<T> {
             .await
             .with_context(|| format!("cannot read {}", self.path.display()))?;
         let current = parse_rows::<T>(&text)?;
-        let time = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
+        let read_at = SystemTime::now();
+        let time = u64::try_from(read_at.duration_since(UNIX_EPOCH)?.as_millis())?;
         self.pending = inventory_changes(&self.current, &current, time);
+        self.read_at = read_at;
         self.current = current;
         Ok(())
     }
@@ -382,7 +388,7 @@ impl<T: FileRow> Source for FileSource<T> {
                         change,
                         self.stream.clone(),
                         self.sequence,
-                        None,
+                        Some(self.read_at.into()),
                     )?,
                 }));
             }
@@ -470,7 +476,7 @@ impl ResultView {
         ensure!(
             !QueryChangeCodec::is_snapshot(envelope)
                 && !QueryChangeCodec::is_progress_only(envelope),
-            "this live-only view requires a coordinated recovery owner for resets"
+            "this live view applies changes only, not a snapshot or progress-only envelope"
         );
         // Publish the batch only after every row has decoded successfully.
         let mut next = self.0.clone();
@@ -500,6 +506,30 @@ impl ResultView {
 }
 
 // ANCHOR_END: view-methods
+
+// ANCHOR: view-replace
+#[cfg(feature = "plugins")]
+impl ResultView {
+    /// Replaces the whole view with `envelope`, an input's current rows, as
+    /// a reaction with a snapshot input receives them at every start.
+    fn replace(&mut self, envelope: &ChangeEnvelope) -> anyhow::Result<()> {
+        let mut rows = HashMap::new();
+        for operation in envelope.changes().operations() {
+            if let ChangeOperation::Added { after, .. } | ChangeOperation::Updated { after, .. } =
+                operation
+            {
+                let row = QueryChangeCodec::decode_row(after)?;
+                rows.insert(
+                    after.identity().clone(),
+                    QueryChangeCodec::row_values_to_json(&row.values),
+                );
+            }
+        }
+        self.0 = rows;
+        Ok(())
+    }
+}
+// ANCHOR_END: view-replace
 
 struct Alerts {
     descriptor: ComponentDescriptor,
@@ -718,7 +748,8 @@ async fn add_low_stock_count(
     core: &DrasiLib,
     bootstrap: bool,
 ) -> anyhow::Result<watch::Receiver<ResultView>> {
-    // `add_continuous_model` constructs queries with the instance's registered query factory.
+    // `add_continuous_model_with_handle` constructs queries with the instance's
+    // registered query factory, and returns the new query's handle.
     core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
     let query = core
@@ -860,8 +891,9 @@ fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginLibrary>>
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin =
-        drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_query::plugin()?)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -878,12 +910,12 @@ fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
 }
 // ANCHOR_END: query-plugin
 
-/// A query declared from the query plugin, with the index provider it keeps
+/// A query declared from the query plugin, with the state store it keeps
 /// its state in.
 pub(crate) struct PluginQuery {
     specification: ComponentSpecification,
     factory: Arc<dyn ComponentFactory>,
-    indexes: Arc<dyn drasi_core::graph::IndexProvider>,
+    state_store: Arc<dyn drasi_core::graph::StateStore>,
 }
 
 impl PluginQuery {
@@ -892,7 +924,7 @@ impl PluginQuery {
         text: &str,
         stream: &str,
         execution: &QueryExecutionSettings,
-        indexes: Arc<dyn drasi_core::graph::IndexProvider>,
+        state_store: Arc<dyn drasi_core::graph::StateStore>,
     ) -> anyhow::Result<Self> {
         let factory = query_factory()?;
         let mut configuration = serde_json::json!({
@@ -919,7 +951,7 @@ impl PluginQuery {
         Ok(Self {
             specification,
             factory,
-            indexes,
+            state_store,
         })
     }
 
@@ -936,8 +968,8 @@ impl PluginQuery {
         self.specification.descriptor.id()
     }
 
-    pub(crate) fn results(&self) -> QueryReader {
-        QueryReader::new(self.id().clone())
+    pub(crate) fn readiness(&self) -> QueryReadiness {
+        QueryReadiness::new(self.id().clone())
     }
 
     /// Declare the query and its resources in `batch`.
@@ -949,7 +981,7 @@ impl PluginQuery {
         let id = self.id().clone();
         let resources = [(
             format!("{id}-indexes"),
-            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, self.indexes),
+            QueryStateStoreResource::handle(ResourcePurpose::StateStore, self.state_store),
         )];
         let mut batch = batch;
         for (resource, handle) in resources {
@@ -957,7 +989,7 @@ impl PluginQuery {
             batch = batch
                 .declare_resource(ResourceSpecification {
                     id: resource.clone(),
-                    role: handle.role(),
+                    purpose: handle.purpose(),
                     ownership: ResourceOwnership::Borrowed,
                     binding: resource.as_str().into(),
                 })?
@@ -974,11 +1006,11 @@ impl PluginQuery {
 /// A query's readiness. The application receives the query's results only
 /// through its reactions.
 #[derive(Clone)]
-pub(crate) struct QueryReader {
+pub(crate) struct QueryReadiness {
     id: ComponentId,
 }
 
-impl QueryReader {
+impl QueryReadiness {
     pub(crate) fn new(id: ComponentId) -> Self {
         Self { id }
     }
@@ -1023,19 +1055,44 @@ impl Reaction for LiveResults {
     }
 }
 
-fn low_stock_query() -> anyhow::Result<(PluginQuery, QueryReader)> {
+fn low_stock_query() -> anyhow::Result<(PluginQuery, QueryReadiness)> {
     // ANCHOR: query-construction
     let query = PluginQuery::new(
         component_id(757),
         LOW_STOCK,
         "low-stock/out",
         &QueryExecutionSettings::default(),
-        Arc::new(InMemoryIndexProvider),
+        Arc::new(InMemoryStateStore),
     )?;
-    let results = query.results();
+    let readiness = query.readiness();
     // ANCHOR_END: query-construction
-    Ok((query, results))
+    Ok((query, readiness))
 }
+
+// ANCHOR: time-merge
+/// Releases inventory and catalog changes in source-change time order: it
+/// holds each change until both sources have moved two seconds past it, or
+/// for at most five seconds.
+fn source_time_merge() -> anyhow::Result<SourceTimeMergeModel> {
+    SourceTimeMergeModel::new(
+        SourceTimeMergeDefinition {
+            graph_id: ComponentBatch::GRAPH_ID.into(),
+            id: component_id(771),
+            sources: vec![StreamId::try_new("inventory/out")?, StreamId::try_new("catalog/out")?],
+            output_stream: StreamId::try_new("merge/out")?,
+            late_output_stream: None,
+            reorder_window_ms: 2_000,
+            max_wait_ms: 5_000,
+            idle_timeout_ms: Some(10_000),
+            max_buffered_events: std::num::NonZeroUsize::new(256).expect("positive capacity"),
+            max_buffered_bytes: std::num::NonZeroUsize::new(1024 * 1024)
+                .expect("positive capacity"),
+            late_policy: LateEventPolicy::FailAndRetain,
+        },
+        GraphChangeCodec::schema(),
+    )
+}
+// ANCHOR_END: time-merge
 
 async fn build_application(
     path: &Path,
@@ -1075,7 +1132,7 @@ async fn build_application(
             display: scenario != Scenario::Stream,
         })
     };
-    let execution = if scenario == Scenario::Join {
+    let execution = if matches!(scenario, Scenario::Join | Scenario::Merge) {
         use drasi_lib::config::{QueryJoinConfig, QueryJoinKeyConfig};
         QueryExecutionSettings {
             joins: vec![QueryJoinConfig {
@@ -1096,7 +1153,7 @@ async fn build_application(
     } else {
         QueryExecutionSettings::default()
     };
-    let (query, results) = if scenario == Scenario::LowStock {
+    let (query, readiness) = if scenario == Scenario::LowStock {
         low_stock_query()?
     } else {
         let query = PluginQuery::new(
@@ -1104,10 +1161,10 @@ async fn build_application(
             query_text,
             &format!("{query_name}/out"),
             &execution,
-            Arc::new(InMemoryIndexProvider),
+            Arc::new(InMemoryStateStore),
         )?;
-        let results = query.results();
-        (query, results)
+        let readiness = query.readiness();
+        (query, readiness)
     };
     let live = (scenario == Scenario::Stream).then(|| broadcast::channel(64));
     let query_component_id = query.id().clone();
@@ -1163,6 +1220,16 @@ async fn build_application(
             (audit_id, query_component_id.clone()),
             (query_component_id.clone(), alerts_component_id.clone()),
         ]
+    } else if scenario == Scenario::Merge {
+        let merger = source_time_merge()?;
+        batch = batch.continuous_model(ComponentName::try_new("merge")?, Box::new(merger));
+        let merge_id = component_id(771);
+        producers.push(("merge", merge_id.clone()));
+        vec![
+            (inventory_id.clone(), merge_id.clone()),
+            (merge_id, query_component_id.clone()),
+            (query_component_id.clone(), alerts_component_id.clone()),
+        ]
     } else if scenario == Scenario::Normalize {
         #[cfg(feature = "normalize")]
         {
@@ -1185,7 +1252,7 @@ async fn build_application(
             (query_component_id.clone(), alerts_component_id),
         ]
     };
-    if scenario == Scenario::Join {
+    if matches!(scenario, Scenario::Join | Scenario::Merge) {
         batch = batch.source(
             ComponentName::try_new("catalog")?,
             Box::new(FileSource::<Warehouse>::new(
@@ -1194,7 +1261,13 @@ async fn build_application(
         );
         let catalog_id = component_id(Warehouse::ID);
         producers.push(("catalog", catalog_id.clone()));
-        edges.push((catalog_id, query_component_id.clone()));
+        // The merge lesson routes both sources through the merger.
+        let subscriber = if scenario == Scenario::Merge {
+            component_id(771)
+        } else {
+            query_component_id.clone()
+        };
+        edges.push((catalog_id, subscriber));
     }
     let events = if let Some((events, receiver)) = live {
         batch = batch.reaction(
@@ -1244,8 +1317,11 @@ async fn build_application(
         if plugins.is_some() {
             required.push("notifications");
         }
-        if scenario == Scenario::Join {
+        if matches!(scenario, Scenario::Join | Scenario::Merge) {
             required.push("catalog");
+        }
+        if scenario == Scenario::Merge {
+            required.push("merge");
         }
         if scenario == Scenario::Stream {
             required.push("live-results");
@@ -1253,7 +1329,7 @@ async fn build_application(
         for component in required {
             cli::wait_started(&core, component, Duration::from_secs(5)).await?;
         }
-        results
+        readiness
             .wait_ready(&core)
             .await
             .with_context(|| format!("wait for query '{query_name}' readiness"))?;
@@ -1311,12 +1387,16 @@ async fn init_tracing() -> anyhow::Result<drasi_lib::ComponentLogRuntime> {
     use drasi_lib::observability::{ComponentLogRuntime, LogPolicy};
     use tracing_subscriber::{prelude::*, EnvFilter};
 
-    let filter = match std::env::var("RUST_LOG") {
-        Ok(value) => EnvFilter::try_new(value)?,
-        Err(std::env::VarError::NotPresent) => EnvFilter::new("warn"),
+    // What stderr shows, and what each component's log history keeps. By
+    // default stderr shows warnings and errors, and the histories also keep
+    // information messages, such as a service's reports.
+    let (shown, kept) = match std::env::var("RUST_LOG") {
+        Ok(value) => (value.clone(), value),
+        Err(std::env::VarError::NotPresent) => ("warn".to_owned(), "info".to_owned()),
         Err(error) => return Err(error.into()),
     };
-    let logging = ComponentLogRuntime::new(LogPolicy::new(&filter.to_string())?)?;
+    let filter = EnvFilter::try_new(shown)?;
+    let logging = ComponentLogRuntime::new(LogPolicy::new(&kept)?)?;
     let setup: anyhow::Result<()> = (|| {
         tracing_subscriber::registry()
             .with(logging.layer())
@@ -1371,6 +1451,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         Some("totals-filtered") => Scenario::NonemptyTotals,
         Some("audit") => Scenario::Audit,
         Some("join") => Scenario::Join,
+        Some("merge") => Scenario::Merge,
         Some("sustained") => Scenario::Sustained,
         Some("normalize") => Scenario::Normalize,
         Some("reorders") => Scenario::Reorders,
@@ -1380,7 +1461,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         | Some("chain") | Some("definition") => Scenario::LowStock,
         Some("help") => {
             println!(
-                "stockroom [totals|totals-filtered|audit|join|sustained|normalize|reorders|stream|callback]"
+                "stockroom [totals|totals-filtered|audit|join|merge|sustained|normalize|reorders|stream|callback]"
             );
             println!("stockroom plugins <plugin-library-directory> [http-port] [sse-port] (requires --features plugins)");
             println!(
@@ -1730,7 +1811,10 @@ mod tests {
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let factory = Arc::new(ProbeFactory {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("stockroom/lifecycle-probe", "1")?,
+                implementation: ImplementationIdentity::try_new(
+                    "stockroom.service/lifecycle-probe",
+                    "1",
+                )?,
                 role: ComponentRole::Service,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
@@ -1932,7 +2016,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("inventory.json");
         save(&path, &inventory(8)).await?;
-        let (query, _results) = low_stock_query()?;
+        let (query, _readiness) = low_stock_query()?;
         let (delivered, mut deliveries) = watch::channel(0);
         let schema = QueryChangeCodec::schema().descriptor().clone();
         let reaction = FlakyReaction {
@@ -2008,7 +2092,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("inventory.json");
         tokio::fs::write(&path, "[]").await?;
-        let (query, results) = low_stock_query()?;
+        let (query, readiness) = low_stock_query()?;
         let (view, mut reader) = watch::channel(ResultView::default());
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -2090,7 +2174,7 @@ mod tests {
             for component in ["inventory", "low-stock", "alerts"] {
                 cli::wait_started(&core, component, Duration::from_secs(5)).await?;
             }
-            results.wait_ready(&core).await?;
+            readiness.wait_ready(&core).await?;
             save(&path, &inventory(3)).await?;
             expect_view(
                 &mut reader,
@@ -2178,6 +2262,55 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn warehouse_totals_follow_saved_file_changes() -> anyhow::Result<()> {
         file_changes(Scenario::Totals).await
+    }
+
+    /// The merge lesson: both sources pass through the source-time merge, which
+    /// holds each change until it may release it in time order, here at most
+    /// five seconds, and the joined answer still follows both files.
+    #[tokio::test(flavor = "current_thread")]
+    async fn merged_join_releases_held_changes() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("inventory.json");
+        let catalog = directory.path().join("catalog.json");
+        save(&path, &inventory(8)).await?;
+        save(
+            &catalog,
+            &serde_json::json!([{"code":"west","name":"West warehouse"}]),
+        )
+        .await?;
+        let (core, mut view) = start(&path, Scenario::Merge).await?;
+        let work = async {
+            let wait = |expected: Vec<serde_json::Value>,
+                        view: &mut watch::Receiver<ResultView>| {
+                let mut view = view.clone();
+                async move {
+                    tokio::time::timeout(
+                        Duration::from_secs(15),
+                        view.wait_for(|current| current.rows() == expected),
+                    )
+                    .await
+                    .with_context(|| format!("expected merged view {expected:?}"))??;
+                    anyhow::Ok(())
+                }
+            };
+            save(&path, &inventory(3)).await?;
+            let saved = std::time::Instant::now();
+            wait(
+                vec![serde_json::json!({
+                    "sku":"bolts","quantity":3,"warehouse":"West warehouse"
+                })],
+                &mut view,
+            )
+            .await?;
+            ensure!(
+                saved.elapsed() >= Duration::from_secs(1),
+                "the merge released the change without holding it"
+            );
+            save(&path, &inventory(8)).await?;
+            wait(vec![], &mut view).await
+        }
+        .await;
+        finish(&core, work).await
     }
 
     #[tokio::test(flavor = "current_thread")]

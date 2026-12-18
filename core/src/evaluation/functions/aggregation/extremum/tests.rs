@@ -14,21 +14,24 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveTime};
 use drasi_query_ast::ast;
+use ordered_float::OrderedFloat;
 
 use super::{Max, Min};
 use crate::{
     evaluation::{
         context::QueryVariables,
-        functions::AggregatingFunction,
+        functions::{Accumulator, AggregatingFunction},
         variable_value::{
             duration::Duration, float::Float, zoned_datetime::ZonedDateTime, zoned_time::ZonedTime,
             VariableValue,
         },
-        ExpressionEvaluationContext, InstantQueryClock,
+        ExpressionEvaluationContext, FunctionError, FunctionEvaluationError, InstantQueryClock,
     },
     in_memory_index::in_memory_result_index::InMemoryResultIndex,
+    interface::{IndexError, LazySortedSetStore},
 };
 
 /// Applies three values, reverts the current extreme, then snapshots and
@@ -155,6 +158,162 @@ async fn trace_all(function: &dyn AggregatingFunction) -> Vec<String> {
     let result = function.apply(&context, vec![], &mut accumulator).await;
     out.push(format!("{result:?}"));
     out
+}
+
+#[derive(Clone, Copy)]
+enum Call {
+    Apply,
+    Revert,
+    Snapshot,
+}
+
+/// Makes one call as the query evaluator does: a new accumulator over
+/// `store`, the call, then a commit when the call succeeds.
+async fn call_once(
+    function: &dyn AggregatingFunction,
+    store: Arc<dyn LazySortedSetStore>,
+    call: Call,
+    value: VariableValue,
+) -> Result<VariableValue, FunctionError> {
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    let expression = ast::FunctionExpression {
+        name: "extremum".into(),
+        args: vec![],
+        position_in_query: 3,
+    };
+    let mut accumulator = function.initialize_accumulator(&context, &expression, &vec![], store);
+    let result = match call {
+        Call::Apply => {
+            function
+                .apply(&context, vec![value], &mut accumulator)
+                .await
+        }
+        Call::Revert => {
+            function
+                .revert(&context, vec![value], &mut accumulator)
+                .await
+        }
+        Call::Snapshot => function.snapshot(&context, vec![value], &accumulator).await,
+    };
+    if result.is_ok() {
+        if let Accumulator::LazySortedSet(set) = &mut accumulator {
+            set.commit().await.expect("commit");
+        }
+    }
+    result
+}
+
+/// A row whose argument is null leaves the group's extreme as it is: the
+/// snapshot before the row and the result after it are the extreme, as a
+/// value of the group's kind.
+#[tokio::test]
+async fn null_argument_gives_the_group_extreme() {
+    let date = |d| VariableValue::Date(NaiveDate::from_ymd_opt(2020, 1, d).expect("valid date"));
+    let float = |f| VariableValue::Float(Float::from_f64(f).expect("finite"));
+    let cases: Vec<(
+        &dyn AggregatingFunction,
+        Vec<VariableValue>,
+        VariableValue,
+        VariableValue,
+    )> = vec![
+        (
+            &Max {},
+            vec![VariableValue::Integer(5.into())],
+            VariableValue::Integer(5.into()),
+            float(5.0),
+        ),
+        (&Min {}, vec![date(2), date(1)], date(1), date(1)),
+        (
+            &Max {},
+            vec![VariableValue::Integer(5.into()), float(7.5)],
+            float(7.5),
+            float(7.5),
+        ),
+    ];
+    for (function, values, snapshot, after) in cases {
+        let store: Arc<dyn LazySortedSetStore> = Arc::new(InMemoryResultIndex::new());
+        for value in &values {
+            call_once(function, store.clone(), Call::Apply, value.clone())
+                .await
+                .expect("apply");
+        }
+        assert_eq!(
+            call_once(function, store.clone(), Call::Snapshot, VariableValue::Null).await,
+            Ok(snapshot),
+            "{function:?} {values:?}"
+        );
+        for call in [Call::Apply, Call::Revert] {
+            assert_eq!(
+                call_once(function, store.clone(), call, VariableValue::Null).await,
+                Ok(after.clone()),
+                "{function:?} {values:?}"
+            );
+        }
+        // Once every value is gone the group has no extreme.
+        for value in &values {
+            call_once(function, store.clone(), Call::Revert, value.clone())
+                .await
+                .expect("revert");
+        }
+        assert_eq!(
+            call_once(function, store.clone(), Call::Snapshot, VariableValue::Null).await,
+            Ok(VariableValue::Null)
+        );
+    }
+}
+
+/// A store whose value counts cannot be read.
+struct UnreadableCounts(InMemoryResultIndex);
+
+#[async_trait]
+impl LazySortedSetStore for UnreadableCounts {
+    async fn get_next(
+        &self,
+        set_id: u64,
+        value: Option<OrderedFloat<f64>>,
+    ) -> Result<Option<(OrderedFloat<f64>, isize)>, IndexError> {
+        self.0.get_next(set_id, value).await
+    }
+
+    async fn get_value_count(
+        &self,
+        _set_id: u64,
+        _value: OrderedFloat<f64>,
+    ) -> Result<isize, IndexError> {
+        Err(IndexError::IoError)
+    }
+
+    async fn increment_value_count(
+        &self,
+        set_id: u64,
+        value: OrderedFloat<f64>,
+        delta: isize,
+    ) -> Result<(), IndexError> {
+        self.0.increment_value_count(set_id, value, delta).await
+    }
+}
+
+/// A failed read of a value's stored count is an error, not a count of 0.
+#[tokio::test]
+async fn unreadable_value_count_is_an_error() {
+    let store: Arc<dyn LazySortedSetStore> = Arc::new(UnreadableCounts(InMemoryResultIndex::new()));
+    for call in [Call::Apply, Call::Revert] {
+        assert_eq!(
+            call_once(
+                &Max {},
+                store.clone(),
+                call,
+                VariableValue::Integer(5.into())
+            )
+            .await,
+            Err(FunctionError::new(
+                "Max",
+                FunctionEvaluationError::IndexError(IndexError::IoError)
+            ))
+        );
+    }
 }
 
 #[tokio::test]

@@ -192,8 +192,9 @@ pub struct Capabilities {
     /// output cuts. Rebuilds on start; provides no recoverable input progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounded_bootstrap: Option<PortId>,
-    /// The non-indexed reaction reports whether its configuration requests a
-    /// provider; reactions without one start without allocating bootstrap state.
+    /// The non-indexed continuous model reports whether its configuration
+    /// requests a provider; models without one start without allocating
+    /// bootstrap state.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bootstrap_optional: bool,
     /// Optional provider-driven initialization with atomic completion and the
@@ -222,9 +223,9 @@ pub struct Capabilities {
 /// `source_admission`, `output_snapshot_reads`) may be left unbound by the
 /// graph; `delivery_reaction` and indexed processing
 /// (`Capabilities::indexed_processing`) are required whenever declared.
-/// Factory-level implementations (`activation_credentials`,
-/// `bootstrap_coordination`, and update planning through `update_modes`) must
-/// be present exactly when declared; `PluginDefinition::new` checks that.
+/// Factory-level implementations (`activation_credentials` and
+/// `bootstrap_coordination`) must be present exactly when declared;
+/// `PluginDefinition::new` checks that.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostServices {
@@ -310,6 +311,10 @@ impl HostServices {
             !self.bootstrap_coordination || (role == ComponentRole::Source && self.source_progress),
             "bootstrap coordination requires a source declaring source progress"
         );
+        anyhow::ensure!(
+            !(self.bootstrap_coordination && self.component_state),
+            "bootstrap coordination cannot also declare component state"
+        );
         Ok(())
     }
 }
@@ -385,7 +390,7 @@ pub const MAX_PROVIDER_CONCURRENCY: u32 = 64;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderFactoryMetadata {
-    /// Provider kind (`drasi.<family>/<name>`) and implementation version.
+    /// Provider kind (`<publisher>.<role>/<name>`) and implementation version.
     /// The plugin's provenance is filled in by the plugin definition.
     pub implementation: ImplementationIdentity,
     /// The resource role its providers have.
@@ -398,9 +403,11 @@ pub struct ProviderFactoryMetadata {
     pub configuration: PublishedSchema,
     /// Every configuration field is described.
     pub details: crate::config::PublishedDetails,
-    /// Concurrent requests per provider, 1..=64.
-    #[serde(default = "default_provider_concurrency")]
-    pub max_concurrency: u32,
+    /// Concurrent requests per provider, 1..=64, for a secret store or an
+    /// identity provider ([`Self::with_max_concurrency`]). A state store is
+    /// called in process by its owners and declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_concurrency: Option<u32>,
     /// The kind's four lists: what every provider of this kind provides and
     /// requires, and what one may provide or require depending on its
     /// configuration (for example `persistence` for a store that is not
@@ -418,8 +425,9 @@ pub struct ProviderFactoryMetadata {
 }
 
 impl ProviderFactoryMetadata {
-    /// Returns a declaration with the role's protocol, default concurrency and
-    /// the schema and details of `configuration`.
+    /// Returns a declaration with the role's protocol and kind lists, the
+    /// default request concurrency (16; none for a state store) and the
+    /// schema and details of `configuration`.
     pub fn new(
         implementation: ImplementationIdentity,
         role: ResourceRole,
@@ -433,13 +441,17 @@ impl ProviderFactoryMetadata {
             configuration_version,
             configuration: configuration.published(),
             details: configuration.details(),
-            max_concurrency: default_provider_concurrency(),
-            kind_capabilities: drasi_contracts::KindCapabilities::default(),
+            max_concurrency: (role != ResourceRole::StateStore).then(default_provider_concurrency),
+            kind_capabilities: Self::role_provides(role),
             fingerprint_version: default_fingerprint_version(),
         }
     }
 
-    /// Replaces the kind's four lists.
+    /// Replaces the kind's four lists. Its `provides` must stay exactly the
+    /// role's ([`drasi_contracts::KindCapabilities::secret_store`],
+    /// [`identity_provider`](drasi_contracts::KindCapabilities::identity_provider),
+    /// [`state_store`](drasi_contracts::KindCapabilities::state_store)), which
+    /// [`Self::new`] already declares.
     pub fn with_kind_capabilities(
         mut self,
         capabilities: drasi_contracts::KindCapabilities,
@@ -452,6 +464,35 @@ impl ProviderFactoryMetadata {
     pub fn with_fingerprint_version(mut self, version: u32) -> Self {
         self.fingerprint_version = version;
         self
+    }
+
+    /// Sets how many requests one provider serves at once, 1..=64. Only a
+    /// secret store or an identity provider declares it; [`Self::validate`]
+    /// refuses it for a state store.
+    pub fn with_max_concurrency(mut self, requests: u32) -> Self {
+        self.max_concurrency = Some(requests);
+        self
+    }
+
+    /// The requests one provider serves at once. Validated metadata of a
+    /// secret store or an identity provider always declares it; a state
+    /// store, which declares none, serves one caller at a time through this
+    /// limit.
+    pub fn max_concurrency(&self) -> u32 {
+        self.max_concurrency.unwrap_or(1)
+    }
+
+    /// What every provider of a kind of `role` provides: `secrets` for a
+    /// secret store, `identity` for an identity provider, and the two storage
+    /// services for a state store.
+    fn role_provides(role: ResourceRole) -> drasi_contracts::KindCapabilities {
+        match role {
+            ResourceRole::SecretStore => drasi_contracts::KindCapabilities::secret_store(),
+            ResourceRole::IdentityProvider => {
+                drasi_contracts::KindCapabilities::identity_provider()
+            }
+            ResourceRole::StateStore => drasi_contracts::KindCapabilities::state_store(),
+        }
     }
 
     /// The fingerprints of a provider's `configuration`, computed from the
@@ -503,10 +544,34 @@ impl ProviderFactoryMetadata {
             self.configuration_version > 0,
             "invalid provider configuration version"
         );
-        anyhow::ensure!(
-            (1..=MAX_PROVIDER_CONCURRENCY).contains(&self.max_concurrency),
-            "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
-        );
+        match (self.role, self.max_concurrency) {
+            (ResourceRole::StateStore, Some(_)) => anyhow::bail!(
+                "state store factory {} declares a request concurrency; state stores have none",
+                self.implementation.name
+            ),
+            (ResourceRole::StateStore, None) => {}
+            (_, concurrency) => anyhow::ensure!(
+                concurrency
+                    .is_some_and(|requests| (1..=MAX_PROVIDER_CONCURRENCY).contains(&requests)),
+                "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
+            ),
+        }
+        {
+            let expected = Self::role_provides(self.role).provides;
+            let declared = &self.kind_capabilities.provides;
+            anyhow::ensure!(
+                declared.len() == expected.len()
+                    && expected.iter().all(|claim| declared.contains(claim)),
+                "provider factory {} must provide exactly {} as a {} kind",
+                self.implementation.name,
+                expected
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" and "),
+                self.role
+            );
+        }
         anyhow::ensure!(self.fingerprint_version > 0, "invalid fingerprint version");
         self.kind_capabilities
             .validate(&self.kind_sites())
@@ -640,6 +705,20 @@ impl FactoryMetadata {
                 graph_change_port(PortId::input(), PortDirection::Input),
                 graph_change_port(PortId::output(), PortDirection::Output),
             ],
+            None,
+        )
+    }
+
+    /// Returns a service: no data ports.
+    pub fn service(
+        implementation: impl Into<std::sync::Arc<str>>,
+        configuration: &crate::config::Schema,
+    ) -> Self {
+        Self::declare(
+            implementation,
+            ComponentRole::Service,
+            configuration,
+            Vec::new(),
             None,
         )
     }
@@ -931,6 +1010,12 @@ impl FactoryMetadata {
             "invalid configuration version"
         );
         self.configuration.validate_definition()?;
+        crate::config::ensure_camel_case(&self.configuration).with_context(|| {
+            format!(
+                "factory {} publishes an invalid configuration",
+                self.implementation.name
+            )
+        })?;
         self.descriptor(ComponentId::try_new(
             "00000000-0000-0000-0000-000000000000",
         )?)?;

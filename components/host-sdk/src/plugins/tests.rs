@@ -25,6 +25,7 @@ use std::{
 };
 
 mod bootstrap;
+mod bootstrap_labels;
 // The plugin fixtures are also built as separate libraries, which export
 // their items.
 #[allow(unreachable_pub)]
@@ -353,7 +354,7 @@ impl sdk::TransactionalComponent for TestComponent {
     }
 }
 /// A source that re-reads its live stream and keeps it from
-/// `retained_after` on. Its data stays pending.
+/// `retainedAfter` on. Its data stays pending.
 struct RereadingFactory;
 impl sdk::Factory for RereadingFactory {
     fn configuration(&self) -> sdk::config::Schema {
@@ -361,9 +362,9 @@ impl sdk::Factory for RereadingFactory {
             <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
             sdk::config::PublishedDetails {
                 fields: BTreeMap::from([(
-                    "retained_after".into(),
+                    "retainedAfter".into(),
                     sdk::config::PublishedFieldDetails {
-                        description: "Fixture field retained_after.".into(),
+                        description: "Fixture field retainedAfter.".into(),
                         ..Default::default()
                     },
                 )]),
@@ -387,7 +388,7 @@ impl sdk::Factory for RereadingFactory {
             configuration_version: 1,
             configuration: PublishedSchema {
                 fields: BTreeMap::from([(
-                    "retained_after".into(),
+                    "retainedAfter".into(),
                     PublishedField {
                         constraint: None,
                         properties: None,
@@ -426,9 +427,9 @@ impl sdk::Factory for RereadingFactory {
             )?,
             configuration: request.configuration.clone(),
             check: Arc::new(RetainedAfter(
-                request.configuration["retained_after"]
+                request.configuration["retainedAfter"]
                     .as_u64()
-                    .ok_or_else(|| anyhow::anyhow!("retained_after is required"))?,
+                    .ok_or_else(|| anyhow::anyhow!("retainedAfter is required"))?,
             )),
         }))
         .into())
@@ -764,7 +765,7 @@ async fn a_rereading_plugin_source_tells_its_relay_whether_a_position_is_retaine
     let source_id = ComponentId::try_new("5c0fa1b4-3f0e-5a1c-9d3e-7b0e2f6c4a11").unwrap();
     let mut source = initialized_component(
         plugin.factories()[8]
-            .create_component(source_id.clone(), json!({"retained_after": 5}))
+            .create_component(source_id.clone(), json!({"retainedAfter": 5}))
             .unwrap(),
     )
     .await

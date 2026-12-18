@@ -1,6 +1,6 @@
 # SQL Server stored-procedure reaction: design
 
-`drasi.mssql/storedproc` (crate `drasi-reaction-storedproc-mssql`,
+`drasi.reaction/mssql-storedproc` (crate `drasi-reaction-storedproc-mssql`,
 plugin ABI 0.1.0) calls a SQL Server stored procedure, or any
 parameterized T-SQL batch, for each graph change it receives.
 
@@ -15,7 +15,7 @@ parameterized T-SQL batch, for each graph change it receives.
 | Part | File | Role |
 |---|---|---|
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
-| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction` (metadata, `DeliveryReactionMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcReactionFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcReactionFactory` and `StoredProcReaction` (metadata, `DeliveryReactionMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
 | Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared reaction (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
 | Connector | `src/connection.rs` | Opens sessions with the reaction's connection settings, owner and progress table |
 | Classification | `mssql-common::storedproc::delivery` | SQL Server error numbers for the shared protocol |

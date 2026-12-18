@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core_types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
 use drasi_plugin_sdk::config::Schema;
+use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
 
 fn declarations(value: Value) -> Vec<SourceMiddlewareConfig> {
     serde_json::from_value(value).expect("declaration shape")

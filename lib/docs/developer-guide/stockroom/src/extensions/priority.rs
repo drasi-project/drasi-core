@@ -1,14 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `stockroom/reorder-priority`: a continuous model that maintains one
+//! `stockroom.continuous-model/reorder-priority`: a continuous model that maintains one
 //! Reorder node, with a priority, for each product below its minimum.
 
 use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    definition::RecordNamespace, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
-    GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, StreamId,
+    definition::RecordNamespace, BootstrapStatus, ComponentDescription, ComponentDescriptor,
+    GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope,
+    PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::types::models::{
@@ -16,13 +17,14 @@ use drasi_plugin_sdk::types::models::{
 };
 use drasi_plugin_sdk::{
     wire::{kind_lists, CreateRequest, DeclareRequest},
-    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
-    PluginContinuousModel, ServiceBindings,
+    BootstrapInput, BoundedBootstrapCuts, Capabilities, Component, ControlSender, CreatedComponent,
+    Factory, FactoryMetadata, PluginBootstrapInput, PluginComponent, PluginContinuousModel,
+    ServiceBindings,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
-const REORDER_PRIORITY: &str = "stockroom/reorder-priority";
+const REORDER_PRIORITY: &str = "stockroom.continuous-model/reorder-priority";
 
 // ANCHOR: priority-configuration
 fn urgent_percent() -> i64 {
@@ -37,6 +39,14 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
     Schema::new([
         Field::new("stream", String, true, "The stream of the `out` port.")
             .derived(DerivedSetting::Stream),
+        Field::new(
+            "bootstrap",
+            Boolean,
+            false,
+            "Load the input's current state at every start, before live input.",
+        )
+        .default(false)
+        .derived(DerivedSetting::Bootstrap),
         Field::new(
             "urgentPercent",
             Integer,
@@ -54,6 +64,8 @@ fn schema() -> drasi_plugin_sdk::config::Schema {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Configuration {
     stream: StreamId,
+    #[serde(default)]
+    bootstrap: bool,
     #[serde(default = "urgent_percent")]
     urgent_percent: i64,
 }
@@ -64,6 +76,13 @@ pub(crate) struct ReorderPriorityFactory;
 impl Factory for ReorderPriorityFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::continuous_model(REORDER_PRIORITY, &schema())
+            .with_capabilities(Capabilities {
+                // The input's current state arrives on `in` at every start,
+                // when the derived `bootstrap` setting asks for it.
+                bounded_bootstrap: Some(PortId::input()),
+                bootstrap_optional: true,
+                ..Capabilities::default()
+            })
             // Each Reorder node is keyed by this component's ID and the SKU.
             .with_record_namespace(RecordNamespace::ComponentId)
             .with_kind_capabilities(kind_lists::volatile_continuous_model())
@@ -74,13 +93,17 @@ impl Factory for ReorderPriorityFactory {
     }
 
     /// The model keeps its state in memory, so its output carries a new
-    /// volatile identity every time it is built.
+    /// volatile identity every time it is built. Its input initializes from
+    /// the producer's current state exactly when `bootstrap` is on.
     fn declare(
         &self,
         request: &DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        serde_json::from_value::<Configuration>(request.request.configuration.clone())?;
-        Ok(request.volatile_continuous_model())
+        let configuration: Configuration =
+            serde_json::from_value(request.request.configuration.clone())?;
+        Ok(request.volatile_continuous_model().with_relations(
+            ComponentDescription::undeclared().with_upstream_initial_state(configuration.bootstrap),
+        ))
     }
 
     fn create(
@@ -100,6 +123,9 @@ impl Factory for ReorderPriorityFactory {
             ),
             identity: None,
             sequence: 0,
+            cuts: BoundedBootstrapCuts::default(),
+            initialized: false,
+            running: false,
         };
         Ok(Component::ContinuousModel(Box::new(model)).into())
     }
@@ -128,6 +154,13 @@ struct ReorderPriority {
     /// The output's identity, with the incarnation of the first start.
     identity: Option<GraphProducerIdentity>,
     sequence: u64,
+    /// The input positions this activation's starting state already covers.
+    cuts: BoundedBootstrapCuts,
+    /// This activation's starting state has been loaded, or none is
+    /// configured.
+    initialized: bool,
+    /// Started and not stopped since, so a second start is refused.
+    running: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -152,6 +185,14 @@ impl PluginComponent for ReorderPriority {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 
     async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        // A second start while running is a host error, not a no-op.
+        if self.running {
+            return Err(anyhow::anyhow!("the reorder-priority model is already running").into());
+        }
+        // A model rebuilt in a running host continues its output's numbering.
+        if let Some(floor) = context.output_sequence_floors().get(&PortId::output()) {
+            self.sequence = self.sequence.max(*floor);
+        }
         if self.identity.is_none() {
             self.identity = Some(GraphProducerIdentity::volatile(
                 self.scope.0.clone(),
@@ -161,10 +202,20 @@ impl PluginComponent for ReorderPriority {
                 context.output_incarnation(&PortId::output())?,
             )?);
         }
+        // With a starting state, every activation rebuilds from it: the
+        // graph delivers the input's current state before any live input.
+        self.cuts = BoundedBootstrapCuts::default();
+        self.initialized = !self.configuration.bootstrap;
+        if self.configuration.bootstrap {
+            self.products.clear();
+            self.reorders.clear();
+        }
+        self.running = true;
         Ok(())
     }
 
     async fn stop(&mut self, _context: &StopContext) -> LifecycleResult {
+        self.running = false;
         Ok(())
     }
 }
@@ -173,56 +224,24 @@ impl PluginComponent for ReorderPriority {
 // ANCHOR: priority-transform
 #[async_trait]
 impl PluginContinuousModel for ReorderPriority {
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        Some(BootstrapInput::Bounded(self))
+    }
+
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             input.port == PortId::input(),
             "unknown input port {}",
             input.port
         );
-        let mut changes = Vec::new();
-        for change in GraphChangeCodec::decode_changes(&input.envelope)? {
-            let (sku, stock) = match &change {
-                SourceChange::Insert { element }
-                | SourceChange::Update { element, .. }
-                | SourceChange::Replace { element } => {
-                    let Some(sku) = string(element, "sku") else {
-                        continue;
-                    };
-                    let previous = self.products.get(&sku).copied().unwrap_or_default();
-                    let stock = Stock {
-                        quantity: integer(element, "quantity").unwrap_or(previous.quantity),
-                        minimum: integer(element, "minimum").unwrap_or(previous.minimum),
-                    };
-                    self.products.insert(sku.clone(), stock);
-                    (sku, Some(stock))
-                }
-                SourceChange::Delete { metadata } => {
-                    let sku = metadata.reference.element_id.to_string();
-                    self.products.remove(&sku);
-                    (sku, None)
-                }
-                SourceChange::Future { .. } => continue,
-            };
-            let reorder = stock
-                .filter(|stock| stock.quantity < stock.minimum)
-                .map(|stock| self.reorder(stock));
-            match (self.reorders.get(&sku), reorder) {
-                (None, Some(new)) => changes.push(SourceChange::Insert {
-                    element: self.element(&sku, &new),
-                }),
-                (Some(old), Some(new)) if old != &new => changes.push(SourceChange::Replace {
-                    element: self.element(&sku, &new),
-                }),
-                (Some(_), None) => changes.push(SourceChange::Delete {
-                    metadata: self.metadata(&sku),
-                }),
-                _ => continue,
-            }
-            match reorder {
-                Some(new) => self.reorders.insert(sku, new),
-                None => self.reorders.remove(&sku),
-            };
+        // The starting state already holds what this input carries.
+        if self.cuts.covers(&input.envelope)? {
+            return Ok(Vec::new());
         }
+        let changes: Vec<_> = GraphChangeCodec::decode_changes(&input.envelope)?
+            .iter()
+            .filter_map(|change| self.apply(change))
+            .collect();
         if changes.is_empty() {
             return Ok(Vec::new());
         }
@@ -247,6 +266,92 @@ impl PluginContinuousModel for ReorderPriority {
 }
 // ANCHOR_END: priority-transform
 
+// ANCHOR: priority-apply
+impl ReorderPriority {
+    /// Applies one input change to the products and reorders, and returns
+    /// the change to the model's output, if any.
+    fn apply(&mut self, change: &SourceChange) -> Option<SourceChange> {
+        // Products are keyed by the element's ID, the SKU, so an update that
+        // carries only some properties still finds its product. Each output
+        // keeps the input change's time.
+        let (sku, stock, time) = match change {
+            SourceChange::Insert { element }
+            | SourceChange::Update { element, .. }
+            | SourceChange::Replace { element } => {
+                let metadata = element.metadata();
+                let sku = metadata.reference.element_id.to_string();
+                let previous = self.products.get(&sku).copied().unwrap_or_default();
+                let stock = Stock {
+                    quantity: integer(element, "quantity").unwrap_or(previous.quantity),
+                    minimum: integer(element, "minimum").unwrap_or(previous.minimum),
+                };
+                self.products.insert(sku.clone(), stock);
+                (sku, Some(stock), metadata.effective_from)
+            }
+            SourceChange::Delete { metadata } => {
+                let sku = metadata.reference.element_id.to_string();
+                self.products.remove(&sku);
+                (sku, None, metadata.effective_from)
+            }
+            SourceChange::Future { .. } => return None,
+        };
+        let reorder = stock
+            .filter(|stock| stock.quantity < stock.minimum)
+            .map(|stock| self.reorder(stock));
+        let output = match (self.reorders.get(&sku), reorder) {
+            (None, Some(new)) => SourceChange::Insert {
+                element: self.element(&sku, &new, time),
+            },
+            (Some(old), Some(new)) if old != &new => SourceChange::Replace {
+                element: self.element(&sku, &new, time),
+            },
+            (Some(_), None) => SourceChange::Delete {
+                metadata: self.metadata(&sku, time),
+            },
+            _ => return None,
+        };
+        match reorder {
+            Some(new) => self.reorders.insert(sku, new),
+            None => self.reorders.remove(&sku),
+        };
+        Some(output)
+    }
+}
+// ANCHOR_END: priority-apply
+
+// ANCHOR: priority-bootstrap
+/// The input's current state, loaded at every start when the derived
+/// `bootstrap` setting is on.
+#[async_trait]
+impl PluginBootstrapInput<BoundedBootstrapCuts> for ReorderPriority {
+    fn bootstrap_status(&self) -> anyhow::Result<BootstrapStatus> {
+        Ok(BootstrapStatus {
+            configured: self.configuration.bootstrap,
+            complete: !self.configuration.bootstrap || self.initialized,
+            reset_allowed: false,
+        })
+    }
+
+    /// One batch of the starting state. The model learns the stock and its
+    /// reorders but publishes nothing: a starting state is not a change.
+    async fn bootstrap(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.initialized, "the starting state is already loaded");
+        for change in GraphChangeCodec::decode_changes(&input.envelope)? {
+            self.apply(&change);
+        }
+        Ok(())
+    }
+
+    /// The whole starting state has arrived; `cuts` say which live input it
+    /// already covers.
+    async fn bootstrap_completed(&mut self, cuts: BoundedBootstrapCuts) -> anyhow::Result<()> {
+        self.cuts = cuts;
+        self.initialized = true;
+        Ok(())
+    }
+}
+// ANCHOR_END: priority-bootstrap
+
 impl ReorderPriority {
     fn reorder(&self, stock: Stock) -> Reorder {
         let urgent = stock.quantity * 100 < stock.minimum * self.configuration.urgent_percent;
@@ -257,15 +362,15 @@ impl ReorderPriority {
         }
     }
 
-    fn metadata(&self, sku: &str) -> ElementMetadata {
+    fn metadata(&self, sku: &str, time: u64) -> ElementMetadata {
         ElementMetadata {
             reference: ElementReference::new(self.descriptor.id().as_str(), sku),
             labels: Arc::from([Arc::from("Reorder")]),
-            effective_from: self.sequence + 1,
+            effective_from: time,
         }
     }
 
-    fn element(&self, sku: &str, reorder: &Reorder) -> Element {
+    fn element(&self, sku: &str, reorder: &Reorder, time: u64) -> Element {
         let mut properties = ElementPropertyMap::new();
         properties.insert("sku", ElementValue::String(Arc::from(sku)));
         properties.insert("quantity", ElementValue::Integer(reorder.quantity));
@@ -275,7 +380,7 @@ impl ReorderPriority {
             ElementValue::String(Arc::from(reorder.priority)),
         );
         Element::Node {
-            metadata: self.metadata(sku),
+            metadata: self.metadata(sku, time),
             properties,
         }
     }
@@ -284,13 +389,6 @@ impl ReorderPriority {
 fn properties(element: &Element) -> &ElementPropertyMap {
     match element {
         Element::Node { properties, .. } | Element::Relation { properties, .. } => properties,
-    }
-}
-
-fn string(element: &Element, name: &str) -> Option<String> {
-    match properties(element).get(name) {
-        Some(ElementValue::String(value)) => Some(value.to_string()),
-        _ => None,
     }
 }
 

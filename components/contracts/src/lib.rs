@@ -50,8 +50,11 @@ pub use component::compatibility::*;
 pub use component::configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
 pub use component::configuration_refusal::{ConfigurationRefusal, RefusesSetting};
 pub use component::configuration_value::ConfigurationValue;
+pub use component::credential_error::{CredentialError, CredentialErrorKind};
 pub use component::description::*;
-pub use component::failure_kind::{cause_kind, failure_kind, ClassifiedError, FailureKind};
+pub use component::failure_kind::{
+    cause_kind, failure_kind, ClassifiedError, ErrorChain, FailureKind,
+};
 pub use component::fingerprint::*;
 pub use component::identity::*;
 pub use component::kind::*;
@@ -108,7 +111,9 @@ pub use wire::query_codec::*;
 
 /// Maximum opaque source cursor size, shared by plugin and runtime validation.
 pub const MAX_SOURCE_POSITION_BYTES: usize = 65_536;
-/// The largest control message payload, in bytes.
+/// The largest payload of a control-plane notification (an unavailability
+/// reason, or a custom kind and its JSON), in bytes; also the longest
+/// bootstrap failure reason.
 pub const MAX_CONTROL_PAYLOAD_BYTES: usize = 16 * 1024;
 /// The deepest nesting of a control message's JSON.
 pub const MAX_CONTROL_JSON_DEPTH: usize = 64;

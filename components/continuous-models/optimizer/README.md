@@ -1,12 +1,15 @@
-# drasi-continuous-optimizer
+# Continuous Optimizer
 
-The Continuous Optimizer `drasi.standard/optimization`: a declarative
+`drasi-continuous-model-optimizer` provides the Continuous Optimizer,
+`drasi.continuous-model/optimizer`, built by `ContinuousOptimizerFactory`: a declarative
 mixed-integer/linear model over its current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
 
 The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
-`microlp` backend, so the plugin needs no plugin libraries.
+`microlp` backend, so the plugin needs no system libraries. It is a volatile
+continuous model with bounded bootstrap and wakeups, as the
+[continuous model standard](../STANDARD.md) describes.
 
 ## Behaviour
 
@@ -72,7 +75,8 @@ objectives and scenarios) and an example definition are in
 | Status (`statusLabel`) | `status` | `status`, `detail`, `objective`, `objectives`, `signature`, `variables`, `constraints`, `members`; `provenance` and `solution` when configured |
 | Scenario (`scenarioLabel`) | `scenario/<name>/<value>` | `scenario`, `property`, `value`, `status`, `feasible`, `detail`, `objectives`, `signature` |
 
-In ids, `%` is escaped as `%25` and `/` as `%2F`.
+In ids, `%` is escaped as `%25` and `/` as `%2F`. Every row is in the
+component's namespace: its ID.
 
 - **Status.** One of `optimal`, `infeasible`, `unbounded`, `limit` (a time or size
   limit was reached) or `error`.
@@ -110,8 +114,8 @@ placement and resilience solver purely through configuration. It uses:
 ## Validation
 
 ```sh
-cargo fmt -p drasi-continuous-optimizer -- --check
-cargo clippy -p drasi-continuous-optimizer --all-targets -- -D warnings
-cargo test -p drasi-continuous-optimizer
-cargo build -p drasi-continuous-optimizer --features dynamic-plugin --lib
+cargo fmt -p drasi-continuous-model-optimizer -- --check
+cargo clippy -p drasi-continuous-model-optimizer --all-targets -- -D warnings
+cargo test -p drasi-continuous-model-optimizer
+cargo build -p drasi-continuous-model-optimizer --features dynamic-plugin --lib
 ```

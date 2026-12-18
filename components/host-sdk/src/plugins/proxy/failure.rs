@@ -92,6 +92,7 @@ mod failure_tests {
                 data: None,
                 delivery: None,
                 kind: None,
+                refusal: None,
             })
             .context("host operation");
             assert_eq!(

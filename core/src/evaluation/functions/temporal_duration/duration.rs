@@ -272,27 +272,31 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
             }
         };
 
-        if time_duration_string.contains('.') {
-            let mut fract_string = match time_duration_string.split('.').next_back() {
-                Some(fract_string) => fract_string,
-                None => {
-                    return Err(FunctionError::invalid_format(
+        if let Some((_, fract_string)) = time_duration_string.rsplit_once('.') {
+            // The digits between the decimal point and the unit letter.
+            let digits = fract_string
+                .char_indices()
+                .next_back()
+                .map(|(unit, _)| &fract_string[..unit])
+                .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+            let Some(digits) = digits else {
+                return Err(FunctionError::invalid_format(
+                    "Duration",
+                    temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+                ));
+            };
+            // The first nine fraction digits are the nanoseconds: a shorter
+            // fraction is padded with zeros, and later digits are dropped.
+            let nanoseconds = format!("{digits:0<9}")
+                .get(..9)
+                .and_then(|nine| nine.parse::<i64>().ok())
+                .ok_or_else(|| {
+                    FunctionError::invalid_format(
                         "Duration",
                         temporal_constants::INVALID_DURATION_FORMAT_ERROR,
-                    ))
-                }
-            };
-            fract_string = &fract_string[..fract_string.len() - 1];
-            let nanoseconds = match fract_string.parse::<i64>() {
-                Ok(nanoseconds) => nanoseconds,
-                Err(_) => {
-                    return Err(FunctionError::invalid_format(
-                        "Duration",
-                        temporal_constants::INVALID_DURATION_FORMAT_ERROR,
-                    ))
-                }
-            };
-            duration_result += ChronoDuration::nanoseconds(nanoseconds * 100_000_000_i64);
+                    )
+                })?;
+            duration_result += ChronoDuration::nanoseconds(nanoseconds);
         }
         duration_result += ChronoDuration::seconds(seconds.trunc() as i64);
     }

@@ -118,7 +118,10 @@ impl Drop for TemporaryArea {
     fn drop(&mut self) {
         if !self.removed.load(Ordering::Acquire) {
             if let Err(error) = self.remove() {
-                log::warn!("{error:#}");
+                log::warn!(
+                    "{chain_error}",
+                    chain_error = drasi_contracts::ErrorChain(&error)
+                );
             }
         }
     }
