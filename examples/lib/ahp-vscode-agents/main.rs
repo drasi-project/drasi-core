@@ -148,20 +148,15 @@ async fn main() -> Result<()> {
         .from_source("vscode")
         .build();
 
-    // 5. Governance: stalls, tool policy and budgets.
-    // Agents (and sub-agents) silent for `stall` seconds in the middle of a turn.
-    // A chat waiting for your answer is not stalled; `waiting-on-me` shows it.
-    let stall: u64 = std::env::var("AHP_STALL_SECONDS").map_or(Ok(120), |s| s.parse())?;
-    let stalled_agents = Query::cypher("stalled-agents")
+    // 5. Governance: spinning, tool policy and budgets.
+    let repeat_limit: u64 = std::env::var("AHP_REPEAT_LIMIT").map_or(Ok(3), |s| s.parse())?;
+    // The same tool called with the same input `repeat_limit` times in a turn.
+    let spinning_agents = Query::cypher("spinning-agents")
         .query(format!(
-            "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
-             WHERE drasi.trueLater(
-                 c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
-                   AND datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
-                 datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
-               AND {mine}
-             RETURN c.uri + '#' + c.activeTurnId AS key, c.uri AS chat, s.title AS session,
-                    c.isSubAgent AS subAgent, c.lastActivityAt AS lastActivityAt"
+            "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)-[:HAS_TURN]->(:Turn)-[:CALLED_TOOL]->(t:ToolCall)
+             WHERE {mine} AND t.repeatIndex = {repeat_limit}
+             RETURN t.id AS key, c.uri AS chat, s.title AS session, c.isSubAgent AS subAgent,
+                    t.toolName AS tool, t.repeatCount AS times"
         ))
         .from_source("vscode")
         .build();
@@ -222,20 +217,21 @@ async fn main() -> Result<()> {
     // 6. Steer offending agents in their own chat (no new sessions).
     let mut steer = AhpReaction::builder("steer-agents")
         .with_queries(vec![
-            "stalled-agents".into(),
+            "spinning-agents".into(),
             "tool-violations".into(),
             "over-budget".into(),
         ])
         .with_endpoint(&url)
-        // One message per stalled turn, tool call or task; delivered to the agent's own chat.
+        // One message per tool call or task; delivered to the agent's own chat.
         .with_result_key_fields(["key"])
         .with_target_chat_field("chat")
         .with_route(
-            "stalled-agents",
-            added_only(&format!(
-                "You have been silent for over {stall} seconds. If a command is hanging, \
-                 stop it, then tell me your status and next step."
-            )),
+            "spinning-agents",
+            added_only(
+                "You have called `{{after.tool}}` with the same input {{after.times}} times \
+                 this turn. Stop repeating it: explain what you are trying to achieve and \
+                 take a different approach.",
+            ),
         )
         .with_route(
             "tool-violations",
@@ -265,7 +261,7 @@ async fn main() -> Result<()> {
             [
                 "agent-overview",
                 "tool-calls",
-                "stalled-agents",
+                "spinning-agents",
                 "tool-violations",
                 "over-budget",
             ]
@@ -284,7 +280,7 @@ async fn main() -> Result<()> {
             "waiting-on-me".into(),
             "big-changes".into(),
             "unread-results".into(),
-            "stalled-agents".into(),
+            "spinning-agents".into(),
             "tool-violations".into(),
             "over-budget".into(),
         ])
@@ -321,11 +317,11 @@ async fn main() -> Result<()> {
             ),
         )
         .with_route(
-            "stalled-agents",
+            "spinning-agents",
             templates(
-                "  [stall] {{after.session}}{{#if after.subAgent}} (sub-agent){{/if}} silent since {{after.lastActivityAt}}; steering it",
-                "  [stall] {{after.session}} still silent since {{after.lastActivityAt}}",
-                "  [stall] {{before.session}} is moving again",
+                "  [spin]  {{after.session}}{{#if after.subAgent}} (sub-agent){{/if}} called {{after.tool}} with the same input {{after.times}} times; steering it",
+                "  [spin]  {{after.session}} called {{after.tool}} with the same input {{after.times}} times",
+                "  [spin]  {{before.session}}: repeated {{before.tool}} calls no longer in view",
             ),
         )
         .with_route(
@@ -355,7 +351,7 @@ async fn main() -> Result<()> {
         .with_query(waiting_on_me)
         .with_query(big_changes)
         .with_query(unread)
-        .with_query(stalled_agents)
+        .with_query(spinning_agents)
         .with_query(tool_violations)
         .with_query(over_budget)
         .with_query(agent_overview)
@@ -449,7 +445,7 @@ fn widget(
     }
 }
 
-/// Agents, tool usage, stalls, policy violations and budgets on one page.
+/// Agents, tool usage, spinning, policy violations and budgets on one page.
 fn governance_dashboard() -> DashboardConfig {
     use serde_json::json;
     DashboardConfig::with_id(
@@ -488,13 +484,13 @@ fn governance_dashboard() -> DashboardConfig {
                 }),
             ),
             widget(
-                "stalls",
+                "spins",
                 "kpi",
-                "Stalled",
+                "Spinning",
                 (8, 2, 2, 2),
                 json!({
-                    "queryId": "stalled-agents", "valueField": "chat",
-                    "aggregation": "count", "label": "Stalled"
+                    "queryId": "spinning-agents", "valueField": "key",
+                    "aggregation": "count", "label": "Spinning"
                 }),
             ),
             widget(
@@ -517,13 +513,13 @@ fn governance_dashboard() -> DashboardConfig {
                 }),
             ),
             widget(
-                "stalled",
+                "spinning",
                 "table",
-                "Stalled agents",
+                "Spinning (same call repeated)",
                 (6, 4, 6, 4),
                 json!({
-                    "queryId": "stalled-agents",
-                    "columns": ["session", "subAgent", "lastActivityAt"]
+                    "queryId": "spinning-agents",
+                    "columns": ["session", "tool", "times"]
                 }),
             ),
             widget(

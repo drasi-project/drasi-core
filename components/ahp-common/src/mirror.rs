@@ -23,7 +23,8 @@
 //! (markdown, reasoning, tool output) is never projected, so token deltas
 //! produce no graph change.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::Hasher;
 use std::sync::Arc;
 
 use ahp::reducers::{
@@ -40,6 +41,7 @@ use ahp_types::state::{
 use ahp_types::ROOT_RESOURCE_URI;
 use chrono::{DateTime, SecondsFormat, Utc};
 use drasi_core::models::SourceChange;
+use drasi_core::spooky_hash::SpookyHasher;
 use log::warn;
 use serde_json::{Map, Value};
 
@@ -99,6 +101,9 @@ pub struct ChatEntry {
     /// Full chat state.
     pub state: ChatState,
     last_activity: Option<DateTime<Utc>>,
+    /// When each currently `running` tool call was first observed running,
+    /// keyed by tool call ID. Only running tool calls are kept.
+    running_since: HashMap<String, DateTime<Utc>>,
 }
 
 impl ChatEntry {
@@ -106,6 +111,25 @@ impl ChatEntry {
     /// [`ProjectionOptions::activity_resolution_ms`]).
     pub fn last_activity(&self) -> Option<DateTime<Utc>> {
         self.last_activity
+    }
+
+    /// When the mirror first observed the tool call in the `running` state;
+    /// `None` unless it is running now. Survives re-snapshots of the chat,
+    /// but a newly built mirror re-seeds it to the first observation time.
+    pub fn running_since(&self, tool_call_id: &str) -> Option<DateTime<Utc>> {
+        self.running_since.get(tool_call_id).copied()
+    }
+
+    /// Sync `running_since` with the tool calls running in the chat state.
+    fn track_running(&mut self, now: DateTime<Utc>) {
+        let running: HashSet<&str> = all_turn_parts(&self.state)
+            .filter_map(running_tool_call_id)
+            .collect();
+        self.running_since
+            .retain(|id, _| running.contains(id.as_str()));
+        for id in running {
+            self.running_since.entry(id.to_string()).or_insert(now);
+        }
     }
 }
 
@@ -280,15 +304,15 @@ impl AhpMirror {
                     return Vec::new();
                 };
                 let seeded = initial_activity(state);
-                let previous = self.chats.get(&uri).and_then(|c| c.last_activity);
-                self.chats.insert(
-                    uri.clone(),
-                    ChatEntry {
-                        session: session.clone(),
-                        state: (**state).clone(),
-                        last_activity: previous.max(seeded),
-                    },
-                );
+                let previous = self.chats.remove(&uri);
+                let mut entry = ChatEntry {
+                    session: session.clone(),
+                    state: (**state).clone(),
+                    last_activity: previous.as_ref().and_then(|c| c.last_activity).max(seeded),
+                    running_since: previous.map(|c| c.running_since).unwrap_or_default(),
+                };
+                entry.track_running(self.clock.now());
+                self.chats.insert(uri.clone(), entry);
                 vec![Scope::Chat(uri.clone()), Scope::Session(session)]
             }
             SnapshotState::Automations(state) => {
@@ -339,6 +363,9 @@ impl AhpMirror {
                 entry.last_activity = Some(now);
             }
             let outcome = apply_action_to_chat(&mut entry.state, action);
+            if matches!(outcome, ReduceOutcome::Applied) && !is_content_only(action) {
+                entry.track_running(now);
+            }
             let session = Scope::Session(entry.session.clone());
             let chat = Scope::Chat(channel.to_string());
             // Streamed text never reaches the graph; only a new
@@ -706,6 +733,15 @@ impl AhpMirror {
                         Value::from(chat.background_work.as_ref().map_or(0, Vec::len)),
                     );
                     c.insert(
+                        "runningToolCallCount".into(),
+                        Value::from(chat.active_turn.as_ref().map_or(0, |t| {
+                            t.response_parts
+                                .iter()
+                                .filter_map(running_tool_call_id)
+                                .count()
+                        })),
+                    );
+                    c.insert(
                         "lastActivityAt".into(),
                         opt_str(entry.last_activity.map(iso)),
                     );
@@ -735,6 +771,7 @@ impl AhpMirror {
                         "queuedMessageCount",
                         "hasSteeringMessage",
                         "backgroundWorkCount",
+                        "runningToolCallCount",
                         "lastActivityAt",
                     ] {
                         c.insert(key.into(), Value::Null);
@@ -900,6 +937,7 @@ impl AhpMirror {
             chat: uri,
             session,
             customizations: &customizations,
+            running_since: &entry.running_since,
         };
 
         let skip = chat
@@ -1308,6 +1346,7 @@ struct ChatContext<'a> {
     chat: &'a str,
     session: &'a str,
     customizations: &'a Value,
+    running_since: &'a HashMap<String, DateTime<Utc>>,
 }
 
 impl ChatContext<'_> {
@@ -1360,21 +1399,36 @@ impl ChatContext<'_> {
             ProjectedElement::relation(self.chat, relations::HAS_TURN, &node_id),
         );
 
-        for part in turn.parts {
-            let view = match part {
+        let views: Vec<ToolCallView> = turn
+            .parts
+            .iter()
+            .filter_map(|part| match part {
                 ResponsePart::ToolCall(tc) => tool_call_view(&tc.tool_call),
                 ResponsePart::Unknown(v)
                     if v.get("kind").and_then(Value::as_str) == Some("toolCall") =>
                 {
-                    match v.get("toolCall") {
-                        Some(tc) => tool_call_view_json(tc),
-                        None => continue,
-                    }
+                    v.get("toolCall").and_then(tool_call_view_json)
                 }
-                _ => continue,
-            };
-            let Some(view) = view else { continue };
-            self.project_tool_call(out, turn.id, &node_id, view);
+                _ => None,
+            })
+            .collect();
+        let mut repeats: HashMap<(String, &str), usize> = HashMap::new();
+        for view in &views {
+            if let Some(hash) = view.input_hash.as_deref() {
+                *repeats
+                    .entry((view.tool_name.to_string(), hash))
+                    .or_default() += 1;
+            }
+        }
+        let mut seen: HashMap<(String, &str), usize> = HashMap::new();
+        for view in &views {
+            let repeat = view.input_hash.as_deref().map(|hash| {
+                let key = (view.tool_name.to_string(), hash);
+                let index = seen.entry(key.clone()).or_default();
+                *index += 1;
+                (repeats[&key], *index)
+            });
+            self.project_tool_call(out, turn.id, &node_id, view, repeat);
         }
     }
 
@@ -1383,7 +1437,8 @@ impl ChatContext<'_> {
         out: &mut BTreeMap<String, ProjectedElement>,
         turn: &str,
         turn_node: &str,
-        view: ToolCallView,
+        view: &ToolCallView,
+        repeat: Option<(usize, usize)>,
     ) {
         let node_id = tool_call_id(self.chat, &view.id);
         let contributor_kind = json_value_field(&view.contributor, &["kind"]);
@@ -1402,16 +1457,16 @@ impl ChatContext<'_> {
         p.insert("turnId".into(), Value::from(turn));
         p.insert("chatUri".into(), Value::from(self.chat));
         p.insert("sessionUri".into(), Value::from(self.session));
-        p.insert("toolName".into(), view.tool_name);
-        p.insert("displayName".into(), view.display_name);
+        p.insert("toolName".into(), view.tool_name.clone());
+        p.insert("displayName".into(), view.display_name.clone());
         p.insert(
             "toolKind".into(),
             json_value_field(&view.meta, &["toolKind"]),
         );
-        p.insert("status".into(), view.status);
-        p.insert("success".into(), view.success);
-        p.insert("confirmed".into(), view.confirmed);
-        p.insert("intention".into(), view.intention);
+        p.insert("status".into(), view.status.clone());
+        p.insert("success".into(), view.success.clone());
+        p.insert("confirmed".into(), view.confirmed.clone());
+        p.insert("intention".into(), view.intention.clone());
         p.insert("contributorKind".into(), contributor_kind);
         p.insert(
             "contributorClientId".into(),
@@ -1419,8 +1474,18 @@ impl ChatContext<'_> {
         );
         p.insert("mcpCustomizationId".into(), opt_str(customization));
         p.insert("mcpServer".into(), opt_str(mcp_server));
-        p.insert("riskKind".into(), view.risk_kind);
-        p.insert("cancellationReason".into(), view.cancellation_reason);
+        p.insert("riskKind".into(), view.risk_kind.clone());
+        p.insert(
+            "cancellationReason".into(),
+            view.cancellation_reason.clone(),
+        );
+        let running_since = (view.status.as_str() == Some("running"))
+            .then(|| self.running_since.get(&view.id).copied().map(iso))
+            .flatten();
+        p.insert("runningSince".into(), opt_str(running_since));
+        p.insert("inputHash".into(), opt_str(view.input_hash.clone()));
+        p.insert("repeatCount".into(), opt(repeat.map(|(count, _)| count)));
+        p.insert("repeatIndex".into(), opt(repeat.map(|(_, index)| index)));
         insert(
             out,
             ProjectedElement::node(node_id.clone(), labels::TOOL_CALL, p),
@@ -1465,7 +1530,8 @@ impl ChatContext<'_> {
     }
 }
 
-/// Scalar view of a tool call; content and input are deliberately omitted.
+/// Scalar view of a tool call; content and input are deliberately omitted
+/// (the input is reduced to a hash).
 struct ToolCallView {
     id: String,
     tool_name: Value,
@@ -1478,6 +1544,7 @@ struct ToolCallView {
     confirmed: Value,
     risk_kind: Value,
     cancellation_reason: Value,
+    input_hash: Option<String>,
 }
 
 fn tool_call_view(state: &ToolCallState) -> Option<ToolCallView> {
@@ -1495,6 +1562,13 @@ fn tool_call_view(state: &ToolCallState) -> Option<ToolCallView> {
                 confirmed: Value::Null,
                 risk_kind: Value::Null,
                 cancellation_reason: Value::Null,
+                input_hash: None,
+            }
+        };
+        ($s:expr, $status:expr, input) => {
+            ToolCallView {
+                input_hash: $s.tool_input.as_ref().and_then(|i| input_hash(&to_json(i))),
+                ..view!($s, $status)
             }
         };
     }
@@ -1506,29 +1580,29 @@ fn tool_call_view(state: &ToolCallState) -> Option<ToolCallView> {
                 .as_ref()
                 .map(|r| json_value_field(&to_json(r), &["kind"]))
                 .unwrap_or(Value::Null),
-            ..view!(s, "pending-confirmation")
+            ..view!(s, "pending-confirmation", input)
         },
         ToolCallState::Running(s) => ToolCallView {
             confirmed: to_json(&s.confirmed),
-            ..view!(s, "running")
+            ..view!(s, "running", input)
         },
         ToolCallState::AuthRequired(s) => ToolCallView {
             confirmed: to_json(&s.confirmed),
-            ..view!(s, "auth-required")
+            ..view!(s, "auth-required", input)
         },
         ToolCallState::PendingResultConfirmation(s) => ToolCallView {
             success: Value::from(s.success),
             confirmed: to_json(&s.confirmed),
-            ..view!(s, "pending-result-confirmation")
+            ..view!(s, "pending-result-confirmation", input)
         },
         ToolCallState::Completed(s) => ToolCallView {
             success: Value::from(s.success),
             confirmed: to_json(&s.confirmed),
-            ..view!(s, "completed")
+            ..view!(s, "completed", input)
         },
         ToolCallState::Cancelled(s) => ToolCallView {
             cancellation_reason: to_json(&s.reason),
-            ..view!(s, "cancelled")
+            ..view!(s, "cancelled", input)
         },
         ToolCallState::Unknown(v) => return tool_call_view_json(v),
     };
@@ -1550,7 +1624,88 @@ fn tool_call_view_json(v: &Value) -> Option<ToolCallView> {
         confirmed: f(&["confirmed"]),
         risk_kind: f(&["riskAssessment", "kind"]),
         cancellation_reason: f(&["reason"]),
+        input_hash: v.get("toolInput").and_then(input_hash),
     })
+}
+
+/// Stable 128-bit SpookyHash of a tool input as lowercase hex: an inline
+/// string hashes its text, a content reference its canonical JSON (sorted
+/// keys). A leading tag byte keeps the two forms apart.
+fn input_hash(input: &Value) -> Option<String> {
+    let mut hasher = SpookyHasher::default();
+    match input {
+        Value::Null => return None,
+        Value::String(s) => {
+            hasher.write(b"i");
+            hasher.write(s.as_bytes());
+        }
+        other => {
+            let mut canonical = String::new();
+            write_canonical_json(other, &mut canonical);
+            hasher.write(b"r");
+            hasher.write(canonical.as_bytes());
+        }
+    }
+    let (high, low) = hasher.finish128();
+    Some(format!("{high:016x}{low:016x}"))
+}
+
+fn write_canonical_json(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, key) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(key.as_str()).to_string());
+                out.push(':');
+                write_canonical_json(&map[key], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical_json(item, out);
+            }
+            out.push(']');
+        }
+        scalar => out.push_str(&scalar.to_string()),
+    }
+}
+
+/// Response parts of every mirrored turn, including the active one.
+fn all_turn_parts(chat: &ChatState) -> impl Iterator<Item = &ResponsePart> {
+    chat.turns
+        .iter()
+        .flat_map(|t| &t.response_parts)
+        .chain(chat.active_turn.iter().flat_map(|t| &t.response_parts))
+}
+
+/// The ID of a tool call part that is currently `running`.
+fn running_tool_call_id(part: &ResponsePart) -> Option<&str> {
+    fn running_json(v: &Value) -> Option<&str> {
+        (v.get("status").and_then(Value::as_str) == Some("running"))
+            .then(|| v.get("toolCallId").and_then(Value::as_str))
+            .flatten()
+    }
+    match part {
+        ResponsePart::ToolCall(tc) => match &tc.tool_call {
+            ToolCallState::Running(s) => Some(s.tool_call_id.as_str()),
+            ToolCallState::Unknown(v) => running_json(v),
+            _ => None,
+        },
+        ResponsePart::Unknown(v) if v.get("kind").and_then(Value::as_str) == Some("toolCall") => {
+            v.get("toolCall").and_then(running_json)
+        }
+        _ => None,
+    }
 }
 
 fn to_json<T: serde::Serialize>(value: &T) -> Value {

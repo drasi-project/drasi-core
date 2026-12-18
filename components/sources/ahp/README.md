@@ -61,9 +61,9 @@ graph mapping through `drasi-ahp-common`.
 |-------|------------|------------|
 | `Agent` | `ahp-agent:<provider>` | `provider`, `displayName`, `description`, `modelCount`, `requiresAuth` |
 | `Session` | session URI (`ahp-session:/<id>`) | `uri`, `id`, `provider`, `title`, `status`, `state`, `isIdle`, `isInProgress`, `needsInput`, `hasError`, `isRead`, `isArchived`, `activity`, `lifecycle`, `creationError`, `createdAt`, `modifiedAt`, `additions`, `deletions`, `filesChanged`, `projectName`, `projectUri`, `chatCount`, `subAgentCount`, `activeClientCount`¹, `pendingInputCount`¹, `toolCallCount`², `inputTokens`²³, `outputTokens`²³, `cacheReadTokens`²³ |
-| `Chat` | chat URI (`ahp-chat:/<id>`, `ahp-chat://default/…`, `ahp-chat://subagent/…`) | `uri`, `id`, `sessionUri`, `title`, `status`, `state` and status flags, `activity`¹, `modifiedAt`¹, `provider`, `isDefault`, `additions`, `deletions`, `filesChanged`, `originKind` (`user`, `fork`, `sideChat`, `tool`), `isSubAgent` (`originKind = 'tool'`), `parentChatUri`, `spawnedByToolCallId`, `originTurnId`, `interactivity` (`full`, `read-only`, `hidden`), `turnCount`², `toolCallCount`², `inputTokens`²³, `outputTokens`²³, `cacheReadTokens`²³, `model`² (latest), `activeTurnId`², `queuedMessageCount`², `hasSteeringMessage`², `backgroundWorkCount`², `lastActivityAt`² |
+| `Chat` | chat URI (`ahp-chat:/<id>`, `ahp-chat://default/…`, `ahp-chat://subagent/…`) | `uri`, `id`, `sessionUri`, `title`, `status`, `state` and status flags, `activity`¹, `modifiedAt`¹, `provider`, `isDefault`, `additions`, `deletions`, `filesChanged`, `originKind` (`user`, `fork`, `sideChat`, `tool`), `isSubAgent` (`originKind = 'tool'`), `parentChatUri`, `spawnedByToolCallId`, `originTurnId`, `interactivity` (`full`, `read-only`, `hidden`), `turnCount`², `toolCallCount`², `inputTokens`²³, `outputTokens`²³, `cacheReadTokens`²³, `model`² (latest), `activeTurnId`², `queuedMessageCount`², `hasSteeringMessage`², `backgroundWorkCount`², `runningToolCallCount`² (active-turn tool calls in `running`; `0` when idle), `lastActivityAt`² |
 | `Turn` | `<chat URI>#turn:<turn id>` | `id`, `chatUri`, `sessionUri`, `state` (`active`, `complete`, `cancelled`, `error`), `startedAt`, `duration` (ms, `null` while active), `model`, `inputTokens`³, `outputTokens`³, `cacheReadTokens`³, `toolCallCount`, `errorType`, `errorMessage`, `messageOriginKind` (`user`, `agent`, `tool`, `automation`, …), `workId`⁴, `resultKey`⁴, `drasiOperation`⁴, `drasiQueryId`⁴ |
-| `ToolCall` | `<chat URI>#tool:<toolCallId>` | `id` (toolCallId), `turnId`, `chatUri`, `sessionUri`, `toolName` (e.g. `view`, `powershell`, `apply_patch`), `displayName`, `toolKind` (`_meta.toolKind`, e.g. `read`), `status` (`streaming`, `pending-confirmation`, `running`, `auth-required`, `pending-result-confirmation`, `completed`, `cancelled`), `success`, `confirmed` (`not-needed`, `user-action`, `setting`), `intention`, `contributorKind` (`client`, `mcp`), `contributorClientId`, `mcpCustomizationId`, `mcpServer` (customization name), `riskKind`, `cancellationReason` |
+| `ToolCall` | `<chat URI>#tool:<toolCallId>` | `id` (toolCallId), `turnId`, `chatUri`, `sessionUri`, `toolName` (e.g. `view`, `powershell`, `apply_patch`), `displayName`, `toolKind` (`_meta.toolKind`, e.g. `read`), `status` (`streaming`, `pending-confirmation`, `running`, `auth-required`, `pending-result-confirmation`, `completed`, `cancelled`), `success`, `confirmed` (`not-needed`, `user-action`, `setting`), `intention`, `contributorKind` (`client`, `mcp`), `contributorClientId`, `mcpCustomizationId`, `mcpServer` (customization name), `riskKind`, `cancellationReason`, `runningSince`⁵, `inputHash`⁶, `repeatCount`⁶, `repeatIndex`⁶ |
 | `PendingMessage` | `<chat URI>#pending:<id>` | `id`, `kind` (`steering`, `queued`), `chatUri`, `sessionUri`, `position` (queue index, `null` for steering), `messageOriginKind`, `workId`⁴, `resultKey`⁴, `drasiOperation`⁴, `drasiQueryId`⁴ |
 | `BackgroundWork` | `<chat URI>#work:<id>` | `id`, `kind` (`shell`, `subagent`), `chatUri`, `sessionUri`, `label`, `startedAt`, `command`, `terminalUri`, `subAgentChatUri` |
 | `Terminal` | terminal URI | `uri`, `id`, `title`, `lifecycle` (`running`, `exited`), `exitCode`, `claimKind` (`client`, `session`), `claimClientId`, `sessionUri`, `chatUri`, `turnId`, `toolCallId` |
@@ -92,6 +92,20 @@ currently reports none).
 [AHP reaction](../../reactions/ahp) (`workId`, `resultKey`, `operation`,
 `queryId`), so queries can correlate agent turns with the Drasi result that
 triggered them; `null` for other messages.
+
+⁵ ISO-8601 UTC time the source first observed the tool call in `running`
+(receive time of the action or snapshot that showed it running); `null`
+unless `status = 'running'`. It is kept across later actions and reconnect
+re-snapshots; if the source restarts, it is re-seeded to the first
+observation after the restart.
+
+⁶ `inputHash` is a stable lowercase-hex 128-bit hash of the tool input
+(inline text, or a content reference's canonical JSON), `null` when no input
+is known (e.g. `streaming`); the input itself is never projected.
+`repeatCount` is the number of tool calls in the same turn with the same
+`toolName` and `inputHash`, this one included (`1` = no repeat; `null` when
+`inputHash` is `null`), and `repeatIndex` is this call's 1-based position
+among them, so `repeatIndex = 3` matches exactly the third identical call.
 
 `lastActivityAt` (ISO-8601 UTC) is when the source last received any action
 on the chat channel, seeded from the chat's `modifiedAt` / active-turn start.
@@ -129,6 +143,18 @@ MATCH (c:Chat) WHERE c.activeTurnId IS NOT NULL
     datetime.realtime() >= datetime(c.lastActivityAt) + duration({minutes: 2}),
     datetime(c.lastActivityAt) + duration({minutes: 2}))
 RETURN c.uri AS chat, c.lastActivityAt AS lastActivityAt
+
+// Tool calls running for more than 5 minutes
+MATCH (tc:ToolCall) WHERE tc.status = 'running'
+  AND drasi.trueLater(
+    datetime.realtime() >= datetime(tc.runningSince) + duration({minutes: 5}),
+    datetime(tc.runningSince) + duration({minutes: 5}))
+RETURN tc.chatUri AS chat, tc.toolName AS tool, tc.runningSince AS since
+
+// Agents spinning: the third identical tool call in one turn (one row each)
+MATCH (t:Turn)-[:CALLED_TOOL]->(tc:ToolCall) WHERE tc.repeatIndex = 3
+RETURN t.chatUri AS chat, t.id AS turn, tc.toolName AS tool,
+  tc.inputHash AS input, tc.repeatCount AS repeats
 
 // Expensive sessions
 MATCH (s:Session) WHERE s.inputTokens > 1000000

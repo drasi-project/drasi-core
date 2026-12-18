@@ -188,6 +188,7 @@ fn session_projection_and_reducer_diff() {
     // Without a chat subscription, chat-state properties are null.
     let chat = node(&projection, CHAT);
     assert_eq!(chat.properties["turnCount"], Value::Null);
+    assert_eq!(chat.properties["runningToolCallCount"], Value::Null);
     assert_eq!(chat.properties["isSubAgent"], json!(false));
 
     // Stale action is ignored.
@@ -965,4 +966,267 @@ fn excluded_sessions_hide_their_chats() {
     mirror.merge_summary(SESSION, &changes).expect("known");
     assert!(mirror.project(&Scope::Chat(CHAT.into())).is_empty());
     assert!(mirror.project(&Scope::Session(SESSION.into())).is_empty());
+}
+
+fn tool_call_with_input(id: &str, name: &str, status: &str, input: Option<Value>) -> Value {
+    let mut part = tool_call(id, name, status);
+    match input {
+        Some(input) => part["toolCall"]["toolInput"] = input,
+        None => {
+            part["toolCall"]
+                .as_object_mut()
+                .unwrap()
+                .remove("toolInput");
+        }
+    }
+    part
+}
+
+#[test]
+fn running_since_tracks_tool_calls_started_by_actions() {
+    let start = Utc.with_ymd_and_hms(2026, 1, 1, 1, 0, 0).unwrap();
+    let (clock, now) = manual_clock(start);
+    let mut mirror = mirror_with_chat(chat_state(CHAT, vec![], json!({})));
+    mirror.set_clock(clock);
+    let mut projection = GraphProjection::new();
+    projection.refresh_all(&mirror);
+    let mut seq = 1;
+    let mut apply = |mirror: &mut AhpMirror, projection: &mut GraphProjection, action: Value| {
+        seq += 1;
+        let scopes = mirror.apply_action(&envelope(CHAT, seq, action));
+        projection.refresh_scopes(mirror, &scopes);
+    };
+    apply(
+        &mut mirror,
+        &mut projection,
+        json!({"type": "chat/turnStarted", "turnId": "t1", "startedAt": "2026-01-01T00:59:00Z",
+               "message": {"text": "go", "origin": {"kind": "user"}}}),
+    );
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(0)
+    );
+    apply(
+        &mut mirror,
+        &mut projection,
+        json!({"type": "chat/toolCallStart", "turnId": "t1", "toolCallId": "tc1",
+               "toolName": "powershell", "displayName": "Run"}),
+    );
+    let tc = tool_call_id(CHAT, "tc1");
+    let streaming = node(&projection, &tc);
+    assert_eq!(streaming.properties["runningSince"], Value::Null);
+    assert_eq!(streaming.properties["inputHash"], Value::Null);
+    assert_eq!(streaming.properties["repeatCount"], Value::Null);
+
+    *now.lock().unwrap() = start + chrono::Duration::seconds(30);
+    apply(
+        &mut mirror,
+        &mut projection,
+        json!({"type": "chat/toolCallReady", "turnId": "t1", "toolCallId": "tc1",
+               "invocationMessage": "Run tests", "toolInput": "npm test",
+               "confirmed": "not-needed"}),
+    );
+    let running = node(&projection, &tc);
+    assert_eq!(running.properties["status"], json!("running"));
+    assert_eq!(
+        running.properties["runningSince"],
+        json!("2026-01-01T01:00:30.000Z")
+    );
+    assert_eq!(running.properties["repeatCount"], json!(1));
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(1)
+    );
+
+    // Unrelated later actions keep the original start time.
+    *now.lock().unwrap() = start + chrono::Duration::seconds(90);
+    apply(
+        &mut mirror,
+        &mut projection,
+        json!({"type": "chat/usage", "turnId": "t1", "usage": {"inputTokens": 1}}),
+    );
+    assert_eq!(
+        node(&projection, &tc).properties["runningSince"],
+        json!("2026-01-01T01:00:30.000Z")
+    );
+    assert_eq!(
+        mirror.chats()[CHAT].running_since("tc1"),
+        Some(start + chrono::Duration::seconds(30))
+    );
+
+    apply(
+        &mut mirror,
+        &mut projection,
+        json!({"type": "chat/toolCallComplete", "turnId": "t1", "toolCallId": "tc1",
+               "result": {"success": true, "pastTenseMessage": "Ran tests"}}),
+    );
+    let done = node(&projection, &tc);
+    assert_eq!(done.properties["runningSince"], Value::Null);
+    assert!(done.properties["inputHash"].is_string());
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(0)
+    );
+    assert_eq!(mirror.chats()[CHAT].running_since("tc1"), None);
+}
+
+#[test]
+fn running_since_seeded_from_snapshot_and_kept_across_resnapshot() {
+    let start = Utc.with_ymd_and_hms(2026, 1, 1, 2, 0, 0).unwrap();
+    let (clock, now) = manual_clock(start);
+    let mut mirror = AhpMirror::new(SessionFilter::default());
+    mirror.set_clock(clock);
+    mirror.upsert_summary(summary(SESSION, status::IN_PROGRESS));
+    mirror.apply_snapshot(&snapshot(
+        SESSION,
+        SnapshotState::Session(Box::new(session_state("x", status::IN_PROGRESS))),
+        1,
+    ));
+    let running_chat = || {
+        chat_state(
+            CHAT,
+            vec![],
+            json!({"activeTurn": {
+                "id": "t1", "startedAt": "2026-01-01T01:00:00Z",
+                "message": {"text": "x", "origin": {"kind": "user"}},
+                "responseParts": [
+                    tool_call("tc1", "view", "running"),
+                    tool_call("tc2", "view", "completed")
+                ]
+            }}),
+        )
+    };
+    mirror.apply_snapshot(&snapshot(
+        CHAT,
+        SnapshotState::Chat(Box::new(running_chat())),
+        1,
+    ));
+    let mut projection = GraphProjection::new();
+    projection.refresh_all(&mirror);
+    let tc1 = tool_call_id(CHAT, "tc1");
+    assert_eq!(
+        node(&projection, &tc1).properties["runningSince"],
+        json!("2026-01-01T02:00:00.000Z")
+    );
+    assert_eq!(
+        node(&projection, &tool_call_id(CHAT, "tc2")).properties["runningSince"],
+        Value::Null
+    );
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(1)
+    );
+
+    // A reconnect re-snapshot does not restart the clock for tc1.
+    *now.lock().unwrap() = start + chrono::Duration::minutes(5);
+    let scopes = mirror.apply_snapshot(&snapshot(
+        CHAT,
+        SnapshotState::Chat(Box::new(running_chat())),
+        7,
+    ));
+    projection.refresh_scopes(&mirror, &scopes);
+    assert_eq!(
+        node(&projection, &tc1).properties["runningSince"],
+        json!("2026-01-01T02:00:00.000Z")
+    );
+
+    // A re-snapshot without the running tool call drops its entry.
+    let scopes = mirror.apply_snapshot(&snapshot(
+        CHAT,
+        SnapshotState::Chat(Box::new(chat_state(CHAT, vec![], json!({})))),
+        8,
+    ));
+    projection.refresh_scopes(&mirror, &scopes);
+    assert_eq!(mirror.chats()[CHAT].running_since("tc1"), None);
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(0)
+    );
+}
+
+#[test]
+fn input_hash_and_repeat_count() {
+    let reference = json!({"uri": "ahp-content:/in/1", "contentType": "application/json"});
+    let reordered = json!({"contentType": "application/json", "uri": "ahp-content:/in/1"});
+    let chat = chat_state(
+        CHAT,
+        vec![
+            turn(
+                "t1",
+                None,
+                vec![
+                    tool_call_with_input("a1", "view", "completed", Some(json!("same"))),
+                    tool_call_with_input("a2", "view", "completed", Some(json!("same"))),
+                    tool_call_with_input("a3", "grep", "completed", Some(json!("same"))),
+                    tool_call_with_input("a4", "view", "completed", Some(json!("other"))),
+                    tool_call_with_input("a5", "view", "completed", None),
+                    tool_call_with_input("a6", "view", "completed", Some(reference)),
+                    tool_call_with_input("a7", "view", "completed", Some(reordered)),
+                ],
+            ),
+            turn(
+                "t2",
+                None,
+                vec![tool_call_with_input(
+                    "b1",
+                    "view",
+                    "completed",
+                    Some(json!("same")),
+                )],
+            ),
+        ],
+        json!({}),
+    );
+    let mirror = mirror_with_chat(chat);
+    let mut projection = GraphProjection::new();
+    projection.refresh_all(&mirror);
+    let prop =
+        |id: &str, key: &str| node(&projection, &tool_call_id(CHAT, id)).properties[key].clone();
+
+    let same = prop("a1", "inputHash");
+    let hash = same.as_str().expect("hash string");
+    assert_eq!(hash.len(), 32);
+    assert!(hash
+        .chars()
+        .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+    assert_eq!(prop("a2", "inputHash"), same);
+    assert_eq!(prop("b1", "inputHash"), same);
+    assert_ne!(prop("a4", "inputHash"), same);
+    assert_eq!(prop("a5", "inputHash"), Value::Null);
+    // Content references hash their canonical JSON, independent of key order.
+    assert!(prop("a6", "inputHash").is_string());
+    assert_eq!(prop("a6", "inputHash"), prop("a7", "inputHash"));
+    assert_ne!(prop("a6", "inputHash"), same);
+    // The input itself is never projected.
+    assert!(!node(&projection, &tool_call_id(CHAT, "a1"))
+        .properties
+        .contains_key("toolInput"));
+
+    assert_eq!(prop("a1", "repeatCount"), json!(2));
+    assert_eq!(prop("a2", "repeatCount"), json!(2));
+    assert_eq!(prop("a1", "repeatIndex"), json!(1));
+    assert_eq!(prop("a2", "repeatIndex"), json!(2));
+    assert_eq!(prop("a5", "repeatIndex"), Value::Null);
+    // Same input, different tool.
+    assert_eq!(prop("a3", "repeatCount"), json!(1));
+    assert_eq!(prop("a4", "repeatCount"), json!(1));
+    assert_eq!(prop("a5", "repeatCount"), Value::Null);
+    assert_eq!(prop("a6", "repeatCount"), json!(2));
+    // Repeats are counted within a turn only.
+    assert_eq!(prop("b1", "repeatCount"), json!(1));
+    // No active turn: nothing running.
+    assert_eq!(
+        node(&projection, CHAT).properties["runningToolCallCount"],
+        json!(0)
+    );
+}
+
+#[test]
+fn input_hash_is_stable() {
+    // Pinned so a hashing change cannot silently break stored query state.
+    assert_eq!(
+        input_hash(&json!("npm test")).as_deref(),
+        Some("16e0e1cfe25c4f2522c508bded47e82e")
+    );
+    assert_eq!(input_hash(&Value::Null), None);
 }
