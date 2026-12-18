@@ -115,9 +115,6 @@ pub(crate) fn configuration_for_update(
 
 pub(crate) struct QueryBinding {
     pub(crate) construction: QueryConstruction,
-    pub(crate) session: Option<QuerySchedulingSession>,
-    pub(crate) observer: Option<QuerySchedulingObservation>,
-    pub(crate) draining: bool,
 }
 
 impl PluginComponentFactory {

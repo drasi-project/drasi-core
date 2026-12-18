@@ -598,7 +598,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let query_factory: Arc<dyn ComponentFactory> = factory()?;
     let (source, sender) = source()?;
-    let clock = drasi_lib::test_support::QueryTestControl::new(1000);
+    let clock = drasi_lib::test_support::ContinuousModelTestControl::new(1000);
     let config = drasi_lib::Query::cypher(component_name()?)
         .query(super::scheduling::TEMPORAL)
         .with_input_by_name(ComponentName::try_new("source")?)
@@ -607,7 +607,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
         .build();
     let core = builder(directory.path(), query_factory, volatile)
         .await?
-        .with_query_test_control_by_name(component_name()?, clock.clone())
+        .with_continuous_model_test_control_by_name(component_name()?, clock.clone())
         .with_component_batch_factory(source)
         .build_with_queries([config])
         .await?;

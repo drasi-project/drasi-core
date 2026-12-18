@@ -106,6 +106,8 @@ pub struct PluginComponentProxy {
     query_descriptions: std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
     query_api: Option<Arc<QueryApi>>,
     query_construction: Option<Box<super::factory::query::QueryBinding>>,
+    /// The test clock of a controlled continuous model.
+    test_clock: TestClockState,
     identity: Option<(
         Arc<super::IdentityResource>,
         drasi_plugin_sdk::ActivationCredentialContext,
@@ -123,6 +125,22 @@ pub struct PluginComponentProxy {
     management: Option<abi::management::PluginManagement>,
     /// The latest live assessment, whose fingerprint an accepted apply repeats.
     assessment: Mutex<Option<(drasi_plugin_sdk::wire::UpdateRequest, Assessment)>>,
+}
+
+/// The test clock of a controlled continuous model
+/// (`drasi_lib::test_support::ContinuousModelTestControl`): a declared
+/// query's, through its scheduling resource, or another continuous model's,
+/// which the graph attaches by name at each start.
+#[derive(Default)]
+pub(super) struct TestClockState {
+    /// A continuous model's own clock; a declared query takes its clock from
+    /// its scheduling resource instead.
+    clock: Option<drasi_lib::graph::TestClock>,
+    /// The started component's connection to the control.
+    session: Option<drasi_lib::graph::TestClockSession>,
+    observer: Option<drasi_lib::graph::TestClockObservation>,
+    /// Whether a drain request is in progress.
+    draining: bool,
 }
 
 pub(super) struct SourceCoordinator {

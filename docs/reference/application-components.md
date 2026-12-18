@@ -279,6 +279,36 @@ Its declaration requires `startingState` of its inputs' producers
 ([capabilities](capabilities.md#standard-kinds)). A reaction without a
 snapshot input receives only changes made after it starts.
 
+#### Covered changes: act on every change
+
+Skipping the changes the starting state covers is right for a reaction that
+keeps a view, but a reaction that acts on every change, such as one that makes
+a call each time a row joins, needs those transitions too. After a crash, a
+row that left and joined again shows in the starting state as if it had never
+left. Such a reaction asks for the covered changes as well:
+
+```rust,ignore
+snapshot_input(|context: ApplicationContext| {
+    let reaction = ApplicationReaction::callback_for(&context, handle)?.with_covered_changes();
+    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+})
+```
+
+At every start it still receives the starting state first, on `bootstrap`.
+The changes the starting state covers then arrive in order on the input port
+`covered` (`drasi_lib::application::COVERED_PORT`), and the changes after them
+on `in`. A covered change had already happened when the starting state was
+read, so act on it as a transition, but do not apply it to a view the starting
+state replaced. Check it against what the reaction has stored: a change it
+handled just before a crash can arrive again.
+
+Which changes arrive depends on the pipe. Over a persistent `qos` pipe with
+`completion: handled`, a restart gives the reaction again every change it had
+not confirmed, so it misses none: those the starting state covers arrive on
+`covered`, and at a first start, so do any changes the pipe held from before
+it. Over a memory pipe, the changes the process held are lost with it, and
+only the starting state reflects them.
+
 ### Query wiring
 
 Queries a graph definition declares (`drasi.continuous-model/query` continuous models),

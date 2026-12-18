@@ -727,6 +727,21 @@ pub(crate) fn factories() -> FactoryRegistry {
                 &json!({"state": value("state"), "runtime": value("runtime")}),
             ))
         }),
+        // A continuous model whose state fingerprint holds its inputs, which
+        // DrasiLib derives with their producers' IDs, as a query's does.
+        Fixture::new(
+            "test.continuous-model/input-fingerprinted",
+            "1",
+            ContinuousModel,
+            vec![data("in", Input), data("out", Output)],
+        )
+        .primaries(Some("in"), Some("out"))
+        .field("inputs", derived("inputs"))
+        .declaring(KindCapabilities::new(), |request| {
+            let inputs = json!({"inputs": request.configuration.get("inputs")});
+            InstanceDeclaration::undeclared()
+                .with_fingerprints(drasi_contracts::Fingerprints::of(1, &inputs, &inputs))
+        }),
         // A kind that runs only where the configuration persists.
         Fixture::new(
             "test.source/config-bound",

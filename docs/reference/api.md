@@ -50,7 +50,7 @@ store or identity provider entry
 | Package | Feature | Adds |
 |---|---|---|
 | `drasi-lib` | `otel-context` | `OpenTelemetryContextAdapter`, `OpenTelemetrySpanProcessor` and `TelemetrySampler` in `observability`; see [Telemetry](telemetry.md#trace-context) |
-| `drasi-lib` | `test-support` | Per-query clocks and output frontiers (`test_support`); hook contexts for tests that drive a component directly (`test_support::lifecycle_contexts`), a producer's current results in an application reaction (`results`) and a record of the controller's reconciliation steps (`reconciliation`); direct output reads (`DrasiLib::output_catalogue`); see [Test controls](test-controls.md) |
+| `drasi-lib` | `test-support` | Per-continuous-model clocks and output frontiers (`test_support`); hook contexts for tests that drive a component directly (`test_support::lifecycle_contexts`), a producer's current results in an application reaction (`results`) and a record of the controller's reconciliation steps (`reconciliation`); direct output reads (`DrasiLib::output_catalogue`); see [Test controls](test-controls.md) |
 | `drasi-contracts` | `otel-context` | The same OpenTelemetry types, in `telemetry` |
 | `drasi-contracts` | `test-support` | Codec helpers for tests (`GraphChangeCodec::encode_futures_due_with_metadata`, `QueryChangeCodec::snapshot_row_projections`) |
 | `drasi-contracts` | `schema` | `schemars::JsonSchema` for the graph definition types |

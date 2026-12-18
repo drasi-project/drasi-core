@@ -42,7 +42,7 @@ explains the internals.
 |---|---|
 | [Telemetry](telemetry.md) | Every span, metric and log target, with its labels and meaning; telemetry settings and the logging API |
 | [API entry points](api.md) | Where to start in each crate's rustdoc, the crate features, the `DrasiLib` methods by family and the query result types |
-| [Test controls](test-controls.md) | The `test-support` feature: per-query clocks and output frontiers for deterministic tests, and its other test helpers |
+| [Test controls](test-controls.md) | The `test-support` feature: per-continuous-model clocks and output frontiers for deterministic tests, and its other test helpers |
 
 The words used throughout are defined in the [glossary](../glossary.md), and
 the forms of factory kinds and other identifiers in

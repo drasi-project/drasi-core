@@ -126,6 +126,7 @@ impl PluginComponentProxy {
             state_reads: actual.state_reads,
             query_api: None,
             query_construction: None,
+            test_clock: Default::default(),
             input_bindings: Vec::new(),
             identity: None,
             credentials: None,
@@ -424,45 +425,82 @@ impl PluginComponentProxy {
         }
         self.query_construction = Some(Box::new(crate::plugins::factory::query::QueryBinding {
             construction,
-            session: None,
-            observer: None,
-            draining: false,
         }));
         Ok(())
     }
 
-    pub(super) async fn finish_query_drain(
-        &mut self,
-        outputs: &[OutputEnvelope],
-    ) -> anyhow::Result<()> {
-        if !outputs.is_empty() || self.pending || !self.bootstrap_replay.is_empty() {
+    /// Completes a test control's drain once it has nothing more to do: no
+    /// output this call, none awaiting confirmation and nothing to replay.
+    pub(super) async fn finish_drain(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
+        if !outputs.is_empty()
+            || self.pending
+            || !self.bootstrap_replay.is_empty()
+            || !self.test_clock.draining
+        {
             return Ok(());
         }
-        let Some(binding) = self
-            .query_construction
-            .as_mut()
-            .filter(|binding| binding.draining)
-        else {
-            return Ok(());
+        let (sequence, generation, persistent, publication) = match &self.query_construction {
+            Some(binding) => {
+                let (sequence, generation, persistent) = self
+                    .query_api
+                    .as_ref()
+                    .context("query drain has no result reader")?
+                    .output_frontier()
+                    .await?;
+                (
+                    sequence,
+                    generation,
+                    persistent,
+                    binding.construction.options.publication,
+                )
+            }
+            None => self.output_frontier().await?,
         };
-        let (sequence, generation, persistent) = self
-            .query_api
-            .as_ref()
-            .context("query drain has no result reader")?
-            .output_frontier()
-            .await?;
-        binding
+        self.test_clock
             .session
             .as_mut()
-            .context("query drain has no control session")?
-            .complete(
-                sequence,
-                generation,
-                persistent,
-                binding.construction.options.publication,
-            );
-        binding.draining = false;
+            .context("drain has no control session")?
+            .complete(sequence, generation, persistent, publication);
+        self.test_clock.draining = false;
         Ok(())
+    }
+
+    /// A continuous model's committed output head, from the replay reader of
+    /// its `out` port (or else its first output with one): the sequence, the
+    /// producer incarnation that identifies its output epoch, whether it
+    /// persists, and its publication.
+    async fn output_frontier(
+        &self,
+    ) -> anyhow::Result<(u64, u64, bool, drasi_lib::graph::QueryPublicationMode)> {
+        let head = self.output_replay()?.committed_head().await?;
+        let publication = self.processing.as_ref().map_or(
+            drasi_lib::graph::QueryPublicationMode::Atomic,
+            |processing| processing.publication(),
+        );
+        Ok((
+            head.sequence(),
+            head.producer().incarnation(),
+            head.producer().persistent(),
+            publication,
+        ))
+    }
+
+    pub(super) fn output_replay(
+        &self,
+    ) -> anyhow::Result<Arc<dyn drasi_lib::graph::ReplayProvider>> {
+        let readers = self
+            .output_reads
+            .as_ref()
+            .context("a test clock requires output readers")?
+            .readers();
+        let out = PortId::try_new("out")?;
+        Ok(readers
+            .ports()
+            .get(&out)
+            .and_then(|port| port.replay())
+            .or_else(|| readers.ports().values().find_map(|port| port.replay()))
+            .context("a test clock requires an output replay reader")?
+            .clone())
     }
 
     /// Read the actual indexed owner's committed input progress. This data-only

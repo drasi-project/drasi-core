@@ -10,11 +10,15 @@
 //! each store it is bound to. Feedback and control connections are left
 //! out, so the derivation is not recursive.
 //!
-//! The compile runs twice. The first pass gives each new component a
-//! placeholder named after it, which every run gives alike, and learns its
-//! fingerprints and graph facts; the IDs are derived from those in
-//! dependency order, so a producer's new ID gives its subscribers new IDs; the
-//! second pass compiles with them.
+//! The compile runs in passes, in dependency order. Each pass gives every new
+//! component whose ID is not derived yet a placeholder named after it, which
+//! every run gives alike, and the others the IDs derived so far. It derives
+//! the IDs of the new components whose producers have their own IDs in it,
+//! from the fingerprints and graph facts it learns. A component's ID is so
+//! derived from the fingerprint it has with its producers' IDs, the same
+//! whether a producer is new in the same change or was there before (a
+//! query's state fingerprint holds its inputs' IDs). A last pass compiles
+//! with every ID.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,16 +69,19 @@ pub(crate) fn predictable_id(facts: &IdFacts<'_>, producers: &BTreeSet<String>) 
     g::ComponentId::predictable(fields)
 }
 
-/// Derives the predictable ID of each component of `allocated` from the
-/// first pass `first` of `definition` (settings resolved). Refuses an ID
-/// that another component has or that an entry writes as its `id`.
+/// Derives, from the pass `pass` of `definition` (settings resolved), the
+/// predictable IDs of the components of `pending`, which have placeholders
+/// in it, whose producers (feedback connections left out) have their own
+/// IDs in it. There is one at least, as producers form no cycle outside a
+/// strongly connected component. Refuses an ID that another component has
+/// or that an entry writes as its `id`.
 pub(super) fn derive(
-    first: &DesiredInstance,
+    pass: &DesiredInstance,
     definition: &GraphDefinition,
-    allocated: &BTreeSet<String>,
+    pending: &BTreeSet<String>,
     context: &CompileContext<'_>,
 ) -> Result<BTreeMap<String, g::ComponentId>, Vec<DefinitionIssue>> {
-    let topology = &first.topology;
+    let topology = &pass.topology;
     let by_name: BTreeMap<&str, &g::DesiredComponent> = topology
         .components
         .iter()
@@ -83,7 +90,7 @@ pub(super) fn derive(
     // A generated component stands for the component it was generated for.
     let owner = |id: &g::ComponentId| -> g::ComponentId {
         let mut id = id.clone();
-        while let Some(origin) = first.configuration.origin(&id) {
+        while let Some(origin) = pass.configuration.origin(&id) {
             if origin.component == id {
                 break;
             }
@@ -111,8 +118,7 @@ pub(super) fn derive(
             .collect(),
         &edges,
     );
-    let mut derived: BTreeMap<g::ComponentId, g::ComponentId> = BTreeMap::new();
-    let placeholders: BTreeMap<g::ComponentId, &str> = allocated
+    let placeholders: BTreeMap<g::ComponentId, &str> = pending
         .iter()
         .filter_map(|name| {
             by_name
@@ -120,20 +126,20 @@ pub(super) fn derive(
                 .map(|component| (component.descriptor.id().clone(), name.as_str()))
         })
         .collect();
-    for placeholder in placeholders.keys() {
-        derive_one(
-            placeholder,
-            &mut derived,
-            &mut Vec::new(),
-            &Derivation {
-                first,
-                definition,
-                context,
-                placeholders: &placeholders,
-                edges: &edges,
-                components: &components,
-            },
-        );
+    let mut derived: BTreeMap<g::ComponentId, g::ComponentId> = BTreeMap::new();
+    for (placeholder, name) in &placeholders {
+        let scc = components.get(placeholder);
+        // A producer with a placeholder: a later pass derives this one.
+        let producers: Option<BTreeSet<String>> = edges
+            .iter()
+            .filter(|(from, to)| to == placeholder && components.get(from) != scc)
+            .map(|(from, _)| (!placeholders.contains_key(from)).then(|| from.to_string()))
+            .collect();
+        if let Some(id) = producers.and_then(|producers| {
+            derive_one(pass, definition, context, placeholder, name, &producers)
+        }) {
+            derived.insert(placeholder.clone(), id);
+        }
     }
     let mut assigned = BTreeMap::new();
     let mut issues = Vec::new();
@@ -181,81 +187,41 @@ pub(super) fn derive(
     }
 }
 
-struct Derivation<'a> {
-    first: &'a DesiredInstance,
-    definition: &'a GraphDefinition,
-    context: &'a CompileContext<'a>,
-    placeholders: &'a BTreeMap<g::ComponentId, &'a str>,
-    edges: &'a BTreeSet<(g::ComponentId, g::ComponentId)>,
-    /// The strongly connected component of each component: a connection
-    /// inside one is a feedback connection.
-    components: &'a BTreeMap<g::ComponentId, usize>,
-}
-
+/// The predictable ID of the new component `name`, with the placeholder
+/// `placeholder` in `pass`, whose producers have the IDs `producers`.
 fn derive_one(
+    pass: &DesiredInstance,
+    definition: &GraphDefinition,
+    context: &CompileContext<'_>,
     placeholder: &g::ComponentId,
-    derived: &mut BTreeMap<g::ComponentId, g::ComponentId>,
-    visiting: &mut Vec<g::ComponentId>,
-    with: &Derivation<'_>,
+    name: &str,
+    producers: &BTreeSet<String>,
 ) -> Option<g::ComponentId> {
-    if let Some(id) = derived.get(placeholder) {
-        return Some(id.clone());
-    }
-    let name = *with.placeholders.get(placeholder)?;
-    if visiting.contains(placeholder) {
-        return None;
-    }
-    visiting.push(placeholder.clone());
-    let scc = with.components.get(placeholder);
-    let mut producers = BTreeSet::new();
-    for (from, _) in with
-        .edges
-        .iter()
-        .filter(|(from, to)| to == placeholder && with.components.get(from) != scc)
-    {
-        let id = if with.placeholders.contains_key(from) {
-            derive_one(from, derived, visiting, with)
-        } else {
-            Some(from.clone())
-        };
-        if let Some(id) = id {
-            producers.insert(id.to_string());
-        }
-    }
-    visiting.pop();
-    let component = with
-        .first
+    let component = pass
         .topology
         .components
         .iter()
         .find(|component| component.descriptor.id() == placeholder)?;
     let entry = RoleSection::ALL
         .iter()
-        .find_map(|section| with.definition.section(*section).get(name))?;
-    // The fingerprints over the values of this run: the plugin's, else the
+        .find_map(|section| definition.section(*section).get(name))?;
+    // The fingerprints over the values of this pass: the plugin's, else the
     // fallback over the entry with its settings resolved.
-    let check = super::super::CheckContext::new(
-        with.context.factories,
-        with.context.providers,
-        with.context.host,
-    );
-    let fingerprints =
-        super::super::compatibility::stored_declaration(with.first, &check, placeholder)
-            .and_then(|declaration| declaration.fingerprints)
-            .unwrap_or_else(|| super::super::fallback_fingerprints(entry));
-    let stores = bound_stores(with.first, component);
-    let id = predictable_id(
+    let check = super::super::CheckContext::new(context.factories, context.providers, context.host);
+    let fingerprints = super::super::compatibility::stored_declaration(pass, &check, placeholder)
+        .and_then(|declaration| declaration.fingerprints)
+        .unwrap_or_else(|| super::super::fallback_fingerprints(entry));
+    let stores = bound_stores(pass, component);
+    Some(predictable_id(
         &IdFacts {
-            instance_id: with.context.instance_id,
+            instance_id: context.instance_id,
             name,
             kind: &entry.kind,
             fingerprints: &fingerprints,
             stores: &stores,
         },
-        &producers,
-    );
-    derived.insert(placeholder.clone(), id.clone());
-    Some(id)
+        producers,
+    ))
 }
 
 /// The name and kind of each declared store `component`'s bound resources

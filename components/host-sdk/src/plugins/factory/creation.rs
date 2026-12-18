@@ -120,6 +120,7 @@ impl PluginComponentFactory {
                     .map(|coordinator| (coordinator, false, None)),
                 delivery_reaction: false,
                 state: services.state,
+                claims: drasi_lib::graph::BoundClaims::new(),
             },
         )
     }
@@ -286,6 +287,7 @@ impl PluginComponentFactory {
             source_bootstrap,
             delivery_reaction,
             state,
+            claims,
         } = bindings;
         let services = &self.metadata.capabilities.services;
         anyhow::ensure!(
@@ -305,13 +307,15 @@ impl PluginComponentFactory {
         let state = state
             .map(crate::plugins::services::component_state::ComponentStateBinding::new)
             .transpose()?;
-        // What the bindings this construction holds provide, for the
-        // plugin's declaration: an admission channel's and a processing
-        // provider's persistence.
-        let mut bound = drasi_lib::graph::BoundClaims::new();
+        // What the resources bound to each slot provide, for the plugin's
+        // declaration: the graph's account of every bound slot, as at
+        // definition time, completed from the bindings this construction
+        // holds (a construction outside a graph has only those): an
+        // admission channel's and a processing provider's persistence, and
+        // an identity provider.
+        let mut bound = claims;
         if let Some(admission) = &admission {
-            bound.insert(
-                "admission".into(),
+            bound.entry("admission".into()).or_insert_with(|| {
                 admission
                     .identity()
                     .persistent()
@@ -321,11 +325,20 @@ impl PluginComponentFactory {
                         )
                     })
                     .into_iter()
-                    .collect(),
-            );
+                    .collect()
+            });
         }
         if let Some(processing) = &processing {
-            bound.insert("processing".into(), processing.claims());
+            bound
+                .entry("processing".into())
+                .or_insert_with(|| processing.claims());
+        }
+        if identity.is_some() {
+            bound.entry("identity".into()).or_insert_with(|| {
+                vec![drasi_lib::graph::Claim::component(
+                    drasi_lib::graph::Capability::Identity,
+                )]
+            });
         }
         anyhow::ensure!(
             request.inputs.is_empty() || self.metadata.capabilities.binds_inputs,

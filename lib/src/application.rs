@@ -48,5 +48,5 @@ pub(crate) mod kinds {
 }
 pub use handle::ApplicationSourceHandle;
 pub use property_builder::PropertyMapBuilder;
-pub use reaction::{ApplicationReaction, ApplicationReactionError};
+pub use reaction::{ApplicationReaction, ApplicationReactionError, COVERED_PORT};
 pub use source::ApplicationSource;
