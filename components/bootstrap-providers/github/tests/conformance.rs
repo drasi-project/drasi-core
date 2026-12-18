@@ -13,12 +13,12 @@ use drasi_github_common::{
 use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, GraphChangeCodec};
 use drasi_plugin_sdk::lifecycle::{DisposeReason, StateIntent, StopMode};
 use drasi_plugin_sdk::testing::{
-    contexts, create_request, network::free_port, Offer, PairedBootstrapConformance,
+    contexts, create_request, host, network::free_port, Offer, PairedBootstrapConformance,
     SnapshotExpectation, SourceProbe, TestSourceProgress,
 };
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
-    wire::Scope, Component, ControlSender, Factory, ServiceBindings, SourceBootstrapLiveProgress,
+    Component, ControlSender, Factory, ServiceBindings, SourceBootstrapLiveProgress,
     SourceBootstrapProgress,
 };
 use drasi_source_github::GitHubSourceFactory;
@@ -28,7 +28,6 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 const SOURCE: &str = "70e337a1-4f44-5f7b-b47e-7452e3c9c2ed";
-const GRAPH: &str = "github-bootstrap-tests";
 const REPO: &str = "acme/widgets";
 const SECRET: &str = "bootstrap-conformance-secret";
 const WAIT: Duration = Duration::from_secs(10);
@@ -105,13 +104,9 @@ async fn seed(configuration: &Value, probe: &Probe) -> Result<usize> {
     .map(|element| element.id)
     .collect::<BTreeSet<_>>();
     let id = ComponentId::try_new(SOURCE)?;
-    let port = TestSourceProgress::port_view(GRAPH, &id);
+    let port = TestSourceProgress::port_view(host::GRAPH, &id);
     let mut request = create_request(&GitHubSourceFactory, &id, configuration.clone());
-    request.scope = Some(Scope {
-        instance_id: "bootstrap-tests".into(),
-        graph_id: GRAPH.into(),
-        generation: 1,
-    });
+    request.scope = Some(host::scope());
     let coordinator = GitHubSourceFactory
         .bootstrap_coordination()
         .context("the source coordinates paired bootstrap")?

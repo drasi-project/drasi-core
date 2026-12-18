@@ -30,17 +30,16 @@ starts.
 The provider is opened by the source's coordinator. It takes no configuration
 and does no I/O of its own: the source owns the journal, the GitHub client and
 the credentials. Configuration is in [CONFIGURATION.md](CONFIGURATION.md); the
-provider follows the [bootstrap provider standard](../STANDARD.md), subject
-to the unresolved findings below.
+provider follows the [bootstrap provider standard](../STANDARD.md).
 
-## Review status
+## Source coordination
 
-The source coordinator's cleanup can swallow snapshot-reader Stop failures
-and lose the ability to retry cleanup. This remains a blocker for paired
-bootstrap acceptance. The source's Abort task-ownership blocker and its
-**unapproved** journal/deduplication-state and Drain departures also remain
-open; see the [source findings](../../sources/github/DESIGN.md#unresolved-review-findings).
-Passing tests do not resolve these findings or approve a standards change.
+Journal ownership and reader cleanup follow the merged source's
+[state ownership](../../sources/github/DESIGN.md#owned-and-borrowed-state) and
+[lifecycle](../../sources/github/DESIGN.md#lifecycle) contracts. Coordinator
+Stop retains unfinished cleanup for retry and joins readers before releasing
+their holds. Passing the conformance suite does not establish full component
+acceptance.
 
 ## Tests
 
@@ -49,6 +48,8 @@ source through public SDK APIs. On both Tokio runtime flavours it runs
 `PairedBootstrapConformance` declaration, coordinator rules, a stopped
 nonempty journal's all-label and Issue-only sessions, and handover. The
 source is a dev-dependency only; it has no dependency back on this crate.
+Seeding and reopening use the SDK kit's instance and graph scope, preserving
+the journal's ownership binding across the session.
 Production uses only the SDK and shared GitHub helpers, with no duplicated
 coordinator implementation or standalone simulator dependency.
 
