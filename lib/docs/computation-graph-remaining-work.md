@@ -1867,12 +1867,29 @@ it is ported.
 
 | Kind | Families without a plugin |
 |---|---|
-| Sources | `kafka`, `kubernetes`, `oracle`, `neo4j`, `gtfs-rt`, `here-traffic`, `hyperliquid`, `ris-live`, `sui-deepbook`, `open511`, `cloudflare-radar`, `dataverse`, `websocket`, `platform` |
-| Bootstrap providers | `kafka`, `kubernetes`, `oracle`, `neo4j`, `gtfs-rt`, `here-traffic`, `open511`, `cloudflare-radar`, `dataverse`, `platform`, `scriptfile` |
-| Reactions | `a2a`, `aws-sqs`, `azure-storage`, `dashboard`, `eventgrid`, `file`, `loki`, `mcp`, `platform`, `rabbitmq` ([reactions without a plugin](#plugin-legacy-reactions)) |
+| Sources | `kafka`, `oracle`, `neo4j`, `gtfs-rt`, `here-traffic`, `hyperliquid`, `ris-live`, `sui-deepbook`, `open511`, `cloudflare-radar`, `dataverse`, `websocket`, `platform` |
+| Bootstrap providers | `kafka`, `oracle`, `neo4j`, `gtfs-rt`, `here-traffic`, `open511`, `cloudflare-radar`, `dataverse`, `platform`, `scriptfile` |
+| Reactions | `a2a`, `aws-sqs`, `azure-storage`, `eventgrid`, `file`, `loki`, `mcp`, `platform`, `rabbitmq` ([reactions without a plugin](#plugin-legacy-reactions)) |
 | Secret stores and identity providers | keyring and Azure Key Vault secret stores; AWS and Azure identity providers ([CW-118](#cw-118)) |
 
 `noop` needs no port. `here-traffic` and `open511` were never published.
+
+Kubernetes is implemented in `components/sources/kubernetes`,
+`components/bootstrap-providers/kubernetes` and `components/kubernetes-common`,
+with the dashboard Reaction in `components/reactions/dashboard` and a runnable
+`examples/lib/kubernetes-getting-started` host. The source's volatile current
+view supplies initial and late subscriptions; the standalone provider does
+not coordinate a live handover. Its identity-provider credential hook is
+unavailable in the current standalone bootstrap interface. Dashboard browser
+draft persistence remains scoped separately in [LR-08](#lr-08).
+Whole-graph initialization with 4097 existing selected resources overflows
+the graph's bootstrap live suffix (default 1024 envelopes / 16 MiB) before
+the source's full initial view becomes ready. The subscriber's start fails
+as retryable and reconciliation captures a new cut within the same bounds;
+the volatile query declares `recovery: autoReset` so it may load again. The
+example test `initial_state_larger_than_output_and_live_pipe_buffers`
+qualifies convergence. Ordinary initial and late subscriptions and
+concurrent snapshot/tail cuts are also qualified.
 
 Three plugins were added on `main` after this branch diverged and are not on
 this branch at all, not even under `components/legacy/`: the Salesforce source
@@ -1890,7 +1907,7 @@ leave it out of the release.
   described below.
 - Decide, per family (decision Source D-14, and [Reaction D-7](#reaction-d-7) for
   reactions), whether it is ported or retired, starting with the families a
-  Drasi Server deployment or tutorial requires (Kafka and Kubernetes).
+  Drasi Server deployment or tutorial requires (including Kafka).
 - Port each chosen family as a separate, reviewable change: a source, its
   bootstrap provider sharing element identity through a `*-common` crate, a
   `source_schema_reader` where the system has a catalogue, the documents the
@@ -5821,7 +5838,7 @@ a unit test: use them in the ports or delete them.
 
 Each reaction below is dropped until ported. The recommendation:
 
-- Port aws-sqs, rabbitmq, loki, eventgrid, azure-storage, a2a, dashboard and
+- Port aws-sqs, rabbitmq, loki, eventgrid, azure-storage, a2a and
   mcp.
 - Extend capture into a `file` reaction ([CP-03](#cp-03)).
 - Platform: the owner decides with the Drasi Platform roadmap.
@@ -5977,26 +5994,31 @@ component state (`HostServices::component_state`).
 
 <a id="lr-08"></a>
 
-#### dashboard: server-style reaction or rebuild on SSE (LR-08)
+#### dashboard: persist browser-authored drafts (LR-08)
 
-**Related review finding:** [CR-K16](#cr-k16), the legacy dashboard's heuristic
-matching when row identity is unknown; a port uses canonical row signatures.
+**Related review finding:** [CR-K16](#cr-k16), resolved by canonical graph
+record identities in the current dashboard.
 
-**Kind:** Decision and Issue. **Priority:** Low. **Effort:** Large.
+**Kind:** Decision and Issue. **Priority:** Low. **Effort:** Medium.
 
-The legacy dashboard was an HTTP and WebSocket server with its own persisted
-dashboards. A plugin needs server-style exposure (Reaction X-12), the
-output-snapshot reader and component state for saved dashboards. The
-alternative is to rebuild the UI on the SSE reaction.
+`drasi.reaction/dashboard` serves the preserved UI over HTTP and WebSockets.
+It uses standard snapshot inputs and bounded per-alias views, with atomic
+browser snapshot/tail attachment. Configured dashboards are read-only and
+persist as part of the authored graph configuration when the host persists
+that configuration. Browser-authored drafts are capped and activation-local.
+The plugin does not keep a private filesystem database.
 
-**What remains:** choose an approach and implement it.
+**What remains:** decide whether browser drafts should use a Host state
+service for persistence, and implement that separately if required.
 
-**Example:** saved dashboards must survive a restart.
+**Example:** export a browser draft into graph configuration, or explicitly
+persist drafts through a declared state binding.
 
-**Evidence:** `drasi-core/components/legacy/reactions/dashboard/src/storage.rs`;
-`drasi-core/components/legacy/reactions/dashboard/src/api.rs`.
+**Evidence:** `components/reactions/dashboard/src/dashboards.rs`;
+`components/reactions/dashboard/CONFIGURATION.md`.
 
-**Done when:** a dashboard plugin serves live and saved dashboards.
+**Done when:** draft persistence has an explicit supported contract beyond
+exporting authored definitions.
 
 <a id="lr-10"></a>
 
@@ -8378,8 +8400,8 @@ a port, not open defects in the build.
 | <a id="cr-p03"></a>CR-P03 | Present | The shared PostgreSQL binary-numeric converter still calls its algorithm simplified, reconstructs a decimal from base-10000 digits and maps numeric NaN to `Decimal::ZERO`. It is not a complete PostgreSQL numeric representation. | `components/postgres-common/src/pgoutput.rs:919-978` | - |
 | <a id="cr-p04"></a>CR-P04 | Present | Shared PostgreSQL SASL preparation still only escapes `=` and `,`. Moving the helper into `postgres-common` did not implement full string preparation. | `components/postgres-common/src/scram.rs:168-171` | - |
 | <a id="cr-p05"></a>CR-P05 | Uncertain | COPY format-code parsing remains deferred. `CopyBothResponse` ignores its body because replication uses a known format. This is a conditional extension concern, not proof that supported replication needs variable formats. | `components/postgres-common/src/protocol.rs:587-601` | - |
-| <a id="cr-p06"></a>CR-P06 | Present | Kubernetes CRD support is future work for the port: the legacy shared supported-kind whitelist covered only the listed core/apps resources. | `components/legacy/common/kubernetes-common/src/config.rs:141-149` | [CW-44](#cw-44): Kubernetes port scope, not a promise to add CRDs |
-| <a id="cr-p07"></a>CR-P07 | Uncertain | Kubernetes bootstrap-specific concurrency/timeout settings were a future extension of an empty configuration in the legacy provider; decide them in the port. | `components/legacy/bootstrappers/kubernetes/src/config.rs:17-26` | [CW-44](#cw-44): bootstrap provider scope |
+| <a id="cr-p06"></a>CR-P06 | Resolved | Kubernetes resources, including CRDs, are resolved through API discovery rather than a supported-kind whitelist. | `components/kubernetes-common/src/targets.rs`; `components/sources/kubernetes/tests/lifecycle.rs` | [CW-44](#cw-44) |
+| <a id="cr-p07"></a>CR-P07 | Resolved | Standalone Kubernetes snapshots use bounded pagination, calls, bodies, elements, queue capacity, request/overall deadlines and awaited worker shutdown. | `components/bootstrap-providers/kubernetes/CONFIGURATION.md` | [CW-44](#cw-44) |
 | <a id="cr-p10"></a>CR-P10 | Present | Garnet's serialization-efficiency TODO remains: directly serialize Redis values instead of going through `StoredElement`. | `components/state-stores/garnet/src/storage_models.rs:22` | [CW-32](#cw-32): measured serialization cost |
 | <a id="cr-p11"></a>CR-P11 | Present | The legacy MCP reaction removed results by linear search; a port should use stable keys. | `components/legacy/reactions/mcp/src/mcp.rs:823` | [LR-10](#lr-10) |
 | <a id="cr-p12"></a>CR-P12 | Present | The legacy MCP reaction's CORS origins were not configurable; a port should make them configurable. | `components/legacy/reactions/mcp/src/mcp.rs:921-922` | [LR-10](#lr-10) |
@@ -8403,7 +8425,7 @@ before treating them as implementation work.
 | <a id="cr-k12"></a>CR-K12 | Present | RocksDB per-column-family buffer sizes remain fixed after construction even when the manager's overall budget changes. | `components/state-stores/rocksdb/src/options.rs:27-35` | [CW-29](#cw-29): distinguish backend buffers from queue budgets |
 | <a id="cr-k13"></a>CR-K13 | Present | The legacy Neo4j source started timestamp-based CDC at the earliest cursor and filtered, a cost of the CDC API; a port should seek where the API allows. | `components/legacy/sources/neo4j/src/cdc.rs:95-98` | [CW-44](#cw-44) |
 | <a id="cr-k14"></a>CR-K14 | Present | The legacy HERE traffic source supported only a `Now` start position; a port declares that it cannot replay. | `components/legacy/sources/here-traffic/src/config.rs:113-120` | [CW-44](#cw-44) |
-| <a id="cr-k16"></a>CR-K16 | Present | The legacy dashboard matched rows by `id`/equality when row signatures were unknown; a port uses canonical row signatures. | `components/legacy/reactions/dashboard/src/websocket.rs:447-465` | [LR-08](#lr-08) |
+| <a id="cr-k16"></a>CR-K16 | Resolved | Dashboard snapshot rows and live operations use the same canonical graph record identity, including grouped query results; no ID/equality heuristic is used. | `components/reactions/dashboard/src/rows.rs`; `components/reactions/dashboard/tests/apply_results.test.js` | [LR-08](#lr-08) |
 | <a id="cr-k21"></a>CR-K21 | Present | Date parsing appends a day because the dependency cannot directly parse `YYYYMM`. Date support is implemented; only the dependency workaround remains relevant. | `core/src/evaluation/functions/temporal_instant/parse.rs:68-72` | - |
 
 <a id="code-review-tests"></a>

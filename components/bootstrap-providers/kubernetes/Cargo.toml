@@ -1,0 +1,41 @@
+[package]
+name = "drasi-bootstrap-provider-kubernetes"
+description = "Quiescent Kubernetes API snapshot bootstrap provider"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "bootstrap-provider-kubernetes"
+
+[dependencies]
+drasi-plugin-sdk.workspace = true
+drasi-kubernetes-common.workspace = true
+anyhow = "1"
+async-trait = "0.1"
+futures = "0.3"
+http = "1"
+http-body-util = "0.1"
+kube.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+drasi-kubernetes-common = { workspace = true, features = ["test-support"] }
+tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

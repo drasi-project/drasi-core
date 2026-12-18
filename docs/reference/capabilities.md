@@ -441,6 +441,7 @@ dependency slot; a claim without a site is at the component.
 | `drasi.source/github` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `identity` (when an identity provider is bound and `token` is not set), `keyValueState` (slot `source_progress`) |
 | `drasi.source/http`, `drasi.source/grpc` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
 | `drasi.source/otel` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds`, `keyValueState` (slot `state`) |
+| `drasi.source/kubernetes` | `outputIdentity(volatile)`, `startingState` (outputs) | — | — | `identity` |
 | `drasi.source/bridge` (built in, `drasi-bridge`) | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
 | `drasi.source/counter`, `drasi.source/mock` | — | — | — | — |
 
@@ -454,7 +455,7 @@ provides a durable output identity, `replay` and `persistence`; without
 `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot`,
 `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot`,
 `drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/github-coordinated`, `drasi.bootstrap-provider/http`,
-`drasi.bootstrap-provider/mock`. Their compatibility is their bootstrap
+`drasi.bootstrap-provider/mock`, `drasi.bootstrap-provider/kubernetes-snapshot`. Their compatibility is their bootstrap
 description (completion, pairing protocol, element namespace and identity),
 matched at the bootstrap edge.
 
@@ -492,6 +493,11 @@ relaying its inputs' progress boundary (`Relay`).
 | `drasi.reaction/bridge` (built in, `drasi-bridge`) | — | `persistence` | — | `exactlyOnceDelivery` (inputs), `stableComponentIds`, `keyValueState` (slot `input_progress`) |
 | `drasi.reaction/http`, `drasi.reaction/grpc`, `drasi.reaction/log`, `drasi.reaction/capture`, `drasi.reaction/profiler` | — | — | — | `keyValueState` (slot `input_progress`) |
 | `drasi.reaction/sse` | — | — | — | — |
+| `drasi.reaction/dashboard` | — | — | — | — |
+
+The dashboard declares a snapshot input on `in`; the Host initializes each
+bound alias through its producer's ordinary output snapshot. It provides
+no durable delivery or persistence claim.
 
 A stored-procedure reaction requires `exactlyOnceDelivery` of its inputs, or
 with `deliveryGuarantee: atLeastOnce` an output identity.

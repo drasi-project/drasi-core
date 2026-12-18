@@ -1,0 +1,36 @@
+[package]
+name = "drasi-kubernetes-common"
+description = "Shared Kubernetes discovery, selection, client configuration and graph mapping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+test-support = ["dep:axum"]
+
+[dependencies]
+drasi-plugin-sdk.workspace = true
+anyhow = "1"
+base64 = "0.22"
+async-trait = "0.1"
+futures = "0.3"
+k8s-openapi.workspace = true
+kube.workspace = true
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time", "net"] }
+axum = { version = "0.8", optional = true }
+http = "1"
+secrecy = "0.10"
+
+[dev-dependencies]
+k8s-openapi = { workspace = true, features = ["v1_33"] }
+tokio = { version = "1", features = ["test-util", "macros", "rt-multi-thread"] }
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

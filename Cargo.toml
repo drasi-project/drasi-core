@@ -23,6 +23,7 @@ members = [
   "components/query-common",
   "components/sqlite-common",
   "components/github-common",
+  "components/kubernetes-common",
 
   # State stores
   "components/state-stores/common",
@@ -48,6 +49,7 @@ members = [
   "components/sources/github",
   "components/sources/grpc",
   "components/sources/http",
+  "components/sources/kubernetes",
   "components/sources/mssql",
   "components/sources/mysql",
   "components/sources/otel",
@@ -60,6 +62,7 @@ members = [
   # Bootstrap providers
   "components/bootstrap-providers/github",
   "components/bootstrap-providers/http",
+  "components/bootstrap-providers/kubernetes",
   "components/bootstrap-providers/mssql",
   "components/bootstrap-providers/mysql",
   "components/bootstrap-providers/postgres",
@@ -77,6 +80,7 @@ members = [
 
   # Reactions
   "components/reactions/capture",
+  "components/reactions/dashboard",
   "components/reactions/grpc",
   "components/reactions/http",
   "components/reactions/log",
@@ -144,6 +148,10 @@ drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
 drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
+drasi-kubernetes-common = { path = "components/kubernetes-common" }
+drasi-source-kubernetes = { path = "components/sources/kubernetes" }
+drasi-bootstrap-provider-kubernetes = { path = "components/bootstrap-providers/kubernetes" }
+drasi-reaction-dashboard = { path = "components/reactions/dashboard" }
 drasi-bootstrap-provider-http = { version = "0.11.3", path = "components/bootstrap-providers/http" }
 drasi-bootstrap-provider-github = { version = "0.11.3", path = "components/bootstrap-providers/github" }
 drasi-bootstrap-provider-mysql = { version = "0.11.3", path = "components/bootstrap-providers/mysql" }
@@ -181,6 +189,10 @@ drasi-reaction-common = { version = "0.11.3", path = "components/reaction-common
 
 # Common dependencies
 metrics = "0.24"
+# Select the Kubernetes API feature once for this workspace; downstream hosts
+# must use the same version feature when linking these libraries.
+k8s-openapi = { version = "0.28", default-features = false, features = ["v1_33"] }
+kube = { version = "4.2", default-features = false, features = ["client", "runtime", "rustls-tls", "ring"] }
 im = { package = "imbl", version = "7.0.2" }
 utoipa = { version = "5", features = ["chrono"] }
 drasi-state-store-rocksdb = { version = "0.6.4", path = "components/state-stores/rocksdb" }

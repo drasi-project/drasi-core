@@ -1,0 +1,46 @@
+version: 1
+sources:
+  settings:
+    kind: drasi.source/kubernetes
+    config:
+      connection:
+        mode: kubeconfig
+        kubeconfigPath: ${env:DRASI_KUBECONFIG}
+        context: ${env:DRASI_KUBERNETES_CONTEXT}
+      resources: [{apiVersion: v1, kind: ConfigMap}]
+      namespaces: [drasi-plugin-demo]
+      labelSelector: app=drasi-plugin-demo
+continuousModels:
+  current:
+    kind: drasi.continuous-model/query
+    inputs: [settings]
+    config:
+      # The source's current view rebuilds this volatile model, so a start
+      # that fails after loading began (for example a bootstrap overflow)
+      # may load again.
+      recovery: autoReset
+      query: "MATCH (c:ConfigMap) RETURN c.name AS name, c.data AS data"
+reactions:
+  printed:
+    kind: drasi.reaction/log
+    inputs: [current]
+    config: {output: stdout, format: json, includeHeader: true}
+  browser:
+    kind: drasi.reaction/dashboard
+    inputs:
+      - {from: current, port: out, toPort: in, as: settings}
+    config:
+      host: 127.0.0.1
+      port: 8080
+      maxDraftDashboards: 0
+      dashboards:
+        - id: settings
+          name: Settings
+          widgets:
+            - id: table
+              type: table
+              title: ConfigMaps
+              grid: {x: 0, y: 0, w: 12, h: 4}
+              config:
+                query: settings
+                columns: [name, data]

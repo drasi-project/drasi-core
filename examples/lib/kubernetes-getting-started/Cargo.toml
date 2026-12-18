@@ -1,0 +1,30 @@
+[package]
+name = "kubernetes-getting-started"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+drasi-host-sdk = { path = "../../../components/host-sdk" }
+drasi-lib = { path = "../../../lib" }
+drasi-source-kubernetes = { path = "../../../components/sources/kubernetes" }
+drasi-bootstrap-provider-kubernetes = { path = "../../../components/bootstrap-providers/kubernetes" }
+drasi-continuous-model-query = { path = "../../../components/continuous-models/query" }
+drasi-reaction-log = { path = "../../../components/reactions/log" }
+drasi-reaction-dashboard = { path = "../../../components/reactions/dashboard" }
+tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
+
+[dev-dependencies]
+drasi-kubernetes-common = { path = "../../../components/kubernetes-common", features = ["test-support"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[[bin]]
+name = "kubernetes-getting-started"
+path = "main.rs"

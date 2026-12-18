@@ -4069,6 +4069,17 @@ definition with a password from Stockroom's own secret store. The
 [plugin catalogue](../../../docs/reference/plugins.md) lists the other sources,
 bootstrap providers and reactions, with every kind.
 
+**Alternative: follow Kubernetes resources.** The
+[Kubernetes exercise](../../../examples/lib/kubernetes-getting-started/README.md)
+connects the Kubernetes source to a Continuous Query, a log Reaction and a
+browser dashboard. Create a labelled ConfigMap, change its data, then delete
+it and observe each result. The source-owned current-view snapshot includes
+objects that already exist and initializes late subscribers before live
+changes. Its view and output identity are volatile; this does not provide
+durable replay or a transactional snapshot across Kubernetes kinds.
+The exercise documents Core's bounded bootstrap-window limit for large
+initial selections.
+
 #### Test a definition without a database
 
 A definition can be checked without the systems it names. Building the

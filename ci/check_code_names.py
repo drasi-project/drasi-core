@@ -102,6 +102,8 @@ TRANSITIONAL_ALLOWED_IDENTIFIERS = {
 TRANSITIONAL_ALLOWED_IN_FILE = {
     # OpenTelemetry's CONSUMER span kind.
     ("components/sources/otel/src/config.rs", "Consumer"),
+    # The futures crate's extension trait, used by a test WebSocket client.
+    ("components/reactions/dashboard/src/tests/listener.rs", "SinkExt"),
     # The future-queue consumer passed to the query's timer loop.
     ("core/src/query/continuous_query.rs", "consumer"),
     # A fixture module that consumes re-exported types.
