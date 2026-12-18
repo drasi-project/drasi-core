@@ -46,7 +46,7 @@ pub(super) fn answer(fake: &Fake, body: &Value, bearer: &str) -> Answer {
             let number = variables["number"].as_u64().unwrap_or_default();
             match repo.pulls.get(&number) {
                 Some(pull) => {
-                    json!({"repository": {"pullRequest": closing(fake, &repository, pull, bearer)}})
+                    json!({"repository": {"pullRequest": closing(fake, &repository, pull, bearer, variables, 100)}})
                 }
                 None => {
                     return ok(json!({
@@ -73,7 +73,7 @@ pub(super) fn answer(fake: &Fake, body: &Value, bearer: &str) -> Answer {
                             && comment["in_reply_to_id"].is_null()
                     })
                     .count();
-                let mut node = closing(fake, &repository, pull, bearer);
+                let mut node = closing(fake, &repository, pull, bearer, &json!({}), 25);
                 node["number"] = number.into();
                 node["reviewThreads"] = json!({"totalCount": threads});
                 node
@@ -134,7 +134,14 @@ fn id(object: &Value) -> Value {
 
 /// A GraphQL pull request with its `fullDatabaseId` and
 /// `closingIssuesReferences`: the issues it closes that `bearer` can read.
-fn closing(fake: &Fake, repository: &str, pull: &Value, bearer: &str) -> Value {
+fn closing(
+    fake: &Fake,
+    repository: &str,
+    pull: &Value,
+    bearer: &str,
+    variables: &Value,
+    size: usize,
+) -> Value {
     let number = pull["number"].as_u64().unwrap_or_default();
     let nodes: Vec<Value> = shown_closing_issues(fake, repository, number, |target| {
         shows(fake, bearer, target)
@@ -142,7 +149,9 @@ fn closing(fake: &Fake, repository: &str, pull: &Value, bearer: &str) -> Value {
     .into_iter()
     .map(|issue| json!({"fullDatabaseId": issue.to_string()}))
     .collect();
-    json!({"fullDatabaseId": id(pull), "closingIssuesReferences": {"nodes": nodes}})
+    let items: Vec<&Value> = nodes.iter().collect();
+    let (nodes, page_info) = page(&items, variables, size, Value::clone);
+    json!({"fullDatabaseId": id(pull), "closingIssuesReferences": {"nodes": nodes, "pageInfo": page_info}})
 }
 
 /// The IDs of the issues pull request `number` of `repository` (lowercase

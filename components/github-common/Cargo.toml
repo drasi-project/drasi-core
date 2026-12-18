@@ -11,9 +11,9 @@ readme = "README.md"
 [features]
 default = []
 # An in-process fake of GitHub's REST API and webhook deliveries, and a
-# generated GitHub App key, for tests of the GitHub components and of
+# public test-only GitHub App key, for tests of the GitHub components and of
 # components that call GitHub.
-test-support = ["dep:axum", "dep:futures-util", "dep:rsa", "dep:rand_core", "tokio/net", "tokio/rt", "tokio/macros"]
+test-support = ["dep:axum", "dep:futures-util", "tokio/net", "tokio/rt", "tokio/macros"]
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
@@ -35,16 +35,12 @@ tokio = { version = "1", features = ["sync", "time"] }
 url = "2"
 axum = { version = "0.8", optional = true }
 futures-util = { version = "0.3", optional = true }
-rsa = { version = "0.9", optional = true }
-rand_core = { version = "0.6", features = ["getrandom"], optional = true }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 axum = "0.8"
 futures-util = "0.3"
-rsa = "0.9"
-rand_core = { version = "0.6", features = ["getrandom"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full", "test-util"] }
 
 [lints]
 workspace = true

@@ -864,7 +864,13 @@ pub fn comment_parent(comment: &Value) -> Option<(u64, bool)> {
         .ok()?;
     let pull_request = comment["html_url"]
         .as_str()
-        .is_some_and(|url| url.contains("/pull/"));
+        .and_then(|url| url::Url::parse(url).ok())
+        .and_then(|url| {
+            let mut segments = url.path_segments()?.rev();
+            let parent_number = segments.next()?.parse::<u64>().ok()?;
+            Some(segments.next()? == "pull" && parent_number == number)
+        })
+        .unwrap_or(false);
     Some((number, pull_request))
 }
 

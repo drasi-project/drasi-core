@@ -86,6 +86,7 @@ struct Repo {
     full_name: String,
     /// The owner, as a repository shows it.
     owner: Value,
+    private: bool,
     created_at: String,
     issues: BTreeMap<u64, Value>,
     pulls: BTreeMap<u64, Value>,
@@ -594,6 +595,12 @@ impl FakeGitHub {
         }
     }
 
+    /// Sets whether `repository` is private. The public user-repository
+    /// list omits private repositories; authenticated lists include them.
+    pub fn set_repository_private(&self, repository: &str, private: bool) {
+        Self::repo(&mut self.state(), repository).private = private;
+    }
+
     /// Makes the fake a GitHub App whose key is `private_key_pem`, as
     /// [`app_key`] gives.
     pub fn with_app(&self, private_key_pem: &str) {
@@ -884,15 +891,15 @@ impl FakeGitHub {
         run
     }
 
-    /// Sets commit status `context` on commit `sha`.
+    /// Adds the newest commit status `context` on commit `sha`.
     pub fn status(&self, repository: &str, sha: &str, context: &str, state: &str) {
         let mut fake = self.state();
+        let id = Self::id(&mut fake);
         let statuses = Self::repo(&mut fake, repository)
             .statuses
             .entry(sha.into())
             .or_default();
-        statuses.retain(|status| status["context"] != context);
-        statuses.push(json!({"context": context, "state": state}));
+        statuses.push(json!({"id": id, "context": context, "state": state}));
     }
 
     /// Comments on issue or pull request `number` and returns the comment.
@@ -1520,8 +1527,9 @@ impl FakeGitHub {
 fn repository_json(repo: &Repo) -> Value {
     json!({
         "id": repo.id, "node_id": format!("R_{}", repo.id), "full_name": repo.full_name,
-        "name": repo.full_name.split('/').nth(1), "owner": repo.owner, "private": false,
-        "visibility": "public", "archived": false, "fork": false, "description": null,
+        "name": repo.full_name.split('/').nth(1), "owner": repo.owner, "private": repo.private,
+        "visibility": if repo.private { "private" } else { "public" },
+        "archived": false, "fork": false, "description": null,
         "topics": [], "default_branch": repo.default_branch,
         "html_url": format!("https://github.test/{}", repo.full_name),
         "created_at": repo.created_at, "updated_at": repo.created_at,
@@ -1663,30 +1671,10 @@ pub fn signed_delivery(
     )
 }
 
-/// A GitHub App private key (PKCS#1 PEM), generated once and kept in the
-/// system's temporary directory so later test processes reuse it.
+/// A public, test-only GitHub App private key (PKCS#8 PEM). Never use it
+/// for an actual GitHub App.
 pub fn app_key() -> String {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        let path = std::env::temp_dir().join("drasi-github-test-app-key-v1.pem");
-        if let Ok(pem) = std::fs::read_to_string(&path) {
-            if pem.contains("PRIVATE KEY") {
-                return pem;
-            }
-        }
-        use rsa::pkcs1::EncodeRsaPrivateKey;
-        let key = rsa::RsaPrivateKey::new(&mut rand_core::OsRng, 2048).expect("RSA key");
-        let pem = key
-            .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
-            .expect("PEM")
-            .to_string();
-        let staging = path.with_extension(format!("{}.tmp", std::process::id()));
-        if std::fs::write(&staging, &pem).is_ok() {
-            let _ = std::fs::rename(&staging, &path);
-        }
-        pem
-    })
-    .clone()
+    include_str!("testing/test-only-app-key.pem").to_owned()
 }
 
 type Shared = (Arc<Mutex<Fake>>, SocketAddr);
@@ -1808,15 +1796,18 @@ async fn handle(
     if let Some(hold) = route_hold {
         hold.notified().await;
     }
-    match fault.map(|fault| fault.kind) {
-        Some(FaultKind::Delay { delay_ms }) if !replaced => {
+    match fault.map(|fault| (fault.phase, fault.kind)) {
+        Some((Phase::After, FaultKind::Delay { delay_ms })) => {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
-        Some(FaultKind::Status {
-            status,
-            message,
-            headers,
-        }) => {
+        Some((
+            _,
+            FaultKind::Status {
+                status,
+                message,
+                headers,
+            },
+        )) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
             let message =
                 message.unwrap_or_else(|| status.canonical_reason().unwrap_or("Error").into());
@@ -1824,7 +1815,7 @@ async fn handle(
             add_headers(&mut response, headers);
             return response;
         }
-        Some(FaultKind::Malformed) => {
+        Some((_, FaultKind::Malformed)) => {
             return (
                 StatusCode::CREATED,
                 [("content-type", "application/json")],
@@ -1832,7 +1823,7 @@ async fn handle(
             )
                 .into_response();
         }
-        Some(FaultKind::Disconnect) => return dropped(),
+        Some((_, FaultKind::Disconnect)) => return dropped(),
         _ => {}
     }
     let Some((status, value, link)) = answer else {
@@ -2181,7 +2172,7 @@ fn issue_token(fake: &mut Fake, id: u64, body: &Value) -> Answer {
                 json!({
                     "id": repo.id, "node_id": format!("R_{}", repo.id),
                     "name": repo.full_name.split('/').nth(1), "full_name": repo.full_name,
-                    "owner": repo.owner, "private": false, "fork": false,
+                    "owner": repo.owner, "private": repo.private, "fork": false,
                     "html_url": format!("https://github.test/{}", repo.full_name),
                 })
             })
@@ -2467,13 +2458,64 @@ fn route(
             }
             (StatusCode::NO_CONTENT, Value::Null, None)
         }
-        ("GET", ["orgs" | "users", owner, "repos"]) => {
+        ("GET", ["user", "repos"]) => {
+            if bearer != TOKEN && !fake.tokens.contains_key(bearer) {
+                if fake.installation_tokens.contains_key(bearer) {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        json!({"message": "Resource not accessible by integration"}),
+                        None,
+                    );
+                }
+                return unauthorized();
+            }
+            let repos = fake.repos.values().map(repository_json).collect();
+            page(repos, query, address, path)
+        }
+        ("GET", ["installation", "repositories"]) => {
+            if !fake.installation_tokens.contains_key(bearer) {
+                return unauthorized();
+            }
+            let repos: Vec<Value> = fake
+                .repos
+                .iter()
+                .filter(|(key, _)| may_read(fake, bearer, key))
+                .map(|(_, repo)| repository_json(repo))
+                .collect();
+            let total = repos.len();
+            let (status, items, next) = page(repos, query, address, path);
+            (
+                status,
+                json!({"total_count": total, "repositories": items}),
+                next,
+            )
+        }
+        ("GET", [kind @ ("orgs" | "users"), owner, "repos"]) => {
             let owner = owner.to_ascii_lowercase();
+            let owner_type = if *kind == "orgs" {
+                "Organization"
+            } else {
+                "User"
+            };
+            if fake
+                .owners
+                .get(&owner)
+                .is_none_or(|(_, actual)| actual != owner_type)
+            {
+                return missing();
+            }
+            if bearer != TOKEN
+                && !fake.tokens.contains_key(bearer)
+                && !fake.installation_tokens.contains_key(bearer)
+            {
+                return unauthorized();
+            }
             let repos: Vec<Value> = fake
                 .repos
                 .iter()
                 .filter(|(key, _)| key.split('/').next() == Some(owner.as_str()))
                 .filter(|(key, _)| may_read(fake, bearer, key))
+                .filter(|(_, repo)| *kind != "users" || !repo.private)
                 .map(|(_, repo)| repository_json(repo))
                 .collect();
             if repos.is_empty()
@@ -2807,16 +2849,49 @@ fn repository_route(
         },
         ["commits", sha, "check-runs"] => {
             let runs = repo.check_runs.get(*sha).cloned().unwrap_or_default();
-            ok(json!({"total_count": runs.len(), "check_runs": runs}))
+            let total = runs.len();
+            let (status, items, next) = page(runs, query, address, path);
+            (
+                status,
+                json!({"total_count": total, "check_runs": items}),
+                next,
+            )
+        }
+        ["commits", sha, "statuses"] => {
+            let statuses = repo
+                .statuses
+                .get(*sha)
+                .into_iter()
+                .flatten()
+                .rev()
+                .cloned()
+                .collect();
+            page(statuses, query, address, path)
         }
         ["commits", sha, "status"] => {
-            let statuses = repo.statuses.get(*sha).cloned().unwrap_or_default();
-            ok(json!({
-                "state": combined_state(&statuses),
-                "statuses": statuses,
-                "sha": sha,
-                "total_count": statuses.len(),
-            }))
+            let latest: BTreeMap<&str, &Value> = repo
+                .statuses
+                .get(*sha)
+                .into_iter()
+                .flatten()
+                .filter_map(|status| Some((status["context"].as_str()?, status)))
+                .collect();
+            let mut statuses: Vec<Value> =
+                latest.values().map(|status| (*status).clone()).collect();
+            statuses.sort_by_key(|status| std::cmp::Reverse(status["id"].as_u64()));
+            let total = statuses.len();
+            let state = combined_state(&statuses);
+            let (status, items, next) = page(statuses, query, address, path);
+            (
+                status,
+                json!({
+                    "state": state,
+                    "statuses": items,
+                    "sha": sha,
+                    "total_count": total,
+                }),
+                next,
+            )
         }
         ["commits", sha, "pulls"] => ok(Value::Array(
             repo.pulls

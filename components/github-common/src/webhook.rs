@@ -110,6 +110,38 @@ mod tests {
         ] {
             assert!(!verify(b"test-secret", header, b"body"), "{header:?}");
         }
+        let body = b"body";
+        let header = signature(b"test-secret", body);
+        let uppercase = format!(
+            "sha256={}",
+            header.strip_prefix("sha256=").unwrap().to_ascii_uppercase()
+        );
+        assert!(verify(b"test-secret", Some(&uppercase), body));
+        assert!(!verify(
+            b"test-secret",
+            Some(&header.to_ascii_uppercase()),
+            body
+        ));
+    }
+
+    #[test]
+    fn rotation_tries_every_secret_even_after_a_match() {
+        let body = b"body";
+        let header = signature(b"current", body);
+        let tried = std::cell::Cell::new(0);
+        let secrets = [b"old".as_slice(), b"current".as_slice(), b"next".as_slice()];
+        assert!(verify_any(
+            secrets.into_iter().inspect(|_| tried.set(tried.get() + 1)),
+            Some(&header),
+            body
+        ));
+        assert_eq!(tried.get(), 3);
+        assert!(!verify_any(
+            [b"old".as_slice(), b"next".as_slice()],
+            Some(&header),
+            body
+        ));
+        assert!(!verify_any(std::iter::empty(), Some(&header), body));
     }
 
     #[test]

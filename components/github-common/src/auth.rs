@@ -258,15 +258,16 @@ impl GitHubApp {
     /// # Errors
     ///
     /// Returns an error for an empty App ID, a key that is not an RSA
-    /// private key of 2048 to 8192 bits, or an HTTP client that can't be
-    /// built.
+    /// private key of 2048 to 8192 bits, an invalid API base URL, or an HTTP
+    /// client that can't be built.
     pub fn new(
         app: &str,
         private_key_pem: &str,
-        options: GitHubClientOptions,
+        mut options: GitHubClientOptions,
     ) -> anyhow::Result<Self> {
         let app = app.trim();
         anyhow::ensure!(!app.is_empty(), "the GitHub App ID is empty");
+        options.api_url = rest::parse_api_url(options.api_url.as_str())?;
         Ok(Self {
             // GitHub takes the App ID as a number, or the client ID as a string.
             issuer: app
@@ -516,11 +517,7 @@ impl GitHubApp {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, GitHubError> {
-        let url = self
-            .options
-            .api_url
-            .join(path)
-            .map_err(|error| GitHubError::refused(format!("invalid API path: {error}")))?;
+        let url = rest::api_url(&self.options.api_url, path)?;
         let jwt = self.jwt()?;
         Ok(
             rest::send(&self.http, &self.options, method, url, jwt.secret(), body)
@@ -555,17 +552,15 @@ impl TokenProvider for GitHubApp {
             .lock_recover()
             .get(&(id, TokenReach::Installation.keys()))
             .cloned();
-        match slot.map(|slot| {
-            slot.try_lock().map(|mut held| {
+        if let Some(slot) = slot {
+            if let Ok(mut held) = slot.try_lock() {
                 if held.as_ref() == Some(token) {
                     *held = None;
                 }
-            })
-        }) {
-            // Another request is renewing the token right now.
-            Some(Err(_)) => false,
-            _ => true,
+            }
         }
+        // A locked slot is being renewed; token() waits for its replacement.
+        true
     }
 }
 

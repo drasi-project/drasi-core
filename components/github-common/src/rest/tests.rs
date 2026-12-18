@@ -44,10 +44,27 @@ fn the_default_api_url_parses() {
         "ftp://x/",
         "https://user:pw@x/",
         "https://x/?q=1",
+        "http://api.github.com/",
+        "http://192.168.1.1/",
+        "http://localhost.example.com/",
+        "http://[2001:db8::1]/",
         "relative/path",
     ] {
         assert!(parse_api_url(bad).is_err(), "{bad}");
     }
+    for loopback in [
+        "http://localhost:8080/",
+        "http://127.0.0.2/",
+        "http://[::1]:8080/",
+    ] {
+        assert!(parse_api_url(loopback).is_ok(), "{loopback}");
+    }
+    let options = GitHubClientOptions {
+        api_url: Url::parse("http://github.example.com/").unwrap(),
+        ..GitHubClientOptions::default()
+    };
+    assert!(GitHubClient::new(options.clone(), Arc::new(StaticToken::new(TOKEN))).is_err());
+    assert!(crate::auth::GitHubApp::new("1", &crate::testing::app_key(), options).is_err());
 }
 
 #[test]
@@ -169,6 +186,116 @@ fn next_links_are_read_from_the_link_header() {
         Some("https://api.github.com/x?page=2")
     );
     assert_eq!(next_link(r#"<https://a/x?page=1>; rel="prev""#), None);
+    for header in [
+        r#"<https://a/x?q=one,two;three&page=2>; rel=next"#,
+        r#"<https://a/x?q=one,two;three&page=2>; title="a, b; rel=last"; rel="prev next""#,
+    ] {
+        assert_eq!(
+            next_link(header).as_deref(),
+            Some("https://a/x?q=one,two;three&page=2")
+        );
+    }
+}
+
+#[tokio::test]
+async fn malformed_lists_and_next_page_urls_are_not_empty_successes() {
+    use crate::testing::{Fault, FaultKind, Phase};
+    let fake = FakeGitHub::start().await;
+    let github = client(&fake, TOKEN);
+    let path = "repos/acme/widgets/issues";
+    for body in ["{}", "null", r#"{"errors":[]}"#, r#"{"items":{}}"#, "true"] {
+        fake.answer_next("GET", path, 200, body);
+        let error = github.list(&scope("acme/widgets"), path).await.unwrap_err();
+        assert!(
+            !error.transient && error.message.contains("not a list"),
+            "{body}: {error}"
+        );
+    }
+    for body in ["[]", r#"{"items":[]}"#, r#"{"check_runs":[]}"#] {
+        fake.answer_next("GET", path, 200, body);
+        assert!(github
+            .list(&scope("acme/widgets"), path)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+    fake.fault(Fault::new(
+        "GET",
+        path,
+        Phase::Before,
+        FaultKind::Status {
+            status: 200,
+            message: None,
+            headers: vec![("link".into(), r#"<not an absolute URL>; rel="next""#.into())],
+        },
+    ));
+    let error = github.get(&scope("acme/widgets"), path).await.unwrap_err();
+    assert!(!error.transient && error.message.contains("next-page URL"));
+}
+
+#[tokio::test]
+async fn injected_delays_wait_once_in_the_selected_phase() {
+    use crate::testing::{Fault, FaultKind, Phase};
+
+    async fn until(phase: Phase, waiting_for: &str, ready: impl Fn() -> bool) {
+        let started = std::time::Instant::now();
+        while !ready() {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "{phase:?}: waiting for {waiting_for}"
+            );
+            tokio::task::yield_now().await;
+        }
+    }
+
+    let fake = FakeGitHub::start().await;
+    fake.add_repository("acme/widgets");
+    let github = client(&fake, TOKEN);
+    tokio::time::pause();
+    // Keep virtual time under the test's control while loopback I/O advances.
+    let awake = tokio::spawn(async {
+        loop {
+            tokio::task::yield_now().await;
+        }
+    });
+    for phase in [Phase::Before, Phase::After] {
+        let before = fake.tasks().len();
+        fake.fault(Fault::new(
+            "POST",
+            "tasks",
+            phase,
+            FaultKind::Delay { delay_ms: 1000 },
+        ));
+        let pending = tokio::spawn({
+            let github = github.clone();
+            async move {
+                github
+                    .post(
+                        &scope("acme/widgets"),
+                        "agents/repos/acme/widgets/tasks",
+                        &serde_json::json!({"prompt": "delayed"}),
+                    )
+                    .await
+            }
+        });
+        until(phase, "fault selection", || fake.faults().is_empty()).await;
+        if phase == Phase::After {
+            until(phase, "the effect", || fake.tasks().len() == before + 1).await;
+        } else {
+            assert_eq!(fake.tasks().len(), before);
+        }
+        assert!(!pending.is_finished());
+        // Tokio timers round their deadlines up to the next millisecond.
+        tokio::time::advance(Duration::from_millis(1001)).await;
+        until(phase, "the response after one delay", || {
+            pending.is_finished()
+        })
+        .await;
+        pending.await.unwrap().unwrap();
+        assert_eq!(fake.tasks().len(), before + 1);
+    }
+    awake.abort();
+    let _ = awake.await;
 }
 
 #[tokio::test]

@@ -140,8 +140,8 @@ impl GitHubClientOptions {
     ///
     /// # Errors
     ///
-    /// Returns an error unless `api_url` is an absolute `http` or `https`
-    /// URL without credentials, a query or a fragment.
+    /// Returns an error unless `api_url` is an absolute HTTPS URL (or HTTP
+    /// on loopback) without credentials, a query or a fragment.
     pub fn for_api(api_url: &str) -> anyhow::Result<Self> {
         Ok(Self {
             api_url: parse_api_url(api_url)?,
@@ -154,24 +154,57 @@ impl GitHubClientOptions {
 ///
 /// # Errors
 ///
-/// Returns an error unless `text` is an absolute `http` or `https` URL
-/// without credentials, a query or a fragment.
+/// Returns an error unless `text` is an absolute HTTPS URL (or HTTP on
+/// loopback) without credentials, a query or a fragment.
 pub fn parse_api_url(text: &str) -> anyhow::Result<Url> {
     let mut url = Url::parse(text)?;
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        Some(url::Host::Domain(host)) => host == "localhost",
+        None => false,
+    };
     anyhow::ensure!(
-        matches!(url.scheme(), "http" | "https")
+        (url.scheme() == "https" || (url.scheme() == "http" && loopback))
             && url.host().is_some()
             && url.username().is_empty()
             && url.password().is_none()
             && url.query().is_none()
             && url.fragment().is_none(),
-        "the GitHub API URL must be an http or https URL without credentials, query or fragment"
+        "the GitHub API URL must use HTTPS (or HTTP on loopback), without credentials, query or fragment"
     );
     if !url.path().ends_with('/') {
         let path = format!("{}/", url.path());
         url.set_path(&path);
     }
     Ok(url)
+}
+
+pub(crate) fn api_url(base: &Url, path: &str) -> Result<Url, GitHubError> {
+    if path.starts_with("//") {
+        return Err(GitHubError::refused(
+            "a scheme-relative API path was refused",
+        ));
+    }
+    let url = base
+        .join(path.trim_start_matches('/'))
+        .map_err(|error| GitHubError::refused(format!("invalid API path: {error}")))?;
+    check_api_origin(base, &url)?;
+    Ok(url)
+}
+
+fn check_api_origin(base: &Url, url: &Url) -> Result<(), GitHubError> {
+    if url.origin() == base.origin()
+        && url.path().starts_with(base.path())
+        && url.username().is_empty()
+        && url.password().is_none()
+    {
+        Ok(())
+    } else {
+        Err(GitHubError::refused(
+            "a URL outside the GitHub API was refused",
+        ))
+    }
 }
 
 /// One answer from GitHub.
@@ -217,11 +250,13 @@ impl GitHubClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if the HTTP client cannot be built.
+    /// Returns an error for an invalid API base URL or if the HTTP client
+    /// cannot be built.
     pub fn new(
-        options: GitHubClientOptions,
+        mut options: GitHubClientOptions,
         tokens: Arc<dyn TokenProvider>,
     ) -> anyhow::Result<Self> {
+        options.api_url = parse_api_url(options.api_url.as_str())?;
         Ok(Self {
             http: http_client(&options)?,
             options: Arc::new(options),
@@ -245,25 +280,11 @@ impl GitHubClient {
     ///
     /// Returns a refusal for a path that leaves the API.
     pub fn url(&self, path: &str) -> Result<Url, GitHubError> {
-        let url = self
-            .options
-            .api_url
-            .join(path.trim_start_matches('/'))
-            .map_err(|error| GitHubError::refused(format!("invalid API path: {error}")))?;
-        self.check_origin(&url)?;
-        Ok(url)
+        api_url(&self.options.api_url, path)
     }
 
     fn check_origin(&self, url: &Url) -> Result<(), GitHubError> {
-        if url.origin() == self.options.api_url.origin()
-            && url.path().starts_with(self.options.api_url.path())
-        {
-            Ok(())
-        } else {
-            Err(GitHubError::refused(
-                "a URL outside the GitHub API was refused",
-            ))
-        }
+        check_api_origin(&self.options.api_url, url)
     }
 
     /// `GET path`.
@@ -421,21 +442,24 @@ impl GitHubClient {
             pages += 1;
             let response = self.send(scope, Method::GET, url, None).await?;
             let items = match response.body {
-                Value::Array(items) => items,
-                Value::Object(map) => map
-                    .into_iter()
-                    .find_map(|(_, value)| match value {
-                        Value::Array(items) => Some(items),
-                        _ => None,
-                    })
-                    .unwrap_or_default(),
-                Value::Null => Vec::new(),
-                _ => {
-                    return Err(GitHubError::refused(format!(
-                        "the list {path} is not a list"
-                    )))
-                }
-            };
+                Value::Array(items) => Some(items),
+                Value::Object(mut map) => [
+                    "check_runs",
+                    "workflow_runs",
+                    "statuses",
+                    "repositories",
+                    "tasks",
+                    "installations",
+                    "items",
+                ]
+                .into_iter()
+                .find_map(|key| match map.remove(key) {
+                    Some(Value::Array(items)) => Some(items),
+                    _ => None,
+                }),
+                _ => None,
+            }
+            .ok_or_else(|| GitHubError::refused(format!("the list {path} is not a list")))?;
             if page(items).is_break() {
                 return Ok(());
             }
@@ -573,15 +597,22 @@ pub(crate) async fn send(
             message: format!("unreadable response: {error}"),
         })?
     };
-    Ok(Response {
-        status,
-        body,
-        next: headers
-            .get("link")
-            .and_then(|value| value.to_str().ok())
-            .and_then(next_link)
-            .and_then(|link| Url::parse(&link).ok()),
-    })
+    let next = match headers.get("link") {
+        Some(header) => {
+            let text = header
+                .to_str()
+                .map_err(|_| GitHubError::refused("the pagination Link header is not text"))?;
+            next_link(text)
+                .map(|link| {
+                    Url::parse(&link).map_err(|error| {
+                        GitHubError::refused(format!("invalid next-page URL: {error}"))
+                    })
+                })
+                .transpose()?
+        }
+        None => None,
+    };
+    Ok(Response { status, body, next })
 }
 
 /// An error and its causes as one line, outermost first. reqwest's own text
@@ -662,15 +693,40 @@ pub(crate) fn classify(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> 
 
 /// The `rel="next"` target of a `Link` header.
 pub(crate) fn next_link(header: &str) -> Option<String> {
-    header.split(',').find_map(|part| {
-        let mut pieces = part.trim().split(';');
-        let target = pieces.next()?.trim();
-        pieces.any(|piece| piece.trim() == "rel=\"next\"").then(|| {
-            target
-                .trim_start_matches('<')
-                .trim_end_matches('>')
-                .to_owned()
-        })
+    link_parts(header, ',').find_map(|part| {
+        let mut pieces = link_parts(part.trim(), ';');
+        let target = pieces.next()?.trim().strip_prefix('<')?.strip_suffix('>')?;
+        pieces
+            .any(|piece| {
+                piece.split_once('=').is_some_and(|(key, value)| {
+                    key.trim().eq_ignore_ascii_case("rel")
+                        && value
+                            .trim()
+                            .trim_matches('"')
+                            .split_ascii_whitespace()
+                            .any(|relation| relation.eq_ignore_ascii_case("next"))
+                })
+            })
+            .then(|| target.to_owned())
+    })
+}
+
+fn link_parts(text: &str, separator: char) -> impl Iterator<Item = &str> {
+    let (mut target, mut quoted, mut escaped) = (false, false, false);
+    text.split(move |character| {
+        if escaped {
+            escaped = false;
+        } else {
+            match character {
+                '\\' if quoted => escaped = true,
+                '"' if !target => quoted = !quoted,
+                '<' if !quoted => target = true,
+                '>' if !quoted => target = false,
+                other if other == separator && !target && !quoted => return true,
+                _ => {}
+            }
+        }
+        false
     })
 }
 

@@ -19,12 +19,13 @@ pub struct CheckSummary {
 
 /// Summarizes the checks of one commit: the latest run of each check-run
 /// name (by run ID), and the newest status of each commit-status context
-/// (the combined status lists one per context). A run that has not completed
+/// (by status ID). Check-run names and status contexts are separate
+/// namespaces, even when their text is the same. A run that has not completed
 /// is pending; one that completed with `success`, `neutral` or `skipped`
 /// passed, and any other conclusion failed. A status of `success` passed,
 /// `pending` is pending, and `error` or `failure` failed.
 pub fn check_summary(runs: &[Value], statuses: &[Value]) -> CheckSummary {
-    let mut latest = BTreeMap::<String, (u64, &'static str)>::new();
+    let mut latest = BTreeMap::<(&str, &str), (u64, &'static str)>::new();
     for run in runs {
         let Some(name) = run["name"].as_str() else {
             continue;
@@ -40,35 +41,37 @@ pub fn check_summary(runs: &[Value], statuses: &[Value]) -> CheckSummary {
         } else {
             "failed"
         };
-        if latest.get(name).is_none_or(|(seen, _)| id > *seen) {
-            latest.insert(name.to_owned(), (id, state));
+        let key = ("run", name);
+        if latest.get(&key).is_none_or(|(seen, _)| id > *seen) {
+            latest.insert(key, (id, state));
         }
     }
-    let mut states: BTreeMap<String, &'static str> = latest
-        .into_iter()
-        .map(|(name, (_, state))| (name, state))
-        .collect();
     for status in statuses {
         if let Some(context) = status["context"].as_str() {
-            states
-                .entry(context.to_owned())
-                .or_insert(match status["state"].as_str() {
+            let key = ("status", context);
+            let id = status["id"].as_u64().unwrap_or_default();
+            if latest.get(&key).is_none_or(|(seen, _)| id > *seen) {
+                let state = match status["state"].as_str() {
                     Some("success") => "passed",
                     Some("pending") => "pending",
                     _ => "failed",
-                });
+                };
+                latest.insert(key, (id, state));
+            }
         }
     }
-    let failed: Vec<String> = states
+    let mut failed: Vec<String> = latest
         .iter()
-        .filter(|(_, state)| **state == "failed")
-        .map(|(name, _)| name.clone())
+        .filter(|(_, (_, state))| *state == "failed")
+        .map(|((_, name), _)| (*name).to_owned())
         .collect();
-    let status = if states.is_empty() {
+    failed.sort();
+    failed.dedup();
+    let status = if latest.is_empty() {
         "none"
     } else if !failed.is_empty() {
         "failed"
-    } else if states.values().any(|state| *state == "pending") {
+    } else if latest.values().any(|(_, state)| *state == "pending") {
         "pending"
     } else {
         "passed"
@@ -167,6 +170,32 @@ mod tests {
             check_summary(&[run(1, "a", "completed", Some("skipped"))], &[]).status,
             "passed"
         );
+    }
+
+    #[test]
+    fn run_names_and_status_contexts_are_independent_and_status_ids_choose_the_latest() {
+        for (run_conclusion, status_state) in [
+            ("success", "failure"),
+            ("failure", "success"),
+            ("failure", "failure"),
+        ] {
+            let summary = check_summary(
+                &[run(1, "build", "completed", Some(run_conclusion))],
+                &[json!({"id": 1, "context": "build", "state": status_state})],
+            );
+            assert_eq!(summary.status, "failed");
+            assert_eq!(summary.failed, ["build"]);
+        }
+        let summary = check_summary(
+            &[run(1, "build", "completed", Some("success"))],
+            &[
+                json!({"id": 3, "context": "build", "state": "pending"}),
+                json!({"id": 2, "context": "build", "state": "success"}),
+                json!({"id": 1, "context": "build", "state": "failure"}),
+            ],
+        );
+        assert_eq!(summary.status, "pending");
+        assert!(summary.failed.is_empty());
     }
 
     #[test]

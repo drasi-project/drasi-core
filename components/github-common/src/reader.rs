@@ -21,9 +21,10 @@ pub mod queries {
     /// The issues one pull request closes.
     pub const CLOSING_ISSUES: (&str, &str) = (
         "ClosingIssues",
-        "query ClosingIssues($owner: String!, $name: String!, $number: Int!) { \
+        "query ClosingIssues($owner: String!, $name: String!, $number: Int!, $cursor: String) { \
          repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
-         fullDatabaseId closingIssuesReferences(first: 100) { nodes { fullDatabaseId } } } } }",
+         fullDatabaseId closingIssuesReferences(first: 100, after: $cursor) { \
+         pageInfo { hasNextPage endCursor } nodes { fullDatabaseId } } } } }",
     );
     /// A page of a repository's open pull requests: the issues each closes,
     /// and how many review threads it has.
@@ -34,7 +35,8 @@ pub mod queries {
          pullRequests(states: OPEN, first: 50, after: $cursor) { \
          pageInfo { hasNextPage endCursor } \
          nodes { number fullDatabaseId reviewThreads { totalCount } \
-         closingIssuesReferences(first: 25) { nodes { fullDatabaseId } } } } } }",
+         closingIssuesReferences(first: 25) { \
+         pageInfo { hasNextPage endCursor } nodes { fullDatabaseId } } } } } }",
     );
     /// A page of a repository's open issues, with each one's parent.
     pub const OPEN_ISSUE_PARENTS: (&str, &str) = (
@@ -180,7 +182,8 @@ impl Reader {
     }
 
     /// The repositories `selector` names that exist: the one repository, or
-    /// every repository of the owner (an organization's, else a user's).
+    /// every visible repository of the owner (an organization's, else a user's,
+    /// including private personal repositories accessible to the token).
     ///
     /// # Errors
     ///
@@ -231,9 +234,25 @@ impl Reader {
                     .await
                 {
                     Err(error) if error.status == Some(404) => {
-                        self.client
+                        let mut public = self
+                            .client
                             .list(&scope, &format!("users/{owner}/repos?type=owner"))
-                            .await?
+                            .await?;
+                        let accessible =
+                            match self.client.list(&scope, "user/repos?visibility=all").await {
+                                Err(error) if error.status == Some(403) && !error.transient => {
+                                    self.client
+                                        .list(&scope, "installation/repositories")
+                                        .await?
+                                }
+                                other => other?,
+                            };
+                        public.extend(accessible);
+                        let mut seen = std::collections::BTreeSet::new();
+                        public.retain(|repository| {
+                            repository["id"].as_u64().is_some_and(|id| seen.insert(id))
+                        });
+                        public
                     }
                     other => other?,
                 };
@@ -337,15 +356,13 @@ impl Reader {
                 &Self::path(repository, &format!("commits/{sha}/check-runs")),
             )
             .await?;
-        let status = self
+        let statuses = self
             .client
-            .get_optional(
+            .list(
                 &scope,
-                &Self::path(repository, &format!("commits/{sha}/status")),
+                &Self::path(repository, &format!("commits/{sha}/statuses")),
             )
-            .await?
-            .unwrap_or(Value::Null);
-        let statuses = status["statuses"].as_array().cloned().unwrap_or_default();
+            .await?;
         Ok((runs, statuses))
     }
 
@@ -588,15 +605,35 @@ impl Reader {
         repository: &RepositoryRef,
         number: u64,
     ) -> Result<Option<ClosingIssues>, GitHubError> {
-        let data = self
-            .graphql(
-                repository,
-                Self::link_scope(repository)?,
-                queries::CLOSING_ISSUES,
-                json!({"number": number}),
-            )
-            .await?;
-        Ok(closing(&data["repository"]["pullRequest"]))
+        let scope = Self::link_scope(repository)?;
+        let mut cursor = Value::Null;
+        let mut result: Option<ClosingIssues> = None;
+        for _ in 0..self.client.options().max_pages {
+            let data = self
+                .graphql(
+                    repository,
+                    scope.clone(),
+                    queries::CLOSING_ISSUES,
+                    json!({"number": number, "cursor": cursor}),
+                )
+                .await?;
+            let pull = &data["repository"]["pullRequest"];
+            let Some(page) = closing(pull) else {
+                return Ok(None);
+            };
+            match &mut result {
+                Some(result) => result.issues.extend(page.issues),
+                None => result = Some(page),
+            }
+            match next_cursor(&pull["closingIssuesReferences"], &cursor)? {
+                Some(next) => cursor = next.into(),
+                None => return Ok(result),
+            }
+        }
+        Err(GitHubError::refused(format!(
+            "the closing issues of pull request {number} are more than {} pages",
+            self.client.options().max_pages
+        )))
     }
 
     /// The open pull requests' links: the issues each closes, and how many
@@ -610,6 +647,7 @@ impl Reader {
         repository: &RepositoryRef,
     ) -> Result<Vec<PullRequestLinks>, GitHubError> {
         let mut links = Vec::new();
+        let mut incomplete = std::collections::BTreeSet::new();
         self.graphql_pages(
             repository,
             Self::link_scope(repository)?,
@@ -617,6 +655,9 @@ impl Reader {
             "pullRequests",
             |pull| {
                 if let (Some(number), Some(closing)) = (pull["number"].as_u64(), closing(pull)) {
+                    if pull["closingIssuesReferences"]["pageInfo"]["hasNextPage"] == true {
+                        incomplete.insert(number);
+                    }
                     links.push(PullRequestLinks {
                         number,
                         closing,
@@ -628,6 +669,18 @@ impl Reader {
             },
         )
         .await?;
+        for link in &mut links {
+            if incomplete.contains(&link.number) {
+                link.closing = self
+                    .closing_issues(repository, link.number)
+                    .await?
+                    .ok_or_else(|| {
+                        GitHubError::refused(
+                            "a pull request disappeared while reading its closing issues",
+                        )
+                    })?;
+            }
+        }
         Ok(links)
     }
 
@@ -721,12 +774,12 @@ impl Reader {
             for node in page["nodes"].as_array().into_iter().flatten() {
                 each(node);
             }
-            match (
-                page["pageInfo"]["hasNextPage"].as_bool(),
-                page["pageInfo"]["endCursor"].as_str(),
-            ) {
-                (Some(true), Some(next)) => cursor = next.into(),
-                _ => return Ok(()),
+            if page.is_null() && data["repository"].is_null() {
+                return Ok(());
+            }
+            match next_cursor(page, &cursor)? {
+                Some(next) => cursor = next.into(),
+                None => return Ok(()),
             }
         }
         Err(GitHubError::refused(format!(
@@ -837,6 +890,18 @@ impl Reader {
 
 #[cfg(test)]
 mod tests;
+
+fn next_cursor<'a>(page: &'a Value, current: &Value) -> Result<Option<&'a str>, GitHubError> {
+    match page["pageInfo"]["hasNextPage"].as_bool() {
+        Some(false) => Ok(None),
+        Some(true) => page["pageInfo"]["endCursor"]
+            .as_str()
+            .filter(|next| !next.is_empty() && current.as_str() != Some(*next))
+            .map(Some)
+            .ok_or_else(|| GitHubError::refused("the GraphQL page has no advancing endCursor")),
+        None => Err(GitHubError::refused("the GraphQL page has no hasNextPage")),
+    }
+}
 
 /// A pull request's closing references, from a GraphQL pull request with
 /// `fullDatabaseId` and `closingIssuesReferences`.

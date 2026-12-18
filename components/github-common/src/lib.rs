@@ -4,9 +4,9 @@
 //! What the GitHub plugins share.
 //!
 //! - [`model`] and [`ids`]: the GitHub domain model, its labels and element
-//!   IDs. The source and its bootstrap provider both write GitHub through
-//!   them, so a snapshot and the live stream always agree. The model is
-//!   documented in `components/github-common/DOMAIN-MODEL.md`.
+//!   IDs. The source and its bootstrap provider both produce graph elements
+//!   through them, so a snapshot and the live stream always agree. See the
+//!   [domain model contract](https://github.com/drasi-project/drasi-core/blob/main-cg/components/github-common/DOMAIN-MODEL.md).
 //! - [`rest`]: a REST client that pins the API version, follows pagination up
 //!   to a limit, and tells a transient failure (connection loss, a 5xx, a 429
 //!   or a rate-limited 403) from a refusal. It also runs GraphQL queries,

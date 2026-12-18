@@ -175,6 +175,10 @@ has `name`, `description`, `private`, `visibility` (`public`, `private`,
 | `reviewDecision` | From each reviewer's latest approving, change-requesting or dismissed review: `changes_requested` if any requests changes, else `approved` if any approves, else `none` |
 | `approvals` | The number of reviewers whose latest such review approves |
 
+Check-run names and commit-status contexts are separate namespaces. A passing
+check run cannot mask a failing status with the same name, or vice versa.
+`failedChecks` lists each failed name once, even when both namespaces fail it.
+
 ### IssueComment
 
 `number` (of the issue or pull request), `pullRequest` (`true` on a pull

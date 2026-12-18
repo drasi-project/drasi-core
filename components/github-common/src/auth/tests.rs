@@ -122,6 +122,68 @@ async fn tokens_near_expiry_are_replaced_and_refused_ones_are_retried_once() {
 }
 
 #[tokio::test]
+async fn a_refused_token_can_retry_while_another_request_is_renewing_it() {
+    let fake = FakeGitHub::start().await;
+    fake.add_repository("acme/widgets");
+    fake.install("acme", None);
+    let app = app(&fake).await;
+    let scope = repository("acme/widgets");
+    let old = app.token(&scope).await.unwrap();
+    assert!(app.invalidate(&scope, &old));
+    let release = fake.hold("POST", "access_tokens");
+    let renewal = tokio::spawn({
+        let (app, scope) = (app.clone(), scope.clone());
+        async move { app.token(&scope).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fake.count("POST", "access_tokens") < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // The renewal owns the token slot until its held response is released.
+    assert!(app.invalidate(&scope, &old));
+    release.notify_one();
+    let replacement = renewal.await.unwrap().unwrap();
+    assert_ne!(replacement, old);
+    assert_eq!(app.token(&scope).await.unwrap(), replacement);
+    assert_eq!(fake.count("POST", "access_tokens"), 2);
+    // A late refusal of the old token must not discard its replacement.
+    assert!(app.invalidate(&scope, &old));
+    assert_eq!(app.token(&scope).await.unwrap(), replacement);
+    assert_eq!(fake.count("POST", "access_tokens"), 2);
+}
+
+#[tokio::test]
+async fn app_jwt_requests_cannot_leave_the_configured_origin_or_base_path() {
+    let fake = FakeGitHub::start().await;
+    let other = FakeGitHub::start().await;
+    let app = app(&fake).await;
+    app.app_get("app").await.unwrap();
+    for path in [
+        format!("{}app", other.api_url()),
+        format!("//{}app", other.api_url().trim_start_matches("http://")),
+    ] {
+        let error = app.app_get(&path).await.unwrap_err();
+        assert_eq!(error.status, None, "{path}: {error}");
+        assert!(!error.transient);
+    }
+    assert!(other.requests().is_empty());
+    let base = GitHubApp::new(
+        &APP_ID.to_string(),
+        &app_key(),
+        GitHubClientOptions::for_api(&format!("{}api/v3/", fake.api_url())).unwrap(),
+    )
+    .unwrap();
+    let before = fake.requests().len();
+    for path in ["../../../app", &format!("{}app", fake.api_url())] {
+        assert_eq!(base.app_get(path).await.unwrap_err().status, None);
+    }
+    assert_eq!(fake.requests().len(), before);
+}
+
+#[tokio::test]
 async fn the_app_jwt_is_signed_and_a_fixed_token_cannot_act_as_the_app() {
     let fake = FakeGitHub::start().await;
     let app = app(&fake).await;
