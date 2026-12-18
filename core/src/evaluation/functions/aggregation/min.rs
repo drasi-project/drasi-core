@@ -478,16 +478,17 @@ impl AggregatingFunction for Min {
         };
 
         return match &args[0] {
-            VariableValue::Float(_) => Ok(VariableValue::Float(match Float::from_f64(value) {
-                Some(f) => f,
-                None => {
-                    return Err(FunctionError {
-                        function_name: "Min".to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            })),
-            VariableValue::Integer(_) => Ok(VariableValue::Integer((value as i64).into())),
+            VariableValue::Float(_) | VariableValue::Integer(_) => {
+                Ok(VariableValue::Float(match Float::from_f64(value) {
+                    Some(f) => f,
+                    None => {
+                        return Err(FunctionError {
+                            function_name: "Min".to_string(),
+                            error: FunctionEvaluationError::OverflowError,
+                        })
+                    }
+                }))
+            }
             VariableValue::ZonedDateTime(_) => Ok(VariableValue::ZonedDateTime(
                 ZonedDateTime::from_epoch_millis(value as i64),
             )),
