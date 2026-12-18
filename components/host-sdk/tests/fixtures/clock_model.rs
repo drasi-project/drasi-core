@@ -6,7 +6,7 @@
 use std::{
     num::NonZeroUsize,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
     },
 };
@@ -21,17 +21,29 @@ use drasi_plugin_sdk::{
     },
     contracts::{
         definition::{DerivedSetting, RecordNamespace},
-        ChangeEnvelope, ComponentId, GraphChangeCodec, InstanceDeclaration, StreamId,
+        ChangeEnvelope, ComponentDescriptor, ComponentId, GraphChangeCodec, InputEnvelope,
+        InstanceDeclaration, OutputEnvelope, OutputReaders, StreamId,
     },
+    lifecycle::*,
     types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     wire::{CreateRequest, DeclareRequest},
-    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostProcessingContext,
-    PluginDefinition, ServiceBindings,
+    BootstrapInput, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    HostProcessingContext, PluginComponent, PluginContinuations, PluginContinuousModel,
+    PluginDefinition, PluginDurableOutput, PluginInputBindings, PluginWakeups, ServiceBindings,
 };
 use serde_json::json;
 
 pub(super) const DUE: u64 = 2000;
-const KIND: &str = "fixture.continuous-model/clock";
+pub(super) const KIND: &str = "fixture.continuous-model/clock";
+pub(super) const SNAPSHOT_ONLY_KIND: &str = "fixture.continuous-model/snapshot-clock";
+pub(super) const NO_CONTINUATIONS_KIND: &str = "fixture.continuous-model/non-continuing-clock";
+
+#[derive(Clone, Copy)]
+enum Support {
+    Full,
+    SnapshotOnly,
+    NoContinuations,
+}
 
 fn configuration() -> Schema {
     Schema::new(
@@ -44,7 +56,10 @@ fn configuration() -> Schema {
     )
 }
 
-struct ClockFactory;
+struct ClockFactory {
+    support: Support,
+    constructions: Arc<AtomicU64>,
+}
 
 impl Factory for ClockFactory {
     fn configuration(&self) -> Schema {
@@ -52,8 +67,24 @@ impl Factory for ClockFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::continuous_model(KIND, &configuration())
-            .with_capabilities(continuous_model::capabilities(false))
+        let mut capabilities = continuous_model::capabilities(false);
+        let kind = match self.support {
+            Support::Full => KIND,
+            Support::SnapshotOnly => {
+                capabilities.output_replays.clear();
+                capabilities.output_follows.clear();
+                SNAPSHOT_ONLY_KIND
+            }
+            Support::NoContinuations => {
+                capabilities.continuations = false;
+                capabilities.startup_continuation = false;
+                capabilities.durable_output = false;
+                capabilities.non_atomic_publication = false;
+                NO_CONTINUATIONS_KIND
+            }
+        };
+        FactoryMetadata::continuous_model(kind, &configuration())
+            .with_capabilities(capabilities)
             .with_record_namespace(RecordNamespace::ComponentId)
             .with_kind_capabilities(continuous_model::kind_capabilities())
     }
@@ -76,8 +107,10 @@ impl Factory for ClockFactory {
             identity: json!({}),
             source_transactions: None,
         };
-        Ok(
-            Component::ContinuousModel(Box::new(StatefulContinuousModel::new(
+        self.constructions.fetch_add(1, Ordering::SeqCst);
+        Ok(Component::ContinuousModel(Box::new(ClockModel {
+            support: self.support,
+            model: StatefulContinuousModel::new(
                 request,
                 self.metadata().descriptor(request.id.clone())?,
                 services
@@ -90,9 +123,109 @@ impl Factory for ClockFactory {
                     schedule_changed: AtomicBool::new(true),
                 },
                 settings,
-            )?))
-            .into(),
-        )
+            )?,
+        }))
+        .into())
+    }
+}
+
+struct ClockModel {
+    support: Support,
+    model: StatefulContinuousModel<ClockLogic>,
+}
+
+#[async_trait]
+impl PluginComponent for ClockModel {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        self.model.descriptor()
+    }
+
+    fn configuration(&self) -> Result<serde_json::Value> {
+        self.model.configuration()
+    }
+
+    fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
+        self.model.input_bindings()
+    }
+
+    fn output_readers(&self) -> OutputReaders {
+        let readers = self.model.output_readers();
+        if matches!(self.support, Support::SnapshotOnly) {
+            readers
+                .ports()
+                .iter()
+                .fold(OutputReaders::new(), |readers, (port, output)| {
+                    readers.with_snapshot(
+                        port.clone(),
+                        output.snapshot().expect("model snapshot").clone(),
+                    )
+                })
+        } else {
+            readers
+        }
+    }
+
+    async fn initialize(&mut self, context: &InitializeContext) -> LifecycleResult {
+        self.model.initialize(context).await
+    }
+
+    async fn start(&mut self, context: &mut StartContext) -> LifecycleResult {
+        self.model.start(context).await
+    }
+
+    async fn pause(&mut self, context: &PauseContext) -> LifecycleResult {
+        self.model.pause(context).await
+    }
+
+    async fn resume(&mut self, context: &ResumeContext) -> LifecycleResult {
+        self.model.resume(context).await
+    }
+
+    async fn stop(&mut self, context: &StopContext) -> LifecycleResult {
+        self.model.stop(context).await
+    }
+
+    async fn dispose(&mut self, context: &DisposeContext) -> LifecycleResult {
+        self.model.dispose(context).await
+    }
+}
+
+#[async_trait]
+impl PluginContinuousModel for ClockModel {
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        self.model.bootstrap_input()
+    }
+
+    fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
+        if matches!(self.support, Support::NoContinuations) {
+            None
+        } else {
+            self.model.durable_output()
+        }
+    }
+
+    async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> Result<()> {
+        self.model
+            .durable_output()
+            .context("model delivery handler")?
+            .delivery_completed(outputs)
+            .await
+    }
+
+    fn continuations(&mut self) -> Option<&mut dyn PluginContinuations> {
+        if matches!(self.support, Support::NoContinuations) {
+            None
+        } else {
+            self.model.continuations()
+        }
+    }
+
+    fn wakeups(&mut self) -> Option<&mut dyn PluginWakeups> {
+        self.model.wakeups()
+    }
+
+    async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
+        self.model.transform(input).await
     }
 }
 
@@ -185,11 +318,23 @@ impl ContinuousModelLogic for ClockLogic {
     }
 }
 
-pub(super) fn plugin() -> Result<PluginDefinition> {
+pub(super) fn plugin(constructions: Arc<AtomicU64>) -> Result<PluginDefinition> {
     PluginDefinition::new(
         "clock-fixture",
         "1",
-        vec![Arc::new(ClockFactory)],
+        [
+            Support::Full,
+            Support::SnapshotOnly,
+            Support::NoContinuations,
+        ]
+        .into_iter()
+        .map(|support| {
+            Arc::new(ClockFactory {
+                support,
+                constructions: constructions.clone(),
+            }) as Arc<dyn Factory>
+        })
+        .collect(),
         vec![GraphChangeCodec::schema()],
     )
 }

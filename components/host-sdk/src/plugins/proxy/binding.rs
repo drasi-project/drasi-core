@@ -472,20 +472,7 @@ impl PluginComponentProxy {
     async fn output_frontier(
         &self,
     ) -> anyhow::Result<(u64, u64, bool, drasi_lib::graph::QueryPublicationMode)> {
-        let readers = self
-            .output_reads
-            .as_ref()
-            .context("the controlled continuous model has no output readers")?
-            .readers();
-        let out = PortId::try_new("out")?;
-        let replay = readers
-            .ports()
-            .get(&out)
-            .and_then(|port| port.replay())
-            .or_else(|| readers.ports().values().find_map(|port| port.replay()))
-            .context("the controlled continuous model has no output replay reader")?
-            .clone();
-        let head = replay.committed_head().await?;
+        let head = self.output_replay()?.committed_head().await?;
         let publication = self.processing.as_ref().map_or(
             drasi_lib::graph::QueryPublicationMode::Atomic,
             |processing| processing.publication(),
@@ -496,6 +483,24 @@ impl PluginComponentProxy {
             head.producer().persistent(),
             publication,
         ))
+    }
+
+    pub(super) fn output_replay(
+        &self,
+    ) -> anyhow::Result<Arc<dyn drasi_lib::graph::ReplayProvider>> {
+        let readers = self
+            .output_reads
+            .as_ref()
+            .context("a test clock requires output readers")?
+            .readers();
+        let out = PortId::try_new("out")?;
+        Ok(readers
+            .ports()
+            .get(&out)
+            .and_then(|port| port.replay())
+            .or_else(|| readers.ports().values().find_map(|port| port.replay()))
+            .context("a test clock requires an output replay reader")?
+            .clone())
     }
 
     /// Read the actual indexed owner's committed input progress. This data-only

@@ -31,12 +31,14 @@ then declares the queries in order, in one call.
 | Continuous model | How it takes its control |
 |---|---|
 | A Continuous Query that `DrasiLib::add_continuous_model` declares | Through the query's own scheduler and future queue |
-| Any continuous model with host-owned processing, wakeups and output readers that a graph definition or a later change adds: one built on the plugin SDK's continuous model runtime | The graph hands it the control by name at each start. Its processing context's physical time (`PHYSICAL_TIME`) reads the control's time, and its wakeups come only from the control's requests |
+| Any continuous model with host-owned processing, committed input progress, wakeups, continuations and an output replay reader that a graph definition or a later change adds: one built on the plugin SDK's continuous model runtime | The graph hands it the control by name at each start. Its processing context's physical time (`PHYSICAL_TIME`) reads the control's time, and its wakeups come only from the control's requests |
 
 Any other continuous model cannot take a control, including one using the
 scheduled-processing service, which keeps the clock it was created with
 (`PluginProcessingResource::with_scheduling_clock`): the control's requests
-fail with the reason. The Host SDK's
+fail with the reason, without replacing the model's production clock or
+wakeups. A snapshot reader alone does not provide the committed replay
+frontier a drain requires. The Host SDK's
 [generic clock tests](../../components/host-sdk/tests/scheduling/controlled.rs)
 attach a control to a minimal continuous model that a graph definition declares:
 
@@ -128,8 +130,11 @@ can bind to only one continuous model"), and an out-of-range starting time;
 physical clock cannot move backwards"). A control can name a continuous
 model that a later change adds: before readiness, after stop, or while no
 continuous model has its name, its requests fail rather than queueing.
-Stop/restart preserves the control clock. Rebuilding the library requires a
-new control. Controls do not change configuration hashes, component
+Stop/restart under the same name preserves the control clock. After a
+stop/rename/start, the model takes the new name's control, or restores
+production time and wakeups if that name has no control. This does not
+reconstruct the component. Rebuilding the library requires a new control.
+Controls do not change configuration hashes, component
 identities, output generations, storage formats, transaction deduplication
 or recovery policy.
 

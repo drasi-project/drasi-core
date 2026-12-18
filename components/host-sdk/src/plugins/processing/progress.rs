@@ -84,6 +84,7 @@ pub(super) fn reserved(key: &str) -> bool {
 }
 
 /// Where an owner's physical time comes from, when not the system clock.
+#[derive(Clone)]
 enum ProgressClock {
     /// A declared query's scheduling resource.
     Query(std::sync::Weak<drasi_lib::graph::QuerySchedulingResource>),
@@ -97,7 +98,7 @@ pub(super) struct Progress {
     port: PortId,
     current: Mutex<Arc<Epoch>>,
     publication: Arc<CommittedProgressPublication>,
-    clock: std::sync::OnceLock<ProgressClock>,
+    clock: Mutex<Option<ProgressClock>>,
     pub(super) serial: tokio::sync::Mutex<()>,
     volatile_store: Option<Arc<dyn CheckpointStore>>,
     non_atomic: bool,
@@ -280,7 +281,7 @@ impl Progress {
                 publication.clone(),
             )?)),
             publication,
-            clock: std::sync::OnceLock::new(),
+            clock: Mutex::new(None),
             graph,
             component,
             port,
@@ -371,25 +372,32 @@ impl Progress {
         &self,
         clock: &Arc<drasi_lib::graph::QuerySchedulingResource>,
     ) -> Result<()> {
-        self.clock
-            .set(ProgressClock::Query(Arc::downgrade(clock)))
-            .map_err(|_| anyhow::anyhow!("query clock is already bound"))
+        let mut current = self.clock.lock_checked("processing physical clock")?;
+        anyhow::ensure!(current.is_none(), "query clock is already bound");
+        *current = Some(ProgressClock::Query(Arc::downgrade(clock)));
+        Ok(())
     }
 
-    /// Reads a test clock as this owner's physical time. Binding the same
-    /// owner again, at a later start, keeps the clock it has.
+    /// Selects this activation's test clock, or restores system time.
     pub(super) fn bind_test_clock(
         &self,
-        clock: Arc<dyn drasi_contracts::PhysicalClock>,
+        clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
     ) -> Result<()> {
-        match self.clock.get_or_init(|| ProgressClock::Test(clock)) {
-            ProgressClock::Test(_) => Ok(()),
-            ProgressClock::Query(_) => anyhow::bail!("a query clock is already bound"),
-        }
+        let mut current = self.clock.lock_checked("processing physical clock")?;
+        anyhow::ensure!(
+            !matches!(&*current, Some(ProgressClock::Query(_))),
+            "a query clock is already bound"
+        );
+        *current = clock.map(ProgressClock::Test);
+        Ok(())
     }
 
     fn physical_time(&self) -> Result<u64> {
-        match self.clock.get() {
+        let clock = self
+            .clock
+            .lock_checked("processing physical clock")?
+            .clone();
+        match clock {
             Some(ProgressClock::Query(clock)) => clock
                 .upgrade()
                 .context("query clock was released")?

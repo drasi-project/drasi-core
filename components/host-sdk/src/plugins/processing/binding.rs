@@ -217,16 +217,16 @@ impl ProcessingBinding {
         }
     }
 
-    /// Serves a test clock's time as the component's physical time.
+    /// Selects an activation's physical clock, or restores system time.
     pub(in crate::plugins) fn bind_test_clock(
         &self,
-        clock: Arc<dyn drasi_contracts::PhysicalClock>,
+        clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
     ) -> anyhow::Result<()> {
-        self.state
-            .progress
-            .as_ref()
-            .context("a test clock requires committed input progress")?
-            .bind_test_clock(clock)
+        match &self.state.progress {
+            Some(progress) => progress.bind_test_clock(clock),
+            None if clock.is_none() => Ok(()),
+            None => anyhow::bail!("a test clock requires committed input progress"),
+        }
     }
 
     // INVARIANT: volatile processing progress

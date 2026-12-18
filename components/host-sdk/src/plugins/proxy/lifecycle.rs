@@ -22,6 +22,7 @@ impl Component for PluginComponentProxy {
         generation: ComponentGeneration,
         clock: Option<drasi_lib::graph::TestClock>,
     ) {
+        self.test_clock = TestClockState::default();
         if let Some(binding) = &self.query_construction {
             // A declared query's control comes with its scheduling resource.
             self.test_clock.observer =
@@ -38,30 +39,34 @@ impl Component for PluginComponentProxy {
                     });
             return;
         }
-        let Some(clock) = clock else {
-            return;
-        };
-        // The plugin SDK's continuous model runtime provides all three. The
-        // scheduled-processing service keeps the clock it was created with.
-        let capabilities = &self.metadata.capabilities;
-        let bound = match &self.processing {
-            Some(processing)
-                if capabilities.wakeups
-                    && !capabilities.scheduled_processing
-                    && self.output_reads.is_some() =>
-            {
-                processing.bind_test_clock(clock.physical_clock())
+        let bound = (|| -> anyhow::Result<()> {
+            if clock.is_some() {
+                let capabilities = &self.metadata.capabilities;
+                anyhow::ensure!(
+                    capabilities.wakeups
+                        && capabilities.continuations
+                        && !capabilities.scheduled_processing,
+                    "a test clock requires wakeups and continuations, \
+                     without the scheduled-processing service"
+                );
+                self.output_replay()?;
+                anyhow::ensure!(
+                    self.processing.is_some(),
+                    "a test clock requires host-owned processing"
+                );
             }
-            _ => Err(anyhow::anyhow!(
-                "a test clock requires host-owned processing, wakeups and output readers, \
-                 without the scheduled-processing service"
-            )),
-        };
+            if let Some(processing) = &self.processing {
+                processing.bind_test_clock(clock.as_ref().map(|clock| clock.physical_clock()))?;
+            }
+            Ok(())
+        })();
         match bound {
             Ok(()) => {
-                self.test_clock.observer =
-                    Some(clock.observe(inspector, self.descriptor.id().clone(), generation));
-                self.test_clock.clock = Some(clock);
+                if let Some(clock) = clock {
+                    self.test_clock.observer =
+                        Some(clock.observe(inspector, self.descriptor.id().clone(), generation));
+                    self.test_clock.clock = Some(clock);
+                }
             }
             // Its control's requests then fail with this reason.
             Err(error) => {
@@ -69,7 +74,9 @@ impl Component for PluginComponentProxy {
                     "Continuous model {} cannot use its test clock: {error:#}",
                     self.descriptor.id()
                 );
-                clock.refuse(self.descriptor.id().clone(), error);
+                if let Some(clock) = clock {
+                    clock.refuse(self.descriptor.id().clone(), error);
+                }
             }
         }
     }

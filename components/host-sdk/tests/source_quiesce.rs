@@ -10,7 +10,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::Duration,
@@ -41,6 +41,8 @@ const KIND: &str = "test.source/quiesced";
 struct Feed {
     items: Mutex<VecDeque<i64>>,
     available: Notify,
+    waiting: AtomicBool,
+    waiting_changed: Notify,
     /// `next` calls dropped before they returned.
     cancelled: AtomicU64,
 }
@@ -50,6 +52,8 @@ impl Feed {
         Arc::new(Self {
             items: Mutex::new(VecDeque::new()),
             available: Notify::new(),
+            waiting: AtomicBool::new(false),
+            waiting_changed: Notify::new(),
             cancelled: AtomicU64::new(0),
         })
     }
@@ -57,6 +61,22 @@ impl Feed {
     fn push(&self, value: i64) {
         self.items.lock().expect("items").push_back(value);
         self.available.notify_one();
+    }
+
+    async fn wait_until_waiting(&self) -> Result<()> {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                let changed = self.waiting_changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
+                if self.waiting.load(Ordering::Acquire) {
+                    return;
+                }
+                changed.await;
+            }
+        })
+        .await
+        .context("source did not enter an empty next() wait")
     }
 }
 
@@ -160,6 +180,7 @@ struct InFlight<'a> {
 
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
+        self.feed.waiting.store(false, Ordering::Release);
         if !self.returned {
             self.feed.cancelled.fetch_add(1, Ordering::SeqCst);
         }
@@ -192,7 +213,10 @@ impl sdk::PluginSource for Source {
             if let Some(value) = self.feed.items.lock().expect("items").pop_front() {
                 break value;
             }
+            self.feed.waiting.store(true, Ordering::Release);
+            self.feed.waiting_changed.notify_waiters();
             self.feed.available.notified().await;
+            self.feed.waiting.store(false, Ordering::Release);
         };
         in_flight.returned = true;
         let mut properties = ElementPropertyMap::new();
@@ -367,6 +391,7 @@ async fn a_graph_change_that_drops_an_in_flight_next_loses_nothing() -> Result<(
     let instance = Instance::start(name).await?;
     feed.push(1);
     assert_eq!(instance.collector.wait(1).await?, [1]);
+    feed.wait_until_waiting().await?;
 
     instance.add_observer(name).await?;
     assert!(

@@ -2541,8 +2541,12 @@ A test control that names any other continuous model reaches it through
 The Host proxy serves the control's time as the model's `PHYSICAL_TIME`, takes
 its wakeups only from the control, and completes a drain at the committed head
 of the model's output replay reader. A model without host-owned processing,
-wakeups and output readers, or one using the scheduled-processing service,
-refuses the control, and the control's requests fail with the reason.
+committed input progress, wakeups, continuations and an output replay reader,
+or one using the scheduled-processing service, refuses the control before
+replacing its production clock or wakeups. The control's requests fail with
+the reason. Clock, session and observation are selected for each activation:
+stop/rename/start takes the new name's control, or restores production time
+and wakeups when the new name has no control, without reconstructing the object.
 
 This service requires a complete atomic persistent bundle and process-restart
 durability; RocksDB is the qualified backend, not no-op memory or an independent
