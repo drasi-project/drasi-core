@@ -13,7 +13,7 @@ use mysql_common::{
     },
     proto::MySerialize,
 };
-use rsa::{pkcs8::DecodePublicKey, rand_core::RngCore, traits::PublicKeyParts, Oaep, RsaPublicKey};
+use rsa::{pkcs8::DecodePublicKey, traits::PublicKeyParts, PublicKey};
 use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -431,9 +431,7 @@ impl Connection {
             .contains(CapabilityFlags::CLIENT_CONNECT_ATTRS)
         {
             let mut bytes = [0; 16];
-            rsa::rand_core::OsRng
-                .try_fill_bytes(&mut bytes)
-                .context("MySQL session identity entropy")?;
+            getrandom::fill(&mut bytes).context("MySQL session identity entropy")?;
             flags |= CapabilityFlags::CLIENT_CONNECT_ATTRS;
             Some(
                 bytes
@@ -535,20 +533,16 @@ impl Connection {
                             key.first() == Some(&1) && key.len() <= 16 * 1024,
                             "invalid or oversized MySQL RSA key response"
                         );
-                        let key =
-                            RsaPublicKey::from_public_key_pem(std::str::from_utf8(&key[1..])?)?;
+                        let key = PublicKey::from_public_key_pem(std::str::from_utf8(&key[1..])?)?;
                         anyhow::ensure!(
-                            (2048..=4096).contains(&key.n().bits()) && key.e().bits() <= 32,
+                            (2048..=4096).contains(&key.n().bit_width())
+                                && key.e().bit_width() <= 32,
                             "unsupported MySQL RSA key size or exponent"
                         );
                         for (index, byte) in password.iter_mut().enumerate() {
                             *byte ^= nonce[index % nonce.len()];
                         }
-                        password = key.encrypt(
-                            &mut rsa::rand_core::OsRng,
-                            Oaep::new::<sha1::Sha1>(),
-                            &password,
-                        )?;
+                        password = key.oaep_encrypt::<sha1::Sha1>(&password)?;
                     }
                     packets.send(&password).await?;
                 }

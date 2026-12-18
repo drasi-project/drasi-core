@@ -6,6 +6,7 @@
 
 use super::*;
 use drasi_contracts::sync::MutexExt;
+use rusqlite::fallible_iterator::FallibleIterator;
 
 pub(super) struct Database {
     pub(super) connection: Connection,
@@ -28,7 +29,7 @@ pub(super) struct Database {
 /// journal objects, attached databases and extensions. Everything else,
 /// including DDL and pragmas, is allowed: the regular authorizer is installed
 /// afterwards.
-pub(super) fn run_init_sql(connection: &Connection, sql: &str) -> Result<()> {
+pub(super) fn run_init_sql(connection: &mut Connection, sql: &str) -> Result<()> {
     connection.authorizer(Some(|context: AuthContext<'_>| {
         let reserved = |name: Option<&str>| {
             name.is_some_and(|name| name.to_ascii_lowercase().starts_with("__drasi_"))
@@ -45,11 +46,11 @@ pub(super) fn run_init_sql(connection: &Connection, sql: &str) -> Result<()> {
                 _ => Authorization::Allow,
             },
         }
-    }));
+    }))?;
     let result = connection
         .execute_batch(sql)
         .context("SQLite initSql failed");
-    connection.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    connection.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)?;
     result?;
     anyhow::ensure!(
         connection.is_autocommit(),
@@ -96,7 +97,7 @@ impl Database {
         interrupt: impl Fn() -> bool + Send + 'static,
     ) -> Result<Self> {
         options.validate(&config)?;
-        let connection = match &config.path {
+        let mut connection = match &config.path {
             Some(path) => Connection::open(path)?,
             None => Connection::open_in_memory()?,
         };
@@ -104,11 +105,11 @@ impl Database {
         connection.set_limit(
             Limit::SQLITE_LIMIT_SQL_LENGTH,
             i32::try_from(config.max_sql_bytes.get())?,
-        );
+        )?;
         connection.set_limit(
             Limit::SQLITE_LIMIT_LENGTH,
             i32::try_from(config.transactions.max_bytes.get())?,
-        );
+        )?;
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")?;
         if config.replay.is_some() {
             let file: String = connection.query_row(
@@ -122,7 +123,7 @@ impl Database {
             );
             connection.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=FULL; BEGIN EXCLUSIVE; COMMIT;")?;
             if let Some(sql) = &options.init_sql {
-                run_init_sql(&connection, sql)?;
+                run_init_sql(&mut connection, sql)?;
             }
         } else {
             if options.wal {
@@ -134,7 +135,7 @@ impl Database {
                 );
             }
             if let Some(sql) = &options.init_sql {
-                run_init_sql(&connection, sql)?;
+                run_init_sql(&mut connection, sql)?;
             }
             let has_journal: bool = connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE lower(substr(name,1,8))='__drasi_')",
@@ -270,7 +271,7 @@ impl Database {
                 AuthAction::Select | AuthAction::Recursive => Authorization::Allow,
                 _ => Authorization::Deny,
             }
-        }));
+        }))?;
         let state = capture.clone();
         let allowed = config.tables.clone();
         connection.preupdate_hook(Some(
@@ -292,14 +293,14 @@ impl Database {
                     }
                 }
             },
-        ));
+        ))?;
         let state = capture.clone();
         connection.commit_hook(Some(move || {
             // Rolls back a failed or poisoned capture.
             state
                 .lock_checked("SQLite capture")
                 .map_or(true, |capture| capture.failure.is_some())
-        }));
+        }))?;
         let state = capture.clone();
         let auth = authorization.clone();
         connection.progress_handler(
@@ -319,7 +320,7 @@ impl Database {
                             .is_some_and(|deadline| Instant::now() >= deadline)
                     })
             }),
-        );
+        )?;
         let mut database = Self {
             connection,
             config,
