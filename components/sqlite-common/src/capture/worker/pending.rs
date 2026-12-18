@@ -29,11 +29,7 @@ pub(super) fn read_rows(
     limits: SourceTransactionLimits,
     deadline: Option<Instant>,
 ) -> Result<Vec<SqliteRow>> {
-    let names: Vec<_> = statement
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let names: Vec<_> = statement.column_names().map(str::to_owned).collect();
     anyhow::ensure!(
         names
             .iter()

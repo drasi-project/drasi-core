@@ -25,6 +25,7 @@ help:
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk tests with cargo-nextest"
+	@echo "  test-salesforce-ffi       - Build the Salesforce plugin and run its FFI integration tests"
 	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
 	@echo "  test-plugin-context       - Build SDK-only context fixtures and qualify the plugin context ABI"
 	@echo "  test-plugin-telemetry     - Build real SDK libraries and qualify shared telemetry"
@@ -137,6 +138,11 @@ test-host-sdk: build-test-plugins
 	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
 	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 	@echo "=== host-sdk integration tests passed ==="
+
+test-salesforce-ffi:
+	cargo build --locked --lib -p drasi-source-salesforce --features drasi-source-salesforce/dynamic-plugin
+	cargo test --locked -p drasi-source-salesforce --features drasi-source-salesforce/dynamic-plugin \
+		--test ffi -- --test-threads=1
 
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
 # package per invocation: two exporting plugins must never be linked together.

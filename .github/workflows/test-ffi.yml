@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - main-cg
       - feature/*
       - release/*
       # TEMPORARY: remove once the parallel computation graph recovery work merges.
@@ -30,16 +31,10 @@ jobs:
         include:
           - os: ubuntu-latest
             name: Linux x86_64
-            lib_prefix: lib
-            lib_ext: so
           - os: macos-latest
             name: macOS arm64
-            lib_prefix: lib
-            lib_ext: dylib
           - os: windows-latest
             name: Windows x86_64
-            lib_prefix: ""
-            lib_ext: dll
 
     steps:
       - name: Checkout repository
@@ -82,8 +77,7 @@ jobs:
 
       - name: Build and verify test plugins (cdylib)
         shell: bash
-        run: |
-          bash .github/scripts/build-test-plugins.sh "${{ matrix.lib_prefix }}" "${{ matrix.lib_ext }}"
+        run: make build-test-plugins
 
       - name: Run host-sdk FFI integration tests
         shell: bash

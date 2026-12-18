@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - main-cg
       - feature/*
       - feature-lib
       - release/*
@@ -19,6 +20,10 @@ permissions:
 
 
 jobs:
+  lint:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci-lint.yml
+
   signature-repair:
     name: Plugin Signature Repair Tests (offline)
     runs-on: ubuntu-latest
@@ -26,6 +31,18 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
       - name: Test recovery helper and workflow gates
         run: python3 .github/scripts/repair-plugin-signatures.test.py
+
+  release-candidate:
+    name: Release Candidate Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Test locked candidates, packaging and handoff gates
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || hashFiles('.github/scripts/release-candidate.test.py') != ''
+        run: python3 .github/scripts/release-candidate.test.py
 
   test:
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
@@ -35,11 +52,22 @@ jobs:
         .github/scripts/package-visibility.test.sh
         .github/scripts/release-with-retry.test.sh
         python3 .github/scripts/build-test-plugins.test.py
+        if [[ "$GITHUB_BASE_REF" == main || "$GITHUB_REF" == refs/heads/main || -f ci/scripts/install-protoc.test.py ]]; then
+          python3 ci/scripts/install-protoc.test.py
+        else
+          echo "::notice::Shell installer tests are not present on this branch"
+          python3 -B -m unittest discover -s ci -p test_install_protoc.py
+        fi
         make check-code-names
         make check-plugin-dependencies
         make check-publish-cycles
         .github/scripts/install-nextest.sh
         NEXTEST_PROFILE=ci make test
+        if [[ "$GITHUB_BASE_REF" == main || "$GITHUB_REF" == refs/heads/main || -f components/sources/salesforce/Cargo.toml ]]; then
+          make test-salesforce-ffi
+        else
+          echo "::notice::Salesforce FFI tests are not present on this branch"
+        fi
         python3 lib/docs/developer-guide/check_book.py --test --network
 
   # Supported feature configurations that `make test` does not build.
