@@ -819,9 +819,13 @@ impl Connection {
         anyhow::ensure!(self.replication, "MySQL binlog has not started");
         let packet = self.packets.read().await?;
         check_error(&packet)?;
+        // An EOF packet: a blocking dump ends only when the server stops it.
+        if packet.first() == Some(&0xfe) && packet.len() < 9 {
+            return Err(anyhow::Error::new(super::errors::StreamEnded));
+        }
         anyhow::ensure!(
             packet.first() == Some(&0) && packet.len() > 1,
-            "MySQL binlog stream ended or returned an invalid packet"
+            "MySQL binlog stream returned an invalid packet"
         );
         Ok(packet.slice(1..))
     }

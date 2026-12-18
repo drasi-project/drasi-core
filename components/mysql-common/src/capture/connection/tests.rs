@@ -681,3 +681,38 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
     admin.close().await?;
     Ok(())
 }
+
+/// A replication connection whose peer is `peer`.
+fn replicating(stream: tokio::io::DuplexStream) -> Connection {
+    Connection {
+        packets: Packets::new(Box::new(stream) as Socket, 256, Duration::from_secs(1)),
+        version: (8, 4, 0),
+        connection_id: 123,
+        encrypted: false,
+        session_marker: None,
+        command_incomplete: false,
+        replication: true,
+    }
+}
+
+/// A server that shuts down ends a blocking binlog dump with an EOF packet:
+/// the stream ended, which a reconnection cures. A malformed packet does not.
+#[tokio::test(flavor = "current_thread")]
+async fn an_ended_binlog_stream_is_transient_and_a_malformed_packet_is_not() -> Result<()> {
+    let (stream, mut peer) = duplex(256);
+    let mut connection = replicating(stream);
+    peer.write_all(&[5, 0, 0, 0, 0xfe, 0, 0, 0x02, 0]).await?;
+    let ended = connection.event().await.expect_err("the stream ended");
+    assert!(ended.is::<super::super::errors::StreamEnded>(), "{ended:#}");
+    assert!(super::super::errors::is_transient(&ended), "{ended:#}");
+
+    let (stream, mut peer) = duplex(256);
+    let mut connection = replicating(stream);
+    peer.write_all(&[1, 0, 0, 0, 0x05]).await?;
+    let malformed = connection.event().await.expect_err("an invalid packet");
+    assert!(
+        !super::super::errors::is_transient(&malformed),
+        "{malformed:#}"
+    );
+    Ok(())
+}
