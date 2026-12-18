@@ -279,7 +279,7 @@ impl ScalarFunction for Right {
                                 error: FunctionEvaluationError::OverflowError,
                             });
                         }
-                        l as usize
+                        usize::try_from(l).unwrap_or(usize::MAX)
                     }
                     None => {
                         return Err(FunctionError {
@@ -288,11 +288,8 @@ impl ScalarFunction for Right {
                         })
                     }
                 };
-                if len > original.len() {
-                    return Ok(VariableValue::String(original.to_string()));
-                }
-                let start_index = original.len() - len;
-                let result = original[start_index..].to_string();
+                let start_index = original.chars().count().saturating_sub(len);
+                let result = original.chars().skip(start_index).collect::<String>();
                 Ok(VariableValue::String(result))
             }
             (VariableValue::String(_), _) => {
@@ -470,7 +467,7 @@ impl ScalarFunction for Substring {
                                 },
                             });
                         }
-                        s as usize
+                        usize::try_from(s).unwrap_or(usize::MAX)
                     }
                     None => {
                         return Err(FunctionError {
@@ -479,13 +476,15 @@ impl ScalarFunction for Substring {
                         })
                     }
                 };
-                if start_index > original.len() {
+                if start_index > original.chars().count() {
                     return Err(FunctionError {
                         function_name: expression.name.to_string(),
                         error: FunctionEvaluationError::InvalidArgument(1),
                     });
                 }
-                return Ok(VariableValue::String(original[start_index..].to_string()));
+                return Ok(VariableValue::String(
+                    original.chars().skip(start_index).collect(),
+                ));
             }
             (VariableValue::String(_), _, None) => {
                 return Err(FunctionError {
@@ -508,7 +507,7 @@ impl ScalarFunction for Substring {
                                 },
                             });
                         }
-                        s as usize
+                        usize::try_from(s).unwrap_or(usize::MAX)
                     }
                     None => {
                         return Err(FunctionError {
@@ -528,7 +527,7 @@ impl ScalarFunction for Substring {
                                 },
                             });
                         }
-                        l as usize
+                        usize::try_from(l).unwrap_or(usize::MAX)
                     }
                     None => {
                         return Err(FunctionError {
@@ -537,8 +536,8 @@ impl ScalarFunction for Substring {
                         })
                     }
                 };
-                if start_index > original.len() || start_index + len - start_index > original.len()
-                {
+                let char_count = original.chars().count();
+                if start_index > char_count || len > char_count - start_index {
                     return Err(FunctionError {
                         function_name: expression.name.to_string(),
                         error: FunctionEvaluationError::InvalidType {
@@ -547,7 +546,7 @@ impl ScalarFunction for Substring {
                     });
                 }
                 return Ok(VariableValue::String(
-                    original[start_index..start_index + len].to_string(),
+                    original.chars().skip(start_index).take(len).collect(),
                 ));
             }
             (VariableValue::String(_), VariableValue::Integer(_), _) => {
