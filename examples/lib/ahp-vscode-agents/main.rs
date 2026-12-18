@@ -32,7 +32,11 @@ const GITHUB_RESOURCES: [&str; 2] = ["https://api.github.com", "https://api.gith
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("error")).init();
+    env_logger::Builder::from_env(
+        env_logger::Env::default()
+            .default_filter_or("error,drasi_source_ahp=warn,drasi_ahp_common::mirror=warn"),
+    )
+    .init();
 
     // 1. The agent host: VS Code's own (found with `code agent endpoints`),
     //    or any AHP endpoint from AHP_URL (e.g. printed by `code agent host`).
@@ -112,10 +116,9 @@ async fn main() -> Result<()> {
         }
     }
 
-    // Only watch sessions this reaction created during this run.
+    // Only watch sessions created during this run: Drasi's and any you start.
     let started = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let mine =
-        format!("s.id STARTS WITH 'drasi-' AND datetime(s.createdAt) >= datetime('{started}')");
+    let mine = format!("datetime(s.createdAt) >= datetime('{started}')");
     let agent_sessions = Query::cypher("agent-sessions")
         .query(format!(
             "MATCH (s:Session) WHERE {mine}
@@ -152,10 +155,11 @@ async fn main() -> Result<()> {
     let stalled_agents = Query::cypher("stalled-agents")
         .query(format!(
             "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
-             WHERE {mine} AND c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
-               AND drasi.trueLater(
-                 datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
+             WHERE drasi.trueLater(
+                 c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
+                   AND datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
                  datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
+               AND {mine}
              RETURN c.uri + '#' + c.activeTurnId AS key, c.uri AS chat, s.title AS session,
                     c.isSubAgent AS subAgent, c.lastActivityAt AS lastActivityAt"
         ))

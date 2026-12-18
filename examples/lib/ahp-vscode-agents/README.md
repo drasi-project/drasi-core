@@ -240,8 +240,8 @@ let host = AhpSource::builder("vscode")
     .with_socket_path(&socket)
     .with_providers(vec!["copilotcli".into()]);
 
-// Only sessions this reaction created during this run.
-let mine = format!("s.id STARTS WITH 'drasi-' AND datetime(s.createdAt) >= datetime('{started}')");
+// Only sessions created during this run: Drasi's and any you start yourself.
+let mine = format!("datetime(s.createdAt) >= datetime('{started}')");
 
 let agent_sessions = Query::cypher("agent-sessions")
     .query(format!(
@@ -277,9 +277,10 @@ let unread = Query::cypher("unread-results")
     .build();
 ```
 
-Sessions the reaction creates have ids starting with `drasi-`; the `createdAt`
-filter skips the ones left over from earlier runs. Drop `mine` to watch every
-agent on the host.
+The `createdAt` filter skips sessions left over from earlier runs; sessions you
+start in the Agents window while the demo runs are watched (and governed) too.
+Add `s.id STARTS WITH 'drasi-'` to watch only the sessions Drasi created, or
+drop `mine` to watch every agent on the host.
 
 ## Governing agents: stalls, tool policy and budgets
 
@@ -289,14 +290,17 @@ sub-agents (chats a tool call spawned), with token usage and a throttled
 
 ```rust
 // Agents and sub-agents silent for `stall` seconds in the middle of a turn,
-// unless they are waiting for your answer.
+// unless they are waiting for your answer. Every check sits inside
+// `trueLater`, so it is re-evaluated, and its deadline rescheduled, on each
+// change to the chat.
 let stalled_agents = Query::cypher("stalled-agents")
     .query(format!(
         "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
-         WHERE {mine} AND c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
-           AND drasi.trueLater(
-             datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
+         WHERE drasi.trueLater(
+             c.activeTurnId IS NOT NULL AND c.state <> 'input-needed'
+               AND datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
              datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
+           AND {mine}
          RETURN c.uri + '#' + c.activeTurnId AS key, c.uri AS chat, s.title AS session,
                 c.isSubAgent AS subAgent, c.lastActivityAt AS lastActivityAt"
     ))
