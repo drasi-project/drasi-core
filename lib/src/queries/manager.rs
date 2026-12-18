@@ -3562,20 +3562,6 @@ impl Query for DrasiQuery {
                                 SourceEvent::Control(SourceControl::FuturesDue) => {
                                     // Drain all due futures atomically within sessions
                                     loop {
-                                        match continuous_query_for_processor.future_queue().peek_due_time().await {
-                                            Ok(Some(due_time)) if due_time <= FutureQueueSource::now() => {}
-                                            Ok(_) => break,
-                                            Err(e) => {
-                                                let msg = format!(
-                                                    "Query '{query_id}' failed to peek due futures: {e}"
-                                                );
-                                                error!("{msg}");
-                                                reporter_for_processor
-                                                    .set_status(ComponentStatus::Error, Some(msg))
-                                                    .await;
-                                                break;
-                                            }
-                                        }
                                         let outbox = outbox_writer_for_processor.clone();
                                         let live = live_results_writer_for_processor.clone();
                                         let checkpoint_for_output =
