@@ -129,3 +129,108 @@ async fn future_notifications_ignore_data_checkpoints_with_colliding_source_id()
         )));
     }
 }
+
+#[tokio::test]
+async fn future_notifications_do_not_process_later_deadlines_early() {
+    let (source, source_handle) = ApplicationSource::new(
+        "source",
+        ApplicationSourceConfig {
+            properties: Default::default(),
+            durability: None,
+        },
+    )
+    .unwrap();
+    let (reaction, reaction_handle) = ApplicationReactionBuilder::new("results")
+        .with_query("deadlines")
+        .with_auto_start(true)
+        .build();
+    let query = Query::cypher("deadlines")
+        .query(
+            "MATCH (item:Item)
+                     RETURN item.name AS name,
+                     CASE WHEN drasi.trueLater(
+                         datetime.realtime() >= datetime({epochMillis: item.deadline}),
+                         datetime({epochMillis: item.deadline})
+                     ) THEN true ELSE false END AS due",
+        )
+        .from_source("source")
+        .auto_start(true)
+        .enable_bootstrap(false)
+        .build();
+    let drasi = DrasiLib::builder()
+        .with_id("future-deadlines")
+        .with_source(source)
+        .with_query(query)
+        .with_reaction(reaction)
+        .build()
+        .await
+        .unwrap();
+    drasi.start().await.unwrap();
+    for component_id in ["source", "deadlines", "results"] {
+        wait_for_running(&drasi, component_id).await;
+    }
+    let mut subscription = reaction_handle
+        .subscribe_with_options(Default::default())
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let early = now + 5000;
+    let late = now + 10000;
+    for (name, deadline) in [("early-a", early), ("early-b", early), ("late", late)] {
+        source_handle
+            .send_node_insert(
+                name,
+                vec!["Item"],
+                PropertyMapBuilder::new()
+                    .with_string("name", name)
+                    .with_integer("deadline", deadline)
+                    .build(),
+            )
+            .await
+            .unwrap();
+    }
+
+    let mut pending = std::collections::HashSet::new();
+    while pending.len() < 3 {
+        let result = timeout(Duration::from_secs(5), subscription.recv())
+            .await
+            .expect("timed out waiting for initial results")
+            .unwrap();
+        for diff in result.results {
+            if let ResultDiff::Add { data, .. } = diff {
+                assert_eq!(
+                    data.get("due").and_then(|value| value.as_bool()),
+                    Some(false)
+                );
+                pending.insert(data.get("name").unwrap().as_str().unwrap().to_string());
+            }
+        }
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    while seen.len() < 3 {
+        let result = timeout(Duration::from_secs(10), subscription.recv())
+            .await
+            .expect("timed out waiting for future")
+            .unwrap();
+        let received_at = chrono::Utc::now().timestamp_millis();
+        for diff in result.results {
+            if let ResultDiff::Update { after, .. } = diff {
+                assert_eq!(
+                    after.get("due").and_then(|value| value.as_bool()),
+                    Some(true)
+                );
+                let name = after.get("name").unwrap().as_str().unwrap();
+                let deadline = if name == "late" { late } else { early };
+                assert!(received_at >= deadline, "{name} fired before its deadline");
+                assert!(seen.insert(name.to_string()), "duplicate future for {name}");
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        ["early-a", "early-b", "late"].map(String::from).into()
+    );
+    drasi.stop().await.unwrap();
+}

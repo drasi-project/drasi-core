@@ -236,7 +236,7 @@ impl FutureQueueSource {
     }
 
     /// Get current timestamp in milliseconds since epoch
-    fn now() -> u64 {
+    pub(crate) fn now() -> u64 {
         SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
