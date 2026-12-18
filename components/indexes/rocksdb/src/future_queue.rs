@@ -19,11 +19,11 @@ use std::{
 
 use crate::IndexDb;
 use async_trait::async_trait;
+use drasi_core::spooky_hash::SpookyHasher;
 use drasi_core::{
     interface::{FutureElementRef, FutureQueue, IndexError, PushType},
     models::{ElementReference, ElementTimestamp},
 };
-use hashers::jenkins::spooky_hash::SpookyHasher;
 use prost::{bytes::Bytes, Message};
 use rocksdb::{AsColumnFamilyRef, Cache, Options, ReadOptions, SliceTransform, Transaction};
 use tokio::task;

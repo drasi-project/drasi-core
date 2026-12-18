@@ -23,8 +23,8 @@ use crate::interface::{
     ResultIndex, ResultKey, ResultOwner, ResultSequence, ResultSequenceCounter,
 };
 use async_trait::async_trait;
-use hashers::builtin::DefaultHasher;
 use ordered_float::OrderedFloat;
+use std::collections::hash_map::DefaultHasher;
 use tokio::sync::RwLock;
 
 use crate::{

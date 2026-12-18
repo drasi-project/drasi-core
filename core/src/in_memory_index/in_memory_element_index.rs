@@ -20,9 +20,9 @@ use std::{
     sync::Arc,
 };
 
+use crate::spooky_hash::SpookyHasher;
 use async_stream::stream;
 use async_trait::async_trait;
-use hashers::jenkins::spooky_hash::SpookyHasher;
 use tokio::sync::RwLock;
 
 use crate::{

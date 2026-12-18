@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
 };
 
-use hashers::fx_hash::FxHasher;
+use fxhash::FxHasher;
 use ordered_float::OrderedFloat;
 
 use crate::interface::IndexError;

@@ -3,7 +3,7 @@
 The continuous query engine: evaluates parsed Cypher/GQL ASTs against a labeled property graph and emits result diffs as elements change. Foundation crate of the workspace.
 
 ## Invariants (change with extreme care)
-- Solution signatures and result keys are SpookyHash values persisted as DB keys by external index backends - changing the hash algorithm, the hashed fields, or their order breaks persisted state on upgrade
+- Solution signatures and result keys are SpookyHash values persisted as DB keys by external index backends - changing the hash algorithm, the hashed fields, or their order breaks persisted state on upgrade. The hasher is vendored in core/src/spooky_hash.rs and must stay output-identical to `hashers` 1.0.1 (its `hashers_equivalence` test checks this)
 - Element/ElementValue serde shapes cross the plugin FFI boundary (MessagePack payloads in plugin-sdk) - an FFI compatibility surface; index/WAL backends persist their own separate storage models that must be updated in tandem; typespec/core-types.tsp must be kept in sync by hand when core/src/models changes (nothing validates it)
 - Timestamps are epoch milliseconds throughout; effective_from validation rejects nanosecond-scale values
 - in_memory_index is the reference implementation of the index traits: external backends (components/indexes/*) must match its behavior
