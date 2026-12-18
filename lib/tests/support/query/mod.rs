@@ -61,10 +61,16 @@ pub fn query_specification(
     definition: &ContinuousQueryDefinition,
     publication: QueryPublicationMode,
 ) -> GraphResult<ComponentSpecification> {
-    query_factory()
-        .specification_from_config(
-            definition.id.clone(),
-            serde_json::json!({
+    query_specification_with_recovery(definition, publication, None)
+}
+
+/// [`query_specification`] with an explicit `recovery` policy.
+pub fn query_specification_with_recovery(
+    definition: &ContinuousQueryDefinition,
+    publication: QueryPublicationMode,
+    recovery: Option<&str>,
+) -> GraphResult<ComponentSpecification> {
+    let mut config = serde_json::json!({
                 "query": definition.query,
                 "stream": definition.output_stream.as_str(),
                 "language": match definition.language {
@@ -76,9 +82,12 @@ pub fn query_specification(
                     QueryPublicationMode::Atomic => "atomic",
                     QueryPublicationMode::NonAtomic => "nonAtomic",
                 },
-            })
-            .into(),
-        )
+    });
+    if let Some(recovery) = recovery {
+        config["recovery"] = recovery.into();
+    }
+    query_factory()
+        .specification_from_config(definition.id.clone(), config.into())
         .map_err(|source| drasi_lib::graph::GraphError::Topology {
             reason: "invalid query specification".into(),
             source: Some(source),

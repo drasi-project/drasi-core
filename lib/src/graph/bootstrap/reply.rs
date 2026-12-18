@@ -157,9 +157,19 @@ impl BootstrapReply {
     }
 
     pub(crate) async fn fail(&mut self, reason: impl std::fmt::Display) -> anyhow::Result<()> {
+        self.fail_with(reason, None).await
+    }
+
+    /// Fail the session with the kind of the error that ended it.
+    async fn fail_with(
+        &mut self,
+        reason: impl std::fmt::Display,
+        kind: Option<drasi_contracts::FailureKind>,
+    ) -> anyhow::Result<()> {
         let result = self
             .marker(BootstrapSessionEvent::Failed {
                 reason: failure_reason(reason),
+                kind,
             })
             .await;
         self.finished = true;
@@ -189,8 +199,11 @@ impl BootstrapReply {
                     report
                 }
                 None => {
-                    self.fail(drasi_contracts::ErrorChain(&error).to_string())
-                        .await
+                    self.fail_with(
+                        drasi_contracts::ErrorChain(&error),
+                        drasi_contracts::failure_kind(&error),
+                    )
+                    .await
                 }
             };
             if let Err(send) = report {
@@ -248,6 +261,7 @@ impl BootstrapReply {
                 })
                 .unwrap_or_else(|| BootstrapSessionEvent::Failed {
                     reason: failure_reason(drasi_contracts::ErrorChain(error).to_string()),
+                    kind: drasi_contracts::failure_kind(error),
                 });
             if let Err(send) = self.marker(failure).await {
                 log::debug!(

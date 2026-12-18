@@ -40,6 +40,7 @@ use tokio_postgres::{Client, NoTls};
 /// The fixture source recorded in container attribution.
 const FIXTURE_SOURCE: &str = "components/host-sdk/tests/postgres_components/main.rs";
 
+mod cold_start;
 mod direct;
 mod libraries;
 mod orphans;

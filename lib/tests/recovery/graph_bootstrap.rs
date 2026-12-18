@@ -381,6 +381,7 @@ fn reaction(name: &str) -> TestReaction {
 struct PluginQuery {
     definition: ContinuousQueryDefinition,
     bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
+    recovery: Option<&'static str>,
 }
 
 /// A declared query, whose current results are read from its output.
@@ -400,11 +401,18 @@ async fn query(name: &str, text: &str) -> (PluginQuery, Results) {
             outbox_capacity: NonZeroUsize::new(8).unwrap(),
         },
         bootstrap: None,
+        recovery: None,
     };
     (query, results)
 }
 
 impl PluginQuery {
+    /// Rebuild a lost or unfinished starting state from a new one.
+    fn auto_reset(mut self) -> Self {
+        self.recovery = Some("autoReset");
+        self
+    }
+
     /// Bootstrap from `provider`, a local seed, instead of the graph's edges.
     fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.bootstrap = Some(provider);
@@ -419,9 +427,12 @@ impl PluginQuery {
         ComponentSpecification,
         Vec<(ResourceSpecification, ResourceHandle)>,
     ) {
-        let mut specification =
-            query_support::query_specification(&self.definition, QueryPublicationMode::Atomic)
-                .unwrap();
+        let mut specification = query_support::query_specification_with_recovery(
+            &self.definition,
+            QueryPublicationMode::Atomic,
+            self.recovery,
+        )
+        .unwrap();
         let mut resources = vec![(
             "indexes",
             ResourcePurpose::StateStore,
@@ -1008,6 +1019,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
     let (right, right_results) = query("right", PEOPLE).await;
+    let right = right.auto_reset();
     let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
@@ -1110,12 +1122,36 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
                 format!("{failure:#}").contains("bootstrap live suffix exceeded"),
                 "{failure:#}"
             );
-            assert!(!right_handle.observed().unwrap().started);
+            let observed = right_handle.observed().unwrap();
+            assert!(!observed.started);
+            assert_eq!(
+                observed.failure.as_ref().map(|failure| failure.disposition),
+                Some(FailureDisposition::Retryable),
+                "the next start reads a new starting state"
+            );
             handle.live.send(person("g", "Gail", 7)).unwrap();
             eventually!("active subscriber continues after sibling overflows", {
                 rows(&control, &left_results).await
                     == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn", "Gail"])
             });
+            // Starting again captures a new suffix within the same limit and
+            // reads a new starting state. This fixture's snapshot is its
+            // static seed, so the new state is the seed, not the live rows.
+            let sessions = seeded.sessions.lock().unwrap().len();
+            *seeded.pause.lock().unwrap() = None;
+            right_handle.stop().await.unwrap();
+            right_handle.start().await.unwrap();
+            wait_started(&control, &["right"]).await;
+            assert_eq!(
+                seeded.sessions.lock().unwrap().len(),
+                sessions + 1,
+                "the restart reads a new starting state"
+            );
+            handle.live.send(person("h", "Hana", 8)).unwrap();
+            eventually!(
+                "the recaptured subscriber follows live changes",
+                rows(&control, &right_results).await == names(&["Alice", "Hana"])
+            );
             control.cancel();
             return;
         }

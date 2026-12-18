@@ -51,12 +51,15 @@ pub(super) fn plan(
                 .context("query configuration must be an object")?
                 .clone();
             fields.remove("outboxCapacity");
+            for field in continuous_model::RECOVERY_OPTIONS {
+                fields.remove(field);
+            }
             Ok(fields)
         };
         anyhow::ensure!(
             without_retention(&request.current.configuration)?
                 == without_retention(&request.proposed.configuration)?,
-            "this query update does not implement changes to non-semantic settings other than output retention"
+            "this query update does not implement changes to non-semantic settings other than output retention and recovery"
         );
     }
     Ok(plan)

@@ -174,7 +174,19 @@ impl From<anyhow::Error> for Failure {
             Ok(failure) => failure,
             Err(error) => {
                 let message = drasi_contracts::ErrorChain(&error).to_string();
-                let mut failure = match drasi_contracts::failure_kind(&error) {
+                // An explicit kind anywhere in the chain, a Host failure's
+                // included, decides before an inferred one.
+                let kind = error
+                    .chain()
+                    .find_map(|cause| {
+                        drasi_contracts::cause_kind(cause).or_else(|| {
+                            cause
+                                .downcast_ref::<Self>()
+                                .and_then(|failure| failure.kind)
+                        })
+                    })
+                    .or_else(|| drasi_contracts::failure_kind(&error));
+                let mut failure = match kind {
                     Some(kind) => Self::of_kind(kind, message),
                     None => Self::failed(message),
                 };

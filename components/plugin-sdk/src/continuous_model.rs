@@ -63,7 +63,7 @@ pub use state::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use state::{MemoryState, MemoryTransaction};
-pub use update::{update_plan, validate_reconstruction};
+pub use update::{update_plan, validate_reconstruction, RECOVERY_OPTIONS};
 
 use crate::{
     config::Field,

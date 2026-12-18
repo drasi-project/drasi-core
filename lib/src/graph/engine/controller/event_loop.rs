@@ -393,6 +393,9 @@ pub(super) fn handle_command<'a>(
                         .filter(|(id, node)| activation.contains_key(*id)
                             && matches!(node.lifecycle, ComponentLifecycle::Running | ComponentLifecycle::Starting))
                         .map(|(id, node)| (id.clone(), node.generation)).collect();
+                    // The components this reconciliation retries; each is
+                    // started again, as it was asked to run.
+                    let mut retried = BTreeSet::new();
                     let prepared = async {
                         let affected = previous.components.iter().chain(&desired.components)
                             .filter_map(|node| graph.ids.get(node.descriptor.id()).copied()).collect();
@@ -437,12 +440,18 @@ pub(super) fn handle_command<'a>(
                         }
                         let observed = graph.observed();
                         for node in &desired.components {
-                            if observed.components.get(node.descriptor.id()).is_some_and(|node| {
-                                // A running reaction retrying a delivery in place recovers by itself.
-                                node.failure.as_ref().is_some_and(|failure| failure.disposition == FailureDisposition::Retryable
-                                    && !(failure.phase == FailurePhase::Processing && node.lifecycle == ComponentLifecycle::Running))
-                                    || node.realization == RealizationState::CreationFailed && node.failure.is_none()
-                            }) {
+                            if observed.components.get(node.descriptor.id()).is_some_and(ObservedComponent::retried_by_reconciliation) {
+                                // A reset that readers keeping nothing durable
+                                // held back waits for them: rebuilt, they read
+                                // the reset output's new starting state.
+                                let readers = graph.ids.get(node.descriptor.id())
+                                    .and_then(|index| graph.components[*index].take().ok())
+                                    .map(|lease| lease.bootstrap.take_reader_rebuilds())
+                                    .unwrap_or_default();
+                                for reader in desired.components.iter().filter(|reader| readers.contains(reader.descriptor.id())) {
+                                    changes.push(reconcile::DesiredMutation::ReplaceComponent(reader.clone()));
+                                }
+                                retried.insert(node.descriptor.id().clone());
                                 changes.push(reconcile::DesiredMutation::Retry(GraphSelection::Exact(vec![node.descriptor.id().clone()])));
                             }
                         }
@@ -476,7 +485,8 @@ pub(super) fn handle_command<'a>(
                                 node.failure.is_none()
                                     && !matches!(node.lifecycle, ComponentLifecycle::Running | ComponentLifecycle::Starting)
                                     && !(node.lifecycle_requested && node.lifecycle == ComponentLifecycle::Stopped
-                                        && active_generations.get(&id) != Some(&node.generation))
+                                        && active_generations.get(&id) != Some(&node.generation)
+                                        && !retried.contains(&id))
                             }) {
                                 if let Some(index) = graph.ids.get(&id) {
                                     graph.deferred_activation.remove(&id);

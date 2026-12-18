@@ -238,6 +238,13 @@ pub(super) fn operation_error(error: impl Into<anyhow::Error>) -> QueryExecution
     {
         return QueryExecutionError::Index(index);
     }
+    // A failure of a known kind reaches the model unchanged.
+    if let Some(failure) = error
+        .downcast_ref::<Failure>()
+        .filter(|failure| failure.kind.is_some())
+    {
+        return QueryExecutionError::Index(IndexError::other(failure.clone()));
+    }
     QueryExecutionError::Index(IndexError::Other(error.into_boxed_dyn_error()))
 }
 

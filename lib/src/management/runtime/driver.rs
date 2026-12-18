@@ -487,21 +487,32 @@ impl Driver {
             let Some(required) = error.downcast_ref::<RecoveryTransitionRequired>() else {
                 return Err(error);
             };
+            let mut reason = None;
             if !directives.contains(&ChangeDirective::Retire) {
-                if let Some(updates) = self
+                match self
                     .accepted_domain_changes(desired, request, directives, given)
                     .await
                 {
-                    return Ok((updates, None));
+                    Ok(updates) => return Ok((updates, None)),
+                    Err(error) => reason = Some(error),
                 }
             }
-            if *self.running.read().await
-                || !equivalent(
-                    &self.applied,
-                    &self.local_share(&self.current.desired)?.topology,
-                )?
-            {
-                return Err(error);
+            let precondition = if *self.running.read().await {
+                Some("the instance is running; a verified drain needs it stopped")
+            } else if !equivalent(
+                &self.applied,
+                &self.local_share(&self.current.desired)?.topology,
+            )? {
+                Some("the graph does not yet run the accepted configuration")
+            } else {
+                None
+            };
+            if let Some(precondition) = precondition {
+                let refusal = match reason {
+                    Some(reason) => format!("{precondition}, and {reason:#}"),
+                    None => precondition.to_owned(),
+                };
+                return Err(error.context(refusal));
             }
             let required = required.clone();
             let updates = self
@@ -747,7 +758,13 @@ impl Driver {
                             matches!(
                                 state.lifecycle,
                                 ComponentLifecycle::Running | ComponentLifecycle::Starting
-                            ) || state.failure.is_none()
+                            )
+                            // The reconciliation retries it, and starts it
+                            // again as it was asked to run.
+                            || state.retried_by_reconciliation()
+                                && (state.lifecycle_requested
+                                    || running && node.lifecycle.auto_start)
+                            || state.failure.is_none()
                                 && (state.started
                                     && !state.lifecycle_requested
                                     && !current_bindings.activation_is_deferred(id)

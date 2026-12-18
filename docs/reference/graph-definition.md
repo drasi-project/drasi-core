@@ -494,7 +494,7 @@ lists the matching builder methods.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `id` | string | `drasi-lib` | Read only when the builder sets no ID. It selects the stored configuration: applying a definition for another instance is refused. Takes no reference |
-| `allowExternalComponentIds` | boolean | `false` | Fixed at seeding: a change is refused. Takes no reference |
+| `allowExternalComponentIds` | boolean | `false` | Fixed at seeding: a change is refused. An instance built without a definition is seeded by the first one applied to it. Takes no reference |
 | `activationTimeoutMs` | integer | 300000 | Per-component activation deadline |
 | `startupTimeoutMs` | integer | 600000 | Whole-startup deadline |
 | `shutdownTimeoutMs` | integer | 60000 | Whole-stop deadline |
@@ -769,7 +769,7 @@ recorded in the configuration change.
 | Directive | Meaning |
 |---|---|
 | `Replace(names)` | Recreate these components, even if unchanged |
-| `Restart(names)` | Restart these components without reconstructing them |
+| `Restart(names)` | Restart these components: a running one without reconstructing it; a stopped one starts; a failed one is retried, and rebuilt with its state kept when its failure left it unusable. The directive completes once each start was attempted; a repeat failure stays on the component |
 | `Retire` | Authorise retiring the recovery domain the request removes, deleting its data |
 
 A name that is not a component of the configuration the request produces is

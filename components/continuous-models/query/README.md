@@ -104,7 +104,9 @@ The registered query factory adapter assesses query semantics, not just output
 columns. Changed semantics use `Recreate/Rebootstrap` with configured bootstrap,
 or `Recreate/Reset` for streaming-only startup. Reset discards incompatible
 query-owned state; it does not promise replay of data unavailable from the source.
-Neither plan permits changing live inputs, output stream, storage or recovery policy.
+Neither plan permits changing live inputs, output stream, storage profile or
+bootstrap. A change of only `recovery` or `resetConfiguration` plans
+`Recreate/Preserve`: the query is rebuilt with its state kept.
 
 Core rebuilds the replacement through coordinated startup, holding live
 processing until the configuration owner confirms the accepted operation.

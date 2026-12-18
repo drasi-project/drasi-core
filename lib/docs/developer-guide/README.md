@@ -5284,6 +5284,9 @@ What a query does when it starts depends on the state it saved:
 | The source's history no longer reaches the saved position | Strict fails; AutoReset resets the query if it has a bootstrap to rebuild from, and refuses while durable destinations are bound to its output |
 | A durable producer's output began another incarnation | The subscriber fails: a durable output begins another incarnation only when it is recreated or reset, and that change plans its subscribers' rebuild too ([Chapter 18](#change-a-components-configuration)) |
 | A volatile producer's output began a higher incarnation | A new numbering: the subscriber follows it from its first change |
+| Its starting-state read failed | The start fails with the provider's failure kind. A retryable one, such as a refused connection, is started again by reconciliation; a volatile query that already began loading needs AutoReset to load again |
+| More live changes arrived during its snapshot than `bootstrapWindow` holds | The start fails without exposing a partial state. The next start captures the live changes again within the same limit and takes a new snapshot |
+| It resets its output while a subscriber holds its old starting state | A subscriber that keeps nothing durable is rebuilt and reads the new starting state. One that keeps state built from the output refuses the reset (`resetRequired`, not retried): rebuild or remove that subscriber |
 
 Live pipes are already bound while the snapshot is read. Buffered changes that
 the boundary covers are skipped; later changes are input work. Completing a

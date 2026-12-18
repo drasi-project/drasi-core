@@ -140,6 +140,9 @@ pub struct CompileContext<'a> {
     /// host's change (4.7): each entry's name begins with its prefix, and
     /// each compiled entry is stored with it as its owner.
     pub(crate) owner: Option<&'a str>,
+    /// Whether the instance was seeded. The first definition applied to an
+    /// instance built without one seeds it, fixing what only seeding fixes.
+    pub(crate) seeded: bool,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
@@ -162,7 +165,15 @@ impl<'a> CompileContext<'a> {
             external_ids: None,
             host_owners: &NO_NAMES,
             owner: None,
+            seeded: true,
         }
+    }
+
+    /// Compiles the first definition applied to an instance built without
+    /// one: it seeds the instance.
+    pub(crate) fn unseeded(mut self) -> Self {
+        self.seeded = false;
+        self
     }
 
     /// The hosts that own components of the instance (4.7): their reserved
@@ -979,7 +990,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 );
             }
         }
-        if let Some(current) = self.context.current {
+        if let Some(current) = self.context.current.filter(|_| self.context.seeded) {
             let stored = current
                 .instance
                 .as_ref()

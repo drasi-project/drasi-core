@@ -96,8 +96,18 @@ pub enum OutputBindingError {
         "complete pending output and unbind its durable destinations before resetting query state"
     )]
     ResetRequiresUnboundDestinations,
-    #[error("cannot replace output '{output}': downstream state at '{subscriber}:{input}' requires reconciliation")]
+    /// A subscriber keeps state built from the output, which a reset would
+    /// strand; an operator rebuilds or removes the subscriber first.
+    #[error("cannot replace output '{output}': {subscriber} keeps state built from it at '{input}'; rebuild or remove {subscriber} before resetting this producer")]
     ResetRequiresDownstreamRecovery {
+        output: PortId,
+        subscriber: ComponentId,
+        input: PortId,
+    },
+    /// Only readers that keep nothing durable hold a starting state of the
+    /// output: reconciliation rebuilds them, and they read the new one.
+    #[error("cannot replace output '{output}' until its reader {subscriber} is rebuilt to read the new starting state at '{input}'")]
+    ResetAwaitsReaderRebuild {
         output: PortId,
         subscriber: ComponentId,
         input: PortId,
