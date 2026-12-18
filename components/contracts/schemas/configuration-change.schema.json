@@ -201,7 +201,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Restart these components without reconstructing them.",
+          "description": "Restart these components (see [`Directive::Restart`]).",
           "properties": {
             "restart": {
               "items": {

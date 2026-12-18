@@ -53,7 +53,12 @@ worker sends standby status every `feedbackIntervalMs`, on server request, and
 whenever the view changes; a view below the feedback already sent keeps it
 there. At start the transport and change logical numbering begin above the view's
 reserved floor, and a coordinated source waits for the first completed
-snapshot.
+snapshot. The start never waits for a snapshot nobody can complete: when
+every subscriber is stopped or failed (the view sets `history_unheld`) and
+none has completed one, the source starts without replication, and `next`
+opens it from the first snapshot a subscriber then completes. Nothing is
+emitted before that boundary; each subscriber resets (AutoReset) or fails
+(Strict) on its own.
 
 ### Stopped subscribers
 

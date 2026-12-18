@@ -16,19 +16,68 @@ impl Component for PluginComponentProxy {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn bind_query_test_support(
+    fn bind_test_support(
         &mut self,
         inspector: &GraphInspector,
         generation: ComponentGeneration,
+        clock: Option<drasi_lib::graph::TestClock>,
     ) {
-        if let Some(binding) = &mut self.query_construction {
-            binding.observer = binding
-                .construction
-                .scheduling
-                .as_ref()
-                .and_then(|scheduling| {
-                    scheduling.observe_query(inspector, self.descriptor.id().clone(), generation)
-                });
+        self.test_clock = TestClockState::default();
+        if let Some(binding) = &self.query_construction {
+            // A declared query's control comes with its scheduling resource.
+            self.test_clock.observer =
+                binding
+                    .construction
+                    .scheduling
+                    .as_ref()
+                    .and_then(|scheduling| {
+                        scheduling.observe_query(
+                            inspector,
+                            self.descriptor.id().clone(),
+                            generation,
+                        )
+                    });
+            return;
+        }
+        let bound = (|| -> anyhow::Result<()> {
+            if clock.is_some() {
+                let capabilities = &self.metadata.capabilities;
+                anyhow::ensure!(
+                    capabilities.wakeups
+                        && capabilities.continuations
+                        && !capabilities.scheduled_processing,
+                    "a test clock requires wakeups and continuations, \
+                     without the scheduled-processing service"
+                );
+                self.output_replay()?;
+                anyhow::ensure!(
+                    self.processing.is_some(),
+                    "a test clock requires host-owned processing"
+                );
+            }
+            if let Some(processing) = &self.processing {
+                processing.bind_test_clock(clock.as_ref().map(|clock| clock.physical_clock()))?;
+            }
+            Ok(())
+        })();
+        match bound {
+            Ok(()) => {
+                if let Some(clock) = clock {
+                    self.test_clock.observer =
+                        Some(clock.observe(inspector, self.descriptor.id().clone(), generation));
+                    self.test_clock.clock = Some(clock);
+                }
+            }
+            // Its control's requests then fail with this reason.
+            Err(error) => {
+                log::error!(
+                    "Continuous model {} cannot use its test clock: {error:#}",
+                    self.descriptor.id()
+                );
+                if let Some(clock) = clock {
+                    clock.refuse(self.descriptor.id().clone(), error);
+                }
+            }
         }
     }
     fn query_api(&self) -> Option<Arc<QueryApi>> {
@@ -410,8 +459,10 @@ impl Component for PluginComponentProxy {
                 if let Some(binding) = &mut self.query_construction {
                     if let Some(scheduling) = &binding.construction.scheduling {
                         processing.bind_scheduling(scheduling)?;
-                        binding.session = scheduling.connect_test_control()?;
+                        self.test_clock.session = scheduling.connect_test_control()?;
                     }
+                } else if let Some(clock) = &self.test_clock.clock {
+                    self.test_clock.session = Some(clock.connect()?);
                 }
             }
             if let Some(api) = &self.query_api {
@@ -505,9 +556,9 @@ impl Component for PluginComponentProxy {
         if let Some(schema) = &self.source_schema {
             schema.advance();
         }
+        self.test_clock.session.take();
+        self.test_clock.draining = false;
         if let Some(binding) = &mut self.query_construction {
-            binding.session.take();
-            binding.draining = false;
             if let Some(scheduling) = &binding.construction.scheduling {
                 scheduling.suspend();
             }

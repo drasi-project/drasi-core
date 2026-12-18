@@ -124,6 +124,9 @@ pub struct PostgresSource<K: PostgresKind> {
     coordinated_snapshot: bool,
     persistent: bool,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
+    /// Started without a subscriber's snapshot boundary: the source opens
+    /// replication once a subscriber completes one ([`Self::unpark`]).
+    parked: bool,
     shutdown: StopSignal,
     pause: PauseControl,
     worker: Option<JoinHandle<Result<()>>>,
@@ -232,6 +235,7 @@ impl<K: PostgresKind> PostgresSource<K> {
             coordinated_snapshot,
             persistent,
             receiver: None,
+            parked: false,
             shutdown: StopSignal::default(),
             pause: PauseControl::new(),
             worker: None,
@@ -513,18 +517,40 @@ impl<K: PostgresKind> PostgresSource<K> {
 
     /// Reads the source's progress, then opens replication. A coordinated
     /// source starts at a subscriber's snapshot handover, so it waits for the
-    /// first completed snapshot; afterwards its progress records one. Only
-    /// the connection phase is bounded by `ioTimeoutMs`: that wait can
-    /// include a long coordinated snapshot, bounded only by the host's
-    /// deadline.
-    async fn open(&self) -> Result<Worker> {
+    /// first completed snapshot; afterwards its progress records one. Once
+    /// no subscriber holds its history (every one stopped or failed), none
+    /// may ever complete a snapshot, so the start does not wait for one: it
+    /// returns `None`, and the source opens replication when a subscriber
+    /// completes one ([`Self::unpark`]). Only the connection phase is bounded
+    /// by `ioTimeoutMs`: the wait can include a long coordinated snapshot,
+    /// bounded only by the host's deadline.
+    async fn open(&self) -> Result<Option<Worker>> {
         let io = self.config.timeout();
         let coordinated = self.coordinated_snapshot;
         let snapshot = self
             .progress
-            .wait_for(|snapshot| snapshot.ready && (!coordinated || snapshot.bootstrap_complete))
+            .wait_for(|snapshot| {
+                snapshot.ready
+                    && (!coordinated || snapshot.bootstrap_complete || snapshot.history_unheld)
+            })
             .await?;
-        within(io, self.prepare(snapshot)).await
+        if coordinated && !snapshot.bootstrap_complete {
+            return Ok(None);
+        }
+        Ok(Some(within(io, self.prepare(snapshot)).await?))
+    }
+
+    /// Opens replication for a parked source once a subscriber's snapshot
+    /// gives its port view a boundary. Nothing is emitted before it.
+    async fn unpark(&mut self) -> Result<()> {
+        let snapshot = self
+            .progress
+            .wait_for(|snapshot| snapshot.ready && snapshot.bootstrap_complete)
+            .await?;
+        let worker = within(self.config.timeout(), self.prepare(snapshot)).await?;
+        self.parked = false;
+        log::info!("PostgreSQL source opens replication from a subscriber's snapshot");
+        self.launch(worker)
     }
 
     async fn start_activation(&mut self, ctx: &mut StartContext) -> Result<()> {
@@ -537,11 +563,28 @@ impl<K: PostgresKind> PostgresSource<K> {
         let opened = ctx.scope().run(self.open()).await;
         // A failed start keeps the cleanup guard: the host stops the
         // component before another start, as for any partial activation.
-        let mut worker = opened?;
+        let opened = opened?;
+        self.pause.resume();
+        match opened {
+            Some(worker) => self.launch(worker),
+            None => {
+                // Its subscribers fail or reset on their own; the source
+                // streams once one of them completes a new snapshot.
+                log::warn!(
+                    "PostgreSQL source has no subscriber holding its history; it starts and \
+                     waits for a subscriber's new snapshot"
+                );
+                self.parked = true;
+                Ok(())
+            }
+        }
+    }
+
+    /// Spawns the replication worker of a started activation.
+    fn launch(&mut self, mut worker: Worker) -> Result<()> {
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
         let mut shutdown = self.shutdown.arm();
-        self.pause.resume();
         own_component_worker(&mut self.worker, async move {
             let stopped = tokio::select! {
                 biased;
@@ -596,6 +639,7 @@ impl<K: PostgresKind> PostgresSource<K> {
             Err(error) => return Err(error.into()),
         }
         self.receiver = None;
+        self.parked = false;
         self.cleanup_required = false;
         self.shared.stop();
         // The activation's credentials end with it.
@@ -816,6 +860,9 @@ impl<K: PostgresKind> PluginSource for PostgresSource<K> {
         ))
     }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        if self.parked {
+            self.unpark().await?;
+        }
         let receiver = self
             .receiver
             .as_mut()

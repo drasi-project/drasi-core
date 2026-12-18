@@ -584,7 +584,7 @@ async fn quiet_gap(input: BootstrapInput) -> Result<()> {
             restart.expect_err("an unqualified replacement must not leave the leaf stale");
         let reason = format!("{refused:#}");
         anyhow::ensure!(
-            reason.contains("downstream state") && reason.contains(leaf.id().as_str()),
+            reason.contains("keeps state built from it") && reason.contains(leaf.id().as_str()),
             "{reason}"
         );
         let after = middle.progress.snapshot();
@@ -1241,7 +1241,7 @@ async fn stateful_in_the_middle(kind: Middle, input: BootstrapInput) -> Result<(
         let refused = restart.expect_err("a provider reset must not leave the leaf stale");
         let reason = format!("{refused:#}");
         anyhow::ensure!(
-            reason.contains("downstream state") && reason.contains(leaf.id().as_str()),
+            reason.contains("keeps state built from it") && reason.contains(leaf.id().as_str()),
             "{reason}"
         );
         assert_eq!(

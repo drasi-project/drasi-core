@@ -90,7 +90,7 @@ impl RequestScope {
             let result = handler
                 .apply(request.code, &request.input)
                 .await
-                .map_err(Failure::from);
+                .map_err(super::failure::host_failure);
             if result.is_err() {
                 self.state.failed.store(true, Ordering::Release);
             }

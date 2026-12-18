@@ -494,11 +494,15 @@ impl Driver {
     /// Executes the accepted directives of the current configuration that
     /// run after their commit, and confirms each through the configuration
     /// store, so that each runs once (7.5). `replace` recreates its component
-    /// and `restart` restarts it without reconstruction, through the
-    /// controller's own mutations; a component that was never built, or a
-    /// `restart` of one that is not running, has nothing to do. An erasure is
-    /// complete once a committed reconciliation removed its component with
-    /// everything it holds.
+    /// through the controller's own mutations. `restart` restarts a running
+    /// component without reconstruction, starts a stopped one, retries one
+    /// that failed retryably, and rebuilds, with its state kept, one whose
+    /// failure left its object unusable or that was never built; each start
+    /// is attempted before the directive completes, and a repeat failure
+    /// stays visible on the component. A `replace` of a component that was
+    /// never built has nothing to do. An erasure is complete once a
+    /// committed reconciliation removed its component with everything it
+    /// holds.
     pub(super) async fn finish_directives(&mut self) -> Result<()> {
         use crate::management::DirectiveAction;
         if self.current.pending_directives.is_empty() {
@@ -527,23 +531,43 @@ impl Driver {
                     settle_lifecycle(&control, id).await;
                     let observed = control.observed();
                     let state = observed.components.get(id);
-                    let change = match action {
-                        DirectiveAction::Replace
-                            if state.is_some_and(|state| {
-                                state.realization == RealizationState::Created
-                            }) =>
+                    let exact = || GraphSelection::Exact(vec![id.clone()]);
+                    let change = match (action, state) {
+                        (DirectiveAction::Replace, Some(state))
+                            if state.realization == RealizationState::Created =>
                         {
                             Some(DesiredMutation::ReplaceComponent(node))
                         }
-                        DirectiveAction::Restart
-                            if state.is_some_and(|state| {
-                                state.realization == RealizationState::Created
-                                    && state.lifecycle == ComponentLifecycle::Running
-                            }) =>
+                        (DirectiveAction::Restart, Some(state))
+                            if state.realization == RealizationState::Created
+                                && state.lifecycle == ComponentLifecycle::Running =>
                         {
-                            Some(DesiredMutation::Restart(GraphSelection::Exact(vec![
-                                id.clone()
-                            ])))
+                            Some(DesiredMutation::Restart(exact()))
+                        }
+                        (DirectiveAction::Restart, Some(state))
+                            if state.retried_by_reconciliation() =>
+                        {
+                            Some(DesiredMutation::Retry(exact()))
+                        }
+                        (DirectiveAction::Restart, Some(state))
+                            if state.realization == RealizationState::Created
+                                && state.failure.is_none()
+                                && matches!(
+                                    state.lifecycle,
+                                    ComponentLifecycle::Stopped | ComponentLifecycle::Quiesced
+                                ) =>
+                        {
+                            let generation = state.generation;
+                            control
+                                .start_members(BTreeMap::from([(id.clone(), generation)]))
+                                .await?;
+                            None
+                        }
+                        (DirectiveAction::Restart, Some(state))
+                            if state.failure.is_some()
+                                || state.realization != RealizationState::Created =>
+                        {
+                            Some(DesiredMutation::ReplaceComponent(node))
                         }
                         _ => None,
                     };
@@ -1531,7 +1555,7 @@ impl Driver {
     /// domain is only components the planner updates (or that are not built,
     /// and are built from their new configuration), components it adds,
     /// components it removes and connections between the components that
-    /// stay, else None.
+    /// stay; else why not.
     ///
     /// A factory-planned update keeps the component's resources and lets the
     /// component itself rebuild or reset its own state (for example a
@@ -1553,11 +1577,11 @@ impl Driver {
         request: &str,
         directives: &[ChangeDirective],
         given: &BTreeMap<ComponentId, AcceptedPlan>,
-    ) -> Option<Vec<AcceptedComponentUpdate>> {
+    ) -> Result<Vec<AcceptedComponentUpdate>> {
         let updates = self
             .plan_updates(desired, request, None, directives, given)
             .await
-            .ok()?;
+            .context("its component updates cannot be planned")?;
         let current = &self.current.desired.topology;
         let (remaining, mut unchanged) = without_membership_changes(current, &desired.topology);
         // The planner accepted the change of each component the request
@@ -1698,8 +1722,8 @@ impl Driver {
         }
         self.resolver
             .validate_transition(&remaining, &unchanged)
-            .is_ok()
-            .then_some(updates)
+            .context("it changes the domain's storage, not only its components")?;
+        Ok(updates)
     }
 
     /// Components whose saved definition this request changes.

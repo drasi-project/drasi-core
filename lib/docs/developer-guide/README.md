@@ -2207,14 +2207,16 @@ for future-only input.
 
 For tests of queries declared this way, drasi-lib's `test-support` feature,
 which the starter enables in its `[dev-dependencies]`, provides
-`QueryTestControl`. Attach it before building with
-`with_query_test_control_by_name`, passing a `ComponentName` and a cloned
-control. After the query has applied your input, `advance_to` moves its test
-clock forward and waits for due work and immediate output delivery; `wake`
-checks due work without advancing time. This avoids wall-clock sleeps in timer
-tests. It applies only to queries that `add_continuous_model` declares, and it
-doesn't wait for downstream business effects or change logical event
-timestamps; the [query-control tests](../../tests/queries/query_test_control.rs)
+`ContinuousModelTestControl`. Attach it before building with
+`with_continuous_model_test_control_by_name`, passing a `ComponentName` and a
+cloned control. After the query has applied your input, `advance_to` moves its
+test clock forward and waits for due work and immediate output delivery;
+`wake` checks due work without advancing time. This avoids wall-clock sleeps in
+timer tests. It applies to queries that `add_continuous_model` declares and to
+continuous models with Host-owned scheduled work, such as the Continuous
+Scheduler ([Test controls](../../../docs/reference/test-controls.md) lists
+which), and it doesn't wait for downstream business effects or change logical
+event timestamps; the [query-control tests](../../tests/queries/query_test_control.rs)
 show it.
 
 Data connections form a directed acyclic graph. Control relationships, covered
@@ -2409,10 +2411,11 @@ and each is configured like the HTTP and SSE plugins earlier in this chapter:
 | [Continuous Optimizer](../../../components/continuous-models/optimizer/README.md) | `drasi.continuous-model/optimizer` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
 | [Continuous Geometry](../../../components/continuous-models/geometry/README.md) | `drasi.continuous-model/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
 | [Continuous View](../../../components/continuous-models/view/README.md) | `drasi.continuous-model/view` | A retractable projection of its input, described above |
+| [Continuous Scheduler](../../../components/continuous-models/scheduler/README.md) | `drasi.continuous-model/scheduler` | A fire record each time a schedule node's cron, one-time or delay schedule falls due in its time zone, and a status record per schedule |
 
 Use a query when the calculation is a pattern over graph data, and one of
 these when it is a decision, a model or a geometric relation over the current
-records.
+records, or work that must happen at a time of day.
 
 #### Bound expansion and scheduled work
 
@@ -5282,6 +5285,9 @@ What a query does when it starts depends on the state it saved:
 | The source's history no longer reaches the saved position | Strict fails; AutoReset resets the query if it has a bootstrap to rebuild from, and refuses while durable destinations are bound to its output |
 | A durable producer's output began another incarnation | The subscriber fails: a durable output begins another incarnation only when it is recreated or reset, and that change plans its subscribers' rebuild too ([Chapter 18](#change-a-components-configuration)) |
 | A volatile producer's output began a higher incarnation | A new numbering: the subscriber follows it from its first change |
+| Its starting-state read failed | The start fails with the provider's failure kind. A retryable one, such as a refused connection, is started again by reconciliation; a volatile query that already began loading needs AutoReset to load again |
+| More live changes arrived during its snapshot than `bootstrapWindow` holds | The start fails without exposing a partial state. The next start captures the live changes again within the same limit and takes a new snapshot |
+| It resets its output while a subscriber holds its old starting state | A subscriber that keeps nothing durable is rebuilt and reads the new starting state. One that keeps state built from the output refuses the reset (`resetRequired`, not retried): rebuild or remove that subscriber |
 
 Live pipes are already bound while the snapshot is read. Buffered changes that
 the boundary covers are skipped; later changes are input work. Completing a
@@ -5942,7 +5948,11 @@ and receives only changes, as Chapter 4's `ResultView::apply` does: it refuses
 a snapshot or a progress-only envelope, which says that a recovery decision
 was made without business rows. Delete `state/view` to start the lesson
 afresh. A snapshot input restores a view; an irreversible action still needs
-its destination's own protocol (Chapter 13).
+its destination's own protocol (Chapter 13). A reaction that acts on every change
+instead of keeping a view also asks for the changes its starting state covers
+(`ApplicationReaction::with_covered_changes`), so a row that left and joined
+again while it was down still reaches it as a leave and a rejoin; see
+[Application components](../../../docs/reference/application-components.md#covered-changes-act-on-every-change).
 
 **Summary.** The persistent journal between the query and the reaction keeps
 each committed alert until the reaction has handled it, and its replay
@@ -6907,7 +6917,8 @@ The option only chooses how a new component's ID is allocated: the components
 of a persistent configuration store keep their stored IDs, and an export
 (Chapter 17) writes a predictable ID only when you ask it for every ID
 (`ExportOptions::exact()`). With it, a component whose state fingerprint has
-not changed gets its ID back on every start and finds its data again. One
+not changed gets its ID back on every start and finds its data again, whether
+it joins in the same change as its producers or after them. One
 whose state fingerprint changed is a new component with a new ID, and so is
 every component that reads it, because a producer's ID is part of its
 subscribers' IDs. The data the old IDs held in a persistent state store is
@@ -15367,7 +15378,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
 | Change a running component's configuration | `ComponentFactory::declare` fingerprints, `ComponentManagement`, `apply_desired_state`; plugin `Field::change` marks, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
-| Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/queries/query_test_control.rs) |
+| Test time-dependent continuous models | `test-support`, `ContinuousModelTestControl`, `with_continuous_model_test_control_by_name`; [Test controls](../../../docs/reference/test-controls.md), [tests](../../tests/queries/query_test_control.rs) |
 | Select inputs through the query API | `Query::with_input_by_name`, `with_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
 | Normalize data | `MiddlewareModel`; [middleware guide](../../../docs/reference/middleware-model.md) |
 | Reorder source time | `SourceTimeMergeModel`; [time-merge guide](../../../docs/reference/time-merge.md) |

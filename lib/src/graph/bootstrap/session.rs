@@ -300,12 +300,16 @@ impl BootstrapSessionReader {
                     self.done = true;
                     return Ok(BootstrapSessionItem::Complete { watermarks, state });
                 }
-                BootstrapSessionEvent::Failed { reason } => {
+                BootstrapSessionEvent::Failed { reason, kind } => {
                     self.done = true;
-                    anyhow::bail!(
+                    let error = anyhow::anyhow!(
                         "bootstrap from {} failed: {reason}",
                         self.edge.producer.component
                     );
+                    return Err(match kind {
+                        Some(kind) => drasi_contracts::ClassifiedError::new(kind, error).into(),
+                        None => error,
+                    });
                 }
                 BootstrapSessionEvent::CatchUpFailed(failure) => {
                     self.done = true;

@@ -331,6 +331,14 @@ pub trait PluginSource: PluginComponent {
         None
     }
     /// None means permanently exhausted, not temporarily idle.
+    ///
+    /// Cancel-safe: the host cancels an in-flight NEXT, which drops this
+    /// future, whenever the source quiesces (a graph change that rewires it,
+    /// a stop, shutdown). Take an event, and advance any position, only in
+    /// the step that returns it, as a channel receive does: an event held
+    /// across an await is lost when the future is dropped. A NEXT that
+    /// returned is never discarded: it completes inside the host's poll,
+    /// which takes its reply.
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>>;
 }
 

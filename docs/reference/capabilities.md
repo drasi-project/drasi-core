@@ -438,6 +438,7 @@ dependency slot; a claim without a site is at the component.
 | `drasi.source/mssql-changes` | — | `restartableOutput` (outputs), `persistence` | — | `stableComponentIds`, `keyValueState` (slot `source_progress`) |
 | `drasi.source/sqlite-replay-transactions` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `keyValueState` (slot `source_progress`) |
 | `drasi.source/sqlite-changes`, `drasi.source/sqlite-transactions` | — | — | — | — |
+| `drasi.source/github` | `restartableOutput` (outputs), `persistence` | — | `persistence` (slot `source_progress`), `stableComponentIds` | `identity` (when an identity provider is bound and `token` is not set), `keyValueState` (slot `source_progress`) |
 | `drasi.source/http`, `drasi.source/grpc` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds` |
 | `drasi.source/otel` | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay` (outputs); `persistence` | — | `stableComponentIds`, `keyValueState` (slot `state`) |
 | `drasi.source/bridge` (built in, `drasi-bridge`) | `outputIdentity(volatile)` (outputs) | `restartableOutput`, `outputIdentity(durable)`, `replay`, `startingState` (outputs); `persistence` | — | `persistence` (slot `admission`), `stableComponentIds` |
@@ -452,7 +453,7 @@ provides a durable output identity, `replay` and `persistence`; without
 `drasi.bootstrap-provider/postgres-coordinated-changes`, `drasi.bootstrap-provider/mysql-snapshot`,
 `drasi.bootstrap-provider/mysql-coordinated`, `drasi.bootstrap-provider/mssql-snapshot`,
 `drasi.bootstrap-provider/mssql-coordinated`, `drasi.bootstrap-provider/sqlite-snapshot`,
-`drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/http`,
+`drasi.bootstrap-provider/sqlite-coordinated`, `drasi.bootstrap-provider/github-coordinated`, `drasi.bootstrap-provider/http`,
 `drasi.bootstrap-provider/mock`. Their compatibility is their bootstrap
 description (completion, pairing protocol, element namespace and identity),
 matched at the bootstrap edge.
@@ -462,7 +463,7 @@ matched at the bootstrap edge.
 | Kind | Provides | May provide | Requires | May require |
 |---|---|---|---|---|
 | `drasi.continuous-model/query` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slots `processing` and `indexes`), `stableComponentIds` |
-| `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slot `processing`), `stableComponentIds` |
+| `drasi.continuous-model/view`, `drasi.continuous-model/geometry`, `drasi.continuous-model/scheduler`, `drasi.continuous-model/stateful-middleware` | `startingState` (`out`) | `restartableOutput`, `outputIdentity(volatile)`, `outputIdentity(durable)`, `replay`, `atomicCommit` (outputs); `persistence` | — | `restartableOutput` (inputs), `persistence` (slot `processing`), `indexedState` (slot `processing`), `stableComponentIds` |
 | `drasi.continuous-model/middleware` | `outputIdentity(volatile)` (outputs) | `startingState` (`out`) | — | `keyValueState` (slot `input_progress`) |
 | `drasi.continuous-model/optimizer`, `drasi.continuous-model/policy` | `outputIdentity(volatile)` (outputs), `startingState` (`out`) | — | — | `keyValueState` (slot `input_progress`) |
 | `drasi.continuous-model/arithmetic` | `outputIdentity(volatile)` (outputs) | — | — | `keyValueState` (slot `input_progress`) |
@@ -526,7 +527,7 @@ requirements wherever `persistence` is provided; the rows above include them.
 | `drasi.state-store/memory` | `indexedState`, `keyValueState` | — | — |
 | `drasi.state-store/application` | `indexedState`, `keyValueState` | `persistence` when the object's declared durability survives a process restart | — |
 | `drasi.secret-store/file`, and every other secret store (`drasi.secret-store/application`) | `secrets` | — | — |
-| `drasi.identity-provider/test`, and every other identity provider (`drasi.identity-provider/application`) | `identity` | — | — |
+| `drasi.identity-provider/test`, `drasi.identity-provider/github-app`, and every other identity provider (`drasi.identity-provider/application`) | `identity` | — | — |
 | the memory configuration store | nothing | — | — |
 | `RedbConfigurationStore` | `configurationPersistence` (and so `stableComponentIds`); requires `reconstructible` of every component | — | — |
 

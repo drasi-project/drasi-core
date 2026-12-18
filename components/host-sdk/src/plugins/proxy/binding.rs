@@ -126,6 +126,7 @@ impl PluginComponentProxy {
             state_reads: actual.state_reads,
             query_api: None,
             query_construction: None,
+            test_clock: Default::default(),
             input_bindings: Vec::new(),
             identity: None,
             credentials: None,
@@ -329,7 +330,10 @@ impl PluginComponentProxy {
     /// position for it and no completed configured bootstrap, and neither
     /// does any subscriber of its port view. `None` while that cannot be
     /// told yet, unless `wait` waits for the subscribers' saved progress. A
-    /// port view itself is recovered as soon as it is loaded.
+    /// port view itself is recovered as soon as it is loaded. A fence after
+    /// a subscriber's failure keeps what it saved, which still tells; one
+    /// fenced before it recovered tells once it starts again, so `wait`
+    /// waits for that rather than failing the source with the fence.
     pub(super) async fn fresh_start(&self, wait: bool) -> anyhow::Result<Option<bool>> {
         let Some(progress) = &self.bindings.progress else {
             return Ok(None);
@@ -339,37 +343,50 @@ impl PluginComponentProxy {
             snapshot.bootstrap_complete || snapshot.checkpoints.contains_key(&key)
         };
         let owner = &progress.owner;
-        let owners = if owner.is_port_view() {
-            let snapshot = owner.snapshot();
-            if !snapshot.recovered {
-                return Ok(None);
-            }
-            if recorded(&snapshot) {
-                return Ok(Some(false));
-            }
-            owner
-                .subscriber_ids()
-                .iter()
-                .filter_map(|id| owner.subscriber_progress(id))
-                .collect()
-        } else {
-            vec![owner.clone()]
-        };
-        for owner in owners {
-            let snapshot = if wait {
-                owner.wait_recovered().await?
-            } else {
+        loop {
+            let mut changes = vec![owner.subscribe()];
+            let mut decided = true;
+            let owners = if owner.is_port_view() {
                 let snapshot = owner.snapshot();
                 if !snapshot.recovered {
-                    return Ok(None);
+                    decided = false;
+                    Vec::new()
+                } else if recorded(&snapshot) {
+                    return Ok(Some(false));
+                } else {
+                    owner
+                        .subscriber_ids()
+                        .iter()
+                        .filter_map(|id| owner.subscriber_progress(id))
+                        .collect()
                 }
-                snapshot
+            } else {
+                vec![owner.clone()]
             };
-            if recorded(&snapshot) {
-                return Ok(Some(false));
+            for owner in owners {
+                let mut updates = owner.subscribe();
+                let snapshot = updates.borrow_and_update().clone();
+                if !snapshot.recovered {
+                    decided = false;
+                    changes.push(updates);
+                } else if recorded(&snapshot) {
+                    return Ok(Some(false));
+                }
             }
+            if decided {
+                return Ok(Some(true));
+            }
+            if !wait {
+                return Ok(None);
+            }
+            futures::future::select_all(
+                changes
+                    .iter_mut()
+                    .map(|changes| Box::pin(changes.changed())),
+            )
+            .await
+            .0?;
         }
-        Ok(Some(true))
     }
 
     /// The lifecycle payload for one hook, bound to this object's identity.
@@ -424,45 +441,82 @@ impl PluginComponentProxy {
         }
         self.query_construction = Some(Box::new(crate::plugins::factory::query::QueryBinding {
             construction,
-            session: None,
-            observer: None,
-            draining: false,
         }));
         Ok(())
     }
 
-    pub(super) async fn finish_query_drain(
-        &mut self,
-        outputs: &[OutputEnvelope],
-    ) -> anyhow::Result<()> {
-        if !outputs.is_empty() || self.pending || !self.bootstrap_replay.is_empty() {
+    /// Completes a test control's drain once it has nothing more to do: no
+    /// output this call, none awaiting confirmation and nothing to replay.
+    pub(super) async fn finish_drain(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
+        if !outputs.is_empty()
+            || self.pending
+            || !self.bootstrap_replay.is_empty()
+            || !self.test_clock.draining
+        {
             return Ok(());
         }
-        let Some(binding) = self
-            .query_construction
-            .as_mut()
-            .filter(|binding| binding.draining)
-        else {
-            return Ok(());
+        let (sequence, generation, persistent, publication) = match &self.query_construction {
+            Some(binding) => {
+                let (sequence, generation, persistent) = self
+                    .query_api
+                    .as_ref()
+                    .context("query drain has no result reader")?
+                    .output_frontier()
+                    .await?;
+                (
+                    sequence,
+                    generation,
+                    persistent,
+                    binding.construction.options.publication,
+                )
+            }
+            None => self.output_frontier().await?,
         };
-        let (sequence, generation, persistent) = self
-            .query_api
-            .as_ref()
-            .context("query drain has no result reader")?
-            .output_frontier()
-            .await?;
-        binding
+        self.test_clock
             .session
             .as_mut()
-            .context("query drain has no control session")?
-            .complete(
-                sequence,
-                generation,
-                persistent,
-                binding.construction.options.publication,
-            );
-        binding.draining = false;
+            .context("drain has no control session")?
+            .complete(sequence, generation, persistent, publication);
+        self.test_clock.draining = false;
         Ok(())
+    }
+
+    /// A continuous model's committed output head, from the replay reader of
+    /// its `out` port (or else its first output with one): the sequence, the
+    /// producer incarnation that identifies its output epoch, whether it
+    /// persists, and its publication.
+    async fn output_frontier(
+        &self,
+    ) -> anyhow::Result<(u64, u64, bool, drasi_lib::graph::QueryPublicationMode)> {
+        let head = self.output_replay()?.committed_head().await?;
+        let publication = self.processing.as_ref().map_or(
+            drasi_lib::graph::QueryPublicationMode::Atomic,
+            |processing| processing.publication(),
+        );
+        Ok((
+            head.sequence(),
+            head.producer().incarnation(),
+            head.producer().persistent(),
+            publication,
+        ))
+    }
+
+    pub(super) fn output_replay(
+        &self,
+    ) -> anyhow::Result<Arc<dyn drasi_lib::graph::ReplayProvider>> {
+        let readers = self
+            .output_reads
+            .as_ref()
+            .context("a test clock requires output readers")?
+            .readers();
+        let out = PortId::try_new("out")?;
+        Ok(readers
+            .ports()
+            .get(&out)
+            .and_then(|port| port.replay())
+            .or_else(|| readers.ports().values().find_map(|port| port.replay()))
+            .context("a test clock requires an output replay reader")?
+            .clone())
     }
 
     /// Read the actual indexed owner's committed input progress. This data-only

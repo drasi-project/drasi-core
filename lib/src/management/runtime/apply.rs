@@ -142,6 +142,9 @@ impl Driver {
         if let Some(owner) = owner {
             context = context.with_owner(owner);
         }
+        if self.current.revision == 0 {
+            context = context.unseeded();
+        }
         if merge {
             let compiled = crate::definition::compile_merge(definition, &context, ids)?;
             Ok(requests::overlay(base, compiled))

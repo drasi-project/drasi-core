@@ -172,7 +172,7 @@ pub(crate) struct ContinuousQueryModel {
     draining_futures: bool,
     processing_context: crate::observability::ExecutionContext,
     #[cfg(feature = "test-support")]
-    test_session: Option<crate::test_support::QueryTestSession>,
+    test_session: Option<crate::test_support::TestSession>,
     #[cfg(feature = "test-support")]
     test_observer: Option<Arc<dyn crate::graph::PublicationObserver>>,
     delivery_tracking: bool,
@@ -1375,10 +1375,11 @@ impl Component for ContinuousQueryModel {
     }
 
     #[cfg(feature = "test-support")]
-    fn bind_query_test_support(
+    fn bind_test_support(
         &mut self,
         inspector: &crate::graph::GraphInspector,
         generation: crate::graph::ComponentGeneration,
+        _clock: Option<crate::graph::TestClock>,
     ) {
         if let Some(control) = self
             .scheduling

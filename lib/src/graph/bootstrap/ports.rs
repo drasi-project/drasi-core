@@ -137,9 +137,14 @@ struct BoundOutput {
     reader: Option<crate::graph::CurrentStateOptions>,
     current: watch::Receiver<Option<ReadProgress>>,
     served: Option<crate::graph::BootstrapSessionId>,
-    /// The subscriber is rebuilt and takes a new starting state: until it
-    /// reads one, it holds nothing of this output that a reset strands.
+    /// The subscriber is rebuilt and takes a new starting state, or keeps
+    /// nothing durable and has not read one from this output since it was
+    /// built: until it reads one, it holds nothing of this output that a
+    /// reset strands.
     awaiting: bool,
+    /// The subscriber keeps nothing durable: rebuilding it gives it the
+    /// new starting state.
+    rebuildable: bool,
 }
 
 pub(in crate::graph) enum StateDelivery {
@@ -162,6 +167,12 @@ struct Table {
     /// Whether the component's input connections kept everything sent
     /// through its last stop, so they hold everything it has not read.
     inputs_kept: bool,
+    /// The producers this constructed component has begun reading a
+    /// starting state from.
+    read: std::collections::BTreeSet<crate::graph::ComponentId>,
+    /// The readers a refused reset of this component's outputs waits to
+    /// see rebuilt.
+    rebuilds: std::collections::BTreeSet<crate::graph::ComponentId>,
 }
 
 /// Cloneable view of one component's currently bound bootstrap edges.
@@ -247,6 +258,12 @@ impl BootstrapPorts {
         self.table().inputs_kept
     }
 
+    /// Whether this constructed component has begun reading a starting state
+    /// from `producer`.
+    pub(in crate::graph) fn has_read_from(&self, producer: &crate::graph::ComponentId) -> bool {
+        self.table().read.contains(producer)
+    }
+
     fn table(&self) -> std::sync::MutexGuard<'_, Table> {
         self.table.lock_recover()
     }
@@ -263,14 +280,19 @@ impl BootstrapPorts {
 
     /// Dropping an output generation without a correction would strand these
     /// subscribers. A stopped subscriber can still own a durable baseline; a
-    /// subscriber rebuilt with this output (7.3) takes a new one.
+    /// subscriber rebuilt with this output (7.3), or one that keeps nothing
+    /// durable and has read nothing of it since it was built, takes a new one.
+    /// When only readers that keep nothing durable hold one, the refusal
+    /// names them for reconciliation to rebuild ([`Self::take_reader_rebuilds`]).
     pub fn check_output_reset(&self) -> Result<(), crate::graph::OutputBindingError> {
-        if let Some((edge, _)) = self
-            .table()
+        let mut table = self.table();
+        let held: Vec<_> = table
             .outputs
             .iter()
-            .find(|(_, bound)| !bound.awaiting)
-        {
+            .filter(|(_, bound)| !bound.awaiting)
+            .map(|(edge, bound)| (edge.clone(), bound.rebuildable))
+            .collect();
+        if let Some((edge, _)) = held.iter().find(|(_, rebuildable)| !rebuildable) {
             return Err(
                 crate::graph::OutputBindingError::ResetRequiresDownstreamRecovery {
                     output: edge.output_port.clone(),
@@ -279,7 +301,48 @@ impl BootstrapPorts {
                 },
             );
         }
+        if let Some((edge, _)) = held.first() {
+            table
+                .rebuilds
+                .extend(held.iter().map(|(edge, _)| edge.subscriber.clone()));
+            return Err(crate::graph::OutputBindingError::ResetAwaitsReaderRebuild {
+                output: edge.output_port.clone(),
+                subscriber: edge.subscriber.clone(),
+                input: edge.input_port.clone(),
+            });
+        }
         Ok(())
+    }
+
+    /// Marks the subscriber of the output bound on edge `index` as keeping
+    /// nothing durable, so rebuilding it gives it a new starting state.
+    pub(in crate::graph) fn mark_rebuildable(&self, index: usize) {
+        for bound in self
+            .table()
+            .outputs
+            .values_mut()
+            .filter(|bound| bound.index == index)
+        {
+            bound.rebuildable = true;
+        }
+    }
+
+    /// The readers a refused reset waits to see rebuilt, taken once. Each is
+    /// rebuilt on its existing connection and reads a new starting state, so
+    /// its outputs await one from here on and the reset no longer waits.
+    pub(in crate::graph) fn take_reader_rebuilds(
+        &self,
+    ) -> std::collections::BTreeSet<crate::graph::ComponentId> {
+        let mut table = self.table();
+        let readers = std::mem::take(&mut table.rebuilds);
+        for (_, bound) in table
+            .outputs
+            .iter_mut()
+            .filter(|(edge, _)| readers.contains(&edge.subscriber))
+        {
+            bound.awaiting = true;
+        }
+        readers
     }
 
     pub(in crate::graph) fn reply_to(
@@ -360,7 +423,8 @@ impl BootstrapPorts {
         edge: &BootstrapInputEdge,
         session: crate::graph::BootstrapSessionId,
     ) -> Option<SharedReceiver> {
-        let table = self.table();
+        let mut table = self.table();
+        table.read.insert(edge.producer.component.clone());
         let binding = &table.inputs.get(edge)?.binding;
         binding.current.send_replace(Some(ReadProgress {
             session,
@@ -456,6 +520,7 @@ impl BootstrapPorts {
                 current,
                 served: None,
                 awaiting,
+                rebuildable: false,
             },
         );
     }

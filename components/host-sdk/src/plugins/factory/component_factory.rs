@@ -500,6 +500,7 @@ impl ComponentFactory for PluginComponentFactory {
                 .map(|coordinator| (coordinator, true, Some(running))),
             delivery_reaction: false,
             state,
+            claims: context.bound_claims(),
         };
         if self.delivery_reaction_mode().is_some() {
             let resource = context

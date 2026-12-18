@@ -14,7 +14,10 @@
 //! envelope on its bootstrap input port (`bootstrap`) holding the stream's
 //! whole current contents (no operations when its producer holds nothing),
 //! which replaces what the application holds for that stream. The changes
-//! after it follow on `in`, with no gap and no duplicate.
+//! after it follow on `in`, with no gap and no duplicate. A reaction that
+//! must see every change ([`ApplicationReaction::with_covered_changes`])
+//! also receives, on [`COVERED_PORT`], the changes the starting state
+//! already covers, instead of having them skipped.
 
 use std::{
     any::Any,
@@ -41,6 +44,11 @@ use futures::{future::BoxFuture, FutureExt};
 use tokio::sync::{mpsc, Mutex};
 
 const INPUT_PORT: &str = "in";
+
+/// The input port on which a reaction that hands over covered changes
+/// ([`ApplicationReaction::with_covered_changes`]) receives each change its
+/// starting state already covers.
+pub const COVERED_PORT: &str = "covered";
 
 /// A failure of an [`ApplicationReaction`].
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +173,9 @@ struct StartingState {
     bindings: Vec<InputBinding>,
     /// Where this activation's starting state cut each producer's output.
     cuts: BTreeMap<StreamId, OutputCursor>,
+    /// Hand the changes the starting state covers to the application, on
+    /// [`COVERED_PORT`], instead of skipping them.
+    covered_changes: bool,
 }
 
 impl ApplicationReaction {
@@ -312,6 +323,24 @@ impl ApplicationReaction {
     /// Expose explicit application metadata, not a serializable receiver or callback.
     pub fn with_properties(mut self, properties: HashMap<String, serde_json::Value>) -> Self {
         self.properties = Some(properties);
+        self
+    }
+
+    /// For a reaction that must see every change its inputs make, not only
+    /// their current contents: with a snapshot input, it also receives the
+    /// changes its starting state already covers, instead of having them
+    /// skipped. They arrive after the starting state, in order, on the input
+    /// port [`COVERED_PORT`] (`covered`), and the changes after the starting
+    /// state's cut follow on `in`.
+    ///
+    /// A covered change happened at or before the cut, so the starting state
+    /// already reflects it: act on it as a transition, but do not apply it to
+    /// a view the starting state replaced. Over a persistent `qos` pipe, a
+    /// restart gives the reaction again every change it had not confirmed,
+    /// so it then misses none: those the starting state covers on `covered`,
+    /// the rest on `in`. Without a snapshot input this has no effect.
+    pub fn with_covered_changes(mut self) -> Self {
+        self.starting.covered_changes = true;
         self
     }
 
@@ -491,7 +520,7 @@ impl Reaction for ApplicationReaction {
         }
     }
 
-    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+    async fn handle(&mut self, mut input: InputEnvelope) -> Result<()> {
         match self.state {
             State::Stopped => return Err(ApplicationReactionError::NotRunning.into()),
             State::CleanupRequired => {
@@ -507,7 +536,10 @@ impl Reaction for ApplicationReaction {
             return Err(ApplicationReactionError::SchemaMismatch.into());
         }
         if self.covered(&input)? {
-            return Ok(());
+            if !self.starting.covered_changes {
+                return Ok(());
+            }
+            input.port = PortId::try_new(COVERED_PORT)?;
         }
         self.deliver(input).await
     }

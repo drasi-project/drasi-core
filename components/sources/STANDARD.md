@@ -182,7 +182,7 @@ its chain, and `permanent` otherwise.
 | `start` | Refuse a Start while an activation is running or awaiting Stop. Take the output incarnation (`ctx.output_incarnation(&PortId::output())`) and number above `ctx.output_sequence_floors()` (see [Output](#output)). Take activation credentials with `ctx.take_credentials()`. Open connections, wait for progress readiness, bind listeners and spawn workers, all inside `ctx.scope().run(...)` so cancellation and the deadline bound every await. Keep a "cleanup required" guard from the first side effect until a successful Stop (`PostgresSource::start_activation`): after a failed or cancelled Start, Stop leaves nothing running and the object starts again. | Calls Stop after a failed or cancelled Start before it retries or disposes. Holds a fresh source's live delivery until its first bootstrap boundary (`ctx.fresh_start()`). | Use a configuration timeout as the overall Start budget; persist credentials; return before every worker the activation needs is registered. |
 | `pause` | Gate every independent worker and admission path, wait until each acknowledges, and return; or return `lifecycle::unsupported(...)`. A source with no worker, whose output the graph pulls through `next`, succeeds and says so in `DESIGN.md` (`MockSource::pause`). Pause of a source that is not running succeeds. | Stops calling `next` and lets the call in flight settle. On a failed or cancelled Pause, treats the source as running. | Return success while a worker still reads, admits or emits; leave the source half-paused after expiry or cancellation. |
 | `resume` | Reopen exactly what Pause closed (`PauseControl::resume`). Recover from upstream timeouts that fired while paused by reopening at the last committed position. | Resumes calling `next`. | Re-read from an earlier position than the one Pause held. |
-| `next` | Return the next `OutputEnvelope` when one is ready; wait without busy-looping when none is. Return an error for a processing failure (a failed worker, a lost connection after its reconnect budget), classified (see [Errors](#errors-retries-and-observability)). Return `Ok(None)` only when the output is permanently exhausted (the counter source after `count` changes). | Calls it only while running and not paused, and drops the future on Stop. With a bound admission channel, never calls it: the source publishes through `HostAdmission`. | Hold state outside the future that a drop would corrupt; return `None` for "idle" or "stopped". |
+| `next` | Return the next `OutputEnvelope` when one is ready; wait without busy-looping when none is. Return an error for a processing failure (a failed worker, a lost connection after its reconnect budget), classified (see [Errors](#errors-retries-and-observability)). Return `Ok(None)` only when the output is permanently exhausted (the counter source after `count` changes). | Calls it only while running and not paused, and drops the call in flight whenever the source quiesces: at a graph change that rewires it, at Stop and at shutdown. With a bound admission channel, never calls it: the source publishes through `HostAdmission`. | Hold state outside the future that a drop would corrupt: take an event, and advance the source's position, only in the step that returns it, as a channel receive does (the Host test [`source_quiesce`](../host-sdk/tests/source_quiesce.rs)); return `None` for "idle" or "stopped". |
 | `stop` | `StopMode::Drain`: finish the unit in flight (request, frame, transaction, page), then close gracefully, within `ctx.deadline()`. `StopMode::Abort`: cancel promptly. On expiry, return a retryable error and keep ownership of what is still running, so a later Stop finishes it. Release the activation's credentials. Stop of a source that never started, or is already stopped, succeeds. | Retries a retryable Stop. Disposes only after Stop succeeded. | Report an earlier processing failure again (it was reported once, through `next`, `HostAdmission::report_failure` or status); report a worker panic the SDK already reported; drop a handle before its join completed. |
 | `dispose` | Implement both intents. `Preserve`: release in-memory resources. `Erase`: remove exactly the external state this component owns (replication slots, journal tables, barrier markers), never borrowed or shared state, inside `ctx.scope().run(...)`; connect with `ctx.credentials()` when the factory declares activation credentials, because the object may never have started in this process. "Already gone" is success, and a retry repeats safely. A source that owns nothing completes `Erase` as a no-op. | Requests `Erase` on every deletion and on the replacement of a reset, whether or not `erases_owned_state` is declared, and keeps the Host services open while it runs. Erases the component state and the admission journal it keeps for the source itself. Retries a failed Dispose with the same reason and intent. | Erase under `Preserve`; erase state another component or another graph owns; fail an erase because the state is already gone. |
 | `assess` / `apply` | See [Management](#management). | Plans the change from the fingerprints; calls `apply` inside a completed Pause or after Stop. | Change anything in `assess`. |
@@ -337,6 +337,15 @@ Replay positions belong in committed source progress, never in component
 state. A service the configuration does not need may be left unbound; a
 source that needs it refuses construction without it, with an error that
 says which binding is missing (`postgres/src/lib.rs` `create`).
+
+A source that owns a replay journal may keep non-position metadata in that
+journal only when correctness requires it to commit atomically with the
+journal records it describes: for example, handled delivery IDs, owed reads
+and retention indexes. Other non-position state still uses `component_state`.
+Document the atomicity requirement, durability and ownership; isolate the
+journal by instance, graph and component, and erase only its owner's state.
+Test crash-atomic writes, restart and erasing disposal. This exception does
+not move subscribers' committed replay positions out of source progress.
 
 ## Progress, history and catch-up
 
@@ -684,8 +693,10 @@ Every source runs `drasi_plugin_sdk::testing::SourceConformance` (feature
 - **Paired bootstrap providers.** A source that coordinates a paired kind
   runs `PairedBootstrapConformance` in its own crate, with the paired
   factory rebuilt from its `*-common` protocol
-  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`); see
-  the [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
+  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`), or
+  the bootstrap crate runs it against its own factory with the source as a
+  dev-dependency (`drasi-bootstrap-provider-github`); see the
+  [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
   `declaration` and `coordinator_rules` need no external system; `session`
   and `handover` need the source's data.
 - **Examples.**
@@ -820,7 +831,7 @@ These rules apply to every component crate.
 - [ ] Reconnection through `reconnect_loop` within `reconnectBudgetMs`, with `Reconnect::report` not logging; unbounded retry loops paced with `Pacing`.
 - [ ] `pause` gates every worker and admission path through `PauseControl`, or returns `unsupported`; a pull-only source succeeds and documents why; expiry or cancellation leaves it running; Pause of a source that is not running succeeds; liveness traffic continues.
 - [ ] `resume` reopens exactly what Pause closed, at the position Pause held.
-- [ ] `next` returns `None` only when exhausted and reports a worker failure once, classified.
+- [ ] `next` is cancel-safe (it takes an event and advances only in the step that returns it), returns `None` only when exhausted and reports a worker failure once, classified.
 - [ ] `stop` drains or aborts by mode within the deadline, returns retryable with ownership kept on expiry, releases the activation's credentials, succeeds before Start and when stopped, and never reports an earlier failure or reported panic.
 - [ ] `dispose` implements both intents; `Erase` removes only owned external state, idempotently, within the context's deadline, with `ctx.credentials()` when declared.
 - [ ] `erases_owned_state` declared exactly when the kind can own external state; `owned_state_inventory` only with it, listing no live owner's state and erasing as Dispose does.
@@ -837,7 +848,7 @@ These rules apply to every component crate.
 
 - [ ] Every Host service declared once in `Capabilities::services`; no contradictory pair.
 - [ ] Admission sources publish only through `HostAdmission` and report a fatal failure with `report_failure`.
-- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable, restored at Start; replay positions only in source progress.
+- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable and restored at Start; only metadata requiring an atomic commit with a source-owned replay journal may live there, with documented and tested durability, ownership and erase. Replay positions only in source progress.
 - [ ] Activation credentials: endpoint named from configuration alone, taken at Start and erasing Dispose, never persisted.
 - [ ] Progress sources resume after the confirmed position, confirm history only up to the view, wait for readiness within the Start budget, serve every subscriber without per-subscriber state.
 - [ ] History beyond the view bounded while `history_unheld`, with the loss recorded.

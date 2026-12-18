@@ -142,6 +142,7 @@ drasi-continuous-model-geometry = { path = "../continuous-models/geometry" }
 drasi-continuous-model-middleware = { path = "../continuous-models/middleware" }
 drasi-continuous-model-optimizer = { path = "../continuous-models/optimizer" }
 drasi-continuous-model-policy = { path = "../continuous-models/policy" }
+drasi-continuous-model-scheduler = { path = "../continuous-models/scheduler" }
 drasi-continuous-model-view = { path = "../continuous-models/view" }
 # The migration suite runs graphs of the deterministic test components.
 drasi-test-components = { workspace = true }

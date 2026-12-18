@@ -107,7 +107,8 @@ impl PluginProcessingResource {
     }
 
     /// Supply the physical clock for negotiated non-query scheduled processing.
-    /// It does not change logical input timestamps or the query test-clock binding.
+    /// It does not change logical input timestamps or a test control's
+    /// binding (`drasi_lib::test_support::ContinuousModelTestControl`).
     pub fn with_scheduling_clock(mut self, clock: Arc<dyn drasi_contracts::PhysicalClock>) -> Self {
         self.scheduling_clock = Some(clock);
         self

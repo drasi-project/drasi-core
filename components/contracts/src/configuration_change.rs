@@ -798,7 +798,9 @@ pub struct ProviderDeclaration {
 pub enum Directive {
     /// Recreate these components, even if unchanged.
     Replace(Vec<String>),
-    /// Restart these components without reconstructing them.
+    /// Restart these components: a running one without reconstructing it;
+    /// a stopped one starts; a failed one is retried, and rebuilt with its
+    /// state kept when its failure left it unusable.
     Restart(Vec<String>),
     /// Authorise retiring the recovery domain the request removes.
     Retire,
@@ -811,7 +813,7 @@ pub enum Directive {
 pub enum ChangeDirective {
     /// Recreate these components, even if unchanged.
     Replace(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
-    /// Restart these components without reconstructing them.
+    /// Restart these components (see [`Directive::Restart`]).
     Restart(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
     /// Authorise retiring the recovery domain the change removes.
     Retire,

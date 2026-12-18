@@ -7064,7 +7064,7 @@ remains: the Garnet tests that start Redis containers run one at a time.
   `test-ffi.yml` (including Windows) and `coverage.yaml`, which now use
   nextest.
 - Replace fixed sleeps that stand in for "processing finished" with explicit
-  completion signals. The existing `QueryTestControl`
+  completion signals. The existing `ContinuousModelTestControl`
   (`drasi-core/lib/src/test_support.rs`) and its use in
   `drasi-core/lib-integration-tests/tests/future_notification_dedup.rs` show the
   pattern: fixed logical input times and explicit before-due/due checks instead

@@ -145,6 +145,22 @@ when the chain has no `LifecycleError` or `ClassifiedError`:
 | A tokio `Elapsed` timeout, or `WorkerCleanupError::TimedOut` | terminal | retried (`transient`) |
 | `IndexError::IoError`, `IndexError::ConnectionFailed`, `PipeError::CapacityExhausted` or `QueryExecutionError::OperationInProgress` | retried | not retried: `failure_kind` has no rule for them |
 
+A failed starting-state read keeps its kind on its way to the subscriber,
+across each plugin and bootstrap-session boundary: a provider that cannot
+reach its database (`ConnectionRefused`) fails the subscriber's start
+`transient`, and reconciliation starts it again, while one that is refused
+access (`PermissionDenied`) fails it `authentication`, which is not retried.
+
+When a producer must reset its output at start, its subscribers decide the
+outcome. Reconciliation retries a component whose start failed with a kind it
+retries, and starts it as it was asked to run:
+
+| Message | Kind | What happens |
+|---|---|---|
+| "cannot replace output '…' until its reader … is rebuilt to read the new starting state at '…'" | `transient` | Each reader holding the old starting state keeps nothing durable; reconciliation rebuilds those readers and retries the producer, and they read the new starting state |
+| "cannot replace output '…': … keeps state built from it at '…'; rebuild or remove … before resetting this producer" | `resetRequired` | A subscriber keeps state built from the output. Rebuild or remove that subscriber, then start the producer |
+| "data edge … while subscribing: bootstrap live suffix exceeded its …-envelope or …-byte limit; the next start reads a new starting state" | `transient` | More live changes arrived before the subscriber's starting state was read than `bootstrapWindow` holds. The start fails without exposing a partial state; the next start captures the live changes again within the same limit and reads a new starting state. If it repeats, raise `bootstrapWindow` |
+
 A reaction's failed delivery, in-process or from a plugin, is classified by
 its `DeliveryFailure` class instead (`drasi_contracts::delivery_failure_class`).
 A permanent or skipped class applies the reaction's `onPermanentFailure`. Any
@@ -561,6 +577,12 @@ accepted update"), when one is not built by a factory ("external resource
 users require explicit removal and addition"), when its factory refuses to be
 recreated with its state kept, and for a resource the graph borrows ("live
 recipe updates cannot take authority over borrowed resource …").
+
+A change of a recovery domain that no component update plans is refused with
+the transition's error, and the refusal names the condition that blocked it:
+"the instance is running; a verified drain needs it stopped" or "the graph
+does not yet run the accepted configuration", followed by why the components'
+update plans did not cover the change, when they did not.
 
 ## Start refusals
 

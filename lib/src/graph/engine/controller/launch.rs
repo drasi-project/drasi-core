@@ -233,9 +233,10 @@ impl Operations {
         }
         #[cfg(feature = "test-support")]
         if operation == Operation::Start {
+            let clock = graph.test_clock(&graph.nodes[index].name);
             lease
                 .component
-                .bind_query_test_support(&graph.inspector(), generation);
+                .bind_test_support(&graph.inspector(), generation, clock);
         }
         let epoch = OperationEpoch(
             graph.observed().components[&slot.id]

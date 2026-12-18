@@ -11,7 +11,10 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
     time::Duration,
 };
 
@@ -38,6 +41,8 @@ pub struct SourceControl {
     requested: watch::Sender<u64>,
     published: watch::Sender<Published>,
     served: watch::Sender<u64>,
+    refused: AtomicU64,
+    denied: AtomicU64,
 }
 
 impl SourceControl {
@@ -46,6 +51,47 @@ impl SourceControl {
             requested: watch::Sender::new(0),
             published: watch::Sender::new(Published::default()),
             served: watch::Sender::new(0),
+            refused: AtomicU64::new(0),
+            denied: AtomicU64::new(0),
+        }
+    }
+
+    /// Makes the source's bootstrap provider refuse its next `count`
+    /// starting states with a refused connection, as a provider does while
+    /// its system is not yet accepting connections.
+    pub fn refuse_snapshots(&self, count: u64) {
+        self.refused.store(count, Ordering::SeqCst);
+    }
+
+    /// Makes the source's bootstrap provider deny its next `count`
+    /// starting states, as a provider does whose credentials its system
+    /// refuses: a failure no retry resolves.
+    pub fn deny_snapshots(&self, count: u64) {
+        self.denied.store(count, Ordering::SeqCst);
+    }
+
+    /// The error the provider fails this starting state with, if any; each
+    /// failure counts down one of those [`Self::refuse_snapshots`] or
+    /// [`Self::deny_snapshots`] asked for.
+    pub(crate) fn snapshot_failure(&self) -> Option<std::io::Error> {
+        let take = |left: &AtomicU64| {
+            left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        };
+        if take(&self.refused) {
+            Some(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                "the test refused the starting state",
+            ))
+        } else if take(&self.denied) {
+            Some(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the test denied the starting state",
+            ))
+        } else {
+            None
         }
     }
 

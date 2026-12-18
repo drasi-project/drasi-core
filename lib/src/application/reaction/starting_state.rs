@@ -5,7 +5,8 @@
 //! input, its bootstrap input is connected to the current contents of the
 //! input's producers, exactly as a continuous model's bootstrap is. At each start
 //! the reaction reads them and hands them to the application before any
-//! change; changes the read already covered are then skipped.
+//! change; changes the read already covered are then skipped, or handed over
+//! on the `covered` port when the reaction asks for them.
 
 use std::{collections::BTreeMap, sync::Arc};
 

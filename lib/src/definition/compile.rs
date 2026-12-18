@@ -140,6 +140,9 @@ pub struct CompileContext<'a> {
     /// host's change (4.7): each entry's name begins with its prefix, and
     /// each compiled entry is stored with it as its owner.
     pub(crate) owner: Option<&'a str>,
+    /// Whether the instance was seeded. The first definition applied to an
+    /// instance built without one seeds it, fixing what only seeding fixes.
+    pub(crate) seeded: bool,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
@@ -162,7 +165,15 @@ impl<'a> CompileContext<'a> {
             external_ids: None,
             host_owners: &NO_NAMES,
             owner: None,
+            seeded: true,
         }
+    }
+
+    /// Compiles the first definition applied to an instance built without
+    /// one: it seeds the instance.
+    pub(crate) fn unseeded(mut self) -> Self {
+        self.seeded = false;
+        self
     }
 
     /// The hosts that own components of the instance (4.7): their reserved
@@ -556,30 +567,11 @@ fn compile_into(
         )
         .map(|(desired, normal, _)| (desired, normal));
     }
-    // Predictable IDs (7.2): a first pass learns each new component's
-    // fingerprints and graph facts, the IDs are derived from them, and a
-    // second pass compiles with them.
-    let (first, _, allocated) = compile_pass(
-        definition,
-        context,
-        None,
-        mode,
-        kept,
-        framed.clone(),
-        Allocation::Placeholders,
-    )?;
-    if allocated.is_empty() {
-        return compile_pass(
-            definition,
-            context,
-            ids,
-            mode,
-            kept,
-            framed,
-            Allocation::Random,
-        )
-        .map(|(desired, normal, _)| (desired, normal));
-    }
+    // Predictable IDs (7.2), in passes in dependency order. Each pass gives
+    // every new component whose ID is not derived yet a placeholder, and
+    // derives the IDs of those whose producers have their own IDs in it,
+    // from the fingerprints and graph facts it compiles them with; a last
+    // pass compiles with every ID.
     let mut resolved = definition.clone();
     Settings::new(
         Run {
@@ -589,8 +581,44 @@ fn compile_into(
         true,
     )
     .definition(&mut resolved);
-    let assigned = predictable::derive(&first, &resolved, &allocated, context)
-        .map_err(|issues| DefinitionError { issues })?;
+    let mut derived = BTreeMap::new();
+    loop {
+        let (pass, _, allocated) = compile_pass(
+            definition,
+            context,
+            None,
+            mode,
+            kept,
+            framed.clone(),
+            Allocation::Deriving(derived.clone()),
+        )?;
+        if allocated.is_empty() {
+            return compile_pass(
+                definition,
+                context,
+                ids,
+                mode,
+                kept,
+                framed,
+                Allocation::Random,
+            )
+            .map(|(desired, normal, _)| (desired, normal));
+        }
+        let pending: BTreeSet<String> = allocated
+            .into_iter()
+            .filter(|name| !derived.contains_key(name))
+            .collect();
+        if pending.is_empty() {
+            break;
+        }
+        let more = predictable::derive(&pass, &resolved, &pending, context)
+            .map_err(|issues| DefinitionError { issues })?;
+        // Without progress, the last pass reports the IDs not derived.
+        if more.is_empty() {
+            break;
+        }
+        derived.extend(more);
+    }
     compile_pass(
         definition,
         context,
@@ -598,7 +626,7 @@ fn compile_into(
         mode,
         kept,
         framed,
-        Allocation::Predictable(assigned),
+        Allocation::Predictable(derived),
     )
     .map(|(desired, normal, _)| (desired, normal))
 }
@@ -802,11 +830,12 @@ enum Allocation {
     /// A random ID.
     #[default]
     Random,
-    /// The first pass of predictable IDs: a placeholder named after the
-    /// component, which no other compile gives, so that the fingerprints
-    /// and graph facts the IDs are derived from are the same in every run.
-    Placeholders,
-    /// The predictable IDs derived from the first pass, by name.
+    /// A pass of predictable IDs: the IDs derived so far, by name, and for
+    /// every other new component a placeholder named after it, which no
+    /// other compile gives, so that the fingerprints and graph facts the IDs
+    /// are derived from are the same in every run.
+    Deriving(BTreeMap<String, g::ComponentId>),
+    /// The predictable IDs derived by the passes, by name.
     Predictable(BTreeMap<String, g::ComponentId>),
 }
 
@@ -961,7 +990,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 );
             }
         }
-        if let Some(current) = self.context.current {
+        if let Some(current) = self.context.current.filter(|_| self.context.seeded) {
             let stored = current
                 .instance
                 .as_ref()
@@ -1507,8 +1536,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
                             None => Ok(g::ComponentId::generate()),
                             Some(ids) => ids.allocate(),
                         },
-                        Allocation::Placeholders => {
-                            Ok(placeholder_id(self.context.instance_id, member.name))
+                        Allocation::Deriving(derived) => {
+                            Ok(derived.get(member.name).cloned().unwrap_or_else(|| {
+                                placeholder_id(self.context.instance_id, member.name)
+                            }))
                         }
                         Allocation::Predictable(assigned) => {
                             match (assigned.get(member.name), allocator.as_deref_mut()) {

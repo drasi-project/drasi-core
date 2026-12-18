@@ -6,7 +6,7 @@ use drasi_contracts::sync::RwLockExt;
 
 #[cfg(feature = "test-support")]
 pub(super) struct QueryTestWakeup {
-    pub(super) control: crate::test_support::QueryTestControl,
+    pub(super) control: crate::test_support::ContinuousModelTestControl,
     pub(super) pending: Arc<AtomicBool>,
     pub(super) changed: Arc<tokio::sync::Notify>,
 }
