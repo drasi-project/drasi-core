@@ -1853,6 +1853,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-identity-provider-github-app"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-github-common",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "drasi-identity-provider-test-fixture"
 version = "0.11.3"
 dependencies = [

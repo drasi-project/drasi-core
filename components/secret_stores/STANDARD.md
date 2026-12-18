@@ -35,8 +35,10 @@ Host SDK). That object is not a plugin, and this standard does not cover it.
 
 ## Types and functions
 
-A secret store crate depends on `drasi-plugin-sdk` alone. Import each item by
-the path below.
+A secret store crate uses `drasi-plugin-sdk` for Drasi interfaces. Shared
+protocol and authentication libraries are allowed, preserving
+[plugin dependency isolation](../PLUGINS.md#plugin-dependencies). Import each
+item by the path below.
 
 | Item | Path | What it is for |
 |---|---|---|
@@ -383,8 +385,8 @@ Declaration and packaging
 - [ ] The package is `drasi-secret-store-<name>`, with
       `[package.metadata.drasi-plugin]` (`abi-version`, `name`),
       `crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and
-      `[lints] workspace = true`, and depends on `drasi-plugin-sdk` alone
-      among the Drasi crates.
+      `[lints] workspace = true`, and uses `drasi-plugin-sdk` for Drasi
+      interfaces; any shared helper preserves plugin dependency isolation.
 - [ ] The kind is `<publisher>.secret-store/<name>`, built with
       `implementation(kind)`, and the metadata uses
       `ResourceRole::SecretStore`.

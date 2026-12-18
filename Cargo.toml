@@ -87,6 +87,7 @@ members = [
   "components/secret_stores/file",
 
   # Identity providers
+  "components/identity-providers/github-app",
   "components/identity-providers/test-fixture",
 
   # Test components (tests only; no production registry includes them)
@@ -163,6 +164,7 @@ drasi-reaction-storedproc-mysql = { version = "0.11.3", path = "components/react
 drasi-reaction-storedproc-mssql = { path = "components/reactions/storedproc-mssql" }
 drasi-reaction-storedproc-postgres = { version = "0.11.3", path = "components/reactions/storedproc-postgres" }
 drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores/file" }
+drasi-identity-provider-github-app = { version = "0.11.3", path = "components/identity-providers/github-app" }
 drasi-identity-provider-test-fixture = { path = "components/identity-providers/test-fixture" }
 drasi-test-components = { path = "components/testing" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }

@@ -300,10 +300,15 @@ journal's store instead. See the [complete M1.h mapping](capabilities.md#state-s
 
 ## SDK traits by role
 
-A plugin crate depends on `drasi-plugin-sdk` alone; `drasi_plugin_sdk::prelude`
-imports the common set, `drasi_plugin_sdk::contracts` the shared messages and
+A plugin crate uses `drasi-plugin-sdk` for Drasi interfaces.
+`drasi_plugin_sdk::prelude` imports the common set,
+`drasi_plugin_sdk::contracts` the shared messages and
 codecs, and `drasi_plugin_sdk::types` the graph values. The Host adapts these
 traits to the [in-process component contract](component-contract.md).
+
+Shared protocol, authentication and domain libraries are allowed, preserving
+[plugin dependency isolation](../../components/PLUGINS.md#plugin-dependencies);
+they do not replace the SDK or introduce a DrasiLib or Host SDK dependency.
 
 | Role | Factory | Component traits | Optional handlers |
 |---|---|---|---|
