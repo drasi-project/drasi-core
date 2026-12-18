@@ -517,6 +517,37 @@ async fn projected_extrema_emit_updates_for_existing_groups() {
 }
 
 #[tokio::test]
+async fn mixed_numeric_extrema_preserve_fractional_snapshot() {
+    for (function, next) in [("min", 1), ("max", 2)] {
+        let mut subject = MaterializedQuery::new(&format!(
+            "MATCH (p:Position)
+             WITH p.account AS account, {function}(p.value) AS extremum
+             RETURN account, extremum"
+        ))
+        .await;
+        let element = Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("test", "p"),
+                labels: Arc::new([Arc::from("Position")]),
+                effective_from: 1,
+            },
+            properties: ElementPropertyMap::from(json!({"account": "a", "value": 1.5})),
+        };
+        subject.process(SourceChange::Insert { element }).await;
+        let updated = subject
+            .process(position_change(false, "q", 2, "a", next, 0))
+            .await;
+        assert!(
+            matches!(updated.as_slice(),
+                [QueryPartEvaluationContext::Updating { before, after, .. }]
+                if value(before, "extremum") == &VariableValue::from(json!(1.5))
+                    && value(after, "extremum") == &VariableValue::from(json!(next as f64))),
+            "{function}: {updated:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn nested_max_zero_creates_outer_group() {
     let mut subject = MaterializedQuery::new(
         "MATCH (p:Position)
