@@ -27,6 +27,8 @@ extend-ignore-re = [
     '"abd", "abc"',
     '"graphc", "omponent"',
     'caf\\(xe9|u\{e9\})',
+    # Preserve the original issue body in the recorded GitHub webhook payload.
+    "It looks like you accidently spelled 'commit' with two 't's\\.",
     # Deliberately invalid configuration keys and their error paths.
     '"(pasword|propertys|capcity|adedd|templat|defaultTemplat|defaultTemplte)"',
     '\bcapcity: [14]\b',
