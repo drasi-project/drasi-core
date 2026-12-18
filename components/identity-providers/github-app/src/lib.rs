@@ -108,7 +108,6 @@ impl IdentityProviderFactory for GitHubAppIdentityProviderFactory {
     fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn IdentityProvider>> {
         Ok(Arc::new(GitHubAppIdentityProvider::new(
             GitHubAppIdentityProviderConfig::from_value(&request.configuration)?,
-            &request.scope.resource,
             CALL_TIMEOUT,
         )?))
     }

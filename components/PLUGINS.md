@@ -10,8 +10,22 @@ The multi-role `drasi-mock` plugin lives in `components/mock`.
 The bridge source and reaction (`components/bridge`, `drasi-bridge`) are not
 plugins: they are DrasiLib's internal infrastructure, which hosts link
 statically, and no plugin library provides their kinds.
-Build and load only the components your solution
-uses; there is no bundle. Each plugin depends on `drasi-plugin-sdk` alone;
+Build and load only the components your solution uses; there is no bundle.
+
+## Plugin dependencies
+
+Plugins use `drasi-plugin-sdk` for Drasi interfaces, messages and values.
+Shared protocol, authentication and domain libraries (`*-common` in this
+repository) are allowed: related sources, bootstrap providers and reactions
+share their external-system implementation rather than copy it.
+
+This is a runtime-isolation rule, not a ban on shared libraries. A plugin
+never declares `drasi-lib` or `drasi-host-sdk`, including in development,
+build or optional dependencies. Shared helpers must preserve that boundary
+and must not introduce those runtime dependencies into a plugin build.
+Domain-engine dependencies, such as the Continuous Query evaluator, remain
+subject to the role's standard.
+
 `make check-plugin-dependencies` checks every plugin library independently,
 including its build dependencies.
 

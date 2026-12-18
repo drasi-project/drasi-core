@@ -40,8 +40,10 @@ does not serve with `denied`, before asking GitHub anything:
   account is denied.
 
 An empty `repositories` serves every repository and owner the App is
-installed on. A request without `resource` is `invalid`, unless
-`installationId` is set: it then gets a token of the whole installation.
+installed on. An installation-token request without `resource` is `invalid`,
+unless `installationId` is set and `repositories` is empty: it then gets a
+token of the whole installation. A nonempty `repositories` always requires
+an explicit `resource`, including with `installationId`.
 `port` and any other property are ignored.
 
 ## Credentials
@@ -55,7 +57,7 @@ token reaches only what its request names:
 |---|---|
 | `resource: owner/name` | that repository only |
 | `resource: owner` | the owner's repositories `repositories` lists, or every repository of the installation when it lists `owner/*` or is empty |
-| no `resource`, with `installationId` | every repository of the installation |
+| no `resource`, with `installationId` and empty `repositories` | every repository of the installation |
 | `scope: app` | the App itself, everywhere it is installed (the JWT) |
 
 A component that follows links between repositories asks for the owner's
@@ -87,30 +89,24 @@ returned until it is renewed.
 | `unavailable` (retryable) | GitHub cannot be reached, takes too long, answers 5xx or 429, limits the rate, or its answer is cut off |
 | `notFound` | The App has no installation for the resource; at `open`, no installation with `installationId` |
 | `denied` | A destination above; GitHub refuses the JWT (401: a wrong `appId` or key) or the request (403 and other refusals) |
-| `invalid` | A request without `resource` or with a malformed one; GitHub answers 400 or 422; GitHub's answer is unusable (no token, no installation ID, too large, not JSON) |
+| `invalid` | A request missing a required `resource` or with a malformed one; GitHub answers 400 or 422; GitHub's answer is unusable (no token, no installation ID or account, too large, not JSON) |
 
 A message names GitHub, the request's property or the HTTP status, never a
 value of the request or the configuration, and never GitHub's own text.
-`open` fails with these reasons when GitHub refuses the App. The provider
-logs only a warning when GitHub cannot be reached at `open`, naming its kind
-and resource; the Host logs each failure.
+`open` fails with these reasons when GitHub refuses the App, cannot be
+reached, or returns unusable installation metadata. The Host logs each
+failure; the provider does not log it again.
 
-## Departures from the standard
+DrasiLib does not automatically retry failed resource construction. If
+readiness fails, restore GitHub availability and rebuild the DrasiLib
+instance to retry it.
 
-These departures are unresolved review items, not approved exceptions.
-The standard remains unchanged.
+## Shared implementation
 
-- **A second Drasi dependency.** The crate depends on `drasi-github-common`
-  besides `drasi-plugin-sdk`: the App authentication and the REST transport
-  (the pinned API version, failure classification, the TLS client) are
-  shared with the GitHub source and Agent Activator's GitHub reaction, and a
-  copy would duplicate security-sensitive code.
-- **`open` when GitHub cannot be reached.** It logs a warning and succeeds;
-  requests then fail `unavailable` until GitHub answers, and components
-  retry them. Failing `open` instead would leave the components bound to the
-  provider waiting: DrasiLib does not construct an identity resource again
-  after a failed `open`, even a retryable one, until the definition is
-  applied again or the instance restarts.
+App authentication and the REST transport (the pinned API version, failure
+classification and TLS client) come from `drasi-github-common`, shared with
+the other GitHub components. Drasi interfaces come from `drasi-plugin-sdk`;
+the provider has no dependency on DrasiLib or the Host SDK.
 
 Every setting, with an example definition, is in
 [CONFIGURATION.md](CONFIGURATION.md). The

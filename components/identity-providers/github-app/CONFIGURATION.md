@@ -45,7 +45,7 @@ change builds it again while the components bound to it keep their state
 | `privateKey` | string, required | | **yes** | runtime | The App's RSA private key, PEM: PKCS#1 as GitHub generates it, or PKCS#8, of 2048 to 8192 bits. A definition gives it as `${secret:…}` or `${env:…}`; it is checked when the provider is built. |
 | `apiUrl` | string | `https://api.github.com/` | no | runtime | The REST API's base URL; `https://<host>/api/v3/` for GitHub Enterprise Server. A request's `hostname` must be its host. |
 | `installationId` | integer ≥ 1 | none | no | runtime | Issue tokens of this installation only, instead of finding the installation of each requested repository or owner. `open` checks that the App has it; a request for another account's repository or owner is denied. |
-| `repositories` | array of strings | `[]` | no | runtime | The repositories a request may name: `owner/name`, or `owner/*` for every repository of an owner. An owner may be requested when an entry has that owner; its token reaches the owner's entries (every repository of the installation with `owner/*`). Empty allows every repository and owner the App is installed on. |
+| `repositories` | array of strings | `[]` | no | runtime | The repositories a request may name: `owner/name`, or `owner/*` for every repository of an owner. An owner may be requested when an entry has that owner; its token reaches the owner's entries (every repository of the installation with `owner/*`). When nonempty, every installation-token request must name a resource, even with `installationId`. Empty allows every repository and owner the App is installed on. |
 | `appJwt` | boolean | `false` | no | runtime | Answer `scope: app` requests with the App's own JWT (valid for nine minutes). The JWT can act as the App wherever it is installed, so allow it only where it is needed: reading the App's webhook delivery log. |
 
 A refusal names its field and never quotes the value.
@@ -56,9 +56,13 @@ A component asks for credentials with these properties; others are ignored:
 
 | Property | Meaning |
 |---|---|
-| `resource` | `owner/name` for a token of that repository, or `owner` for a token of the owner's repositories. Required unless `scope` is `app` or `installationId` is set; without it, `installationId` gives a token of the whole installation. |
+| `resource` | `owner/name` for a token of that repository, or `owner` for a token of the owner's repositories. Required unless `scope` is `app`, or `installationId` is set and `repositories` is empty; only the latter case gives a token of the whole installation without a resource. |
 | `scope` | `app` for the App's JWT; refused unless `appJwt` is `true`. Any other value is denied. |
 | `hostname` | When present, must be `apiUrl`'s host; any other is denied. The Host sends it at activation. |
+
+The Host's activation request carries only `hostname` and `port`. When a
+resource is required, pin it in this identity provider entry's `context`,
+for example `context: {resource: acme/widgets}`.
 
 The answer is a token credential for the user `x-access-token`, with its
 expiry. Failures are classified: GitHub unreachable, too slow (6 seconds a
@@ -87,8 +91,14 @@ names and never more than the App was granted.
   check `appId` and that `privateKey` is the App's current key.
 - **The provider fails to open with `notFound`.** The App has no
   installation with `installationId`.
-- **A warning at open that GitHub cannot be reached.** The provider opened
-  anyway; requests fail `unavailable` until GitHub answers.
+- **The provider fails to open with `unavailable`.** Restore GitHub
+  connectivity, then rebuild the DrasiLib instance to retry resource
+  construction.
+- **The provider fails to open with `invalid`.** GitHub returned unusable
+  installation metadata, such as a missing account login.
+- **`invalid` for a missing resource.** Name a repository or owner. Omitting
+  it is allowed only for `scope: app`, or with `installationId` and empty
+  `repositories`.
 - **`notFound` for a repository.** The App is not installed there, or the
   installation does not include the repository.
 - **`denied` for a repository or owner.** It is outside `repositories`, or

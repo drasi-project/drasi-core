@@ -62,7 +62,7 @@ pub(crate) fn definition() -> Schema {
         Field::array(
             "repositories",
             false,
-            "The repositories (owner/name, or owner/* for every repository of the owner) a request may name; others are denied. An owner's token reaches the owner's repositories listed here. Empty allows every repository the App is installed on.",
+            "The repositories (owner/name, or owner/* for every repository of the owner) a request may name; others are denied. An owner's token reaches the owner's repositories listed here. When nonempty, every installation-token request must name a resource, even with installationId. Empty allows every repository the App is installed on.",
             Field::item(String, "owner/name or owner/*."),
         )
         .default(Value::Array(Vec::new()))

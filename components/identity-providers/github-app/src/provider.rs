@@ -6,7 +6,7 @@
 //! request names, or with the App's JWT.
 
 use crate::config::GitHubAppIdentityProviderConfig;
-use crate::{GITHUB_APP_KIND, REQUEST_BUDGET, TOKEN_USERNAME};
+use crate::{REQUEST_BUDGET, TOKEN_USERNAME};
 use async_trait::async_trait;
 use drasi_github_common::{
     auth::TokenReach, repository, AccessToken, GitHubApp, GitHubClientOptions, GitHubError,
@@ -14,7 +14,6 @@ use drasi_github_common::{
 };
 use drasi_plugin_sdk::{
     credential_property, CredentialRequest, Credentials, IdentityProvider, ProviderError,
-    ProviderErrorReason,
 };
 use serde_json::Value;
 use std::time::Duration;
@@ -32,11 +31,8 @@ const UNREADABLE: &str = "unreadable response";
 pub(crate) struct GitHubAppIdentityProvider {
     app: GitHubApp,
     config: GitHubAppIdentityProviderConfig,
-    /// The provider's resource (`ProviderScope::resource`): it runs outside
-    /// any component's telemetry scope, so its log records name it.
-    resource: String,
     /// The configured installation's account (its login), from `open`'s
-    /// check or else learned at the first request that needs it.
+    /// readiness check.
     account: tokio::sync::Mutex<Option<String>>,
 }
 
@@ -87,15 +83,14 @@ impl Call {
 }
 
 impl GitHubAppIdentityProvider {
-    /// A provider of `config` for resource `resource`, whose calls to GitHub
-    /// each take at most `timeout`. Builds the HTTP client; no I/O.
+    /// A provider of `config`, whose calls to GitHub each take at most
+    /// `timeout`. Builds the HTTP client; no I/O.
     ///
     /// # Errors
     ///
     /// Returns an error if the HTTP client cannot be built.
     pub(crate) fn new(
         config: GitHubAppIdentityProviderConfig,
-        resource: &str,
         timeout: Duration,
     ) -> anyhow::Result<Self> {
         let options = GitHubClientOptions {
@@ -106,7 +101,6 @@ impl GitHubAppIdentityProvider {
         Ok(Self {
             app: GitHubApp::new(&config.app_id, &config.private_key, options)?,
             config,
-            resource: resource.to_owned(),
             account: tokio::sync::Mutex::new(None),
         })
     }
@@ -137,13 +131,15 @@ impl GitHubAppIdentityProvider {
         }
         let Some(resource) = request.get(credential_property::RESOURCE) else {
             return match self.config.installation_id {
-                Some(installation) => Ok(Grant::Token(TokenGrant::Configured {
-                    installation,
-                    owner: None,
-                    reach: TokenReach::Installation,
-                })),
-                None => Err(ProviderError::invalid(
-                    "the request has no resource property: a repository (owner/name) or an owner",
+                Some(installation) if self.config.repositories.is_empty() => {
+                    Ok(Grant::Token(TokenGrant::Configured {
+                        installation,
+                        owner: None,
+                        reach: TokenReach::Installation,
+                    }))
+                }
+                _ => Err(ProviderError::invalid(
+                    "the request requires a resource property unless installationId is set and repositories is empty",
                 )),
             };
         };
@@ -251,31 +247,6 @@ impl GitHubAppIdentityProvider {
         *account = Some(login.clone());
         Ok(login)
     }
-
-    /// `answer` as `open` takes it: the value; `None`, after a warning, when
-    /// GitHub cannot answer now (a request then fails `unavailable` until it
-    /// does); or the failure.
-    fn checked(
-        &self,
-        answer: Result<Value, GitHubError>,
-        call: Call,
-    ) -> Result<Option<Value>, ProviderError> {
-        match answer {
-            Ok(value) => Ok(Some(value)),
-            Err(error) => {
-                let failure = failure(&error, call);
-                if failure.reason != ProviderErrorReason::Unavailable {
-                    return Err(failure);
-                }
-                log::warn!(
-                    "{GITHUB_APP_KIND} {}: {}; opened without it, and each request fails as unavailable until GitHub answers",
-                    self.resource,
-                    failure.message
-                );
-                Ok(None)
-            }
-        }
-    }
 }
 
 /// The login of the account an installation `GET /app/installations/{id}`
@@ -336,25 +307,15 @@ impl IdentityProvider for GitHubAppIdentityProvider {
     /// `installationId`, that the App has that installation
     /// (`GET /app/installations/{id}`). A refusal fails the provider with
     /// its reason: `denied` for a refused JWT (a wrong appId or key),
-    /// `notFound` for a missing installation. GitHub being unreachable does
-    /// not: requests report it as `unavailable`.
+    /// `notFound` for a missing installation, `invalid` for an unusable
+    /// installation account, and `unavailable` when GitHub cannot answer.
     async fn open(&self) -> anyhow::Result<()> {
-        if self
-            .checked(self.app.app_get("app").await, Call::App)?
-            .is_none()
-        {
-            return Ok(());
-        }
+        self.app
+            .app_get("app")
+            .await
+            .map_err(|error| failure(&error, Call::App))?;
         if let Some(installation) = self.config.installation_id {
-            let checked = self.checked(
-                self.app
-                    .app_get(&format!("app/installations/{installation}"))
-                    .await,
-                Call::Installation,
-            )?;
-            if let Some(login) = checked.as_ref().and_then(account_login) {
-                *self.account.lock().await = Some(login);
-            }
+            self.account(installation).await?;
         }
         Ok(())
     }

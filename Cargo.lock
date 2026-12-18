@@ -1860,7 +1860,6 @@ dependencies = [
  "async-trait",
  "drasi-github-common",
  "drasi-plugin-sdk",
- "log",
  "serde_json",
  "tokio",
  "url",

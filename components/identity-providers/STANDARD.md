@@ -8,12 +8,9 @@ step by step in
 
 Two providers live in this directory. The GitHub App provider
 (`drasi-identity-provider-github-app`,
-[github-app/src/provider.rs](github-app/src/provider.rs)) is an implementation
-under review: it issues GitHub App installation tokens, caches each until shortly
-before it expires, and checks the App and its installation in `open`; its
-[README](github-app/README.md#departures-from-the-standard) lists where it
-departs from this standard. Those departures are unresolved, not approved
-exceptions, and do not change the rules below. The hermetic test fixture
+[github-app/src/provider.rs](github-app/src/provider.rs)) issues GitHub App
+installation tokens, caches each until shortly before it expires, and checks
+the App and its installation in `open`. The hermetic test fixture
 (`drasi-identity-provider-test-fixture`,
 [test-fixture/src/lib.rs](test-fixture/src/lib.rs)) returns fixed
 credentials and talks to no issuer. The developer guide's Stockroom example
@@ -22,8 +19,8 @@ credentials and talks to no issuer. The developer guide's Stockroom example
 adds a secret setting and a destination check. Where a rule below concerns an
 issuer, a cache or an `open`, only the GitHub App provider shows it. The
 components that use credentials (the PostgreSQL, MySQL and SQL Server
-sources, the GitHub source and the stored-procedure reactions) show the other
-side of each exchange.
+sources and the stored-procedure reactions) show the other side of each
+exchange.
 
 ## What an identity provider does
 
@@ -266,8 +263,9 @@ and the file secret store; no test changes an identity provider entry.
   by the merged request properties, keep it in memory only and drop it at
   `close`; never return a credential issued for one destination or scope to
   a request for another. Return a token with enough life left for the
-  component to use it, and renew it before it expires. No provider in this
-  repository caches.
+  component to use it, and renew it before it expires. The GitHub App provider
+  shares its client and caches through `drasi-github-common`
+  ([caching](github-app/README.md#caching)).
 - Activation credentials last for one activation. A component that needs a
   credential to outlive its token declares `HostServices::credentials` and
   asks again, as Stockroom's summary service does
@@ -296,8 +294,8 @@ on-demand requests of one component in flight; retryable), the 30-second
 deadline (`unavailable`), closed, and panicked. A panic damages the provider:
 every later request fails as panicked, which is permanent. Bound each issuer
 call well inside the deadline, so a slow issuer fails as `unavailable` with
-the provider's own message; no provider in this repository calls an issuer
-yet.
+the provider's own message. The GitHub App provider bounds each call to six
+seconds and a token request to 25 seconds.
 
 ## What is never logged or stored
 
@@ -344,7 +342,9 @@ yet.
   name without `drasi-`), crate types `lib` and `cdylib`, and a
   `dynamic-plugin` feature (`test-fixture/Cargo.toml`). A test-only provider
   sets `publish = false`.
-- Depend on `drasi-plugin-sdk` and no other Drasi crate.
+- Use `drasi-plugin-sdk` for Drasi interfaces. Shared protocol and
+  authentication libraries are allowed, preserving
+  [plugin dependency isolation](../PLUGINS.md#plugin-dependencies).
 - Lay the crate out as the fixture does: `lib.rs` holds the kind constant
   (`<NAME>_KIND`, the kind's name in upper snake case: `TEST_KIND`) and other
   constants, `plugin()`, the export and the factory
@@ -431,7 +431,8 @@ SDK's tests, using the test fixture.
       `export_plugin!` is behind `dynamic-plugin`.
 - [ ] The package is `drasi-identity-provider-<name>`, declares
       `[package.metadata.drasi-plugin]`, builds `lib` and `cdylib`, and
-      depends on no Drasi crate but `drasi-plugin-sdk`.
+      uses `drasi-plugin-sdk` for Drasi interfaces; any shared helper
+      preserves plugin dependency isolation.
 - [ ] The files are `lib.rs`, `config.rs`, `provider.rs` and `tests.rs`, and
       the types are `<Name>IdentityProviderFactory`,
       `<Name>IdentityProviderConfig` and `<Name>IdentityProvider`.

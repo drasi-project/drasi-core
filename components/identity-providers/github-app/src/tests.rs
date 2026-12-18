@@ -85,7 +85,7 @@ async fn opened(fake: &FakeGitHub, extra: Value) -> ProviderUnderTest {
 /// so a test can shorten its calls or ask again after `close`.
 fn direct(fake: &FakeGitHub, extra: Value, timeout: Duration) -> GitHubAppIdentityProvider {
     let config = GitHubAppIdentityProviderConfig::from_value(&config(fake, extra)).unwrap();
-    GitHubAppIdentityProvider::new(config, "provider", timeout).unwrap()
+    GitHubAppIdentityProvider::new(config, timeout).unwrap()
 }
 
 fn resource(resource: &str) -> CredentialRequest {
@@ -333,6 +333,36 @@ async fn destinations_it_does_not_serve_are_refused_without_asking_github() -> a
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restricted_installation_requires_an_explicit_resource() -> anyhow::Result<()> {
+    let fake = fake().await;
+    let acme = fake.installation_of("acme/widgets").unwrap();
+    for repositories in [json!(["acme/widgets"]), json!(["acme/*"])] {
+        let provider = opened(
+            &fake,
+            json!({"installationId": acme, "repositories": repositories}),
+        )
+        .await;
+        let asked = fake.requests().len();
+        for request in [
+            CredentialRequest::new(),
+            CredentialRequest::new()
+                .with("hostname", host(&fake))
+                .with("port", "443"),
+        ] {
+            assert_eq!(refused(&provider, &request).await.reason, Invalid);
+        }
+        assert_eq!(fake.requests().len(), asked);
+
+        let widgets = token(provider.credentials(&resource("acme/widgets")).await?);
+        assert_eq!(
+            fake.token_repositories(&widgets),
+            Some(vec!["acme/widgets".to_owned()])
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_configured_installation_serves_only_its_account() -> anyhow::Result<()> {
     let fake = fake().await;
     let acme = fake.installation_of("acme/widgets").unwrap();
@@ -353,19 +383,6 @@ async fn the_configured_installation_serves_only_its_account() -> anyhow::Result
     // Nothing is looked up: the account was read once, by `open`.
     assert_eq!(fake.count("GET", "/installation"), 1);
     assert_eq!(fake.count("GET", &format!("app/installations/{acme}")), 1);
-
-    // When GitHub fails `open`'s check, the account is read at the first
-    // request needing it, once.
-    fake.fault(Fault::new(
-        "GET",
-        &format!("app/installations/{acme}"),
-        Phase::Before,
-        answered(503),
-    ));
-    let degraded = opened(&fake, json!({"installationId": acme})).await;
-    token(degraded.credentials(&resource("acme/gadgets")).await?);
-    token(degraded.credentials(&resource("acme")).await?);
-    assert_eq!(fake.count("GET", &format!("app/installations/{acme}")), 3);
     Ok(())
 }
 
@@ -558,12 +575,47 @@ async fn open_refusals_keep_their_reason_and_name_no_value() -> anyhow::Result<(
     let error = refused_open(&create(json!({"installationId": acme}))).await;
     assert_eq!(error.reason, Denied, "{error}");
     assert!(!error.message.contains(&acme.to_string()), "{error}");
+    Ok(())
+}
 
-    // GitHub out of reach at `open` only warns: requests report its state.
-    fake.fault(Fault::new("GET", "app", Phase::Before, answered(503)));
-    let provider = create(json!({}));
-    provider.open().await?;
-    token(provider.credentials(&resource("acme/widgets")).await?);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_requires_the_app_and_installation_to_be_available() -> anyhow::Result<()> {
+    let fake = fake().await;
+    let acme = fake.installation_of("acme/widgets").unwrap();
+    for path in ["app".to_owned(), format!("app/installations/{acme}")] {
+        fake.fault(Fault::new("GET", &path, Phase::Before, answered(503)));
+        let provider = ProviderUnderTest::create(
+            plugin()?,
+            GITHUB_APP_KIND,
+            config(&fake, json!({"installationId": acme, "appJwt": true})),
+        )?;
+        assert_eq!(refused_open(&provider).await.reason, Unavailable);
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_refuses_installation_answers_without_an_account() -> anyhow::Result<()> {
+    let fake = fake().await;
+    let acme = fake.installation_of("acme/widgets").unwrap();
+    for answer in [
+        json!({}),
+        json!({"account": {"login": ""}}),
+        json!({"account": {"login": {"message": GITHUB_TEXT}}}),
+    ] {
+        fake.answer_next(
+            "GET",
+            &format!("app/installations/{acme}"),
+            200,
+            answer.to_string(),
+        );
+        let provider = ProviderUnderTest::create(
+            plugin()?,
+            GITHUB_APP_KIND,
+            config(&fake, json!({"installationId": acme})),
+        )?;
+        assert_eq!(refused_open(&provider).await.reason, Invalid);
+    }
     Ok(())
 }
 
