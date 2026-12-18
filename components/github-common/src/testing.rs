@@ -1107,6 +1107,21 @@ impl FakeGitHub {
         run
     }
 
+    /// Changes workflow run `id` with `change`, keeping its other fields,
+    /// and returns it. `None` when `repository` has no such run.
+    pub fn change_run(
+        &self,
+        repository: &str,
+        id: u64,
+        change: impl FnOnce(&mut Value),
+    ) -> Option<Value> {
+        let mut fake = self.state();
+        let run = Self::find_repo(&mut fake, repository)?.runs.get_mut(&id)?;
+        change(run);
+        run["updated_at"] = now().into();
+        Some(run.clone())
+    }
+
     /// Adds an open milestone, due `due_on` (RFC 3339) if given, and
     /// returns it.
     pub fn add_milestone(&self, repository: &str, title: &str, due_on: Option<&str>) -> Value {
@@ -1294,6 +1309,26 @@ impl FakeGitHub {
         Self::find_repo(&mut fake, repository)
             .and_then(|repo| repo.reviews.get(&number).cloned())
             .unwrap_or_default()
+    }
+
+    /// Changes review `id` of pull request `number` with `change`, such as
+    /// setting its `body`, and returns it. `None` when there is no such
+    /// review.
+    pub fn change_review(
+        &self,
+        repository: &str,
+        number: u64,
+        id: u64,
+        change: impl FnOnce(&mut Value),
+    ) -> Option<Value> {
+        let mut fake = self.state();
+        let review = Self::find_repo(&mut fake, repository)?
+            .reviews
+            .get_mut(&number)?
+            .iter_mut()
+            .find(|review| review["id"] == id)?;
+        change(review);
+        Some(review.clone())
     }
 
     /// Review comment `id` of `repository`.

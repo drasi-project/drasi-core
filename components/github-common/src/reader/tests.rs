@@ -194,6 +194,63 @@ async fn releases_milestones_and_comments_are_read() {
 }
 
 #[tokio::test]
+async fn workflow_runs_and_reviews_change_in_place() {
+    let (fake, reader, repository) = setup().await;
+    let run = fake.workflow_run(REPO, None, "CI", "abc", "queued", None);
+    let id = run["id"].as_u64().unwrap();
+    fake.change_run(REPO, id, |run| {
+        run["event"] = "workflow_dispatch".into();
+        run["head_branch"] = "feature-x".into();
+    })
+    .unwrap();
+    let completed = fake
+        .change_run(REPO, id, |run| {
+            run["status"] = "completed".into();
+            run["conclusion"] = "success".into();
+        })
+        .unwrap();
+    // The other fields stay as they were.
+    assert_eq!(completed["created_at"], run["created_at"]);
+    assert_eq!(completed["actor"], run["actor"]);
+    let read = reader.workflow_run(&repository, id).await.unwrap().unwrap();
+    let properties = &read.elements[0].properties;
+    assert_eq!(properties["status"], "completed");
+    assert_eq!(properties["conclusion"], "success");
+    assert_eq!(properties["triggeringEvent"], "workflow_dispatch");
+    assert_eq!(properties["branch"], "feature-x");
+    assert!(!read.facts.open);
+    assert!(fake.change_run(REPO, id + 1000, |_| {}).is_none());
+    assert!(fake.change_run("acme/missing", id, |_| {}).is_none());
+
+    let pull = fake.open_pull_request(REPO, "Change", &octocat(), "change", "abc");
+    let number = pull["number"].as_u64().unwrap();
+    let review = fake.review(REPO, number, &User::new(2, "reviewer"), "APPROVED");
+    let review_id = review["id"].as_u64().unwrap();
+    let changed = fake
+        .change_review(REPO, number, review_id, |review| {
+            review["body"] = "Looks good".into();
+        })
+        .unwrap();
+    assert_eq!(changed["submitted_at"], review["submitted_at"]);
+    assert_eq!(fake.reviews_of(REPO, number)[0]["body"], "Looks good");
+    let read = reader
+        .pull_request(&repository, number)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(read
+        .elements
+        .iter()
+        .any(|element| element.properties.get("body") == Some(&"Looks good".into())));
+    assert!(fake
+        .change_review(REPO, number, review_id + 1000, |_| {})
+        .is_none());
+    assert!(fake
+        .change_review(REPO, number + 1000, review_id, |_| {})
+        .is_none());
+}
+
+#[tokio::test]
 async fn statuses_beyond_the_first_page_contribute_to_pull_request_checks() {
     let (fake, reader, repository) = setup().await;
     let pull = fake.open_pull_request(REPO, "Change", &octocat(), "change", "abc");
