@@ -20,7 +20,7 @@ use serde_json::json;
 use crate::{
     evaluation::{
         context::{QueryPartEvaluationContext, QueryVariables},
-        functions::{Count, Function, FunctionRegistry, Max, Min, Sum},
+        functions::{Avg, Count, Function, FunctionRegistry, Max, Min, Sum},
         variable_value::VariableValue,
     },
     in_memory_index::{
@@ -41,6 +41,7 @@ impl MaterializedQuery {
         let functions = Arc::new(FunctionRegistry::new());
         functions.register_function("count", Function::Aggregating(Arc::new(Count {})));
         functions.register_function("sum", Function::Aggregating(Arc::new(Sum {})));
+        functions.register_function("avg", Function::Aggregating(Arc::new(Avg {})));
         functions.register_function("min", Function::Aggregating(Arc::new(Min {})));
         functions.register_function("max", Function::Aggregating(Arc::new(Max {})));
         let parser = Arc::new(CypherParser::new(functions.clone()));
@@ -438,6 +439,130 @@ fn delete_position(id: &str, effective_from: u64) -> SourceChange {
             effective_from,
         },
     }
+}
+
+#[tokio::test]
+async fn nested_extrema_replace_previous_contribution() {
+    for (function, first, second, unchanged) in [("max", 100, 300, 200), ("min", 300, 100, 200)] {
+        let mut subject = MaterializedQuery::new(&format!(
+            "MATCH (p:Position)
+             WITH p.account AS account, p.cost AS category, {function}(p.value) AS extremum
+             RETURN category, sum(extremum) AS total, count(extremum) AS entries, avg(extremum) AS average"
+        ))
+        .await;
+
+        for (id, time, input, expected) in [
+            ("p", 1, first, first),
+            ("q", 2, second, second),
+            ("r", 3, unchanged, second),
+        ] {
+            subject
+                .process(position_change(false, id, time, "a", input, 10))
+                .await;
+            assert_eq!(subject.rows.len(), 1);
+            let row = subject.rows.values().next().unwrap();
+            assert_eq!(
+                value(row, "total"),
+                &VariableValue::from(json!(expected as f64))
+            );
+            assert_eq!(value(row, "entries"), &VariableValue::from(json!(1)));
+            assert_eq!(
+                value(row, "average"),
+                &VariableValue::from(json!(expected as f64))
+            );
+        }
+        subject.process(delete_position("q", 4)).await;
+        let row = subject.rows.values().next().unwrap();
+        assert_eq!(
+            value(row, "total"),
+            &VariableValue::from(json!(unchanged as f64))
+        );
+        assert_eq!(value(row, "entries"), &VariableValue::from(json!(1)));
+        assert_eq!(
+            value(row, "average"),
+            &VariableValue::from(json!(unchanged as f64))
+        );
+    }
+}
+
+#[tokio::test]
+async fn projected_extrema_emit_updates_for_existing_groups() {
+    for function in ["min", "max"] {
+        let mut subject = MaterializedQuery::new(&format!(
+            "MATCH (p:Position)
+             WITH p.account AS account, {function}(p.value) AS extremum
+             RETURN account, extremum"
+        ))
+        .await;
+        let (first, second) = if function == "min" {
+            (300, 100)
+        } else {
+            (100, 300)
+        };
+        let added = subject
+            .process(position_change(false, "p", 1, "a", first, 0))
+            .await;
+        let updated = subject
+            .process(position_change(false, "q", 2, "a", second, 0))
+            .await;
+        assert!(
+            matches!(updated.as_slice(),
+            [QueryPartEvaluationContext::Updating { before, after, row_signature }]
+            if *row_signature == added[0].row_signature()
+                && value(before, "extremum") == &VariableValue::from(json!(first as f64))
+                && value(after, "extremum") == &VariableValue::from(json!(second as f64))),
+            "{function}: {updated:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn mixed_numeric_extrema_preserve_fractional_snapshot() {
+    for (function, next) in [("min", 1), ("max", 2)] {
+        let mut subject = MaterializedQuery::new(&format!(
+            "MATCH (p:Position)
+             WITH p.account AS account, {function}(p.value) AS extremum
+             RETURN account, extremum"
+        ))
+        .await;
+        let element = Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("test", "p"),
+                labels: Arc::new([Arc::from("Position")]),
+                effective_from: 1,
+            },
+            properties: ElementPropertyMap::from(json!({"account": "a", "value": 1.5})),
+        };
+        subject.process(SourceChange::Insert { element }).await;
+        let updated = subject
+            .process(position_change(false, "q", 2, "a", next, 0))
+            .await;
+        assert!(
+            matches!(updated.as_slice(),
+                [QueryPartEvaluationContext::Updating { before, after, .. }]
+                if value(before, "extremum") == &VariableValue::from(json!(1.5))
+                    && value(after, "extremum") == &VariableValue::from(json!(next as f64))),
+            "{function}: {updated:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn nested_max_zero_creates_outer_group() {
+    let mut subject = MaterializedQuery::new(
+        "MATCH (p:Position)
+         WITH p.account AS account, p.cost AS category, max(p.value) AS extremum
+         RETURN category, sum(extremum) AS total, count(extremum) AS entries",
+    )
+    .await;
+    let changes = subject
+        .process(position_change(false, "p", 1, "a", 0, 10))
+        .await;
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    let row = subject.rows.values().next().unwrap();
+    assert_eq!(value(row, "category"), &VariableValue::from(json!(10)));
+    assert_eq!(value(row, "total"), &VariableValue::from(json!(0.0)));
+    assert_eq!(value(row, "entries"), &VariableValue::from(json!(1)));
 }
 
 fn summary(total_value: f64, total_cost: f64, position_count: i64) -> QueryVariables {
