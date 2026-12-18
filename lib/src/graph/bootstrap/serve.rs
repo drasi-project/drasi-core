@@ -166,8 +166,10 @@ pub(crate) async fn serve_bootstrap_session(
     run_provider(reply, request, provider, std::future::pending()).await?
 }
 
-// A failed read belongs to the requester. A failed stop also leaves the
-// provider owned by the node until cleanup can be retried.
+// A failed read belongs to the requester, who learns of it before the
+// provider stops, so a slow stop never holds the failure back; a completion
+// waits for the stop, whose failure fails the session instead. A failed stop
+// also leaves the provider owned by the node until cleanup can be retried.
 pub(super) async fn run_provider(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
@@ -184,8 +186,13 @@ pub(super) async fn run_provider(
             stream_provider(reply, request, provider).await
         } => Some(result),
     };
+    let (completed, reported) = match outcome {
+        Some(Ok(completed)) => (Some(completed), None),
+        Some(Err(error)) => (None, Some(reply.finish(Err(error)).await)),
+        None => (None, None),
+    };
     if let Err(error) = provider.stop().await {
-        if outcome.is_some() {
+        if completed.is_some() {
             if let Err(report) = reply
                 .fail(format!(
                     "bootstrap provider cleanup failed: {chain_error}",
@@ -201,9 +208,10 @@ pub(super) async fn run_provider(
         }
         return Err(error.context("bootstrap provider cleanup failed"));
     }
-    Ok(match outcome {
-        Some(outcome) => reply.finish(outcome).await,
-        None => Ok(()),
+    Ok(match (completed, reported) {
+        (Some(completed), _) => reply.finish(Ok(completed)).await,
+        (None, Some(reported)) => reported,
+        (None, None) => Ok(()),
     })
 }
 

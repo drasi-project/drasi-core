@@ -45,6 +45,7 @@ members = [
 
   # Sources
   "components/sources/counter",
+  "components/sources/github",
   "components/sources/grpc",
   "components/sources/http",
   "components/sources/mssql",
@@ -57,6 +58,7 @@ members = [
   "components/mock",
 
   # Bootstrap providers
+  "components/bootstrap-providers/github",
   "components/bootstrap-providers/http",
   "components/bootstrap-providers/mssql",
   "components/bootstrap-providers/mysql",
@@ -88,6 +90,7 @@ members = [
   "components/secret_stores/file",
 
   # Identity providers
+  "components/identity-providers/github-app",
   "components/identity-providers/test-fixture",
 
   # Test components (tests only; no production registry includes them)
@@ -142,6 +145,7 @@ drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
 drasi-bootstrap-provider-http = { version = "0.11.3", path = "components/bootstrap-providers/http" }
+drasi-bootstrap-provider-github = { version = "0.11.3", path = "components/bootstrap-providers/github" }
 drasi-bootstrap-provider-mysql = { version = "0.11.3", path = "components/bootstrap-providers/mysql" }
 drasi-bootstrap-provider-mssql = { path = "components/bootstrap-providers/mssql" }
 drasi-bootstrap-provider-postgres = { version = "0.11.3", path = "components/bootstrap-providers/postgres" }
@@ -151,6 +155,7 @@ drasi-network-common = { version = "0.11.3", path = "components/network-common" 
 drasi-storedproc-common = { version = "0.11.3", path = "components/storedproc-common" }
 drasi-template-common = { version = "0.11.3", path = "components/template-common" }
 drasi-source-grpc = { version = "0.11.3", path = "components/sources/grpc" }
+drasi-source-github = { version = "0.11.3", path = "components/sources/github" }
 drasi-source-http = { version = "0.11.3", path = "components/sources/http" }
 drasi-source-mysql = { version = "0.11.3", path = "components/sources/mysql" }
 drasi-source-otel = { version = "0.11.3", path = "components/sources/otel" }
@@ -164,6 +169,7 @@ drasi-reaction-storedproc-mysql = { version = "0.11.3", path = "components/react
 drasi-reaction-storedproc-mssql = { path = "components/reactions/storedproc-mssql" }
 drasi-reaction-storedproc-postgres = { version = "0.11.3", path = "components/reactions/storedproc-postgres" }
 drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores/file" }
+drasi-identity-provider-github-app = { version = "0.11.3", path = "components/identity-providers/github-app" }
 drasi-identity-provider-test-fixture = { path = "components/identity-providers/test-fixture" }
 drasi-test-components = { path = "components/testing" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }

@@ -306,6 +306,11 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
         if let Some(error) = cause.downcast_ref::<crate::graph::PipeError>() {
             return pipe_failure_disposition(error);
         }
+        // A live suffix that overflowed before its read's cut is captured
+        // again, with a new starting state, at the next start.
+        if cause.is::<crate::graph::bootstrap::window::WindowGap>() {
+            return FailureDisposition::Retryable;
+        }
         if let Some(error) = cause.downcast_ref::<drasi_core::graph::QueryExecutionError>() {
             use drasi_core::graph::QueryExecutionError;
             match error {
@@ -602,6 +607,18 @@ pub struct ObservedComponent {
 }
 
 impl ObservedComponent {
+    /// Whether an unchanged reconciliation retries the component: a
+    /// retryable failure it does not recover from in place (a running
+    /// reaction retrying a delivery does), or a creation an explicit stop
+    /// acknowledged.
+    pub(crate) fn retried_by_reconciliation(&self) -> bool {
+        self.failure.as_ref().is_some_and(|failure| {
+            failure.disposition == FailureDisposition::Retryable
+                && !(failure.phase == FailurePhase::Processing
+                    && self.lifecycle == ComponentLifecycle::Running)
+        }) || self.realization == RealizationState::CreationFailed && self.failure.is_none()
+    }
+
     pub fn waiting_reason(&self) -> Option<String> {
         if self.waiting_for.is_empty() {
             None
@@ -897,6 +914,10 @@ pub enum RemovalPolicy {
 }
 
 /// Maximum transient suffix retained for one volatile subscriber while it subscribes.
+///
+/// A suffix that exceeds a limit before the subscriber's starting-state cut
+/// fails that start with a retryable gap; the next start drops what was held
+/// and reads a new starting state, so the subscriber never sees a partial one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapWindowLimits {

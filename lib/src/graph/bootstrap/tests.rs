@@ -382,3 +382,80 @@ fn a_rebuilt_subscriber_does_not_hold_back_its_producers_reset() -> anyhow::Resu
     );
     Ok(())
 }
+
+/// A provider whose system refuses connections and whose cleanup stalls.
+#[derive(Default)]
+struct RefusedWithStalledStop;
+
+#[async_trait]
+impl SubscriberBootstrapProvider for RefusedWithStalledStop {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+        Err(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused").into())
+    }
+    async fn stop(&self) -> anyhow::Result<()> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_failed_read_reaches_its_subscriber_typed_before_a_stalled_stop() -> anyhow::Result<()> {
+    let producer = crate::test_fixtures::component_id(1);
+    let subscriber = crate::test_fixtures::component_id(2);
+    let node =
+        BootstrapProviderComponent::shared(producer.clone(), Arc::new(RefusedWithStalledStop))?;
+    let ports = lock(&node.server.ports).clone();
+    let input = BootstrapInputEdge {
+        producer: OutputEndpoint::new(producer, PortId::try_new("snapshot")?),
+        input_port: PortId::try_new("bootstrap")?,
+        local: true,
+    };
+    let mut pipe = BoundedPipe::new(4)?;
+    ports.bind_session_pipe(
+        &ports,
+        0,
+        BootstrapOutputEdge {
+            output_port: input.producer.port.clone(),
+            subscriber: subscriber.clone(),
+            input_port: input.input_port.clone(),
+        },
+        input.clone(),
+        (pipe.sender(), pipe.take_receiver()?),
+        None,
+        false,
+    );
+    let mut reader = BootstrapSessionReader::new(ports.clone(), input.clone());
+    let request = BootstrapRequest {
+        session: reader.session(),
+        subscriber,
+        input_port: input.input_port,
+        output_port: input.producer.port,
+        persistent: false,
+        state: None,
+        origin: None,
+        resume: false,
+        replay_after: None,
+        labels: None,
+        catch_up_after: None,
+    };
+    node.server.state.send_replace(ProviderState::Running);
+    let serve = node.server.serve(&request);
+    tokio::pin!(serve);
+    let error = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::select! {
+            read = reader.next() => read.err().context("the read fails"),
+            served = &mut serve => anyhow::bail!("served past a stalled stop: {served:?}"),
+        }
+    })
+    .await
+    .context("the failure arrives before the provider stops")??;
+    assert_eq!(
+        drasi_contracts::failure_kind(&error),
+        Some(drasi_contracts::FailureKind::Transient),
+        "a refused connection stays retryable: {error:#}"
+    );
+    assert!(
+        format!("{error:#}").contains("connection refused"),
+        "{error:#}"
+    );
+    Ok(())
+}

@@ -338,6 +338,15 @@ state. A service the configuration does not need may be left unbound; a
 source that needs it refuses construction without it, with an error that
 says which binding is missing (`postgres/src/lib.rs` `create`).
 
+A source that owns a replay journal may keep non-position metadata in that
+journal only when correctness requires it to commit atomically with the
+journal records it describes: for example, handled delivery IDs, owed reads
+and retention indexes. Other non-position state still uses `component_state`.
+Document the atomicity requirement, durability and ownership; isolate the
+journal by instance, graph and component, and erase only its owner's state.
+Test crash-atomic writes, restart and erasing disposal. This exception does
+not move subscribers' committed replay positions out of source progress.
+
 ## Progress, history and catch-up
 
 These rules apply to a source that keeps a progress view (`source_progress`).
@@ -684,8 +693,10 @@ Every source runs `drasi_plugin_sdk::testing::SourceConformance` (feature
 - **Paired bootstrap providers.** A source that coordinates a paired kind
   runs `PairedBootstrapConformance` in its own crate, with the paired
   factory rebuilt from its `*-common` protocol
-  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`); see
-  the [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
+  (`PairedBootstrapFactory::new(<kind>, coordination::protocol(..))`), or
+  the bootstrap crate runs it against its own factory with the source as a
+  dev-dependency (`drasi-bootstrap-provider-github`); see the
+  [bootstrap provider standard](../bootstrap-providers/STANDARD.md#tests).
   `declaration` and `coordinator_rules` need no external system; `session`
   and `handover` need the source's data.
 - **Examples.**
@@ -837,7 +848,7 @@ These rules apply to every component crate.
 
 - [ ] Every Host service declared once in `Capabilities::services`; no contradictory pair.
 - [ ] Admission sources publish only through `HostAdmission` and report a fatal failure with `report_failure`.
-- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable, restored at Start; replay positions only in source progress.
+- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable and restored at Start; only metadata requiring an atomic commit with a source-owned replay journal may live there, with documented and tested durability, ownership and erase. Replay positions only in source progress.
 - [ ] Activation credentials: endpoint named from configuration alone, taken at Start and erasing Dispose, never persisted.
 - [ ] Progress sources resume after the confirmed position, confirm history only up to the view, wait for readiness within the Start budget, serve every subscriber without per-subscriber state.
 - [ ] History beyond the view bounded while `history_unheld`, with the loss recorded.

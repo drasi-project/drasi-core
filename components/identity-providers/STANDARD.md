@@ -6,14 +6,18 @@ every crate in this directory. The developer guide teaches the same ground
 step by step in
 [Write an identity provider](../../lib/docs/developer-guide/README.md#write-an-identity-provider).
 
-No production identity provider exists yet. The only one in this directory is
-the hermetic test fixture (`drasi-identity-provider-test-fixture`,
-[test-fixture/src/lib.rs](test-fixture/src/lib.rs)), which returns fixed
+Two providers live in this directory. The GitHub App provider
+(`drasi-identity-provider-github-app`,
+[github-app/src/provider.rs](github-app/src/provider.rs)) issues GitHub App
+installation tokens, caches each until shortly before it expires, and checks
+the App and its installation in `open`. The hermetic test fixture
+(`drasi-identity-provider-test-fixture`,
+[test-fixture/src/lib.rs](test-fixture/src/lib.rs)) returns fixed
 credentials and talks to no issuer. The developer guide's Stockroom example
 (`stockroom.identity-provider/warehouse-identity`,
 [identity.rs](../../lib/docs/developer-guide/stockroom/src/extensions/identity.rs))
 adds a secret setting and a destination check. Where a rule below concerns an
-issuer, a cache or an `open`, neither shows it, and the rule says so. The
+issuer, a cache or an `open`, only the GitHub App provider shows it. The
 components that use credentials (the PostgreSQL, MySQL and SQL Server
 sources and the stored-procedure reactions) show the other side of each
 exchange.
@@ -88,7 +92,7 @@ services. Its life is the resource's.
 | Definition | `plugin()` builds the `PluginDefinition`; the SDK validates `metadata()` | Return constant metadata (see Declaration). |
 | Check | The Host checks the entry against the schema. When every value is a literal, it also calls `validate` with a placeholder `ProviderScope` | `validate` is pure: no I/O, no clock, no dependence on `scope`. |
 | Construct | The Host resolves secret and environment references, then calls `validate` and `create` | `create` builds the provider from its configuration alone: no I/O, no connection, no worker. |
-| Open | One `open`, before any request (the SDK refuses a request until `open` succeeds), bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. Neither example has an `open`. |
+| Open | One `open`, before any request (the SDK refuses a request until `open` succeeds), bounded by the 30-second deadline. A failure closes the provider and fails the resource | Do the readiness I/O once: reach the issuer, load a key, fetch metadata. The GitHub App provider's `open` checks the App and its installation (`GitHubAppIdentityProvider::open`); the test fixture has none. |
 | Requests | `get_credentials` calls, concurrently up to `max_concurrency`, each bounded by the deadline | Answer each request independently (see Requests and Credentials). |
 | Change | Every change to the entry, whatever the mark of the changed setting, recreates the resource: a new provider is built and opened, and the components that use it are recreated with their data kept ([Changes to the entry](#changes-to-the-entry)) | Nothing: a changed setting reaches a new provider. |
 | Close | The Host waits for in-flight requests, then calls `close` once; no request follows | Release what `open` acquired. Drop any cache. |
@@ -259,8 +263,9 @@ and the file secret store; no test changes an identity provider entry.
   by the merged request properties, keep it in memory only and drop it at
   `close`; never return a credential issued for one destination or scope to
   a request for another. Return a token with enough life left for the
-  component to use it, and renew it before it expires. No provider in this
-  repository caches.
+  component to use it, and renew it before it expires. The GitHub App provider
+  shares its client and caches through `drasi-github-common`
+  ([caching](github-app/README.md#caching)).
 - Activation credentials last for one activation. A component that needs a
   credential to outlive its token declares `HostServices::credentials` and
   asks again, as Stockroom's summary service does
@@ -289,8 +294,8 @@ on-demand requests of one component in flight; retryable), the 30-second
 deadline (`unavailable`), closed, and panicked. A panic damages the provider:
 every later request fails as panicked, which is permanent. Bound each issuer
 call well inside the deadline, so a slow issuer fails as `unavailable` with
-the provider's own message; no provider in this repository calls an issuer
-yet.
+the provider's own message. The GitHub App provider bounds each call to six
+seconds and a token request to 25 seconds.
 
 ## What is never logged or stored
 
@@ -337,7 +342,9 @@ yet.
   name without `drasi-`), crate types `lib` and `cdylib`, and a
   `dynamic-plugin` feature (`test-fixture/Cargo.toml`). A test-only provider
   sets `publish = false`.
-- Depend on `drasi-plugin-sdk` and no other Drasi crate.
+- Use `drasi-plugin-sdk` for Drasi interfaces. Shared protocol and
+  authentication libraries are allowed, preserving
+  [plugin dependency isolation](../PLUGINS.md#plugin-dependencies).
 - Lay the crate out as the fixture does: `lib.rs` holds the kind constant
   (`<NAME>_KIND`, the kind's name in upper snake case: `TEST_KIND`) and other
   constants, `plugin()`, the export and the factory
@@ -424,7 +431,8 @@ SDK's tests, using the test fixture.
       `export_plugin!` is behind `dynamic-plugin`.
 - [ ] The package is `drasi-identity-provider-<name>`, declares
       `[package.metadata.drasi-plugin]`, builds `lib` and `cdylib`, and
-      depends on no Drasi crate but `drasi-plugin-sdk`.
+      uses `drasi-plugin-sdk` for Drasi interfaces; any shared helper
+      preserves plugin dependency isolation.
 - [ ] The files are `lib.rs`, `config.rs`, `provider.rs` and `tests.rs`, and
       the types are `<Name>IdentityProviderFactory`,
       `<Name>IdentityProviderConfig` and `<Name>IdentityProvider`.

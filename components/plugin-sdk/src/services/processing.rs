@@ -256,7 +256,11 @@ impl HostProcessing {
         let bytes = operation.await.map_err(|error| {
             index_error_from_failure(&error)
                 .map(anyhow::Error::new)
-                .unwrap_or_else(|| anyhow::Error::new(error))
+                .unwrap_or_else(|| match error.kind {
+                    // A failure of a known kind stays that kind for the model.
+                    Some(kind) => drasi_contracts::ClassifiedError::new(kind, error).into(),
+                    None => anyhow::Error::new(error),
+                })
         })?;
         wire::decode(&bytes)
     }
@@ -812,6 +816,9 @@ pub fn index_error_from_failure(error: &Failure) -> Option<IndexError> {
     }
 }
 
+/// A Host failure as the index error a processing call returns. A failure
+/// of a known kind keeps it as a typed cause, so a model that returns it
+/// fails as that kind.
 fn index_call_error(error: anyhow::Error) -> IndexError {
     if let Some(index) = error
         .downcast_ref::<Failure>()
@@ -819,10 +826,22 @@ fn index_call_error(error: anyhow::Error) -> IndexError {
     {
         return index;
     }
+    if let Some(kind) = error
+        .downcast_ref::<Failure>()
+        .and_then(|failure| failure.kind)
+    {
+        return IndexError::other(drasi_contracts::ClassifiedError::new(kind, error));
+    }
     IndexError::Other(error.into_boxed_dyn_error())
 }
 
+/// A failed work's result as the Host receives it. A failure of an explicit
+/// kind (a [`drasi_contracts::ClassifiedError`] the Host returned, or the
+/// model's own typed error) keeps its kind.
 fn work_failure(error: anyhow::Error) -> Failure {
+    if let Some(kind) = error.chain().find_map(drasi_contracts::cause_kind) {
+        return Failure::of_kind(kind, drasi_contracts::ErrorChain(&error).to_string());
+    }
     if let Some(index) = error.downcast_ref::<IndexError>() {
         if let IndexError::Other(source) = index {
             if let Some(failure) = source.downcast_ref::<Failure>() {

@@ -1,0 +1,36 @@
+[package]
+rust-version.workspace = true
+name = "drasi-identity-provider-github-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Identity provider issuing GitHub App installation tokens"
+readme = "README.md"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+name = "identity-provider-github-app"
+
+[dependencies]
+drasi-plugin-sdk = { workspace = true }
+drasi-github-common = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+drasi-github-common = { workspace = true, features = ["test-support"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

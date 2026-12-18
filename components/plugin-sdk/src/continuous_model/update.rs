@@ -9,15 +9,14 @@ use drasi_contracts::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdateP
 
 use crate::wire::{CreateRequest, UpdateRequest};
 
-/// The shared options that select the storage profile, initialization and
-/// recovery. No update changes them.
-const FIXED_OPTIONS: [&str; 5] = [
-    "volatile",
-    "publication",
-    "bootstrap",
-    "recovery",
-    "resetConfiguration",
-];
+/// The shared options that select the storage profile and initialization.
+/// No update changes them.
+const FIXED_OPTIONS: [&str; 3] = ["volatile", "publication", "bootstrap"];
+
+/// The shared options that decide only what happens to retained state that
+/// cannot be reused. A change of one rebuilds the continuous model and keeps
+/// its state.
+pub const RECOVERY_OPTIONS: [&str; 2] = ["recovery", "resetConfiguration"];
 
 fn reconstruction(request: &CreateRequest) -> ComponentUpdatePlan {
     ComponentUpdatePlan {
@@ -32,14 +31,16 @@ fn reconstruction(request: &CreateRequest) -> ComponentUpdatePlan {
 
 /// Returns the plan for an update, given whether the implementation can apply its
 /// configuration change to the running continuous model (`in_place`). An in-place
-/// update keeps the state, so it may only increase output retention.
-/// Otherwise the continuous model is reconstructed: it initializes from upstream
-/// again when `bootstrap` is configured, and starts empty when it is not.
+/// update keeps the state, so it may only increase output retention; with a
+/// changed recovery option ([`RECOVERY_OPTIONS`]) it rebuilds the continuous
+/// model and keeps the state. Otherwise the continuous model is reconstructed:
+/// it initializes from upstream again when `bootstrap` is configured, and starts
+/// empty when it is not.
 pub fn update_plan(request: &UpdateRequest, in_place: bool) -> Result<ComponentUpdatePlan> {
     for field in FIXED_OPTIONS {
         anyhow::ensure!(
             request.current.configuration.get(field) == request.proposed.configuration.get(field),
-            "updates cannot change the storage, bootstrap or recovery policy"
+            "updates cannot change the storage profile or bootstrap"
         );
     }
     if !in_place {
@@ -49,8 +50,15 @@ pub fn update_plan(request: &UpdateRequest, in_place: bool) -> Result<ComponentU
         super::output_capacity(&request.proposed)? >= super::output_capacity(&request.current)?,
         "retained updates cannot discard history by reducing output retention"
     );
+    let recovery = RECOVERY_OPTIONS.iter().any(|field| {
+        request.current.configuration.get(field) != request.proposed.configuration.get(field)
+    });
     Ok(ComponentUpdatePlan {
-        mode: ComponentUpdateMode::InPlace,
+        mode: if recovery {
+            ComponentUpdateMode::Recreate
+        } else {
+            ComponentUpdateMode::InPlace
+        },
         data: ComponentUpdateData::Preserve,
     })
 }
@@ -78,6 +86,42 @@ mod tests {
     use crate::wire::UpdateDirective;
     use drasi_contracts::ComponentId;
     use serde_json::json;
+
+    fn update(current: serde_json::Value, proposed: serde_json::Value) -> UpdateRequest {
+        let mut current = request(current, ComponentUpdateData::Preserve);
+        current.update_directive = None;
+        let mut proposed_request = current.clone();
+        proposed_request.configuration = proposed;
+        UpdateRequest {
+            current,
+            proposed: proposed_request,
+        }
+    }
+
+    #[test]
+    fn a_recovery_option_change_rebuilds_and_keeps_the_state() {
+        for (field, value) in [
+            ("recovery", json!("autoReset")),
+            ("resetConfiguration", json!(true)),
+        ] {
+            let plan = update_plan(&update(json!({}), json!({ field: value })), true)
+                .expect("a recovery option can change");
+            assert_eq!(
+                plan,
+                ComponentUpdatePlan {
+                    mode: ComponentUpdateMode::Recreate,
+                    data: ComponentUpdateData::Preserve,
+                },
+                "{field}"
+            );
+        }
+        for field in FIXED_OPTIONS {
+            assert!(
+                update_plan(&update(json!({}), json!({ field: true })), true).is_err(),
+                "{field} is fixed"
+            );
+        }
+    }
 
     fn request(configuration: serde_json::Value, data: ComponentUpdateData) -> CreateRequest {
         CreateRequest {

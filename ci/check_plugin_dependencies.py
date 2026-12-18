@@ -49,8 +49,9 @@ def dependency_selections(plugins):
 
 
 # Host-side crates no plugin declares, in any dependency section (normal,
-# build, dev or optional): a plugin depends on the plugin SDK alone, and a test
-# that needs a DrasiLib graph lives in the Host SDK's test suites.
+# build, dev or optional). Shared protocol helpers are allowed; Drasi runtime
+# APIs come through the plugin SDK. A test that needs a DrasiLib graph lives
+# in the Host SDK's test suites.
 DECLARED_FORBIDDEN = {"drasi-lib", "drasi-host-sdk"}
 
 

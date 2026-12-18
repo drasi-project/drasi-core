@@ -330,7 +330,10 @@ impl PluginComponentProxy {
     /// position for it and no completed configured bootstrap, and neither
     /// does any subscriber of its port view. `None` while that cannot be
     /// told yet, unless `wait` waits for the subscribers' saved progress. A
-    /// port view itself is recovered as soon as it is loaded.
+    /// port view itself is recovered as soon as it is loaded. A fence after
+    /// a subscriber's failure keeps what it saved, which still tells; one
+    /// fenced before it recovered tells once it starts again, so `wait`
+    /// waits for that rather than failing the source with the fence.
     pub(super) async fn fresh_start(&self, wait: bool) -> anyhow::Result<Option<bool>> {
         let Some(progress) = &self.bindings.progress else {
             return Ok(None);
@@ -340,37 +343,50 @@ impl PluginComponentProxy {
             snapshot.bootstrap_complete || snapshot.checkpoints.contains_key(&key)
         };
         let owner = &progress.owner;
-        let owners = if owner.is_port_view() {
-            let snapshot = owner.snapshot();
-            if !snapshot.recovered {
-                return Ok(None);
-            }
-            if recorded(&snapshot) {
-                return Ok(Some(false));
-            }
-            owner
-                .subscriber_ids()
-                .iter()
-                .filter_map(|id| owner.subscriber_progress(id))
-                .collect()
-        } else {
-            vec![owner.clone()]
-        };
-        for owner in owners {
-            let snapshot = if wait {
-                owner.wait_recovered().await?
-            } else {
+        loop {
+            let mut changes = vec![owner.subscribe()];
+            let mut decided = true;
+            let owners = if owner.is_port_view() {
                 let snapshot = owner.snapshot();
                 if !snapshot.recovered {
-                    return Ok(None);
+                    decided = false;
+                    Vec::new()
+                } else if recorded(&snapshot) {
+                    return Ok(Some(false));
+                } else {
+                    owner
+                        .subscriber_ids()
+                        .iter()
+                        .filter_map(|id| owner.subscriber_progress(id))
+                        .collect()
                 }
-                snapshot
+            } else {
+                vec![owner.clone()]
             };
-            if recorded(&snapshot) {
-                return Ok(Some(false));
+            for owner in owners {
+                let mut updates = owner.subscribe();
+                let snapshot = updates.borrow_and_update().clone();
+                if !snapshot.recovered {
+                    decided = false;
+                    changes.push(updates);
+                } else if recorded(&snapshot) {
+                    return Ok(Some(false));
+                }
             }
+            if decided {
+                return Ok(Some(true));
+            }
+            if !wait {
+                return Ok(None);
+            }
+            futures::future::select_all(
+                changes
+                    .iter_mut()
+                    .map(|changes| Box::pin(changes.changed())),
+            )
+            .await
+            .0?;
         }
-        Ok(Some(true))
     }
 
     /// The lifecycle payload for one hook, bound to this object's identity.

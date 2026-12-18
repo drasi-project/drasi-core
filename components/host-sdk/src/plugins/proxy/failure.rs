@@ -41,6 +41,28 @@ pub(in crate::plugins) fn plugin_failure_kind(error: &Failure) -> Option<Failure
     }
 }
 
+/// A Host request's failure as the plugin receives it, typed where the
+/// graph's refusal decides what happens next: a reset that waits for its
+/// readers to be rebuilt is retryable, since reconciliation rebuilds them; a
+/// reset a subscriber's own state holds back needs an operator
+/// (`ResetRequired`), so it is never retried as it is.
+pub(in crate::plugins) fn host_failure(error: anyhow::Error) -> Failure {
+    let kind =
+        error
+            .chain()
+            .find_map(|cause| match cause.downcast_ref::<OutputBindingError>()? {
+                OutputBindingError::ResetAwaitsReaderRebuild { .. } => Some(FailureKind::Transient),
+                OutputBindingError::ResetRequiresDownstreamRecovery { .. } => {
+                    Some(FailureKind::ResetRequired)
+                }
+                _ => None,
+            });
+    Failure::from(match kind {
+        Some(kind) => ClassifiedError::new(kind, error).into(),
+        None => error,
+    })
+}
+
 /// Lifecycle hooks restore the plugin's failure kind for the graph's retry
 /// policy and callers; the plugin's cause stays in the chain.
 pub(super) fn lifecycle_failure(error: Failure) -> anyhow::Error {

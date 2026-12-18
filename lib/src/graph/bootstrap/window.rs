@@ -27,7 +27,7 @@ enum Phase {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("data edge {edge} while subscribing: bootstrap live suffix exceeded its {count}-envelope or {bytes}-byte limit; rebind to capture a new cut")]
+#[error("data edge {edge} while subscribing: bootstrap live suffix exceeded its {count}-envelope or {bytes}-byte limit; the next start reads a new starting state")]
 pub(in crate::graph) struct WindowGap {
     edge: usize,
     count: usize,
@@ -105,11 +105,18 @@ impl Window {
         }
     }
 
+    /// Captures the live suffix again as a start begins. That start reads a
+    /// new starting state with a new cut, so a suffix that overflowed before
+    /// an earlier read's cut (a gap) is captured again from here, within the
+    /// same limits; what the gap dropped is in the new starting state.
     pub(in crate::graph) fn arm(&self) {
-        let held = self.held();
+        let mut held = self.held();
         let phase = *self.phase.borrow();
-        if !held.closing && phase == Phase::Live {
+        if !held.closing && matches!(phase, Phase::Live | Phase::Gap) {
+            held.queue.clear();
+            held.bytes = 0;
             self.phase.send_replace(Phase::Loading);
+            self.changed.send_replace(());
         }
     }
 
@@ -280,5 +287,65 @@ impl EnvelopeReceiver for Receiver {
     }
     fn take_pending_batch(&mut self) -> Result<Vec<Delivery>, PipeError> {
         self.inner.take_pending_batch()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{
+        BoundedPipeConfig, ChangeEnvelope, ExecutionContext, GraphChangeCodec, PipeProvider,
+        StreamId,
+    };
+    use std::num::NonZeroUsize;
+
+    fn message(sequence: u64) -> EnvelopeMessage {
+        let stream = StreamId::try_new("source/out").expect("stream");
+        let envelope: ChangeEnvelope =
+            GraphChangeCodec::encode_changes(&[], stream, sequence, None).expect("envelope");
+        EnvelopeMessage::new(envelope, ExecutionContext::default())
+    }
+
+    #[tokio::test]
+    async fn a_new_start_captures_again_a_suffix_that_overflowed_before_its_cut(
+    ) -> anyhow::Result<()> {
+        let mut lane = BoundedPipeConfig { capacity: 8 }.create()?;
+        let inner = lane.pipe.take_receiver()?;
+        let window = Window::new(
+            0,
+            BootstrapWindowLimits {
+                max_envelopes: NonZeroUsize::MIN,
+                max_bytes: NonZeroUsize::new(1 << 20).expect("bytes"),
+            },
+            watch::channel(()).0,
+            lane.control.clone(),
+        );
+        let (sender, mut receiver) = window.endpoints(lane.pipe.sender(), inner);
+        sender
+            .send_message(message(1))
+            .await
+            .map_err(|failure| failure.error)?;
+        assert!(sender.send_message(message(2)).await.is_err());
+        assert!(window.check().is_err(), "the overflow is a gap");
+        assert_eq!(
+            crate::graph::component::lifecycle::operation_failure_disposition(
+                &anyhow::Error::new(window.gap()).context("start")
+            ),
+            crate::graph::FailureDisposition::Retryable,
+            "the next start reads a new starting state"
+        );
+        window.arm();
+        window.check()?;
+        sender
+            .send_message(message(3))
+            .await
+            .map_err(|failure| failure.error)?;
+        let delivery = receiver.receive().await?.expect("the captured suffix");
+        assert_eq!(
+            delivery.envelope().system().sequence(),
+            3,
+            "only what follows the new arming is delivered"
+        );
+        Ok(())
     }
 }

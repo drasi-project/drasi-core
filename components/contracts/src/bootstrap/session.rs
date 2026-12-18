@@ -393,6 +393,10 @@ pub enum BootstrapSessionEvent {
     Failed {
         /// Why it failed.
         reason: String,
+        /// The failure's kind, when the error that ended the session had
+        /// one: the subscriber's failure keeps it, so a refused connection
+        /// stays retryable and a configuration error terminal.
+        kind: Option<crate::FailureKind>,
     },
     /// A typed catch-up failure; see [`CatchUpFailure`].
     CatchUpFailed(CatchUpFailure),
@@ -542,6 +546,8 @@ struct SessionState {
 struct Failure {
     session: BootstrapSessionId,
     reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<crate::FailureKind>,
 }
 
 impl BootstrapMarker {
@@ -588,7 +594,7 @@ impl BootstrapMarker {
                 }
                 .validate_size()
             }
-            BootstrapSessionEvent::Failed { reason } => {
+            BootstrapSessionEvent::Failed { reason, .. } => {
                 anyhow::ensure!(
                     reason.len() <= MAX_BOOTSTRAP_FAILURE_REASON_BYTES,
                     "bootstrap failure reason exceeds {MAX_BOOTSTRAP_FAILURE_REASON_BYTES} bytes"
@@ -639,11 +645,12 @@ impl BootstrapMarker {
                     state: state.as_ref(),
                 })?),
             ),
-            BootstrapSessionEvent::Failed { reason } => (
+            BootstrapSessionEvent::Failed { reason, kind } => (
                 BOOTSTRAP_FAILED,
                 Bytes::from(rmp_serde::to_vec_named(&Failure {
                     session: self.session,
                     reason: reason.clone(),
+                    kind: *kind,
                 })?),
             ),
         };
@@ -715,6 +722,7 @@ impl BootstrapMarker {
                     value.session,
                     BootstrapSessionEvent::Failed {
                         reason: value.reason,
+                        kind: value.kind,
                     },
                 )
             }
@@ -866,6 +874,11 @@ mod tests {
             },
             BootstrapSessionEvent::Failed {
                 reason: "source unavailable".into(),
+                kind: None,
+            },
+            BootstrapSessionEvent::Failed {
+                reason: "connection refused".into(),
+                kind: Some(crate::FailureKind::Transient),
             },
         ] {
             let marker = BootstrapMarker::new(session, event);
@@ -952,6 +965,7 @@ mod tests {
             session,
             BootstrapSessionEvent::Failed {
                 reason: "x".repeat(MAX_BOOTSTRAP_FAILURE_REASON_BYTES + 1),
+                kind: None,
             },
         );
         assert!(oversized.to_control().is_err());

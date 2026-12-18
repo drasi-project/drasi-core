@@ -1467,3 +1467,64 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<
     assert!(source.worker.is_none());
     Ok(())
 }
+
+/// A port view a test drives.
+struct Watched(ComponentId, watch::Receiver<Arc<SourceProgressSnapshot>>);
+impl drasi_plugin_sdk::contracts::SourceProgressProvider for Watched {
+    fn graph_id(&self) -> &str {
+        "graph"
+    }
+    fn component_id(&self) -> &ComponentId {
+        &self.0
+    }
+    fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
+        Ok(self.1.borrow().clone())
+    }
+    fn subscribe(&self) -> Result<Box<dyn drasi_plugin_sdk::contracts::SourceProgressUpdates>> {
+        Ok(Box::new(self.1.clone()))
+    }
+}
+
+/// Once every subscriber of a coordinated source is stopped or failed, none
+/// holds its history and none may ever complete a snapshot, so Start does
+/// not wait for one: the source starts parked, without connecting. When a
+/// subscriber completes a snapshot, the source opens replication from it
+/// (here the server refuses the connection, which `next` reports).
+#[tokio::test]
+async fn a_coordinated_source_parks_until_a_subscriber_completes_a_snapshot() -> Result<()> {
+    use drasi_plugin_sdk::testing::contexts;
+    let mut config = PostgresTransactionConfig::new("127.0.0.1", 1, "database", "user", "pub");
+    config.io_timeout_ms = NonZeroU64::new(1000).context("timeout")?;
+    config.bind_instance("instance")?;
+    let (progress, view) = watch::channel(Arc::new(SourceProgressSnapshot {
+        ready: true,
+        persistent: true,
+        history_unheld: true,
+        ..Default::default()
+    }));
+    let mut source = PostgresChangesSource::new(
+        ComponentId::try_new(SOURCE_ID)?,
+        stream(),
+        config,
+        SourceProgressView::new(Arc::new(Watched(ComponentId::try_new(SOURCE_ID)?, view))),
+        true,
+        true,
+    )?;
+    tokio::time::timeout(Duration::from_secs(5), source.start(&mut contexts::start()))
+        .await
+        .context("Start must not wait for a snapshot nobody can complete")??;
+    let next = tokio::time::timeout(Duration::from_millis(100), source.next()).await;
+    assert!(next.is_err(), "a parked source emits nothing");
+    progress.send_replace(Arc::new(SourceProgressSnapshot {
+        ready: true,
+        persistent: true,
+        bootstrap_complete: true,
+        ..Default::default()
+    }));
+    let opened = tokio::time::timeout(Duration::from_secs(5), source.next())
+        .await
+        .context("a completed snapshot unparks the source")?;
+    assert!(opened.is_err(), "it opens replication from the snapshot");
+    source.stop(&contexts::stop(StopMode::Abort)).await?;
+    Ok(())
+}

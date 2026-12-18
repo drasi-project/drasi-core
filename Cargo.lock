@@ -1320,6 +1320,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
 
 [[package]]
+name = "drasi-bootstrap-provider-github"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-github-common",
+ "drasi-http-common",
+ "drasi-plugin-sdk",
+ "drasi-source-github",
+ "reqwest",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "drasi-bootstrap-provider-http"
 version = "0.11.3"
 dependencies = [
@@ -1881,6 +1898,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-identity-provider-github-app"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-github-common",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "drasi-identity-provider-test-fixture"
 version = "0.11.3"
 dependencies = [
@@ -2418,6 +2448,32 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "drasi-source-github"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "bytes",
+ "chrono",
+ "drasi-github-common",
+ "drasi-http-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "futures",
+ "http-body-util",
+ "log",
+ "redb",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]
