@@ -45,6 +45,7 @@ members = [
 
   # Sources
   "components/sources/counter",
+  "components/sources/github",
   "components/sources/grpc",
   "components/sources/http",
   "components/sources/mssql",
@@ -151,6 +152,7 @@ drasi-network-common = { version = "0.11.3", path = "components/network-common" 
 drasi-storedproc-common = { version = "0.11.3", path = "components/storedproc-common" }
 drasi-template-common = { version = "0.11.3", path = "components/template-common" }
 drasi-source-grpc = { version = "0.11.3", path = "components/sources/grpc" }
+drasi-source-github = { version = "0.11.3", path = "components/sources/github" }
 drasi-source-http = { version = "0.11.3", path = "components/sources/http" }
 drasi-source-mysql = { version = "0.11.3", path = "components/sources/mysql" }
 drasi-source-otel = { version = "0.11.3", path = "components/sources/otel" }

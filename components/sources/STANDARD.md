@@ -338,6 +338,15 @@ state. A service the configuration does not need may be left unbound; a
 source that needs it refuses construction without it, with an error that
 says which binding is missing (`postgres/src/lib.rs` `create`).
 
+A source that owns a replay journal may keep non-position metadata in that
+journal only when correctness requires it to commit atomically with the
+journal records it describes: for example, handled delivery IDs, owed reads
+and retention indexes. Other non-position state still uses `component_state`.
+Document the atomicity requirement, durability and ownership; isolate the
+journal by instance, graph and component, and erase only its owner's state.
+Test crash-atomic writes, restart and erasing disposal. This exception does
+not move subscribers' committed replay positions out of source progress.
+
 ## Progress, history and catch-up
 
 These rules apply to a source that keeps a progress view (`source_progress`).
@@ -837,7 +846,7 @@ These rules apply to every component crate.
 
 - [ ] Every Host service declared once in `Capabilities::services`; no contradictory pair.
 - [ ] Admission sources publish only through `HostAdmission` and report a fatal failure with `report_failure`.
-- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable, restored at Start; replay positions only in source progress.
+- [ ] Non-position state in `component_state`, committed with admitted input where admission is durable and restored at Start; only metadata requiring an atomic commit with a source-owned replay journal may live there, with documented and tested durability, ownership and erase. Replay positions only in source progress.
 - [ ] Activation credentials: endpoint named from configuration alone, taken at Start and erasing Dispose, never persisted.
 - [ ] Progress sources resume after the confirmed position, confirm history only up to the view, wait for readiness within the Start budget, serve every subscriber without per-subscriber state.
 - [ ] History beyond the view bounded while `history_unheld`, with the loss recorded.

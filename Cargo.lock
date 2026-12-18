@@ -2406,6 +2406,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-source-github"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "bytes",
+ "chrono",
+ "drasi-github-common",
+ "drasi-http-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "futures",
+ "http-body-util",
+ "log",
+ "redb",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "drasi-source-grpc"
 version = "0.11.3"
 dependencies = [
