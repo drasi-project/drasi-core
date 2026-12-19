@@ -5287,14 +5287,19 @@ stateDiagram-v2
     Creating --> Created: success
     Creating --> Blocked: incomplete wiring
     Creating --> CreationFailed: failure or cancelled creation
+    Creating --> Pending: graph shutdown
     Blocked --> Created: required wiring completes
+    Blocked --> Creating: dependency available
     Blocked --> Pending: prepare reconstruction
     CreationFailed --> Pending: permitted retry or replacement
-    Created --> Pending: replace with a new instance
+    Created --> Creating: update in place
+    Created --> Blocked: incompatible connection
+    Created --> Pending: replacement or graph shutdown
 ```
 
 Only a retryable failure may be retried; a terminal one needs a changed
-specification or removal.
+specification or removal. A creation that cannot be launched is
+`CreationFailed` from whichever state it was in.
 
 **Component execution, `ComponentLifecycle`.**
 
@@ -5305,23 +5310,34 @@ stateDiagram-v2
     Starting --> Running: start hook or readiness confirmation
     Starting --> Failed: startup fails
     Running --> Quiescing: request pause
+    Starting --> Quiescing: pause before readiness
     Quiescing --> Quiesced: reach a processing boundary
+    Quiescing --> Running: pause withdrawn
+    Starting --> Quiesced: start completes held by a drain or an update
+    Running --> Quiesced: held by a drain or a reconciliation
     Quiesced --> Running: resume without start hook
+    Quiesced --> Starting: resume before readiness
     Starting --> Stopping: stop or cancellation
     Running --> Stopping: stop, replacement or removal
     Quiescing --> Stopping: stop supersedes pause
     Quiesced --> Stopping: stop requested
+    Stopped --> Stopping: stop after it aborted a creation
     Failed --> Stopping: cleanup
+    Failed --> Stopped: stop acknowledges the failure
+    Failed --> Starting: start with nothing to stop
     Running --> Failed: processing fails
     Quiescing --> Failed: processing fails
+    Stopped --> Failed: a dependency or a cleanup fails
     Stopping --> Stopped: stop hook succeeds
     Stopping --> Failed: stop fails
 ```
 
-`Quiescing` is pausing and `Quiesced` paused. A component is normally ready
-when its start hook succeeds; one that needs later confirmation declares it and
-calls `ComponentControl::ready`. Source exhaustion sets `exhausted` and closes
-the output without calling the stop hook. `started` records readiness of the
+`Quiescing` is pausing and `Quiesced` paused. A failed operation, or damage to
+the component's generation, makes it `Failed` from whichever state it is in;
+the diagram shows the usual cases. A component is normally ready when its
+start hook succeeds; one that needs later confirmation declares it and calls
+`ComponentControl::ready`. Source exhaustion sets `exhausted` and closes the
+output without calling the stop hook. `started` records readiness of the
 latest activation, not continuing health.
 
 `ComponentHealth` is `Unknown`, `Healthy`, `Degraded` or `Unavailable`. A
