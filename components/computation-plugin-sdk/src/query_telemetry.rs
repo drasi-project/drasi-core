@@ -135,23 +135,48 @@ impl Drop for Entry<'_> {
 pub(crate) struct QueryScope(Arc<ScopeState>);
 
 thread_local! {
-    static CURRENT: RefCell<Option<QueryScope>> = const { RefCell::new(None) };
+    /// Query scopes entered on this thread, innermost last.
+    static ENTERED: RefCell<Vec<QueryScope>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Makes `scope` the innermost entered scope until dropped.
+struct Current;
+
+impl Current {
+    fn push(scope: &QueryScope) -> Self {
+        ENTERED.with(|entered| entered.borrow_mut().push(scope.clone()));
+        Self
+    }
+}
+
+impl Drop for Current {
+    fn drop(&mut self) {
+        ENTERED.with(|entered| entered.borrow_mut().pop());
+    }
 }
 
 impl QueryScope {
     pub(crate) fn current() -> Option<Self> {
-        CURRENT.with(|current| current.borrow().clone())
+        ENTERED.with(|entered| entered.borrow().last().cloned())
+    }
+
+    fn entered_on_this_thread(&self) -> bool {
+        ENTERED.with(|entered| {
+            entered
+                .borrow()
+                .iter()
+                .any(|scope| Arc::ptr_eq(&scope.0, &self.0))
+        })
     }
 
     pub(crate) fn in_scope<T>(&self, work: impl FnOnce() -> T) -> Result<T> {
-        // A processing callback may synchronously re-enter its initiating query.
-        // Do not enter the same local observation again in that case.
-        if CURRENT.with(|current| {
-            current
-                .borrow()
-                .as_ref()
-                .is_some_and(|scope| Arc::ptr_eq(&scope.0, &self.0))
-        }) {
+        // A processing callback may synchronously re-enter its initiating query,
+        // either directly or beneath a nested query scope (e.g. work captured by a
+        // query run, polled inside one of its evaluation observations). This thread
+        // already holds the observation, so do not enter it again; entering would
+        // fail with "busy" because the thread is already recorded as entered.
+        if self.entered_on_this_thread() {
+            let _current = Current::push(self);
             return Ok(self.0.execution.in_scope(work));
         }
         let entry = Entry {
@@ -164,13 +189,7 @@ impl QueryScope {
         let mut repeated = false;
         observation.in_scope(&mut || {
             if let Some(work) = work.take() {
-                struct Restore(Option<QueryScope>);
-                impl Drop for Restore {
-                    fn drop(&mut self) {
-                        CURRENT.with(|current| current.replace(self.0.take()));
-                    }
-                }
-                let _restore = Restore(CURRENT.with(|current| current.replace(Some(self.clone()))));
+                let _current = Current::push(self);
                 result = Some(self.0.execution.in_scope(work));
             } else {
                 repeated = true;
@@ -397,5 +416,109 @@ impl<F> Drop for WorkFuture<F> {
         if let Err(error) = self.scope.in_scope(|| drop(self.future.take())) {
             log::error!("Entering native processing work cancellation scope: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod reentry_tests {
+    use super::*;
+
+    struct Passthrough;
+    impl QueryObservation for Passthrough {
+        fn context(&self) -> ExecutionContext {
+            ExecutionContext::default()
+        }
+        fn in_scope(&self, work: &mut dyn FnMut()) -> Result<()> {
+            work();
+            Ok(())
+        }
+        fn finish(&mut self, _result: QueryObservationResult) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn scope() -> QueryScope {
+        QueryScope(Arc::new(ScopeState {
+            entries: Mutex::new(Entries {
+                observation: Some(Arc::new(Passthrough)),
+                threads: Vec::new(),
+                finish: None,
+            }),
+            execution: ExecutionScope::capture(),
+        }))
+    }
+
+    /// A query run (outer) contains an evaluation observation (inner); work
+    /// captured under the outer run is polled while the inner one is current.
+    #[test]
+    fn outer_scope_reentered_beneath_nested_scope() {
+        let run = scope();
+        let evaluation = scope();
+        let result = run.in_scope(|| evaluation.in_scope(|| run.in_scope(|| 7)));
+        assert_eq!(result.unwrap().unwrap().unwrap(), 7);
+    }
+
+    #[test]
+    fn reentered_outer_scope_is_current_for_its_work() {
+        let run = scope();
+        let evaluation = scope();
+        run.in_scope(|| {
+            evaluation
+                .in_scope(|| {
+                    run.in_scope(|| {
+                        let current = QueryScope::current().expect("current scope");
+                        assert!(Arc::ptr_eq(&current.0, &run.0));
+                    })
+                    .unwrap();
+                    let current = QueryScope::current().expect("current scope");
+                    assert!(Arc::ptr_eq(&current.0, &evaluation.0));
+                })
+                .unwrap();
+        })
+        .unwrap();
+        assert!(QueryScope::current().is_none());
+    }
+
+    #[test]
+    fn direct_reentry_still_shares_the_observation() {
+        let run = scope();
+        let result = run.in_scope(|| run.in_scope(|| 3));
+        assert_eq!(result.unwrap().unwrap(), 3);
+    }
+
+    #[test]
+    fn sequential_entries_leave_no_thread_behind() {
+        let run = scope();
+        let evaluation = scope();
+        for _ in 0..3 {
+            run.in_scope(|| evaluation.in_scope(|| run.in_scope(|| ())))
+                .unwrap()
+                .unwrap()
+                .unwrap();
+        }
+        assert!(run.0.entries.lock().unwrap().threads.is_empty());
+        assert!(evaluation.0.entries.lock().unwrap().threads.is_empty());
+    }
+
+    #[test]
+    fn finish_is_deferred_until_reentered_work_leaves() {
+        let run = scope();
+        let mut guard = QueryObservationGuard { scope: run.clone() };
+        let evaluation = scope();
+        run.in_scope(|| {
+            evaluation
+                .in_scope(|| {
+                    run.in_scope(|| {
+                        guard
+                            .finish(QueryObservationOutcome::Success, Some(1))
+                            .unwrap();
+                    })
+                })
+                .unwrap()
+                .unwrap();
+            assert!(run.0.entries.lock().unwrap().observation.is_some());
+        })
+        .unwrap();
+        assert!(run.0.entries.lock().unwrap().observation.is_none());
     }
 }
