@@ -51,8 +51,9 @@ configuration changes, plugin hosting, observability and diagnosis.
 [Reference: types, states and limits](#reference-types-states-and-limits)
 collects the exact names, state machines and limits.
 [Making and validating a change](#making-and-validating-a-change)
-explains how to test and measure a change, and an appendix maps the
-Component Graph design onto this one.
+explains how to check a design against the formal models and how to test and
+measure a change, and an appendix maps the Component Graph design onto this
+one.
 
 The repository-local references describe the
 [graph definition format](../../docs/reference/graph-definition.md),
@@ -5535,8 +5536,8 @@ failure messages.
 
 A change is ready when it sits in the owning layer and has been measured and
 tested at that layer's boundary. This section covers where a change belongs,
-how to measure the path it changed, which tests protect each boundary, and what
-counts as qualification.
+how to check its design against the formal models, how to measure the path it
+changed, which tests protect each boundary, and what counts as qualification.
 
 ### Keep the change in its owning layer
 
@@ -5569,6 +5570,26 @@ The essential review questions are:
   assuming unrelated counters are comparable?
 - Can reset or bootstrap retirement race source-owned I/O after graph
   polling is paused?
+
+### Check the design against the formal models
+
+[`lib/spec`](../spec/README.md) holds executable models of component
+lifecycle, start groups, reconciliation, pipes, journals, catch-up and the
+recovery chain. Each model states as named properties what this guide
+promises, and TLC checks every reachable state of small instances. `make spec`
+runs every check; it needs Quint and a JDK.
+
+When a change touches one of these areas:
+
+- Reproduce a defect in its model before fixing it. If the model allows the
+  behavior, the design or a property is wrong. If the model forbids it, the
+  code does not do what the model describes.
+- Compare candidate fixes in the model until every property holds, then
+  change the code.
+- When the change alters behavior, change the model in the same pull request.
+
+A model covers only its bounds, and no test links it to the code, so it adds
+to the tests below rather than replacing them.
 
 ### Measure the path actually changed
 

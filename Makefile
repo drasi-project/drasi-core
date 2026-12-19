@@ -11,7 +11,7 @@ RUSTFLAGS := -Dwarnings
        observability-demo-incoming-trace \
        build-telemetry-fixtures test-plugin-telemetry test-query-observability \
        test-network-plugins test-mysql-plugins test-postgres-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
-       test-mssql-plugins check-code-names check-publish-cycles \
+       test-mssql-plugins check-code-names check-publish-cycles spec \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
        publish-all publish-all-dry-run
@@ -47,6 +47,7 @@ help:
 	@echo "  check-plugin-dependencies - Check plugin dependency isolation"
 	@echo "  check-code-names          - Refuse retired plugin-model words and transitional names in code"
 	@echo "  check-publish-cycles      - Refuse a versioned dev-dependency cycle between publishable crates"
+	@echo "  spec                      - Typecheck the formal models in lib/spec and run their TLC checks (Quint, JDK)"
 	@echo "  build-plugins             - Build all dynamic plugins (debug)"
 	@echo "  build-plugins-release     - Build all dynamic plugins (release)"
 	@echo "  list-plugins              - List all discovered dynamic plugin crates"
@@ -160,6 +161,11 @@ check-code-names:
 # depends on it: crates.io cannot publish either one first.
 check-publish-cycles:
 	cargo run --locked -p xtask -- check-publish-dependency-cycles
+
+# The formal models of the graph's lifecycle, data flow and recovery
+# (lib/spec/README.md). Needs Quint 0.35.0 and a JDK 17 or later.
+spec:
+	python3 -B lib/spec/check.py
 
 build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --features otel-context --locked

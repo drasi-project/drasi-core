@@ -29,10 +29,10 @@ on it.
 |---|---|
 | **High: silent data loss** | Re-reading producers: [CW-121](#cw-121), [CW-122](#cw-122), [CW-123](#cw-123). |
 | **High: decisions already made, to implement** | [CW-168](#cw-168) the developer guide made definitive (plugins of every type) and a technical reference; [CW-147](#cw-147) drop rule IDs from user-visible output (D2); [CW-148](#cw-148) remove the one-value persistence settings (D3); [CW-149](#cw-149) one camelCase configuration record (D4). |
-| **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge reliability ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02); failure-handling defects found while documenting ([CW-190](#cw-190)). |
+| **High: correctness and failure reporting** | [CW-170](#cw-170) an unfinished delivery-tracked operation after a restart; [CW-196](#cw-196) a stopped reaction's unhandled output after a restart; [CW-150](#cw-150) a source refused at start shows only as its subscriber's 300 s activation timeout; [CW-18](#cw-18) saved data and retries; [CW-19](#cw-19) and [NET-10](#net-10) deep input; [CW-17](#cw-17) background work; [CW-22](#cw-22) errors; [CW-23](#cw-23) status and log updates; [CW-108](#cw-108) element JSON; [CW-76](#cw-76) oversized records; [CW-44](#cw-44) required data connections; [Source X-03](#source-x-03) and [SP-10](#sp-10) credentials; bridge reliability ([BR-02](#br-02), [BR-03](#br-03), [BR-04](#br-04), [BS-05](#bs-05), [BS-06](#bs-06)); [PF-02](#pf-02); failure-handling defects found while documenting ([CW-190](#cw-190)); catch-up failures and a stall the formal models found ([CW-197](#cw-197)). |
 | **High: qualification before a release claim** | [DX-11](#dx-11) plugin harness; [CW-85](#cw-85) CI gates; [CW-10](#cw-10), [CW-36](#cw-36), [CW-20](#cw-20), [CW-05](#cw-05), [CW-07](#cw-07), [CW-08](#cw-08), [CW-39](#cw-39), [CW-03](#cw-03), [CW-109](#cw-109), [CW-111](#cw-111) recovery and lifecycle; [CW-41](#cw-41), [CW-77](#cw-77), [CW-78](#cw-78) plugin and suite coverage; database qualification ([MY-30](#my-30), [MS-30](#ms-30), [SMS-30](#sms-30), [SP-08](#sp-08)); [CW-40](#cw-40), [CW-79](#cw-79) performance; [CW-69](#cw-69) API, [CW-73](#cw-73) release documentation, [DX-1](#dx-1) starter; [BR-30](#br-30), [BS-30](#bs-30) bridge tests; [PF-30](#pf-30) profiler. |
-| **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-182](#cw-182) removing the input of a host-owned application component is refused; [CW-181](#cw-181) expressions that give wrong results without an error; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-169](#cw-169)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); kit coverage of stateful continuous models and loaded runs ([CW-186](#cw-186), [CW-187](#cw-187)); a mismatched default for a model's output progress ([CW-189](#cw-189)); the cost of confirming on handling ([CW-192](#cw-192)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
-| **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-139](#cw-139), [CW-141](#cw-141), [CW-145](#cw-145), [CW-146](#cw-146), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), test and kit follow-ups ([CW-184](#cw-184), [CW-185](#cw-185), [CW-188](#cw-188), [CW-193](#cw-193), [CW-194](#cw-194), [CW-195](#cw-195)), a limitation to document ([CW-191](#cw-191)), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
+| **Medium** | [CW-172](#cw-172) `main`'s changes not yet on this branch (High before this branch replaces `main`); [CW-182](#cw-182) removing the input of a host-owned application component is refused; [CW-181](#cw-181) expressions that give wrong results without an error; Managed updates and lifecycle ([CW-92](#cw-92), [CW-93](#cw-93), [CW-106](#cw-106), [CW-107](#cw-107), [CW-115](#cw-115), [CW-119](#cw-119), [CW-120](#cw-120), [CW-140](#cw-140), [CW-142](#cw-142), [CW-144](#cw-144), [CW-145](#cw-145), [CW-169](#cw-169), [CW-198](#cw-198)); a stalled reaction holding back a whole-graph stop ([CW-199](#cw-199)); a builder check without building ([CW-167](#cw-167)); the owned-state ABI path ([CW-159](#cw-159)); end-to-end Rebootstrap and Reset tests ([CW-151](#cw-151)); review-4 cleanup: duplicated rules and helpers ([CW-153](#cw-153), [CW-154](#cw-154)), compatibility leftovers ([CW-155](#cw-155)), typed causes ([CW-156](#cw-156)), stale tags and names ([CW-157](#cw-157)), structure ([CW-158](#cw-158)), rustdoc errors ([CW-152](#cw-152)); intermittent tests ([CW-124](#cw-124)); kit coverage of stateful continuous models and loaded runs ([CW-186](#cw-186), [CW-187](#cw-187)); a mismatched default for a model's output progress ([CW-189](#cw-189)); the cost of confirming on handling ([CW-192](#cw-192)); most plugin entries; codebase health ([CW-126](#cw-126), [CW-128](#cw-128), [CW-34](#cw-34), [CW-129](#cw-129), [CW-134](#cw-134)); test cost ([CW-87](#cw-87), [CW-37](#cw-37)). |
+| **Low** | [CW-116](#cw-116), [CW-114](#cw-114), [CW-136](#cw-136), [CW-139](#cw-139), [CW-141](#cw-141), [CW-146](#cw-146), [CW-200](#cw-200), [CW-165](#cw-165), [CW-133](#cw-133), [CW-131](#cw-131), [CW-132](#cw-132), test and kit follow-ups ([CW-184](#cw-184), [CW-185](#cw-185), [CW-188](#cw-188), [CW-193](#cw-193), [CW-194](#cw-194), [CW-195](#cw-195)), a limitation to document ([CW-191](#cw-191)), optional capabilities ([CW-74](#cw-74); [CW-71](#cw-71) and [CW-75](#cw-75) are Medium when long-lived managed deployments or another isolation profile are claimed), build speed in [CW-87](#cw-87). |
 | **Deferred by the owner** | [CW-94](#cw-94) live input rebinding, [CW-95](#cw-95) plugin upgrade in place, [CW-130](#cw-130) comment pruning, [CW-166](#cw-166) extensible capabilities and an operator policy hook, and [CW-178](#cw-178) what a key-value-only state store needs. |
 | **User decisions** | [Open user decisions](#open-user-decisions): [CW-160](#cw-160), [CW-162](#cw-162) to [CW-164](#cw-164) and [CW-183](#cw-183), plus the decisions recorded inside entries (the three `main`-only plugins in [CW-44](#cw-44), the cargo-bylaw checks in [CW-172](#cw-172), [Reaction D-7](#reaction-d-7), [CP-01](#cp-01), [Reaction D-13](#reaction-d-13), [GR-06](#gr-06), [CW-95](#cw-95) and the release versions under [Publishing](#phase-2-publishing)). |
 
@@ -68,7 +68,7 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123) |
 | Decided, to implement (High) | [Drop rule IDs](#cw-147), [one-value persistence settings](#cw-148), [camelCase configuration record](#cw-149), [key-value-only store](#cw-178) (deferred) |
 | Open user decisions | [`DrasiError` variants](#cw-160), [two inputs from one producer](#cw-162), [configuration-change history](#cw-163), [edits while a rebuild waits](#cw-164), [`min` and `max` of zoned times](#cw-183) |
-| Managed updates and lifecycle | [Host-owned application components](#cw-182), [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159), [a changed identity-provider entry](#cw-184) |
+| Managed updates and lifecycle | [Host-owned application components](#cw-182), [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset or removal of a component that has no object](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [start hold for built components that wait for a connection](#cw-169), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114), [source refusals at start](#cw-150), [checking a builder without building](#cw-167), [owned-state inventory off the completion transport](#cw-159), [a changed identity-provider entry](#cw-184), [configuration directives](#cw-198), [an initialization a stop cancelled](#cw-200) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#reaction-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103), [stateful continuous models in a kit](#cw-186), [Host services in loaded kit runs](#cw-187), [unknown keys refused at their location](#cw-188), [nested defaults in the kits](#cw-193) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge (internal)](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -80,7 +80,7 @@ Component families that have no plugin yet are listed in [CW-44](#cw-44) and
 | Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82), [secret changes in fingerprints](#cw-165), [extensible capabilities and policy hook](#cw-166) (deferred) |
 | Test quality and CI | [Remaining intermittent tests](#cw-124), [state-store rules no kit checks](#cw-185), [credential-provider tests](#cw-83), [CI gates](#cw-85), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
 | Behavior coverage | [Backend conformance](#cw-89), [loaded query plugin](#cw-77), [status and results](#cw-10), [query matching](#cw-13), [expression and function defects](#cw-181), [grouped results](#cw-12) |
-| Recovery and failure | [Output progress default](#cw-189), [untracked transaction sources](#cw-191), [query bootstrap labels](#cw-194), [Input recovery](#cw-14), [chained bootstrap](#cw-111), [completion proof](#cw-36), [interrupted reset](#cw-20), [safe stop](#cw-05), [overlapping changes](#cw-07), [cleanup](#cw-08), [combined failures](#cw-39), [extension failures](#cw-03), [retry questions](#cw-21), [ownership and limits](#cw-35), [Rebootstrap and Reset end to end](#cw-151) |
+| Recovery and failure | [Output progress default](#cw-189), [a stopped reaction's unhandled output](#cw-196), [catch-up failures and a stall](#cw-197), [a stalled reaction at a whole-graph stop](#cw-199), [untracked transaction sources](#cw-191), [query bootstrap labels](#cw-194), [Input recovery](#cw-14), [chained bootstrap](#cw-111), [completion proof](#cw-36), [interrupted reset](#cw-20), [safe stop](#cw-05), [overlapping changes](#cw-07), [cleanup](#cw-08), [combined failures](#cw-39), [extension failures](#cw-03), [retry questions](#cw-21), [ownership and limits](#cw-35), [Rebootstrap and Reset end to end](#cw-151) |
 | Plugin boundaries, platforms and performance | [Real plugin libraries](#cw-41), [Protocol Buffers compiler](#cw-67), [isolated host profiles](#cw-91), [complete suites](#cw-78), [large applications](#cw-40), [query plugin overhead](#cw-79), [confirming on handling](#cw-192) |
 | Existing-code review | [Core and value types](#code-review-core), [Lib contracts and telemetry](#code-review-lib), [plugins and shared crates](#code-review-plugins), [tradeoffs and workarounds](#code-review-tradeoffs), [tests and comments](#code-review-tests), [unimplemented paths](#code-review-paths) |
 | Outside drasi-core | [Consumers outside drasi-core](#phase-2): what is left for Drasi Server, tutorials, test-infra and clients, and publishing |
@@ -247,6 +247,13 @@ history-serving producer `B`.
   silent, but it is not exact.
 - (c) Persist the edges' skip records in the port view's store, so they
   survive a restart.
+
+**Formal model:** `lib/spec/catch_up.qnt` compares the options. Option (a)
+fixes this entry and [CW-197](#cw-197) when the saved position alone decides
+the catch-up: the edge waits for a re-read that starts no later than the
+first change after that position, and no start marker from skip records is
+checked. Option (b) fails subscribers whose history is retained. Option (c)
+leaves [CW-197](#cw-197) item 1.
 
 **Evidence:** `drasi-core/lib/src/graph/engine/edge_delivery.rs`
 (`record_skip`, `await_reread_on_resume`, `abandon_reread`);
@@ -1010,23 +1017,41 @@ numbering continue without duplicates or gaps, with tests.
 
 <a id="cw-145"></a>
 
-### Erase the own state of a component reset before its construction completes (CW-145)
+### Erase the own state of a component that has no object to dispose (CW-145)
 
 **Kind:** Bug. **Area:** Core (`lib`).
-**Priority:** Low. **Effort:** Medium.
+**Priority:** Medium (a removal recorded as erased can keep the component's
+state). **Effort:** Medium.
 
 A Reset erases the old object's own state when DrasiLib disposes it
 (`DisposeReason::Replacement` with `StateIntent::Erase`). A component whose
 construction is still waiting or has failed has no object to dispose, so a
 Reset of it erases nothing, and the new object finds the old state.
 
+A removal after a process restart has the same gap. The reopened process
+builds its components again, deferring their creation, and restores a
+deleted component it never built, so that a reconciliation removes it with
+its state erased (`unbuilt_erasures` in
+`lib/src/management/runtime/update_planning.rs`). Nothing waits for that
+component to be built first, and Stop and Dispose call `dispose` only on a
+constructed object (`lib/src/graph/engine/controller/launch.rs`), so what it
+holds is not erased, yet its erase directive is recorded complete. The formal
+model shows this in instance `erase_journaled_restart` of
+`lib/spec/reconciliation.qnt` (`deletedStateErasedWhenQuiescent`); in
+`erase_waits_for_creation`, the configuration owner waits for the
+component's creation to settle before removing it, which closes the gap. It
+has not been reproduced in a test.
+
 **What remains:** erase through the store providers' `erase_owner` and the
 plugin's `OwnedStateInventory::erase`, the path orphan pruning uses. At that
 point the graph engine has neither the instance ID nor a configuration that
-can reach the old state; configuration management must supply them.
+can reach the old state; configuration management must supply them. For a
+removal, the configuration owner can instead wait for the component's
+creation to settle.
 
 **Done when:** a Reset of a component whose construction failed starts the
-new one from none of the old state, with a test.
+new one from none of the old state, and a component removed after a restart,
+before it is built again, keeps none of its state, with tests.
 
 <a id="cw-146"></a>
 
@@ -1467,6 +1492,143 @@ and the instance host's `processes` test with a long test root).
 **Done when:** each of the three messages prints every cause once, with a
 test on the rendered `{error:#}` or `ErrorChain` text of each.
 
+<a id="cw-197"></a>
+
+### Fix the catch-up defects the formal model found (CW-197)
+
+**Kind:** Issue. **Area:** Core graph (edge delivery and port progress).
+**Priority:** High: a subscriber fails or stalls although its history is
+retained. **Effort:** Medium, shared with [CW-121](#cw-121).
+
+The formal model `lib/spec/catch_up.qnt` found three defects in how a
+returning subscriber of a re-reading producer catches up within one process.
+None loses a change silently. None is reproduced in a test yet.
+
+1. **A wait ends on the wrong re-read** (instance `race_current`). A
+   returning subscriber's edge stops waiting at any position at or before its
+   last skipped one (`admit`), even one from emission already past its first
+   missing change: a re-read for another subscriber or for its own earlier
+   return, or the producer's resumption. The start marker (`decide`) then
+   fails the subscriber with `SourceResetRequired` (`receive`), although its
+   own re-read is still to come.
+2. **Skipped changes include ones the subscriber holds** (instance
+   `snapshot_ahead_current`, `noNeedlessFailure`). A subscriber that returns
+   holding, from its snapshot, changes its producer has not emitted yet has
+   them recorded as skipped (`record_skip`). The re-read starts inside the
+   skipped range, and the start marker fails the subscriber although it is
+   receiving that change.
+3. **A catch-up can stall** (the same instance, `caughtUpWhenQuiet`). When
+   every skipped change is one the subscriber holds and the producer's
+   activation started from no confirmed position, the port view's pin
+   settles at the saved position (`Pin::settle`), the re-read starts after
+   every skipped change, and the edge waits forever while the pin holds the
+   producer's history.
+
+[CW-121](#cw-121) option (a) fixes all three in the model; instances
+`race_saved_position`, `snapshot_ahead_saved_position` and `combined_fixed`
+hold every property with it.
+
+**Evidence:** `admit`, `decide`, `receive` and `record_skip`
+(`lib/src/graph/engine/edge_delivery.rs`); `Pin::settle`
+(`lib/src/graph/engine/port_progress.rs`); the instances above.
+
+**Done when:** each case has a test that fails before the fix.
+
+<a id="cw-198"></a>
+
+### Fix the configuration directive defects the formal model found (CW-198)
+
+**Kind:** Issue. **Area:** Core (`lib` management runtime).
+**Priority:** Medium. **Effort:** Medium.
+
+`finish_directives` (`lib/src/management/runtime/update_planning.rs`) runs a
+change's one-time `replace` and `restart` directives after the change
+commits. The formal model `lib/spec/reconciliation.qnt` found three ways a
+directive goes wrong. Items 1 and 3 are confirmed in the code; item 2 is
+**Unverified** beyond the model. None is reproduced in a test yet.
+
+1. **A restart can be dropped** (instance `directive_settle_expires`).
+   `settle_lifecycle` waits at most 10 s (`LIFECYCLE_SETTLE`) for a start or
+   stop in flight, then acts on the transition as is. No case matches a
+   component still `Starting` or `Stopping`, so the restart directive is
+   recorded complete without a restart.
+2. **A directive can be refused spuriously** (instance `directive_followup`).
+   The change's follow-up work (a deferred creation, the binding pass, which
+   commits a new revision, or a queued start) can run between the
+   directive's `preview` and `reconcile`. The reconcile is then refused
+   (`StaleRevision`, `StaleGeneration` or `OperationInProgress`), and the
+   change reports an error until it is retried. The fix in 5049a017c waits
+   only for the directive's own component.
+3. **A failed directive makes earlier ones run again** (instance
+   `directive_batch`). `finish_directives` returns at its first error, before
+   `complete_updates`, so the completions of earlier directives in the same
+   pass are not recorded, and those directives run again on the retry.
+
+**What remains:** reproduce each in a test. Then wait for the transition
+instead of dropping the restart (1), retry a directive refused for a stale
+preview or let the follow-up work settle first (2), and record each
+completion before running the next directive (3).
+
+**Done when:** each case has a test that fails before its fix.
+
+<a id="cw-199"></a>
+
+### Do not let a stalled reaction hold back a whole-graph stop (CW-199)
+
+**Kind:** Issue. **Area:** Core graph (stop and drain).
+**Priority:** Medium. **Effort:** Small to medium.
+
+The maintainers guide says that an application that stops reading its
+channel does not hold back a stop or shutdown. That fails when the stalled
+reaction's producer is a continuous model fed by another member of the stop.
+The stop pauses the reaction, but pauses the continuous model only once the
+model's own input has drained, and that input stays in flight while the
+model's send waits on the reaction's full pipe. `release_blocked_sends` runs
+only for a producer that is quiescing or drained, and the reaction's edge
+switches off only once the whole stop has drained, so the stop cannot
+complete before its drain deadline.
+
+**Evidence:** `release_blocked_sends` and its two callers
+(`lib/src/graph/engine/controller/drain.rs`); instance
+`stalled_reaction_behind_continuous_model` of `lib/spec/pipe.qnt`
+(`shutdownCompletes`). Instance `switch_edges_when_paused`, which switches a
+paused subscriber's edge off during a shutdown, completes the stop. It has
+not been reproduced in a test.
+
+**What remains:** reproduce it with a source, a continuous model and a
+reaction whose observer stops reading, then stop the graph; then fix it, for
+example as `switch_edges_when_paused` does.
+
+**Done when:** that stop completes without waiting for its deadline, with a
+test.
+
+<a id="cw-200"></a>
+
+### Retire an object whose initialization a stop cancelled (CW-200)
+
+**Kind:** Investigation. **Area:** Core (`lib` controller).
+**Priority:** Low. **Effort:** Small.
+
+`Component::initialize` documents that a failed initialization retires the
+object with `DisposeReason::InitializationFailure`. When a stop aborts a
+creation, `Operations::complete`
+(`lib/src/graph/engine/controller/completion.rs`) takes its
+`stop_after_abort` branch, publishes `CreationFailed` and returns before
+`retire_failed_creation`. The object whose `initialize` was cancelled stays
+undisposed; a later removal, replacement or shutdown disposes it with its own
+reason, and a removal may ask it to erase.
+
+**Evidence:** instance `component_lifecycle_current` of
+`lib/spec/component_lifecycle.qnt` (`failedInitializationRetiredAsSuch`).
+
+**What remains:** decide whether a cancelled initialization is a failed one.
+If it is, dispose the object at once with `InitializationFailure` and keep a
+later removal able to erase what it holds ([CW-145](#cw-145)). If not, state
+in the contract that such an object is retired later.
+
+**Done when:** the contract and the controller agree, with a test that stops
+a component during `initialize`.
+
 <a id="cw-150"></a>
 
 ### Report a source refused at start at once, not as its subscriber's activation timeout (CW-150)
@@ -1740,10 +1902,20 @@ members whose realization is `Created`, so a held member that is still
 (`lib/src/graph/engine/controller/start.rs:213`, the not-created outcome),
 including a forced one that an update may wait for.
 
-**What remains:** reproduce an early start in a run, or show that none can
-happen. If one can, count such a connection in `connecting` and keep each
-held member's start, forced or not, until the connection binds, so that an
-update waiting for that start still completes. A test of this must wait on
+**Found by the formal model:** instance `directive_followup_optional` of
+`lib/spec/reconciliation.qnt` (`startsAfterBinds`) gives an early start. An
+apply adds q, a subscriber of the running p, with `requiredForBinding: false`
+on p → q, and carries `restart: [p]`. q's deferred creation completes while
+the directive's reconciliation restarts p. That reconciliation's own start
+(`begin_selected_start`) waits only for required relationships
+(`binding_dependencies`), and `connecting` holds only automatic starts, so p
+starts while p → q is still to be bound. It has not been reproduced in a run.
+
+**What remains:** reproduce the model's early start in a run. Then count such
+a connection in `connecting`, hold a reconciliation's own start for it too,
+and keep each held member's start, forced or not, until the connection
+binds, so that an update waiting for that start still completes. A test of
+this must wait on
 published state (`GraphControl::observed`):
 `test_support::reconciliation::harness::settle` sends the controller a
 command each time it looks, which advances work that would otherwise wait.
@@ -3144,6 +3316,53 @@ once it holds.
 
 **Done when:** in both pipe forms an unfinished operation is delivered
 exactly once after a restart, and never twice without one, with tests.
+
+<a id="cw-196"></a>
+
+### Keep a stopped reaction's unhandled output across a restart (CW-196)
+
+**Kind:** Investigation, then issue. **Area:** Core graph (emissions and
+edge delivery). **Priority:** High: an output can be lost after a restart.
+**Effort:** Medium.
+
+A continuous model that confirms its output only once an exactly-once
+reaction has handled it stops waiting when the reaction stops or fails, and
+then confirms the output anyway. If the process restarts before the reaction
+handles it, nothing sends it again: the model replays only unconfirmed
+output, and the reaction's in-memory pipe did not survive.
+
+**Scenario:**
+
+1. A continuous model whose output provides `replay` feeds a `Handled`
+   reaction through a lossless in-memory pipe, so it confirms each output
+   only once the reaction has handled it (`confirms_on_handling`).
+2. The model sends output 5. Before the reaction handles it, the reaction
+   stops or fails, and its edge switches off.
+3. The model's wait ends (`handled` completes on `EdgeDelivery::released`),
+   and it confirms output 5 (`delivery_completed`).
+4. The process restarts, and the reaction never receives output 5.
+
+**Unverified:** whether the loss is reported. A reaction that declares
+volatile input progress checks that each input it handles follows the last
+one (`handled input logical progress has a gap` in
+`lib/src/graph/engine/input_progress.rs`), which may fail it at its next
+input; the formal model has no such check.
+
+**Evidence:** `handled` (`lib/src/graph/engine/emissions.rs`) completes on
+`EdgeDelivery::released` (`lib/src/graph/engine/edge_delivery.rs`), and the
+confirmation follows in `lib/src/graph/engine/processing.rs`. The formal model
+reaches it: instance `reaction_stopped_while_awaited` of
+`lib/spec/recovery_chain.qnt` (`quiescentDelivered`, `replay`,
+`eventuallyDelivered`). It has not been reproduced in a test.
+
+**What remains:** reproduce it in a test that stops the reaction while the
+model waits, then restarts the process. Then leave such an output
+unconfirmed, so that the model's replay sends it again, or confirm it only
+once the reaction handles it after its next start. [CW-192](#cw-192) measures
+the cost of the wait.
+
+**Done when:** the reaction receives the output exactly once after the
+restart, with a test.
 
 <a id="cw-172"></a>
 

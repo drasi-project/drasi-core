@@ -1,0 +1,465 @@
+# DrasiLib Computation Graph specification
+
+This folder holds the formal specification of DrasiLib's Computation Graph,
+written in [Quint](https://github.com/quint-co/quint). Its purpose is to be
+the single source of truth for the graph:
+
+- what the graph may contain;
+- how its components, resources, ports and pipes behave;
+- how the graph moves from one desired state to the next;
+- how data and transactions flow through it and how it recovers from
+  failures;
+- how components declare what they can do.
+
+Each rule is a named property. A model checker verifies every property in
+every reachable state of bounded instances, and the goal is to prove each one
+for graphs of every size. Code follows the specification: where an accepted
+model and the code disagree, the code is changed, or the model is changed
+first, by review.
+
+The specification covers part of that scope today, and no model has been
+accepted as the definition yet; [Status](#status) gives the details.
+[AGENTS.md](AGENTS.md) adds the rules coding agents follow here and changes
+nothing in this file.
+
+## Contents
+
+- [Why the specification exists](#why-the-specification-exists)
+- [Goals](#goals)
+- [What the specification defines](#what-the-specification-defines)
+- [Authority](#authority)
+- [How a model is built](#how-a-model-is-built)
+- [From checks to proofs](#from-checks-to-proofs)
+- [Status](#status)
+- [Models](#models)
+- [Running the checks](#running-the-checks)
+- [Contributing](#contributing)
+
+## Why the specification exists
+
+Three areas of the Computation Graph are concurrent and stateful, and hard to
+get right through tests and review alone:
+
+- the lifecycle of the graph and its members, including changes to the graph
+  while it runs;
+- the flow of data between components, through ports, pipes and journals;
+- recovery from failures and process restarts.
+
+Their rules are spread across code and prose: the maintainers guide, trait
+documentation and the backlog hold hundreds of "must" and "never"
+statements. A large share of the graph's defects have come from these areas,
+mostly from interleavings that tests seldom reach. A fix is checked only
+against the cases its author thought of, and fix after fix in the same areas
+makes code fragile and hard to reason about.
+
+A formal specification replaces those rules with one precise definition that
+a tool checks exhaustively. With it:
+
+- a design is settled, and candidate fixes are compared, before code is
+  written;
+- a defect is reproduced in the specification before it is fixed, which shows
+  whether the design or the code is wrong;
+- people and agents work from the same definition, and a change to it is
+  reviewed like code.
+
+## Goals
+
+1. **One source of truth.** The specification defines everything listed
+   under [What the specification defines](#what-the-specification-defines).
+   Other documents explain it, document its formats or teach its use.
+2. **Precise.** Each rule is a named property, and a comment states it in
+   plain words.
+3. **Checked.** Every property is checked in every reachable state of bounded
+   instances, and has a witness showing that it is not vacuous.
+4. **Proved.** Every property is proved for every size of graph, beyond the
+   bounds of the checks.
+5. **Faithful.** Tests show that the code behaves as the specification says,
+   so that the two cannot drift apart unnoticed.
+6. **Self-contained.** It uses only DrasiLib's own traits, types and schemas
+   (see [Scope](#scope)).
+7. **Approachable.** People and agents can read, run and change it by
+   following this file.
+
+## What the specification defines
+
+The specification is complete when it defines everything in this section.
+[Status](#status) shows what the models cover today.
+
+### Scope
+
+The specification describes the Computation Graph using only DrasiLib's own
+traits, types and schemas, together with the drasi-core, drasi-core-types
+and drasi-contracts interfaces that DrasiLib depends on.
+
+A component appears as an abstract implementation of its role's trait. It may
+do anything the trait's contract permits, and fail in any way the graph must
+survive, such as returning an error, panicking or hanging. No plugin, Host SDK
+or plugin ABI behavior is specified: a plugin conforms by honoring its role's
+contract.
+
+### The graph and its schema
+
+What the graph may contain, and when a definition of it is valid:
+
+- **Components:**
+  - an identity, a role, a kind (`<publisher>.<role>/<name>`), ports and a
+    specification;
+  - construction generations and operation epochs.
+- **Resources:** what components use, and the resources each depends on.
+- **Ports:** a component's inputs and outputs, their formats, and the
+  requirements each states of its connections.
+- **Connections:**
+  - each runs from an output port to an input port, through a pipe;
+  - each has a policy (`RelationshipPolicy`): activation coupling, whether
+    creation or binding requires it, starting-state settings, replaceability,
+    failure propagation, and whether removing an endpoint may orphan it;
+  - subscriptions and control links.
+- **Pipes:** the bounded, byte-bounded, broadcast, ranked-input, retained,
+  QoS-journal and external families, and the capabilities each provides
+  (`PipeCapability`).
+- **Validity:**
+  - what is refused before anything is built: duplicate ports, incompatible
+    connections, cycles, and invalid cleanup limits;
+  - one producer output feeds at most one input port of a subscriber;
+  - which declarations may wait for others to arrive.
+
+### Roles
+
+- **Component roles** (`ComponentRole`): source, bootstrap provider,
+  continuous model, reaction and service. A Continuous Query is one kind of
+  continuous model. Whatever a query does, any continuous model can do, so
+  queries have no behavior of their own here.
+- **Resource roles** (`ResourceRole`): state store, secret store and identity
+  provider.
+- **Contracts:** what each role's trait requires and permits, through the six
+  lifecycle hooks every component implements and the role's processing
+  calls.
+
+### Capabilities and declarations
+
+How a component states what it provides and requires:
+
+- its description and declaration (`ComponentDescription`, and a factory's
+  `declare`);
+- its ports' formats and pipe requirements, and its output progress;
+- its recovery contract (`ComponentRecovery`);
+- its capabilities: the closed capability set and its laws, a kind's four
+  lists, and fingerprints and change marks
+  ([capabilities](../../docs/reference/capabilities.md)).
+
+How the graph checks these before it connects or starts anything, and which
+recovery guarantees (`RecoveryGuarantee`: acceptance, replay, committed
+processing, publication, external effects) it grants along a path.
+
+### Lifecycle
+
+The states, transitions and obligations of each of the following:
+
+- **The graph** (`GraphState`).
+- **Components:**
+  - creation (`RealizationState`), execution (`ComponentLifecycle`), health
+    and failures;
+  - the six hooks (`initialize`, `start`, `pause`, `resume`, `stop`,
+    `dispose`) and their contracts;
+  - retirement, with its `DisposeReason` and `StateIntent`.
+- **Resources** (`ResourceRealization`).
+- **Connections** (`BindingState`, `DataAvailability`).
+- **Ports and pipes:** when they accept, deliver, close and cancel.
+
+### Changing the graph
+
+- **Desired and current state:**
+  - The desired state is what the configuration owner has accepted; the
+    current state is what the graph observes.
+  - A configuration change splits each state into keyed records and compares
+    them, so that applying the difference between two states to the first
+    gives the second.
+- **Preview:** a change (`DesiredMutation`) is previewed against the current
+  state. The preview is either a plan of what is created, updated, replaced,
+  restarted and removed, or the reason the change is refused.
+- **Reconciliation:** under its reservation, the graph:
+  - rechecks the preview;
+  - drains and stops what changes;
+  - commits;
+  - creates, binds and starts, in the order data dependencies require;
+  - reports.
+- **Updates:** an update is assessed, then applied at a boundary the graph
+  sets (`UpdateBoundary`: pause, stop or replace).
+- **Removal and directives:**
+  - removal follows its `RemovalPolicy` (reject, cascade, orphan or drain);
+  - one-time directives replace, restart or erase a component.
+- **Convergence:** acceptance comes before realization, retryable failures
+  are retried, and the graph reaches the desired state or reports why it
+  cannot.
+
+### Data flow
+
+- Order within each producer stream, backpressure, fan-out to several
+  subscribers, and when a producer may confirm an output.
+- Delivery to reactions, and what `Accepted` and `Handled` completion mean.
+- What pausing, stopping, failing, replacing or removing a component does to
+  its connections:
+  - switching edges off and on, and recording what is skipped meanwhile;
+  - catch-up and re-reads;
+  - the history a producer keeps for a returning subscriber.
+- Journals: retention, subscriber cursors and admission.
+- Starting state (bootstrap), and its handover to live changes.
+
+### Transactions
+
+- **Source transactions:**
+  - a source frames the changes of one upstream transaction as one envelope,
+    within limits (`SourceTransactionLimits`);
+  - keeping source transactions whole in a continuous model requires atomic
+    publication on a persistent store.
+- **The transaction model:** continuous models run as steps of one
+  transaction for each input, and the input position and output commit
+  together ([transaction model](../../docs/reference/transaction-model.md)).
+- **Transactional delivery:** reactions and pipes that deliver and
+  acknowledge atomically.
+- **Participation:** how a component declares that it takes part, and what
+  holds across failures.
+
+### Recovery
+
+- Completion boundaries, from admission to external effects, and a process
+  restart at any point.
+- Replay of unconfirmed output, fencing after an uncertain commit, and
+  exactly-once effects.
+- Resets and rebootstrap, and what survives with volatile and with persistent
+  stores.
+
+## Authority
+
+A model is **accepted** when two conditions hold:
+
+- its properties have been reviewed as the rules for what it covers;
+- each of its behavior switches states its specified value.
+
+An accepted model is the definition of what it covers: its properties are the
+rules, and its specified behavior is how the graph keeps them. Until it is
+accepted, a model is evidence about the design: its checks show what the code
+and the candidate designs do.
+
+The other documents do not define this behavior:
+
+- the maintainers guide explains how the code implements it;
+- the technical reference documents the formats and settings that express it;
+- the developer guide teaches its use.
+
+For an area that no accepted model covers yet, the maintainers guide and the
+technical reference remain the description of intended behavior.
+
+Where an accepted model covers an area:
+
+- **Code that disagrees with it has a defect.** A check reproduces the
+  divergence, and the backlog
+  ([remaining work](../docs/computation-graph-remaining-work.md)) records it.
+  If the specification is wrong instead, change it first.
+- **A document that disagrees with it** is corrected in the same change.
+- **A behavior change** follows [Contributing](#contributing): the model
+  first, then the code, reviewed together.
+
+## How a model is built
+
+- **Files:**
+  - One `.qnt` file per mechanism. Its main module has the file's name.
+  - The file starts with the license header, then a comment that states what
+    the model covers, the DrasiLib symbols and files it describes, what it
+    abstracts away, and its bounds.
+- **State and actions:**
+  - The actions describe the mechanism the graph uses.
+  - They also describe the environment: components, hooks, stores and pipes
+    may do anything their contracts permit, such as succeed, fail, hang until
+    cancelled, or face a process restart at any point.
+  - Nondeterminism (`nondet`, `any`) expresses this freedom.
+- **Properties:**
+  - A safety property is a `val` invariant.
+  - A liveness property is a `temporal` property with explicit fairness:
+    `weakFair(action, (vars)) implies eventually(goal)`.
+  - TLC, as Quint runs it, does not report deadlocks, so a progress property
+    can also be an invariant over quiescent states: when nothing more can
+    happen, the goal holds.
+- **Behavior switches:** a switch is a `const` of the main module. Its
+  comment states the specified value, and what each other value is:
+  - the code's current behavior, where it diverges;
+  - a past behavior that a commit fixed;
+  - a candidate under comparison.
+- **Instances:**
+  - Instances at the end of the file fix the constants that TLC checks.
+  - Every property holds in the instances of the specified behavior.
+  - The instances of other values show what goes wrong.
+- **Checks:** each check is a comment line, optionally followed by
+  `-- note`:
+
+  ```text
+  // check: <instance> <invariant|temporal> <property> <holds|violated>
+  ```
+
+  Use `violated` only for:
+
+  - **A reproduced defect:** a defect that an instance reproduces. The note
+    names the backlog entry or the fixing commit.
+  - **A finding:** a suspected defect that a model found and that has no
+    backlog entry yet. The note starts with `FINDING:` and says what happens.
+    Once the defect is recorded or fixed, the note names the entry or the
+    commit instead.
+  - **A witness:** a property that states the absence of a situation, so its
+    violation shows the model reaches that situation. Every property that
+    holds has a witness, so that a passing check is not vacuous.
+- **Names:**
+  - Use DrasiLib's names for types, enum variants, trait methods and
+    controller operations, and the terms of the
+    [glossary](../../docs/glossary.md).
+  - Write "reaction" for the output role, "subscriber" for the receiver of a
+    connection, and "continuous model" for the role a Continuous Query has.
+- **Bounds:** keep each check under a minute, and preferably to seconds.
+
+## From checks to proofs
+
+| Level | Tool | What it shows |
+|---|---|---|
+| Typechecked | `quint typecheck` | The model is well formed |
+| Simulated | `quint run` | Random executions keep the property |
+| Checked | TLC, through `quint verify --backend=tlc` | Every reachable state of an instance keeps it |
+| Proved | Lean, through Quint's Veil backend (`quint verify --backend veil --proofs`) | Every reachable state keeps it, for every value of the constants, and so for every size of graph |
+
+A check covers only its instance's sizes. A proof covers all of them, and is
+usually built on an inductive invariant: a property that holds initially and
+that every step keeps. A proof counts only if it relies on nothing but Lean's
+standard axioms.
+
+Proofs show that the specification is right; conformance tests show that the
+code matches it. A conformance test either drives DrasiLib through executions
+the specification generates and compares each step, or checks executions
+recorded from DrasiLib against the specification.
+
+## Status
+
+- **Accepted models:** none yet. The models were written from the code and
+  its documentation. Their properties have not been reviewed as the rules,
+  and their behavior switches do not yet state their specified values.
+- **Proofs:** no property is proved yet, and the proof tooling is not set up
+  in this repository.
+- **Conformance:** no test checks the code against the specification, and CI
+  does not run these checks.
+
+What the models cover in each area:
+
+| Area | Covered by the models | Not yet covered |
+|---|---|---|
+| The graph and its schema | None: the models use abstract topologies | Components, resources, ports, connections and pipes, and validity |
+| Roles | Sources, continuous models and reactions, as far as `pipe`, `catch_up` and `recovery_chain` need them; one abstract component in `component_lifecycle` | Services, bootstrap providers, resource roles, and each role's contract as a whole |
+| Capabilities and declarations | The recovery guarantees `assess` grants one chain (`recovery_chain`) | Descriptions, declarations, port formats, pipe requirements, the capability set and its checks, fingerprints |
+| Lifecycle | One component's creation, execution and retirement through the six hooks (`component_lifecycle`); start groups (`start_group`) | The graph's state, resources, connections, updates in place, failure propagation and shutdown order |
+| Changing the graph | Preview and reconciliation for seven of the fifteen mutations, removal policies, directives, erasure and convergence (`reconciliation`) | The configuration change and its comparison, updates, resource and subscription mutations, renames and rebinds |
+| Data flow | Bounded pipes, fan-out, confirmation and stops (`pipe`); the QoS journal (`journal`); edge switching, skipped changes, re-reads and catch-up (`catch_up`) | Byte-bounded, broadcast, ranked-input, retained and external pipes; starting state and its handover, beyond `catch_up`'s cases; order across several inputs |
+| Transactions | Atomic publication of a continuous model's output (`recovery_chain`) | Source transactions, the transaction model and transactional delivery |
+| Recovery | Restarts at any point along one source, continuous model and reaction chain (`recovery_chain`); catch-up across restarts (`catch_up`); journal retention (`journal`) | Several chains, resets and rebootstrap, and the loss of a store |
+
+## Models
+
+| Model | Area | What it covers | Defects it reproduces |
+|---|---|---|---|
+| `component_lifecycle.qnt` | Lifecycle | One component identity that the controller creates, activates, pauses, resumes, stops and retires, across construction generations and operation epochs; the `ComponentLifecycle` and `RealizationState` transitions against their documented diagrams | f6eebd313, CW-200 |
+| `start_group.qnt` | Lifecycle | How the controller decides the members of a start group from `RequiresRunning` relationships and readiness requirements, and starts the members it held back | 93ba98c33 |
+| `reconciliation.qnt` | Changing the graph | The configuration owner's commit and reconcile, preview rechecks, directives, `RemovalPolicy`, erasure of removed components, reporting and convergence | 5049a017c, 4981c4655, 1a915be7f, 0cde14568, b84395968, CW-35, CW-145, CW-169, CW-198 |
+| `pipe.qnt` | Data flow | One producer's output port with a bounded pipe per edge: the pipe contracts, fan-out and confirmation, and the stop of a subscriber or of the whole graph | de09b4d64, f540d68a0, CW-199 |
+| `journal.qnt` | Data flow | A durable QoS multicast journal (`QosChannel`): lossless retention, subscriber cursors, rewinds and source admission | 70960b957 |
+| `catch_up.qnt` | Data flow, recovery | Catch-up of returning subscribers: edge switching, skip records, re-reads, port-view pins and catch-up from history, with the options for CW-121 | CW-121, CW-122, CW-123, CW-197 |
+| `recovery_chain.qnt` | Recovery, transactions | How a producer, a stateful continuous model and a reaction each survive a process restart at any point through their completion boundaries, and the guarantees `assess` grants | 64daa4cd4fe10fd3be176597a927a48db4c5750b (CW-170), 450e67e52, 6f5fa194f, CW-196 |
+
+## Running the checks
+
+Requirements:
+
+- Quint 0.35.0: `npm install -g @informalsystems/quint@0.35.0`.
+- A JDK 17 or later, for TLC.
+
+From the repository root:
+
+```sh
+python3 lib/spec/check.py                               # typecheck every model and run every check
+python3 lib/spec/check.py --list                        # list the checks
+python3 lib/spec/check.py --list | grep FINDING         # list the suspected defects the models found
+python3 lib/spec/check.py --filter catch_up --verbose   # run some checks and show any failure's output
+```
+
+`make spec` runs the first command. A full run takes about 13 minutes with the
+default four jobs on a 10-core machine; `--filter` narrows it to the models a
+change touches.
+
+How the runner behaves:
+
+- **Pass and fail:** a check passes when TLC's result matches the expectation
+  the model declares. A `violated` check that holds means the model no longer
+  reproduces what it should, so it fails too.
+- **Batching:** TLC checks the invariants that an instance must hold together,
+  in one run. When that run finds a violation, the runner checks each of them
+  again on its own to tell which.
+- **Isolation:**
+  - Each concurrent run uses its own Apalache server port: `--port` sets the
+    first, and `--jobs` sets how many runs share the machine.
+  - A run that times out or is interrupted is stopped with the servers it
+    started.
+
+To explore a model by hand:
+
+```sh
+quint run --main=<instance> --invariant=<property> lib/spec/<model>.qnt                    # random simulation; no JDK needed
+quint verify --backend=tlc --main=<instance> --invariant=<property> lib/spec/<model>.qnt    # exhaustive
+quint -r lib/spec/<model>.qnt::<module>                                                     # REPL
+```
+
+When you run `quint verify` by hand:
+
+- run it from a temporary directory, as it writes `_apalache-out` there;
+- give each concurrent run its own `--server-endpoint=localhost:<port>`.
+
+## Contributing
+
+### Reproduce a defect
+
+Reproduce a defect in a modeled area in its model before fixing it:
+
+- If the model allows the behavior, the design is wrong or a property is
+  missing.
+- If the model forbids it, the code does not do what the model describes.
+
+Compare candidate fixes as behavior switches until one keeps every property,
+then change the code.
+
+### Change behavior
+
+1. Change the model: state the new rule as a property, or change the
+   mechanism.
+2. Check the model, and compare alternatives as behavior switches until one
+   keeps every property.
+3. Have the change reviewed. For an accepted model, the review settles the
+   specified value of each switch the change touches.
+4. In the same pull request as the model, change the code, its tests and the
+   documents that describe the behavior.
+
+### Add or extend a model
+
+1. Follow [How a model is built](#how-a-model-is-built).
+2. Give every new property a witness, and every defect it reproduces a check
+   that names the backlog entry or the commit.
+3. Add the model to [Models](#models), and update [Status](#status).
+
+### Record a finding
+
+A model that reveals a suspected defect gets a `violated` check with a
+`FINDING:` note. Record the defect in the backlog, then change the note to
+name the entry.
+
+### Done when
+
+- `quint typecheck` and the checks of every changed model pass (use
+  `--filter`). After a change to a property, an instance or `check.py`, every
+  check passes.
+- The repository's typos check passes on the changed files.
+- [Models](#models) and [Status](#status) describe the specification as it
+  now is.
+- Every finding is recorded in the backlog, or reported to whoever decides
+  whether to record it.
