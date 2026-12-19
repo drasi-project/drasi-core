@@ -443,6 +443,12 @@ async fn drain_and_apply(core: &DrasiLib, definition: &str) -> anyhow::Result<()
 /// state in, then emits again: the new changes reach the reaction, and the
 /// source keeps running.
 async fn changes_flow_after_moving_the_store(graph: &str) -> anyhow::Result<()> {
+    changes_flow_after_moving(graph, "config: {path: main}", "config: {path: elsewhere}").await
+}
+
+/// [`changes_flow_after_moving_the_store`] for the store `from` names, moved
+/// to `to`: the query holds every row after the move.
+async fn changes_flow_after_moving(graph: &str, from: &str, to: &str) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let core = builder_of(directory.path(), graph)?.build().await?;
     let source = id(&core, "rows")?;
@@ -454,11 +460,7 @@ async fn changes_flow_after_moving_the_store(graph: &str) -> anyhow::Result<()> 
     control::results_view(&view)?
         .wait_rows(&query, |rows| held(rows) == before, WAIT)
         .await?;
-    drain_and_apply(
-        &core,
-        &graph.replace("config: {path: main}", "config: {path: elsewhere}"),
-    )
-    .await?;
+    drain_and_apply(&core, &graph.replace(from, to)).await?;
     wait_running(&core, "current").await?;
     control::source(&source)?
         .emit(2, WAIT)
@@ -469,7 +471,12 @@ async fn changes_flow_after_moving_the_store(graph: &str) -> anyhow::Result<()> 
     control::results_view(&view)?
         .wait_rows(&query, |rows| held(rows) == after, WAIT)
         .await
-        .context("changes after the drained move reach the reaction")?;
+        .with_context(|| {
+            format!(
+                "changes after the drained move reach the reaction: {:?}",
+                observed(&core, "current")
+            )
+        })?;
     core.shutdown().await?;
     Ok(())
 }
@@ -525,6 +532,34 @@ async fn a_drained_store_move_covers_an_output_snapshot_policy() -> anyhow::Resu
         "{GRAPH}  notify:\n    kind: drasi.reaction/sse\n    inputs: [current]\n    snapshots: {{}}\n    config: {{port: 0}}\n"
     );
     changes_flow_after_moving_the_store(&graph).await
+}
+
+/// Only the query's own store moves: the source's admission journal stays
+/// on the default store. The rebuilt query, which takes no starting state,
+/// reads the journal from its retained start, as a new subscriber does,
+/// rather than on from the replaced query's position.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_query_whose_own_store_moved_reads_its_source_journal_again() -> anyhow::Result<()> {
+    let graph = GRAPH
+        .replace(
+            "  main: {kind: drasi.state-store/rocksdb, config: {path: main}}\n",
+            "  main: {kind: drasi.state-store/rocksdb, config: {path: main}}\n  items: {kind: drasi.state-store/rocksdb, config: {path: items-a}}\n",
+        )
+        .replace("stateStore: {continuousModels: main}", "stateStore: main")
+        .replace(
+            "    bootstrap: {provider: rows-snapshot}\n    config: {seed: 11, keys: 4, groups: 2, label: Row}\n",
+            "    admission: {stateStore: main}\n    config: {seed: 11, keys: 4, groups: 2, label: Row}\n",
+        )
+        .replace(
+            "bootstrapProviders:\n  rows-snapshot: {kind: drasi.bootstrap-provider/test-sequence}\n",
+            "",
+        )
+        .replace(
+            "    inputs: [{from: rows, pipe: {kind: qos, capacity: 1000, stateStore: main}}]\n",
+            "    inputs: [rows]\n    bootstrap: none\n    stateStore: items\n",
+        )
+        .replace("      recovery: autoReset\n", "");
+    changes_flow_after_moving(&graph, "config: {path: items-a}", "config: {path: items-b}").await
 }
 
 /// The volatile graph: the query keeps its state in memory and reads the

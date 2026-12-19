@@ -422,6 +422,7 @@ pub(super) fn commit_desired(
                 // its outputs again from its new, empty state; its
                 // subscribers, in the same domain, are rebuilt with it.
                 let retired = graph.component_retired(&id);
+                new.rejoins_inputs = retired;
                 new.sequences = std::mem::take(&mut old.sequences)
                     .into_iter()
                     .filter(|(port, _)| {

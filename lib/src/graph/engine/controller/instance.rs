@@ -63,6 +63,11 @@ pub(super) struct Instance {
     pub(super) retirement: Option<Retirement>,
     pub(super) processing_paused: bool,
     pub(super) replacement: bool,
+    /// Built again over a recovery domain a verified drain retired: its
+    /// first activation reads its input journals from their retained start,
+    /// as a new subscriber does, so a store that started empty is not read
+    /// on from the replaced object's positions.
+    pub(super) rejoins_inputs: bool,
     pub(super) pending_update: Option<super::super::ComponentUpdateExecution>,
     pub(super) applied_update: Option<Arc<str>>,
 }
@@ -172,6 +177,7 @@ impl InstanceSlot {
                 retirement: None,
                 processing_paused: false,
                 replacement: false,
+                rejoins_inputs: false,
                 pending_update: None,
                 applied_update: None,
             })),

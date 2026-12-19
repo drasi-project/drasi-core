@@ -400,8 +400,10 @@ reconstructs changed domains, preserving provider recipes even for same-path
 replacement. A reconstructed component starts from its domain's new state:
 its outputs are numbered again from that state, not after the outputs of the
 object it replaces, and its subscribers, in the same domain, are rebuilt with
-it. A store that moved starts empty, so what the domain kept there is gone;
-a component with a starting state reads it again. Uncertain acceptance retains the leases until reconciliation can
+it. Each reads its input journals from their retained start, as a new
+subscriber does. A store that moved starts empty, so what the domain kept
+there is gone: a component rebuilds what it can from those journals and its
+starting state. Uncertain acceptance retains the leases until reconciliation can
 read authoritative state. Cancelling a waiting API caller does not cancel the
 management owner. Abandoning the proof itself fences affected ownership and
 requires instance reconstruction; it never grants permission to discard work.

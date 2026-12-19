@@ -818,7 +818,10 @@ impl Operations {
                         // a new subscriber does. One built as a new component
                         // without such support keeps its output sequence and
                         // reads on.
-                        if lease.pending_update.as_ref().is_some_and(|update| {
+                        // One a verified drain rebuilt does too: its state may
+                        // have started empty with a moved store, and what it
+                        // kept is skipped as handled.
+                        if lease.rejoins_inputs || lease.pending_update.as_ref().is_some_and(|update| {
                             update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
                                 && (update.plan.data == crate::graph::ComponentUpdateData::Rebootstrap
                                     || update.plan.data == crate::graph::ComponentUpdateData::Reset
@@ -831,6 +834,7 @@ impl Operations {
                                     component_error(&node, "rewind input journal", source.into())
                                 })?;
                             }
+                            lease.rejoins_inputs = false;
                         }
                         lease.bootstrap.take_cuts();
                         lease.bootstrap.arm_windows();
