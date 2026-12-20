@@ -423,11 +423,28 @@ fn failed_stop_cannot_reactivate_or_release_its_owner_before_retry() {
                 member.start().await.expect("component lifecycle fixture");
                 calls.fail_stop.store(true, Ordering::Release);
                 assert!(member.stop().await.is_err());
+                // A `stop` that fails stays in Stopping, with the failure on
+                // record (`spec/component_state.qnt`). A start is refused
+                // there, and the next stop request calls the hook again.
+                let stopping = |context: &str| {
+                    let node = control.observed().components[&id].clone();
+                    assert_eq!(node.state(), LifecycleState::Stopping, "{context}");
+                    assert_eq!(
+                        node.failure.as_ref().map(|failure| failure.phase),
+                        Some(FailurePhase::Stop),
+                        "{context}"
+                    );
+                };
+                stopping("after the stop that failed");
                 assert!(member.start().await.is_err());
+                stopping("after the start that was refused");
                 assert!(calls.owns_resource.load(Ordering::Acquire));
                 assert_eq!(calls.events(), ["initialize", "start", "stop"]);
                 calls.fail_stop.store(false, Ordering::Release);
                 member.stop().await.expect("component lifecycle fixture");
+                let node = control.observed().components[&id].clone();
+                assert_eq!(node.state(), LifecycleState::Stopped);
+                assert!(node.failure.is_none());
                 member.start().await.expect("component lifecycle fixture");
                 member.stop().await.expect("component lifecycle fixture");
                 control.cancel();

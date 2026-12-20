@@ -531,6 +531,15 @@ async fn start_completion_race() {
             graph.observed().startup.as_ref().unwrap().components[&id(6)],
             StartOutcome::StartFailed(_)
         ));
+        // The start hook ran, so the failure goes through Stopping: the
+        // component is Failed when its stop has returned.
+        assert_eq!(
+            graph.observed().components[&id(6)].lifecycle,
+            ComponentLifecycle::Stopping
+        );
+        operations.advance_stop(&graph).unwrap();
+        let stopped = operations.futures.next().await.unwrap();
+        operations.complete(&graph, stopped, &controls).unwrap();
         assert_eq!(
             graph.observed().components[&id(6)].lifecycle,
             ComponentLifecycle::Failed

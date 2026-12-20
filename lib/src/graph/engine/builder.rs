@@ -43,6 +43,8 @@ pub struct GraphBuilder {
     pub(super) resource_construction_timeout: Duration,
     pub(super) startup_timeout: Duration,
     pub(super) shutdown_timeout: Duration,
+    pub(super) retry_limit: u32,
+    pub(super) retry_reset_after: Duration,
     pub(super) lifecycle_policies: BTreeMap<ComponentId, LifecyclePolicy>,
     pub(super) relationship_policies: BTreeMap<EdgeDefinition, RelationshipPolicy>,
     pub(super) resources: BTreeMap<ResourceId, ResourceSpecification>,
@@ -252,6 +254,22 @@ impl GraphBuilder {
     /// leave CleanupRequired; caller drop cannot await asynchronous cleanup.
     pub fn cleanup_timeout(mut self, timeout: Duration) -> Self {
         self.cleanup_timeout = timeout;
+        self
+    }
+
+    /// How many times the graph tries a failed component again by itself
+    /// before it leaves the component failed until a start, stop or retry
+    /// request. Defaults to 5; zero means the graph never tries again by
+    /// itself.
+    pub fn retry_limit(mut self, limit: u32) -> Self {
+        self.retry_limit = limit;
+        self
+    }
+
+    /// A failure this long after the graph last tried a component again
+    /// starts the count of its retries again. Defaults to ten minutes.
+    pub fn retry_reset_after(mut self, interval: Duration) -> Self {
+        self.retry_reset_after = interval;
         self
     }
 
@@ -819,6 +837,10 @@ impl GraphBuilder {
             resource_construction_timeout: self.resource_construction_timeout,
             startup_timeout: self.startup_timeout,
             shutdown_timeout: self.shutdown_timeout,
+            retry_limit: self.retry_limit,
+            retry_reset_after: self.retry_reset_after,
+            retry_times: BTreeMap::new(),
+            retry_requests: Arc::default(),
             resource_handles: self.resource_handles,
             resource_constructors: self.resource_constructors,
             pending_resource_cleanup: BTreeMap::new(),

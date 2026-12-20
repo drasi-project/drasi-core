@@ -84,6 +84,11 @@ pub struct ReconciliationPreview {
     pub(super) epochs: BTreeMap<ComponentId, (ComponentGeneration, OperationEpoch)>,
     pub(super) updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
     pub(in crate::graph::engine::controller) delete_owned_resources: BTreeSet<ComponentId>,
+    /// The components this plan retries, each with the count of the graph's
+    /// own retries that its record gets. A retry that is asked for starts
+    /// the count again at zero, which is the value a preview gives; the
+    /// reconciliation that retries by itself writes the next count.
+    pub(in crate::graph::engine::controller) retried: BTreeMap<ComponentId, u32>,
 }
 
 impl ReconciliationPreview {
@@ -741,12 +746,6 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                     retries.insert(id.clone());
                     let observed = &graph.observed().components[&id];
                     let Some(error) = observed.failure.as_ref() else {
-                        // An explicit stop acknowledged a retryable creation
-                        // failure; the component still needs constructing.
-                        if observed.realization == RealizationState::CreationFailed {
-                            forced.insert(id);
-                            continue;
-                        }
                         return Err(topology(format!(
                             "component {id} has no visible failure to retry"
                         )));
@@ -756,8 +755,14 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                             "terminal failure requires a specification change or removal",
                         ));
                     }
-                    if error.phase == FailurePhase::Activation || error.phase == FailurePhase::Stop
-                    {
+                    // A retry starts the same object again (`retryStart` in
+                    // `spec/component_state.qnt`): a failure that can pass
+                    // does not damage the object. A failed creation has no
+                    // object to start, so the component is built again.
+                    if matches!(
+                        error.phase,
+                        FailurePhase::Activation | FailurePhase::Processing | FailurePhase::Stop
+                    ) {
                         restart.insert(id);
                     } else {
                         forced.insert(id);
@@ -1357,6 +1362,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
         epochs,
         updates,
         delete_owned_resources: BTreeSet::new(),
+        retried: retries.into_iter().map(|id| (id, 0)).collect(),
     })
 }
 

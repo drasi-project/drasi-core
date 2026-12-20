@@ -764,6 +764,15 @@ impl Driver {
                             || state.retried_by_reconciliation()
                                 && (state.lifecycle_requested
                                     || running && node.lifecycle.auto_start)
+                            // The object that did not take its update is
+                            // built anew, and the new object runs as the
+                            // component was asked to run.
+                            || state.update_failed()
+                                && updates.get(id).is_some_and(|update| {
+                                    update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
+                                })
+                                && (state.lifecycle_requested
+                                    || running && node.lifecycle.auto_start)
                             || state.failure.is_none()
                                 && (state.started
                                     && !state.lifecycle_requested

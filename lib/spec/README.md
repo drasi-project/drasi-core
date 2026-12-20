@@ -17,8 +17,9 @@ for graphs of every size. Code follows the specification: where an accepted
 model and the code disagree, the code is changed, or the model is changed
 first, by review.
 
-The specification covers part of that scope today, and no model has been
-accepted as the definition yet; [Status](#status) gives the details.
+The specification covers part of that scope today, and five of its models
+are accepted as the definition of what they cover; [Status](#status) gives
+the details.
 [AGENTS.md](AGENTS.md) adds the rules coding agents follow here and changes
 nothing in this file.
 
@@ -33,6 +34,7 @@ nothing in this file.
 - [Status](#status)
 - [Models](#models)
 - [Running the checks](#running-the-checks)
+- [Checking the code against a model](#checking-the-code-against-a-model)
 - [Contributing](#contributing)
 
 ## Why the specification exists
@@ -336,24 +338,59 @@ recorded from DrasiLib against the specification.
 
 ## Status
 
-- **Accepted models:** none yet. The models were written from the code and
-  its documentation. Their properties have not been reviewed as the rules,
-  and their behavior switches do not yet state their specified values.
+- **Accepted models:** `component_state`, `graph_topology`, `data_flow`,
+  `changing_graph` and `dependency_wait`, accepted on 2026-12-19. They state
+  a design, and none of them has a behavior switch. The code does not follow
+  them yet: the header of each lists where DrasiLib differs, and the code is
+  being changed to follow them. In `graph_topology` the rules for matching
+  what a part requires against what another provides are the code's rules.
+- **Design models that are not accepted yet:** `drasilib_unit` and
+  `unit_change`, written on 2026-12-20 from the rules of DrasiLib as a unit:
+  what a host can expect when it uses DrasiLib as a black box. They state a
+  design, and neither has a behavior switch. The header of each lists where
+  DrasiLib differs: DrasiLib has no all-or-nothing change, and a node holds
+  one object. Every all-or-nothing change has a time limit and the host can
+  withdraw it, so no finding is open in them. No check compares the code
+  with these two models. For them, `component_state` got one more reason
+  for Pending on 2026-12-20: a node that waits for its change.
+  `dependency_wait` does not have such a node yet: its rule W2 says that a
+  component is Pending exactly when a finding holds its build, and that
+  rule must be stated again before it can.
+- **Models that are not accepted:** the other models were written from the
+  code and its documentation. Their properties have not been reviewed as the
+  rules, and their behavior switches do not yet state their specified
+  values. Where one of them describes what an accepted model replaces
+  (`component_lifecycle` and `start_group` against `component_state`), the
+  accepted model is the rule.
 - **Proofs:** no property is proved yet, and the proof tooling is not set up
   in this repository.
-- **Conformance:** no test checks the code against the specification, and CI
-  does not run these checks.
+- **Conformance:** two checks compare the code with `component_state.qnt`,
+  and no other model is checked against the code yet.
+  - The states, the transitions and the states of each hook in
+    `src/graph/component/lifecycle/model.rs` are compared with the model's
+    text by the tests of that module.
+  - `conformance.py` judges every change of a component's published state
+    that DrasiLib's tests make
+    ([Checking the code against a model](#checking-the-code-against-a-model)).
+    It passes with no known difference: `lifecycle_differences.tsv` is
+    empty, so every change of a published state that the tests make is in
+    the model's table. The check does not show that the code takes the
+    model's path: a retry of a failed creation goes through Disposing and
+    Pending, and a retry of a started component goes through Stopped, where
+    the model goes to Creating and to Starting directly.
+  - No test yet replays a run of a model against the code. CI runs neither
+    `check.py` nor `conformance.py`.
 
 What the models cover in each area:
 
 | Area | Covered by the models | Not yet covered |
 |---|---|---|
-| The graph and its schema | None: the models use abstract topologies | Components, resources, ports, connections and pipes, and validity |
+| The graph and its schema | The parts of a graph (components with roles, ports, connections and pipes, resources and slots), which ports a role has, what can connect to what, the absence of a cycle, and, as a design, what a change of the graph may do and what the graph reports about a definition: the faults that refuse an entry (a kind that is not known is one, and so is a kind whose plugin is not installed when the entry is added or updated), and the findings that make a component wait (a plugin that goes away after its entry was accepted is one) (`graph_topology`) | Bootstrap pairing, shared `qos` channels, isolation groups, names and IDs, the other findings of a component whose plugin is missing, the format of a graph definition and the place of a fault in its text |
 | Roles | Sources, continuous models and reactions, as far as `pipe`, `catch_up` and `recovery_chain` need them; one abstract component in `component_lifecycle` | Services, bootstrap providers, resource roles, and each role's contract as a whole |
-| Capabilities and declarations | The recovery guarantees `assess` grants one chain (`recovery_chain`) | Descriptions, declarations, port formats, pipe requirements, the capability set and its checks, fingerprints |
-| Lifecycle | One component's creation, execution and retirement through the six hooks (`component_lifecycle`); start groups (`start_group`) | The graph's state, resources, connections, updates in place, failure propagation and shutdown order |
-| Changing the graph | Preview and reconciliation for seven of the fifteen mutations, removal policies, directives, erasure and convergence (`reconciliation`) | The configuration change and its comparison, updates, resource and subscription mutations, renames and rebinds |
-| Data flow | Bounded pipes, fan-out, confirmation and stops (`pipe`); the QoS journal (`journal`); edge switching, skipped changes, re-reads and catch-up (`catch_up`) | Byte-bounded, broadcast, ranked-input, retained and external pipes; starting state and its handover, beyond `catch_up`'s cases; order across several inputs |
+| Capabilities and declarations | The recovery guarantees `assess` grants one chain (`recovery_chain`); a part of the capability set, a kind's four lists, the laws, and the match of an input, a slot and a scope, with a small catalogue of kinds; as a design, exactly-once delivery along a whole path, with the limit of a pipe and the way each connection catches up on that path, and the way each connection states that its subscriber catches up, from the ways that its kind lists (`graph_topology`) | Descriptions and their relational facts, port formats, the rest of the capability set, a declaration that follows the bound resources, a requirement other than exactly-once delivery along a whole path, a component on such a path that keeps no state, fingerprints |
+| Lifecycle | One component's creation, execution and retirement through the six hooks (`component_lifecycle`); start groups (`start_group`); the design of one state for each component, with what a component depends on, what the loss of a dependency does, retries, the requests that are valid in each state, the graph's change status and, apart from it, the list of what needs fixing when a component does not run (`component_state`); that design with data on every connection, with what a stop that drains must finish and a list of what needs fixing that shows a component that cannot publish (`changing_graph`); that design on a graph definition, where a component with a finding that holds its build is Pending, a component with a finding that holds its start is Blocked, and the list of what needs fixing names the problem that the finding names (`dependency_wait`) | The graph's state (`GraphState`), the lifecycle of resources and connections, updates in place, shutdown order, and the findings of a definition at a node that waits for its change (`dependency_wait` leaves out the two requests that make such a node) |
+| Changing the graph | Preview and reconciliation for seven of the fifteen mutations, removal policies, directives, erasure and convergence (`reconciliation`); as a design, components that are started, paused, stopped, replaced and removed and that fail while data flows, on small graphs, with the rebuilds that follow a replacement, and a removal that lets the subscribers that take go first (`changing_graph`); as a design, DrasiLib as a unit: the instance, a change as a definition with its revision and journal entry, best effort and all-or-nothing with a put-back, the staged object of a node, supplied objects, snapshots and the export (`drasilib_unit`), and those changes carried out on the components of `component_state` (`unit_change`) | The time limit of a change as a length of time, the directives of a definition request, a shutdown that does not complete, a connection that changes apart from its subscriber, the preview of what a removal throws away, the configuration change and its comparison, updates, resource and subscription mutations, renames and rebinds |
+| Data flow | Bounded pipes, fan-out, confirmation and stops (`pipe`); the QoS journal (`journal`); edge switching, skipped changes, re-reads and catch-up (`catch_up`); as a design, what a connection does while its two ends start, pause, stop and are replaced: when an edge is on, when a producer waits, and how a subscriber is made whole after it missed changes (`data_flow`); a lossless pipe that cuts off a subscriber that holds its producer for longer than a stated limit (`changing_graph`) | In the design: time (a limit may end at any moment), a restart of the process (so a pipe that keeps changes in memory and one that persists them behave alike), a change that was taken and not confirmed, and the handover from a starting state to the changes after it. Byte-bounded, broadcast, ranked-input, retained and external pipes; starting state and its handover, beyond `catch_up`'s cases; order across several inputs |
 | Transactions | Atomic publication of a continuous model's output (`recovery_chain`) | Source transactions, the transaction model and transactional delivery |
 | Recovery | Restarts at any point along one source, continuous model and reaction chain (`recovery_chain`); catch-up across restarts (`catch_up`); journal retention (`journal`) | Several chains, resets and rebootstrap, and the loss of a store |
 
@@ -361,7 +398,14 @@ What the models cover in each area:
 
 | Model | Area | What it covers | Defects it reproduces |
 |---|---|---|---|
-| `component_lifecycle.qnt` | Lifecycle | One component identity that the controller creates, activates, pauses, resumes, stops and retires, across construction generations and operation epochs; the `ComponentLifecycle` and `RealizationState` transitions against their documented diagrams | f6eebd313, CW-200 |
+| `component_lifecycle.qnt` | Lifecycle | One component identity that the controller creates, activates, pauses, resumes, stops and retires, across construction generations and operation epochs; the `ComponentLifecycle` and `RealizationState` transitions against their documented diagrams; one component state derived from that pair, with the pairs and the transitions the model publishes | f6eebd313, CW-200 |
+| `component_state.qnt` | Lifecycle | A design, not the code's current behavior: the twelve states of a component, its transitions, the hooks and requests valid in each state, dependencies on producers and on a resource that one or more components are built with, a resource that the component which did not clean up holds while its other users wait, a producer that counts as started only when its start has finished, a connection that does not fit and keeps its subscriber Blocked while its producer runs, a start or stop request that only records whether the component is to run while it is not built or cannot start, a node that waits for its change, which the graph does not build until the change is applied, no start or stop request after a failed creation, a stop request that replaces a damaged object, the clean-up of a failed creation, the graph's own retries with a limit, the graph's change status, which is Changing or Settled and says only whether the graph still has a step of its own to take, and what needs fixing, as a list and not as a status: for each component that does not run, the problems at it, at the components that it waits for and at a component that holds a resource which one of those waits for, each with a request that is valid in that state and with the components that it holds back, so that a component that is started is in no entry | None; its header lists where DrasiLib differs |
+| `graph_topology.qnt` | The graph and its schema, capabilities | The parts of a graph, what can connect to what, and the match of what a part requires against what another provides, by the code's rules; and, as a design, what a change of the graph may do and what the graph reports: a change is refused only for a fault that the applied entry alone decides (an input that must deliver each change once through a pipe that can drop a change is one), for a kind whose plugin is not installed when the entry is added or updated, or for a cycle that it closes, and never for what another component requires; a plugin that goes away later refuses nothing, and its components wait; a part that is absent or does not fit makes the component that has the requirement wait, with a finding that names the component, the problem, the other part and what it must provide; an input that must deliver each change once waits while a connection on a path into it can lose a step (its pipe can drop a change, its pipe has a limit and the connection does not catch up by a replay, or the connection does not catch up in full after a stop); every data connection states how its subscriber catches up (a replay, a starting state, a pipe that keeps the changes in memory, a pipe that persists them, or changes only), from the ways that its kind lists; and `validate` gives, without a change, the answer that an apply gives, for one change or for a whole definition | None; its header lists where DrasiLib differs |
+| `data_flow.qnt` | Data flow | A design, not the code's current behavior: one producer's changes on the connections to its subscribers while both ends start, pause, stop and are replaced; when an edge is on, when a producer waits, and how a subscriber is made whole | None; its header lists where DrasiLib differs |
+| `changing_graph.qnt` | Changing the graph, lifecycle, data flow | A design: `component_state`, imported whole, with the rules of `data_flow` on every connection, on graphs of two and three components that are started, paused, stopped, restarted, replaced and removed and that fail while data flows; the rebuilds that follow the replacement of an object; a stop that drains and finishes only what the component can pass on; a lossless pipe that cuts off a subscriber after a stated limit; a removal that waits for the subscribers that take and throws away what the others had not taken; what needs fixing with the data, where a Running component that cannot publish is in the list and is held by a subscriber whose own wait has a cause, and where Settled means that work that waits can go on only when the list is empty; and the rule that the data is complete when every component runs and no step of the data is possible | None; its header names the rules that are its own |
+| `dependency_wait.qnt` | Lifecycle, the graph and its schema | A design: `component_state`, imported whole, on a graph definition that `graph_topology` judges at every state, on graphs of two and three components with a store or a plugin that goes away, a store with two users, a connection that does not fit and a fault on a path; the facts that the lifecycle model takes about a definition are the ones the topology model finds; a component with a finding that holds its build is Pending and never starts; a component with a finding that holds its start is Blocked; and the list of what needs fixing names the problem that each finding names, with the component that still holds a store in place of the store while its clean-up waits for a person. It has every step of `component_state` apart from the two requests of a change that is applied as a whole, so it has no node that waits for its change | None; its header names the rules that are its own |
+| `drasilib_unit.qnt` | Changing the graph, lifecycle | A design, not the code's current behavior, and not accepted yet: DrasiLib as a unit, as a host sees it. One instance that is built, started, stopped and shut down, and built again by a new process; a change as a definition that is refused whole or stored in one step with a revision and a journal entry; a change carried out as best effort or as all-or-nothing, with a put-back of the previous configuration when a part fails, when its time limit passes or when the host withdraws it; an update that fails; the active and the staged object of a node; objects that the host supplies, and the point from which the instance stops keeping its configuration; configuration snapshots and the export; the change status and the list of what needs fixing | None; its header lists where DrasiLib differs |
+| `unit_change.qnt` | Changing the graph, lifecycle | A design, not accepted yet: `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. Each step is a step of `component_state`, the switch, or a step that changes no component, and every property of `component_state` holds with the switch | None; its header lists what it adds to `component_state` |
 | `start_group.qnt` | Lifecycle | How the controller decides the members of a start group from `RequiresRunning` relationships and readiness requirements, and starts the members it held back | 93ba98c33 |
 | `reconciliation.qnt` | Changing the graph | The configuration owner's commit and reconcile, preview rechecks, directives, `RemovalPolicy`, erasure of removed components, reporting and convergence | 5049a017c, 4981c4655, 1a915be7f, 0cde14568, b84395968, CW-35, CW-145, CW-169, CW-198 |
 | `pipe.qnt` | Data flow | One producer's output port with a bounded pipe per edge: the pipe contracts, fan-out and confirmation, and the stop of a subscriber or of the whole graph | de09b4d64, f540d68a0, CW-199 |
@@ -385,7 +429,7 @@ python3 lib/spec/check.py --list | grep FINDING         # list the suspected def
 python3 lib/spec/check.py --filter catch_up --verbose   # run some checks and show any failure's output
 ```
 
-`make spec` runs the first command. A full run takes about 13 minutes with the
+`make spec` runs the first command. A full run takes about 15 minutes with the
 default four jobs on a 10-core machine; `--filter` narrows it to the models a
 change touches.
 
@@ -415,6 +459,44 @@ When you run `quint verify` by hand:
 
 - run it from a temporary directory, as it writes `_apalache-out` there;
 - give each concurrent run its own `--server-endpoint=localhost:<port>`.
+
+## Checking the code against a model
+
+`component_state.qnt` is an accepted model, so DrasiLib's code is checked
+against it. With the `test-support` feature, and in DrasiLib's own unit
+tests, the graph can record each change of a component's published state
+(`record_published` in `src/graph/component/lifecycle/model.rs`, switched on
+by the environment variable `DRASI_LIFECYCLE_TRANSITIONS`, which names the
+file to append to).
+
+From the repository root:
+
+```sh
+python3 lib/spec/conformance.py                              # run DrasiLib's tests with the record on, then judge it
+python3 lib/spec/conformance.py --record FILE                # judge a record made earlier
+python3 lib/spec/conformance.py --record FILE --partial      # judge a record of some tests only
+python3 lib/spec/conformance.py --partial -- -E 'test(name)'  # run and judge some tests only
+```
+
+How it judges:
+
+- **Allowed:** a change that `TRANSITIONS` in `component_state.qnt` has.
+- **Known difference:** a change that `lifecycle_differences.tsv` lists. Each
+  line is a defect of the code against the model, with the step of the work
+  that removes it.
+- **Fail:** any other change; a line of the list whose change the model has;
+  and, unless `--partial` is given, a line whose change no test makes any
+  more. The list only gets shorter.
+
+What it does not show:
+
+- It sees what a reader of the graph sees. Several steps of the controller
+  between two publications show as one change.
+- It checks each change on its own. It does not check that a state is the
+  right one for the graph around it; the properties of the model say that,
+  and no test checks them against the code yet.
+- It covers only what DrasiLib's tests do. The script prints the transitions
+  of the model that no test makes.
 
 ## Contributing
 

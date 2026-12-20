@@ -439,8 +439,20 @@ pub(super) fn handle_command<'a>(
                             }
                         }
                         let observed = graph.observed();
+                        let requested = graph.retry_requests.lock_recover().clone();
+                        let mut retry_counts = BTreeMap::new();
                         for node in &desired.components {
-                            if observed.components.get(node.descriptor.id()).is_some_and(ObservedComponent::retried_by_reconciliation) {
+                            if let Some(state) = observed.components.get(node.descriptor.id()).filter(|state| state.retried_by_reconciliation()) {
+                                // The graph tries a component again by itself
+                                // only up to its retry limit: then the
+                                // component stays failed until a request
+                                // (`spec/component_state.qnt`).
+                                let count = if requested.contains(node.descriptor.id()) { 0 } else {
+                                    let used = super::observations::retries_used(graph, node.descriptor.id(), state);
+                                    if used >= graph.retry_limit { continue; }
+                                    used + 1
+                                };
+                                retry_counts.insert(node.descriptor.id().clone(), count);
                                 // A reset that readers keeping nothing durable
                                 // held back waits for them: rebuilt, they read
                                 // the reset output's new starting state.
@@ -455,6 +467,10 @@ pub(super) fn handle_command<'a>(
                                 changes.push(reconcile::DesiredMutation::Retry(GraphSelection::Exact(vec![node.descriptor.id().clone()])));
                             }
                         }
+                        // A request for a component that this pass does not
+                        // retry (its failure cannot pass, or it has none) is
+                        // dropped.
+                        graph.retry_requests.lock_recover().retain(|id| retry_counts.contains_key(id));
                         if changes.is_empty() { Ok(None) }
                         else {
                             let mut preview = reconcile::preview_with_updates(graph, changes, updates)?;
@@ -462,6 +478,7 @@ pub(super) fn handle_command<'a>(
                                 return Err(topology("state removal requires an explicitly removed member"));
                             }
                             preview.delete_owned_resources = delete_owned_resources;
+                            preview.retried.extend(retry_counts);
                             Ok(Some(preview))
                         }
                     }.await;
@@ -525,16 +542,19 @@ pub(super) fn handle_command<'a>(
                             };
                             // An update of a component that is not built has
                             // nothing to apply to: it is built from the new
-                            // configuration when it is next started.
+                            // configuration when it is next started. So is a
+                            // component whose object did not take its update:
+                            // that object is not started again.
                             let built = lease.component.is_constructed()
                                 && !lease.disposed
                                 && graph.observed().components[&expected.component_id].realization
-                                    != RealizationState::CreationFailed;
+                                    != RealizationState::CreationFailed
+                                && !graph.observed().components[&expected.component_id].update_failed();
                             // A creation that waits only for its producers to
                             // be built (7.7) is under way, not abandoned.
                             let building = operations.pending_creation.contains_key(&index)
-                                && graph.observed().components[&expected.component_id].realization
-                                    == RealizationState::Pending;
+                                && graph.observed().components[&expected.component_id]
+                                    .build_queued();
                             if !built
                                 && !building
                                 && !operations.active.contains_key(&index)
@@ -624,7 +644,8 @@ pub(super) fn handle_command<'a>(
                                 let built = lease.component.is_constructed()
                                     && !lease.disposed
                                     && graph.observed().components[&completed.component_id].realization
-                                        != RealizationState::CreationFailed;
+                                        != RealizationState::CreationFailed
+                                    && !graph.observed().components[&completed.component_id].update_failed();
                                 if update.operation_id.as_ref() != completed.operation_id
                                     || built
                                         && lease.applied_update.as_deref() != Some(completed.operation_id.as_str())
@@ -876,6 +897,8 @@ pub(super) fn handle_command<'a>(
                             for index in &selected {
                                 graph.deferred_activation.remove(graph.nodes[*index].descriptor.id());
                             }
+                            // A request starts the count of the graph's own retries again.
+                            super::observations::reset_retries(graph, &selected);
                             operations.begin_start(graph, selected, Some(reply), force);
                         }
                         Err(error) => { let _ = reply.send(Err(error)); }
@@ -901,6 +924,7 @@ pub(super) fn handle_command<'a>(
                     match valid {
                         Ok(selected) => {
                             graph.deferred_activation.extend(selected.iter().map(|index| graph.nodes[*index].descriptor.id().clone()));
+                            super::observations::reset_retries(graph, &selected);
                             operations.begin_drain(graph, selected, DrainReply::Stop(reply));
                         }
                         Err(error) => { let _ = reply.send(Err(error)); }

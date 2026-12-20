@@ -135,11 +135,19 @@ impl Operations {
                 .store(temporary, std::sync::atomic::Ordering::Release);
             active.quiesce.send_replace(true);
             update(graph, |state| {
-                state
+                let node = state
                     .components
                     .get_mut(graph.nodes[index].descriptor.id())
-                    .expect("component")
-                    .lifecycle = ComponentLifecycle::Quiescing;
+                    .expect("component");
+                // A pause is valid only for a component that starts or runs
+                // (`spec/component_state.qnt`). One that failed while its
+                // processing still ends keeps its state.
+                if matches!(
+                    node.lifecycle,
+                    ComponentLifecycle::Starting | ComponentLifecycle::Running
+                ) {
+                    node.lifecycle = ComponentLifecycle::Quiescing;
+                }
             });
         }
     }

@@ -217,6 +217,7 @@ pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<Com
         .filter(|id| {
             usable(id)
                 && observed.components[*id].realization != RealizationState::Blocked
+                && !observed.components[*id].build_deferred()
                 && observed.components[*id].realization != RealizationState::CreationFailed
         })
         .collect();

@@ -199,6 +199,15 @@ pub enum GraphError {
     CreationStopped { component: ComponentId },
     #[error("start of component {component} was superseded by a later stop before it began")]
     StartSuperseded { component: ComponentId },
+    /// The request is not valid in the component's state
+    /// (`spec/component_state.qnt`): nothing was done. After a failed
+    /// creation the valid request is a retry.
+    #[error("a {request} request for component {component} is not valid while it is {state}")]
+    RequestRefused {
+        component: ComponentId,
+        request: &'static str,
+        state: super::super::LifecycleState,
+    },
     #[error("resource {resource} cleanup failed: {source}")]
     ResourceCleanup {
         resource: ResourceId,

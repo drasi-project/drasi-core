@@ -109,10 +109,9 @@ pub(crate) async fn build(
 /// Whether a component may still hold resources or process data, so stopping
 /// the instance, or removing or replacing it, must stop it first.
 fn needs_stop(observed: &ObservedComponent) -> bool {
-    matches!(
-        observed.realization,
-        RealizationState::Pending | RealizationState::Creating
-    ) || observed.failure.is_some()
+    observed.build_queued()
+        || observed.realization == RealizationState::Creating
+        || observed.failure.is_some()
         || observed.exhausted
         || matches!(
             observed.lifecycle,
@@ -521,21 +520,16 @@ impl Runtime {
     async fn retry_creation(
         &self,
         control: &GraphControl,
+        component: &ComponentId,
         revision: GraphRevision,
-        node: &ComponentId,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             control.desired_snapshot().revision == revision,
             GraphError::StaleGeneration
         );
-        let generation = control.component_handle_by_id(node)?.generation();
-        let stopped = control
-            .stop_members(BTreeMap::from([(node.clone(), generation)]))
-            .await?;
-        anyhow::ensure!(
-            stopped.summary == OperationSummary::Completed,
-            LifecycleReportError::Stop(stopped)
-        );
+        // The retry is asked for: it is made although the graph's own
+        // retries are used up, and it starts their count again.
+        control.request_retry(component);
         let owner = self.configuration_owner()?;
         let owner = owner
             .get()
@@ -592,13 +586,23 @@ impl Runtime {
             GraphError::StaleGeneration
         );
         if observed.realization == RealizationState::CreationFailed {
-            self.retry_creation(&control, publication.desired.revision, &component)
+            // After a failed creation a start request is not valid for the
+            // graph: the request there is a retry. This start makes that
+            // retry first and then starts the component. A creation that is
+            // still failed is the result of the call.
+            self.retry_creation(&control, &component, publication.desired.revision)
                 .await?;
-            return control
-                .component_handle_by_id(&component)?
-                .start()
-                .await
-                .map_err(Into::into);
+            let handle = control.component_handle_by_id(&component)?;
+            let retried = handle.observed()?;
+            if retried.realization == RealizationState::CreationFailed {
+                if let Some(failure) = &retried.failure {
+                    return Err(GraphError::Reported {
+                        cause: failure.cause.clone(),
+                    }
+                    .into());
+                }
+            }
+            return handle.start().await.map_err(Into::into);
         }
         if observed.failure.is_some() || observed.lifecycle == ComponentLifecycle::Failed {
             handle.stop().await?;
@@ -724,9 +728,18 @@ impl Runtime {
         for id in selected {
             let mut handle = control.component_handle_by_id(&id)?;
             let initial = handle.observed()?;
-            if initial.realization == RealizationState::CreationFailed && initial.failure.is_none()
+            // A start request is not valid after a failed creation: the
+            // request there is a retry. The start of the instance makes that
+            // retry for a failure that can pass: the reconciliation that
+            // follows this sweep retries a managed component, and this sweep
+            // retries any other.
+            if initial.realization == RealizationState::CreationFailed
+                && initial.retried_by_reconciliation()
             {
                 if managed {
+                    // The start of the instance is a request: the retry is
+                    // made although the graph's own retries are used up.
+                    control.request_retry(&id);
                     continue;
                 }
                 let preview = control
@@ -746,10 +759,8 @@ impl Runtime {
                 result = changes.wait_for(|state| {
                     state.components.get(&id).is_none_or(|node| {
                         node.generation != handle.generation()
-                            || !matches!(
-                                node.realization,
-                                RealizationState::Pending | RealizationState::Creating
-                            )
+                            || !(node.build_queued()
+                                || node.realization == RealizationState::Creating)
                     })
                 }) => result.map(|_| ()).map_err(anyhow::Error::from),
                 result = handle.wait_created() => result.map_err(anyhow::Error::from),

@@ -7,12 +7,20 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - core/ - the query engine; query-ast, query-cypher, query-gql parse to a shared AST; functions-cypher/functions-gql bind language-specific function names
 - core-types/ - shared graph/result values and provider descriptions, without an evaluator or query parser
 - components/contracts/ - shared messages, encodings and service data for plugins; lib/ owns the graph and its storage
-- lib/ - drasi-lib, the embedded runtime (sources -> continuous models -> reactions, in-process)
+- lib/ - drasi-lib, the embedded runtime (sources -> continuous models -> reactions, in-process); lib/spec/ - the formal design models of its Computation Graph (Quint) and the checks that run them
 - components/ - plugins in type folders (sources/, bootstrap-providers/, continuous-models/, reactions/, secret_stores/, identity-providers/, state-stores/), the multi-role mock plugin (mock/), the deterministic test components (testing/), the plugin ABI, contracts and SDK (plugin-abi/, contracts/, plugin-sdk/), host-sdk, instance-host, the inter-instance bridge (bridge/, `drasi-bridge`: DrasiLib's built-in bridge source and reaction, internal infrastructure that hosts link statically, never a plugin), configuration stores (config_stores/), and shared *-common libraries; components/legacy/ keeps the retired legacy plugin crates for reference only (not workspace members, not built or tested, never depended on)
 - shared-tests/ - cross-crate conformance suite; lib-integration-tests/ - drasi-lib end-to-end tests that need host-sdk, plugins or stores; query-perf/ - query-engine performance test tool; middleware/ - change-stream transforms; examples/ - runnable demos; typespec/ - core-types.tsp, a hand-kept TypeSpec description of the core-types models
 - .github/ - CI plus gh-aw agentic workflows, with agent definitions in .github/agents and agent skills in .github/skills; xtask/ - build/publish tooling that CI drives
 - Deeper AGENTS.md files (core/, lib/, lib/spec/, lib/docs/developer-guide/, components/, shared-tests/, examples/) own their subtree's rules - read them before working there
 - Documentation has three homes, each with one job: the developer guide (lib/docs/developer-guide/) is the definitive book for building on and extending drasi-lib, plugins of every type included; the technical reference (docs/reference/) holds formats, settings, schemas, capabilities, errors, telemetry, the ABI and the plugin catalogue; the maintainers guide (lib/docs/computation-graph-maintainers-guide.md) explains the internals. Put new material in the home that fits it and link from the others (CW-168)
+
+## Design models come first
+- lib/spec/ holds formal models of DrasiLib's Computation Graph. An accepted model is the rule for the behavior it defines; lib/spec/README.md (Status, Models) names the accepted models, and lib/AGENTS.md says which model defines what. The code is being changed to follow them: the header of each model lists where DrasiLib still differs.
+- Never change code, tests or behavior that a model defines before the model. The order is: get the user's agreement to the change of the model, change the model, run its checks (`python3 lib/spec/check.py --filter <model>`, and every check after a change to a property or an instance), then change the code and its tests, then run the checks that compare the code with the model (`python3 lib/spec/conformance.py`). This holds for a defect too: fix it toward the model, and when the model has no answer, the model gets the answer first.
+- When the code and an accepted model disagree, the code is wrong unless the user decides that the model changes. Never make a check pass by weakening a model, a property, an instance or the way a check judges (lib/spec/AGENTS.md, Integrity).
+- A design model that is not accepted yet (lib/spec/README.md, Status) is not the rule: do not change code to follow it without the user's agreement.
+- Tests of DrasiLib as a host uses it go through its public API only (`lib/tests/management/drasilib_unit.rs`, with the scripted components of `lib/tests/support/scripted.rs`). A test may still build a graph directly to test behavior, but spend no effort on a scenario that no host can reach, such as a second run of a graph that ended.
+- Everything here is a breaking change by agreement (see the top of this file): no backward compatibility and no migration path for existing code. While the code is being moved to the models, leave the documents written for people (the developer guide, the technical reference, the maintainers guide) as they are: the owner has them updated when the changes have settled. Keep every AGENTS.md and lib/spec/README.md true in the same change.
 
 ## Done means (the main CI gates)
 - `cargo fmt -- --check` passes
@@ -27,6 +35,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - Keep the root `Cargo.lock` tracked and use `--locked` for reproducible builds and tests.
 - Commits are signed off: `git commit -s` (DCO)
 - CI additionally gates PRs on: a typos check, cargo-audit, cargo-deny, cross-platform Host SDK plugin tests, and coverage
+- No workflow runs the model checks: after a change under lib/spec/ run `python3 lib/spec/check.py` for the changed models, and after a change to behavior that `lib/spec/component_state.qnt` defines run `python3 lib/spec/conformance.py` (both need the tools lib/spec/README.md names)
 
 ## Rules automation depends on
 - PRs are squash-merged and the PR title is parsed as a conventional commit by release-plz/git-cliff for version bumps and changelogs - pre-1.0, `fix:`/`feat:` bump the patch version and `feat!:` the minor

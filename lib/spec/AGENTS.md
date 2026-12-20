@@ -15,6 +15,23 @@ the conflict instead of choosing between them.
 3. Run `git status` in drasi-core. Leave alone every change you did not make,
    because other sessions may be working in the same checkout.
 
+## The model comes first
+
+An accepted model is the rule for the behavior that it defines. A change of
+that behavior has one order, and no step is skipped:
+
+1. The user agrees to the change of the model.
+2. Change the model, and every model that imports it and no longer holds.
+   Run their checks.
+3. Change DrasiLib's code and its tests to follow the model.
+4. Run the checks that compare the code with the model.
+
+Never change model-defined code or behavior first and the model afterward,
+and never leave the two apart at the end of a change. When a defect shows
+that the model has no answer, the model gets the answer first. When a check
+of an importing model fails after your change, that is a finding: report it,
+and change what that model's property means only with the user's agreement.
+
 ## Decisions that need the user
 
 Ask the user before you do any of the following. Once the user agrees,
@@ -37,7 +54,11 @@ follow README.md's process for it.
   - weakening, removing or renaming a property;
   - shrinking an instance's bounds;
   - changing a check's expectation;
-  - changing how `check.py` judges a result.
+  - changing how `check.py` judges a result, or how `conformance.py` judges
+    a record;
+  - adding a line to `lifecycle_differences.tsv`. A state change of the code
+    that the accepted model does not have is a defect of the code: fix the
+    code, or ask the user for a change of the model.
 - Report only results you produced: the command you ran and the runner's
   summary line. Never call a property proved unless its proof check passed.
 - Ground every statement about DrasiLib in the code. Name the file and the
@@ -53,6 +74,8 @@ follow README.md's process for it.
   `--port` range.
 - Run checks through `check.py`. After you run `quint verify` by hand, stop
   every process it started.
+- `conformance.py` runs DrasiLib's tests with Cargo, which builds in the
+  shared `target` directory: run one at a time in a checkout.
 
 ## When you finish
 

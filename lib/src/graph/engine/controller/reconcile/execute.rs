@@ -150,6 +150,7 @@ pub(super) async fn execute_reserved(
         ));
     }
     plan.delete_owned_resources = supplied.delete_owned_resources;
+    plan.retried = supplied.retried;
     if plan
         .resources
         .iter()

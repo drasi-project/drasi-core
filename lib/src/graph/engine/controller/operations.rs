@@ -36,7 +36,15 @@ pub(super) struct Operations {
     /// Handle starts and stops waiting for a conflicting operation, in arrival order.
     pub(super) handle_requests: VecDeque<PendingHandleRequest>,
     pub(super) stop_after_abort: BTreeSet<usize>,
+    /// A dispose of a started object runs as two operations, so that each
+    /// hook runs in its own state: the Stop first, then the Dispose that
+    /// this map holds for the component, with its retirement.
+    pub(super) dispose_after_stop: BTreeMap<usize, Option<Retirement>>,
     pub(super) propagated_stop: BTreeSet<usize>,
+    /// The members of `propagated_stop` that failed themselves: a failure
+    /// of a started component goes through Stopping, and the component is
+    /// Failed when its `stop` hook has returned.
+    pub(super) failure_stop: BTreeSet<usize>,
     pub(super) exhausted: BTreeSet<usize>,
     pub(super) quiescing: BTreeSet<usize>,
     pub(super) paused: BTreeSet<usize>,
@@ -230,6 +238,15 @@ impl Operations {
                     self.propagated_stop.insert(*index);
                 }
             }
+            // The stop of each damaged component follows: one that is
+            // started, or that already stops, is Failed when that stop has
+            // returned (`spec/component_state.qnt`).
+            for index in &affected {
+                let slot = &graph.components[*index];
+                if slot.damage().is_some() {
+                    super::publish_stopping_if_started(graph, &slot.id);
+                }
+            }
             update(graph, |state| {
                 for index in &affected {
                     let slot = &graph.components[*index];
@@ -239,7 +256,11 @@ impl Operations {
                                 GraphError::Reported { cause },
                                 FailurePhase::Removal,
                             ));
-                            node.lifecycle = ComponentLifecycle::Failed;
+                            if node.realization != RealizationState::Created
+                                || node.lifecycle != ComponentLifecycle::Stopping
+                            {
+                                node.lifecycle = ComponentLifecycle::Failed;
+                            }
                             node.health = ComponentHealth::Unavailable;
                         }
                     }

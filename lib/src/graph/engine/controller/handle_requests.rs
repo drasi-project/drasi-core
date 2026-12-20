@@ -248,6 +248,21 @@ impl HandleRequest {
                     .filter(|index| graph.components[**index].generation == *generation)
                     .copied()
                     .ok_or(GraphError::StaleGeneration)?;
+                // After a failed creation neither a start nor a stop request
+                // is valid (`spec/component_state.qnt`): the request there
+                // is a retry.
+                let state = graph.observed().components[component].state();
+                if state == crate::graph::LifecycleState::CreationFailed {
+                    return Err(GraphError::RequestRefused {
+                        component: component.clone(),
+                        request: if matches!(self, Self::Start { .. }) {
+                            "start"
+                        } else {
+                            "stop"
+                        },
+                        state,
+                    });
+                }
                 BTreeSet::from([index])
             }
         };
@@ -284,6 +299,8 @@ impl HandleRequest {
                 return Ok(());
             }
         };
+        // A request starts the count of the graph's own retries again.
+        super::observations::reset_retries(graph, &selected);
         match self {
             Self::Start {
                 component, reply, ..

@@ -241,6 +241,25 @@ async fn apply(
     if directives.contains(&Directive::Retire) {
         tally.retired += 1;
     }
+    // A change that the instance accepts leaves no built component whose
+    // object did not take its update: a refused or failed update is an
+    // error of the component or of the Host, never an outcome of the change.
+    let observed = core.graph_control()?.observed();
+    let failed_updates: Vec<String> = observed
+        .components
+        .iter()
+        .filter(|(_, node)| node.realization == drasi_lib::graph::RealizationState::Created)
+        .filter_map(|(id, node)| {
+            node.failure
+                .as_ref()
+                .filter(|failure| failure.phase == drasi_lib::graph::FailurePhase::Creation)
+                .map(|failure| format!("{id}: {}", failure.cause))
+        })
+        .collect();
+    anyhow::ensure!(
+        failed_updates.is_empty(),
+        "an update failed: {failed_updates:#?}"
+    );
     anyhow::ensure!(
         checked.violations.is_empty(),
         "ordering rules broken: {:#?}\nsteps: {:#?}",
@@ -703,18 +722,26 @@ async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected
     let definition = run.definition.clone();
     let core = run.build().await?;
     harness::settle(&core).await?;
-    let blocked = |core: &DrasiLib, when: &str| -> anyhow::Result<()> {
+    // Seeding builds `dashboard` before it binds a connection, so it waits
+    // with its object (Blocked). A later creation waits before the object is
+    // built (Pending, with the build held).
+    let blocked = |core: &DrasiLib, when: &str, built: bool| -> anyhow::Result<()> {
         let observed = core
             .component_by_name(&ComponentName::try_new("dashboard")?)?
             .observed()?;
+        let waits = if built {
+            observed.realization == RealizationState::Blocked
+        } else {
+            observed.build_deferred()
+        };
         anyhow::ensure!(
-            observed.realization == RealizationState::Blocked,
-            "{when}: `dashboard` is {:?}, not blocked",
+            waits,
+            "{when}: `dashboard` is {:?}, which is not the wait expected (built: {built})",
             observed.realization
         );
         Ok(())
     };
-    blocked(&core, "seeded")?;
+    blocked(&core, "seeded", true)?;
     let seeded = core.desired_configuration()?.desired;
     let variant = variants(&definition, &seeded)
         .into_iter()
@@ -726,14 +753,14 @@ async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected
     core.apply_definition(&variant.definition, ApplyOptions::default())
         .await?;
     harness::settle(&core).await?;
-    blocked(&core, "renamed")?;
+    blocked(&core, "renamed", false)?;
     core.apply_definition(
         &with_ids(&definition, &seeded, &core)?,
         ApplyOptions::default(),
     )
     .await?;
     harness::settle(&core).await?;
-    blocked(&core, "renamed back")?;
+    blocked(&core, "renamed back", false)?;
     core.shutdown().await?;
     Ok(())
 }

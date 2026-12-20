@@ -262,6 +262,10 @@ pub(super) async fn deploy(
             observed.realization =
                 if creation_failure.is_some_and(|failure| failure.phase != FailurePhase::Binding) {
                     RealizationState::CreationFailed
+                } else if creation_blocks.contains_key(&index) {
+                    // A deferred build keeps what `defer_creation` published:
+                    // Pending while the component has no object.
+                    observed.realization
                 } else if blocked {
                     RealizationState::Blocked
                 } else {

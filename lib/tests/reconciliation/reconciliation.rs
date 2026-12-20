@@ -44,6 +44,7 @@ struct Calls {
     terminal: AtomicBool,
     update_gate: Mutex<Option<Arc<Gate>>>,
     panic_update: AtomicBool,
+    refuse_update: AtomicBool,
     panic_update_metadata: AtomicBool,
     panic_preflight: AtomicBool,
     panic_drop: AtomicBool,
@@ -254,6 +255,11 @@ impl drasi_lib::graph::ComponentManagement for TestReaction {
             !self.calls.panic_update.load(Ordering::SeqCst),
             "reconfiguration fault"
         );
+        if self.calls.refuse_update.load(Ordering::SeqCst) {
+            return Err(drasi_lib::graph::ApplyError::refused(
+                "the label cannot change now",
+            ));
+        }
         self.label = context.proposed.configuration()["label"]
             .as_str()
             .expect("validated")
@@ -1625,6 +1631,101 @@ async fn retryable_creation_is_reconstructed_but_terminal_failure_requires_spec_
     }
 }
 
+/// After a failed creation neither a start nor a stop request is valid
+/// (`spec/component_state.qnt`): each is refused, the failure stays on record
+/// and nothing is built. The request there is a retry.
+#[tokio::test]
+async fn start_and_stop_requests_are_refused_after_a_failed_creation() {
+    let calls = Arc::new(Calls::default());
+    calls.fail_create.store(true, Ordering::SeqCst);
+    let (received, _output_rx) = mpsc::channel(8);
+    let factory = Arc::new(Factory::new(calls.clone(), received));
+    let (source, _input) = source(Arc::new(Calls::default()));
+    let source_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+        .expect("fixture UUID");
+    let mut graph = Graph::builder("creation-refusals")
+        .source(
+            drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
+            source,
+        )
+        .component(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            factory.specification("first"),
+            factory.clone(),
+        )
+        .bind_stream(endpoint(&source_id, "out"), stream("source"))
+        .connect(
+            edge(&source_id, &component(101)),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .build()
+        .expect("graph");
+    let run = graph.run().expect("scope");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        let deployment = control.deployment_report().await.expect("deploy");
+        assert!(matches!(
+            deployment.components[&component(101)],
+            CreationOutcome::CreationFailed(_)
+        ));
+        let handle = control
+            .component_handle_by_id(&component(101))
+            .expect("handle");
+        for request in ["stop", "start"] {
+            let result = if request == "stop" {
+                handle.stop().await
+            } else {
+                handle.start().await
+            };
+            assert!(
+                matches!(
+                    &result,
+                    Err(GraphError::RequestRefused {
+                        component: refused,
+                        request: named,
+                        state: LifecycleState::CreationFailed,
+                    }) if refused == &component(101) && *named == request
+                ),
+                "{request}: {result:?}"
+            );
+            let observed = control.observed();
+            let node = &observed.components[&component(101)];
+            assert_eq!(node.state(), LifecycleState::CreationFailed, "{request}");
+            assert!(
+                node.failure.is_some(),
+                "the failure stays on record after a refused {request}"
+            );
+        }
+        assert_eq!(
+            calls.creates.load(Ordering::SeqCst),
+            1,
+            "a refused request builds nothing"
+        );
+        assert_eq!(calls.starts.load(Ordering::SeqCst), 0);
+        assert_eq!(calls.stops.load(Ordering::SeqCst), 0);
+        // The request there is a retry.
+        let preview = control
+            .preview(
+                GraphRevision(1),
+                vec![DesiredMutation::Retry(GraphSelection::Exact(vec![component(101)]))],
+            )
+            .await
+            .expect("retry");
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .expect("realize");
+        assert_eq!(report.summary, OperationSummary::Completed);
+        assert_eq!(calls.creates.load(Ordering::SeqCst), 2);
+        let observed = control.observed();
+        let node = &observed.components[&component(101)];
+        assert_eq!(node.realization, RealizationState::Created);
+        assert!(node.failure.is_none());
+        control.cancel();
+    });
+    cancelled(result);
+}
+
 #[tokio::test]
 async fn supported_in_place_update_changes_behavior_without_reconstruction_or_upstream_restart() {
     let calls = Arc::new(Calls::default());
@@ -2459,6 +2560,180 @@ both_tokio_flavors!(
     owned_reconfiguration_panic_boundaries,
     reconfiguration_and_metadata_panics_quarantine_only_the_changed_generation
 );
+
+/// A component that refuses an update in place is badly behaved, and the
+/// graph cannot reach its desired state: that is the failure of a started
+/// component (`spec/component_state.qnt`). The graph records the failure,
+/// calls `stop` and publishes Failed; the rest of the graph goes on. The
+/// object is built, so it is never shown as a failed creation.
+#[tokio::test]
+async fn a_refused_update_is_the_failure_of_a_started_component() {
+    let calls = Arc::new(Calls::default());
+    let (received, mut output_rx) = mpsc::channel(8);
+    let factory = Arc::new(Factory::new(calls.clone(), received.clone()));
+    let (source, input) = source(Arc::new(Calls::default()));
+    let mut graph = Graph::builder("refused-update")
+        .source(
+            drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
+            source,
+        )
+        .component(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            factory.specification("before"),
+            factory.clone(),
+        )
+        .reaction(
+            drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
+            Box::new(reaction(
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
+                    .expect("fixture UUID"),
+                "healthy",
+                Arc::new(Calls::default()),
+                received,
+            )),
+        )
+        .bind_stream(
+            endpoint(
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                    .expect("fixture UUID"),
+                "out",
+            ),
+            stream("source"),
+        )
+        .connect(
+            edge(
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                    .expect("fixture UUID"),
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                    .expect("fixture UUID"),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .connect(
+            edge(
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                    .expect("fixture UUID"),
+                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
+                    .expect("fixture UUID"),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .cleanup_timeout(Duration::from_millis(100))
+        .build()
+        .expect("graph");
+    let run = graph.run().expect("scope");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        activate(&control).await;
+        let generation = control.observed().components[&component(101)].generation;
+        calls.refuse_update.store(true, Ordering::SeqCst);
+        let mut desired = definition(
+            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                .expect("fixture UUID"),
+            ComponentName::try_new("reaction").unwrap(),
+        );
+        desired.construction = ComponentConstruction::Factory(factory.specification("after"));
+        let preview = control
+            .preview(
+                GraphRevision(1),
+                vec![DesiredMutation::UpdateComponent(desired.clone())],
+            )
+            .await
+            .expect("preview");
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .expect("committed report");
+        // The change is accepted and stays accepted: nothing is rolled back.
+        assert!(report.committed);
+        assert_eq!(report.summary, OperationSummary::CompletedWithFailures);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while control.observed().components[&component(101)].state() != LifecycleState::Failed {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the component is Failed after its stop");
+        let observed = control.observed().components[&component(101)].clone();
+        assert_eq!(observed.realization, RealizationState::Created);
+        assert_eq!(observed.generation, generation);
+        let failed = observed.failure.as_ref().expect("the failure is on record");
+        assert_eq!(failed.disposition, FailureDisposition::Terminal);
+        assert!(
+            failed.cause.to_string().contains("update refused"),
+            "{}",
+            failed.cause
+        );
+        assert_eq!(calls.updates.load(Ordering::SeqCst), 0);
+        assert_eq!(calls.stops.load(Ordering::SeqCst), 1);
+        // The rest of the graph goes on.
+        input
+            .send(output(root(
+                &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                    .expect("fixture UUID"),
+                "source",
+                1,
+                &[1],
+            )))
+            .await
+            .expect("input");
+        assert_eq!(output_rx.recv().await, Some(("healthy".into(), 1)));
+        assert_eq!(
+            control.observed().components[&component(788)].lifecycle,
+            ComponentLifecycle::Running
+        );
+        // The object did not take the update, so a start request does not
+        // start it again with the configuration it has.
+        let starts = calls.starts.load(Ordering::SeqCst);
+        assert!(control
+            .component_handle_by_id(&component(101))
+            .expect("handle")
+            .start()
+            .await
+            .is_err());
+        assert_eq!(calls.starts.load(Ordering::SeqCst), starts);
+        assert_eq!(
+            control.observed().components[&component(101)].state(),
+            LifecycleState::Failed
+        );
+        // A refusal cannot pass by itself: a retry request is refused.
+        assert!(control
+            .preview(
+                control.desired_snapshot().revision,
+                vec![DesiredMutation::Retry(GraphSelection::Exact(vec![component(101)]))],
+            )
+            .await
+            .is_err());
+        // A replacement builds a new object from the accepted configuration,
+        // and the graph reaches its desired state.
+        calls.refuse_update.store(false, Ordering::SeqCst);
+        desired.construction =
+            ComponentConstruction::Factory(factory.replacement_specification("after"));
+        let repair = control
+            .preview(
+                control.desired_snapshot().revision,
+                vec![DesiredMutation::ReplaceComponent(desired)],
+            )
+            .await
+            .expect("replacement preview");
+        let repaired = control
+            .reconcile(repair, TopologyBindings::default())
+            .await
+            .expect("replacement report");
+        assert_eq!(
+            repaired.summary,
+            OperationSummary::Completed,
+            "{repaired:?}"
+        );
+        let replaced = control.observed().components[&component(101)].clone();
+        assert_ne!(replaced.generation, generation);
+        assert!(replaced.failure.is_none());
+        assert_eq!(calls.creates.load(Ordering::SeqCst), 2);
+        assert_eq!(calls.disposes.load(Ordering::SeqCst), 1);
+        control.cancel();
+    });
+    cancelled(result);
+}
 
 async fn owned_preflight_panics_leave_the_previous_topology_and_traffic_usable() {
     let calls = Arc::new(Calls::default());

@@ -496,10 +496,16 @@ async fn busy_start_group_does_not_drop_unrelated_start_requests() {
     let (graph, mut operations, _, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
     let reaction = graph.ids[&id(2)];
-    update(&graph, |state| {
-        state.components.get_mut(&id(1)).unwrap().lifecycle = ComponentLifecycle::Failed;
-        state.components.get_mut(&id(2)).unwrap().lifecycle = ComponentLifecycle::Running;
-    });
+    crate::graph::engine::controller::publish_state(
+        &graph,
+        &id(1),
+        crate::graph::LifecycleState::Failed,
+    );
+    crate::graph::engine::controller::publish_state(
+        &graph,
+        &id(2),
+        crate::graph::LifecycleState::Running,
+    );
     let mut held = graph.components[source].take().unwrap();
     held.attempted = true;
     let (reply, mut blocked) = oneshot::channel();
@@ -864,10 +870,11 @@ async fn failed_reconciliation_retains_boundary_and_resume_failures() {
     let (mut graph, mut operations, mut controls, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
     operations.paused.insert(source);
-    update(&graph, |state| {
-        let source = state.components.get_mut(&id(1)).unwrap();
-        source.lifecycle = ComponentLifecycle::Quiesced;
-    });
+    crate::graph::engine::controller::publish_state(
+        &graph,
+        &id(1),
+        crate::graph::LifecycleState::Quiesced,
+    );
     let edge = graph.snapshot.edges[0].definition.clone();
     let plan = preview(
         &graph,
@@ -1956,6 +1963,13 @@ async fn commit_publishes_one_coherent_revision_and_fences_replaced_control() {
     let (mut graph, mut operations, mut controls, plan, mut prepared) = fixture().await;
     let old_slot = graph.components[graph.ids[&id(2)]].clone();
     let old_control = operations.peer_controls[&graph.ids[&id(2)]].clone();
+    // A reconciliation stops and disposes a replaced component before it
+    // commits: the component is published as Disposing.
+    crate::graph::engine::controller::publish_state(
+        &graph,
+        &id(2),
+        crate::graph::LifecycleState::Disposing,
+    );
     let previous = graph.inspector.snapshot();
     commit_desired(
         &mut graph,
@@ -1989,6 +2003,12 @@ async fn draining_stop_keeps_suspended_start_members_in_their_original_report() 
     let (graph, mut operations, controls, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
     let reaction = graph.ids[&id(2)];
+    // The reaction processes: it is published as running.
+    crate::graph::engine::controller::publish_state(
+        &graph,
+        &id(2),
+        crate::graph::LifecycleState::Running,
+    );
     operations
         .launch(&graph, reaction, Operation::Process)
         .unwrap();
@@ -2031,13 +2051,20 @@ async fn resume_collects_all_failures_and_still_restarts_later_members() {
         for id in &selected {
             operations.paused.insert(graph.ids[id]);
         }
+        for id in graph.observed().components.keys() {
+            crate::graph::engine::controller::publish_state(
+                &graph,
+                id,
+                crate::graph::LifecycleState::Quiesced,
+            );
+        }
         update(&graph, |state| {
-            for id in &state.components.keys().cloned().collect::<Vec<_>>() {
-                let node = state.components.get_mut(id).expect("observed component");
-                node.lifecycle = ComponentLifecycle::Quiesced;
-                if failed_ids.contains(id) {
-                    node.operation = OperationEpoch(u64::MAX);
-                }
+            for id in &failed_ids {
+                state
+                    .components
+                    .get_mut(id)
+                    .expect("observed component")
+                    .operation = OperationEpoch(u64::MAX);
             }
         });
         let error = resume(&graph, &mut operations, &selected).unwrap_err();

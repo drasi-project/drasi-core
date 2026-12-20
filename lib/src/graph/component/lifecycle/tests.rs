@@ -318,10 +318,12 @@ fn observed(
         health: ComponentHealth::Unknown,
         failure,
         waiting_for: Vec::new(),
+        deferred: false,
         exhausted: false,
         started: false,
         lifecycle_requested: true,
         skipped_inputs: 0,
+        retries: 0,
         transition_time: Utc::now(),
     }
 }
@@ -334,7 +336,7 @@ fn explicit_stop_clears_only_failures_a_restart_can_resolve() {
         (Activation, Terminal, true),
         (Processing, Terminal, true),
         (Stop, Retryable, true),
-        (Creation, Retryable, true),
+        (Creation, Retryable, false),
         (Creation, Terminal, false),
         (Validation, Retryable, false),
         (Binding, Retryable, false),
@@ -379,29 +381,21 @@ fn propagated_stop_keeps_the_failure_that_explains_it() {
 }
 
 #[test]
-fn acknowledging_an_inactive_failure_leaves_creation_to_be_retried() {
-    let mut node = observed(
-        RealizationState::CreationFailed,
-        ComponentLifecycle::Stopped,
-        Some(failure(
-            FailurePhase::Creation,
-            FailureDisposition::Retryable,
-        )),
-    );
-    assert!(node.acknowledge_stopped());
-    assert!(node.failure.is_none());
-    assert_eq!(node.lifecycle, ComponentLifecycle::Stopped);
-    assert_eq!(node.realization, RealizationState::CreationFailed);
-    assert!(!node.acknowledge_stopped(), "nothing left to acknowledge");
-
-    let mut terminal = observed(
-        RealizationState::CreationFailed,
-        ComponentLifecycle::Stopped,
-        Some(failure(
-            FailurePhase::Creation,
-            FailureDisposition::Terminal,
-        )),
-    );
-    assert!(!terminal.acknowledge_stopped());
-    assert!(terminal.failure.is_some());
+fn a_stop_does_not_acknowledge_a_failed_creation() {
+    // After a failed creation a stop request is not valid
+    // (`spec/component_state.qnt`): the failure stays on record until the
+    // creation is retried.
+    for (disposition, retried) in
+        [(FailureDisposition::Retryable, true), (FailureDisposition::Terminal, false)]
+    {
+        let mut node = observed(
+            RealizationState::CreationFailed,
+            ComponentLifecycle::Stopped,
+            Some(failure(FailurePhase::Creation, disposition)),
+        );
+        assert!(!node.acknowledge_stopped(), "{disposition:?}");
+        assert!(node.failure.is_some(), "{disposition:?}");
+        assert_eq!(node.state(), crate::graph::LifecycleState::CreationFailed);
+        assert_eq!(node.retried_by_reconciliation(), retried, "{disposition:?}");
+    }
 }

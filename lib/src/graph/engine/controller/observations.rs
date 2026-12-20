@@ -38,10 +38,12 @@ pub(in crate::graph::engine) fn initial_observations(snapshot: &GraphSnapshot) -
                         health: ComponentHealth::Unknown,
                         failure: None,
                         waiting_for: Vec::new(),
+                        deferred: false,
                         exhausted: false,
                         started: false,
                         lifecycle_requested: false,
                         skipped_inputs: 0,
+                        retries: 0,
                         transition_time: now,
                     },
                 )
@@ -92,6 +94,60 @@ pub(in crate::graph::engine) fn initial_observations(snapshot: &GraphSnapshot) -
     }
 }
 
+/// How many of its own retries the graph has used for a failed component.
+/// A failure that comes long enough after the graph's last retry of the
+/// component starts the count again (`ranWithoutFailure` in
+/// `spec/component_state.qnt`).
+pub(in crate::graph::engine) fn retries_used(
+    graph: &Graph,
+    id: &ComponentId,
+    observed: &ObservedComponent,
+) -> u32 {
+    let ran_without_failure = observed
+        .failure
+        .as_ref()
+        .zip(graph.retry_times.get(id))
+        .is_some_and(|(failure, retried)| {
+            failure
+                .timestamp
+                .signed_duration_since(*retried)
+                .to_std()
+                .is_ok_and(|elapsed| elapsed >= graph.retry_reset_after)
+        });
+    if ran_without_failure {
+        0
+    } else {
+        observed.retries
+    }
+}
+
+/// A start or a stop request for a component starts the count of the
+/// graph's own retries again (`spec/component_state.qnt`).
+pub(in crate::graph::engine) fn reset_retries(graph: &mut Graph, selected: &BTreeSet<usize>) {
+    let ids: Vec<ComponentId> = selected
+        .iter()
+        .map(|index| graph.nodes[*index].descriptor.id().clone())
+        .collect();
+    for id in &ids {
+        graph.retry_times.remove(id);
+    }
+    let observed = graph.observed();
+    if ids.iter().any(|id| {
+        observed
+            .components
+            .get(id)
+            .is_some_and(|node| node.retries != 0)
+    }) {
+        update(graph, |state| {
+            for id in &ids {
+                if let Some(node) = state.components.get_mut(id) {
+                    node.retries = 0;
+                }
+            }
+        });
+    }
+}
+
 pub(in crate::graph::engine) fn update(graph: &Graph, change: impl FnOnce(&mut ObservedGraph)) {
     graph
         .observed
@@ -100,6 +156,93 @@ pub(in crate::graph::engine) fn update(graph: &Graph, change: impl FnOnce(&mut O
     graph
         .inspector
         .publish(graph.desired.borrow().clone(), graph.observed());
+}
+
+/// Publishes `Disposing` for a component that the graph retires while no hook
+/// of it is in progress: its object is not started, or it has none.
+///
+/// The model (`spec/component_state.qnt`) has one path into `Disposing` from
+/// a started state: through `Stopping` and `Stopped`. A component whose stop
+/// completed without a publication, or whose start was withdrawn before its
+/// hook ran, is published as stopped first. A construction in progress is
+/// left as it is.
+pub(in crate::graph::engine) fn publish_disposing(graph: &Graph, id: &ComponentId) {
+    publish_stopping_if_started(graph, id);
+    let Some((realization, lifecycle)) = graph
+        .observed()
+        .components
+        .get(id)
+        .map(|node| (node.realization, node.lifecycle))
+    else {
+        return;
+    };
+    if matches!(
+        realization,
+        RealizationState::Creating | RealizationState::Disposing
+    ) {
+        return;
+    }
+    if realization == RealizationState::Created && lifecycle == ComponentLifecycle::Stopping {
+        update(graph, |state| {
+            if let Some(node) = state.components.get_mut(id) {
+                node.lifecycle = ComponentLifecycle::Stopped;
+            }
+        });
+    }
+    update(graph, |state| {
+        if let Some(node) = state.components.get_mut(id) {
+            node.realization = RealizationState::Disposing;
+            node.deferred = false;
+        }
+    });
+}
+
+/// Publishes `Creating` for a component with no object whose creation fails
+/// before a construction is launched. The model (`spec/component_state.qnt`)
+/// reaches `CreationFailed` only from `Creating`.
+pub(in crate::graph::engine) fn publish_creating_if_pending(graph: &Graph, id: &ComponentId) {
+    let pending = graph
+        .observed()
+        .components
+        .get(id)
+        .is_some_and(|node| node.realization == RealizationState::Pending);
+    if pending {
+        update(graph, |state| {
+            if let Some(node) = state.components.get_mut(id) {
+                node.realization = RealizationState::Creating;
+                node.deferred = false;
+            }
+        });
+    }
+}
+
+/// Publishes `Stopping` for a built component that is published as started
+/// and that stops with no stop operation: a start that was withdrawn or
+/// cancelled before its hook ran. The model (`spec/component_state.qnt`)
+/// has no path from a started state to `Stopped` or `Failed` but through
+/// `Stopping`. Returns whether the component was published as started.
+pub(in crate::graph::engine) fn publish_stopping_if_started(
+    graph: &Graph,
+    id: &ComponentId,
+) -> bool {
+    let started = graph.observed().components.get(id).is_some_and(|node| {
+        node.realization == RealizationState::Created
+            && matches!(
+                node.lifecycle,
+                ComponentLifecycle::Starting
+                    | ComponentLifecycle::Running
+                    | ComponentLifecycle::Quiescing
+                    | ComponentLifecycle::Quiesced
+            )
+    });
+    if started {
+        update(graph, |state| {
+            if let Some(node) = state.components.get_mut(id) {
+                node.lifecycle = ComponentLifecycle::Stopping;
+            }
+        });
+    }
+    started
 }
 
 // INVARIANT: observed component; observed relationship
@@ -137,6 +280,72 @@ pub(in crate::graph::engine) fn mark_cleanup_required(
             }
         }
     });
+}
+
+/// Test set-up: publishes the states on the shortest path of the model's
+/// table from the component's state to `target`, one publication for each.
+///
+/// A unit test that needs a component in a given state calls this in place of
+/// a write of the state by hand, so that it publishes only changes that the
+/// model has (`spec/component_state.qnt`).
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+pub(in crate::graph::engine) fn publish_state(
+    graph: &Graph,
+    id: &ComponentId,
+    target: crate::graph::LifecycleState,
+) {
+    use crate::graph::LifecycleState;
+    let from = graph.observed().components[id].state();
+    // A breadth-first search of the model's table.
+    let mut previous = vec![(from, from)];
+    let mut queue = std::collections::VecDeque::from([from]);
+    while let Some(state) = queue.pop_front() {
+        if state == target {
+            break;
+        }
+        for next in LifecycleState::ALL {
+            if state.can_move_to(next) && !previous.iter().any(|(to, _)| *to == next) {
+                previous.push((next, state));
+                queue.push_back(next);
+            }
+        }
+    }
+    let mut path = Vec::new();
+    let mut at = target;
+    while at != from {
+        path.push(at);
+        at = previous
+            .iter()
+            .find(|(to, _)| *to == at)
+            .expect("the model has a path to the state")
+            .1;
+    }
+    for state in path.into_iter().rev() {
+        let (realization, lifecycle) = match state {
+            LifecycleState::Pending => (RealizationState::Pending, ComponentLifecycle::Stopped),
+            LifecycleState::Creating => (RealizationState::Creating, ComponentLifecycle::Stopped),
+            LifecycleState::Blocked => (RealizationState::Blocked, ComponentLifecycle::Stopped),
+            LifecycleState::CreationFailed => (
+                RealizationState::CreationFailed,
+                ComponentLifecycle::Stopped,
+            ),
+            LifecycleState::Disposing => (RealizationState::Disposing, ComponentLifecycle::Stopped),
+            LifecycleState::Stopped => (RealizationState::Created, ComponentLifecycle::Stopped),
+            LifecycleState::Starting => (RealizationState::Created, ComponentLifecycle::Starting),
+            LifecycleState::Running => (RealizationState::Created, ComponentLifecycle::Running),
+            LifecycleState::Quiescing => (RealizationState::Created, ComponentLifecycle::Quiescing),
+            LifecycleState::Quiesced => (RealizationState::Created, ComponentLifecycle::Quiesced),
+            LifecycleState::Stopping => (RealizationState::Created, ComponentLifecycle::Stopping),
+            LifecycleState::Failed => (RealizationState::Created, ComponentLifecycle::Failed),
+        };
+        update(graph, |observed| {
+            let node = observed.components.get_mut(id).expect("component");
+            node.realization = realization;
+            node.lifecycle = lifecycle;
+            node.waiting_for.clear();
+        });
+    }
 }
 
 pub(in crate::graph::engine) fn failure(

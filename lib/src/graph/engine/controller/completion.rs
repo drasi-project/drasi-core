@@ -39,6 +39,12 @@ impl Operations {
             .active
             .remove(&completion.index)
             .expect("validated active operation");
+        // The dispose that follows this stop, if the stop succeeds.
+        let dispose_after = if completion.operation == Operation::Stop {
+            self.dispose_after_stop.remove(&completion.index)
+        } else {
+            None
+        };
         if self.stop_after_abort.remove(&completion.index) {
             let result = completion
                 .result
@@ -62,6 +68,15 @@ impl Operations {
                 });
             }
             if let Some(cause) = slot.damage() {
+                // A component that is started goes through Stopping. It stays
+                // there while the stop that this abort was for is queued, and
+                // is Failed when that stop has returned.
+                let stop_follows = self.propagated_stop.contains(&completion.index)
+                    || self
+                        .stopping
+                        .iter()
+                        .any(|group| group.pending.contains(&completion.index));
+                super::publish_stopping_if_started(graph, &slot.id);
                 update(graph, |state| {
                     let node = state.components.get_mut(&slot.id).expect("component");
                     if !node
@@ -74,14 +89,23 @@ impl Operations {
                             completion.operation.phase(),
                         ));
                     }
-                    node.lifecycle = ComponentLifecycle::Failed;
+                    if !(stop_follows
+                        && node.realization == RealizationState::Created
+                        && node.lifecycle == ComponentLifecycle::Stopping)
+                    {
+                        node.lifecycle = ComponentLifecycle::Failed;
+                    }
                     node.health = ComponentHealth::Unavailable;
                 });
             }
-            if matches!(
-                completion.operation,
-                Operation::Create | Operation::Reconfigure
-            ) {
+            // A construction that is cancelled is a failed creation. An
+            // update of a built object that is cancelled leaves the state as
+            // it is: the stop that follows goes on.
+            if completion.operation == Operation::Create
+                || completion.operation == Operation::Reconfigure
+                    && graph.observed().components[&slot.id].realization
+                        != RealizationState::Created
+            {
                 update(graph, |state| {
                     let node = state.components.get_mut(&slot.id).expect("component");
                     node.realization = RealizationState::CreationFailed;
@@ -183,6 +207,24 @@ impl Operations {
                             resources: Vec::new(),
                         }
                     }
+                }
+                // The graph cannot reach the desired state of a built
+                // component whose update fails: that is the failure of a
+                // started component (`spec/component_state.qnt`). The
+                // failure is on record, the graph calls `stop`, and the
+                // component is Failed when the hook has returned. A retry
+                // builds a new object from the new configuration.
+                Err(error)
+                    if completion.operation == Operation::Reconfigure
+                        && graph.observed().components[id].realization
+                            == RealizationState::Created =>
+                {
+                    CreationOutcome::CreationFailed(self.fail_operation(
+                        graph,
+                        completion.index,
+                        Operation::Reconfigure,
+                        error,
+                    )?)
                 }
                 Err(error) => {
                     let phase = super::super::addition::creation_phase(&error);
@@ -365,6 +407,9 @@ impl Operations {
                 }
                 graph.switch_subscriber(id, false);
                 let propagated = self.propagated_stop.remove(&completion.index);
+                // The stop of a component that failed itself: its outputs stay
+                // unavailable, as they are after a failure.
+                let failed_itself = self.failure_stop.remove(&completion.index);
                 update(graph, |state| {
                     let node = state.components.get_mut(id).expect("component");
                     if completion.operation == Operation::Dispose
@@ -396,7 +441,8 @@ impl Operations {
                     let edges = state
                         .outgoing_relationships(id)
                         .filter(|(_, observed)| {
-                            observed.binding == BindingState::Bound
+                            !failed_itself
+                                && observed.binding == BindingState::Bound
                                 && observed.availability != DataAvailability::Exhausted
                         })
                         .map(|(edge, _)| edge.clone())
@@ -426,6 +472,27 @@ impl Operations {
             }
         }
         self.finish_stop(graph);
+        if let Some(retirement) = dispose_after.filter(|_| succeeded) {
+            // The stop is complete and published. The dispose runs as its own
+            // operation, in Disposing, and answers the caller of the stop.
+            match self.launch_cleanup(graph, completion.index, Operation::Dispose, retirement) {
+                Ok(()) => {
+                    if let Some(next) = self.active.get_mut(&completion.index) {
+                        next.reply = active.reply;
+                    }
+                }
+                Err(error) => {
+                    let failed =
+                        self.fail_operation(graph, completion.index, Operation::Dispose, error)?;
+                    if let Some(reply) = active.reply {
+                        let _ = reply.send(Err(GraphError::Reported {
+                            cause: failed.cause,
+                        }));
+                    }
+                }
+            }
+            return Ok(());
+        }
         if let Some(reply) = active.reply {
             let result = if succeeded {
                 Ok(())
@@ -454,8 +521,10 @@ impl Operations {
         self.pending_auto_start.remove(&index);
         let slot = &graph.components[index];
         let id = &slot.id;
-        let error = if operation == Operation::Dispose
-            && graph.observed().components[id].realization == RealizationState::CreationFailed
+        let failure_stop_failed = operation == Operation::Stop && self.failure_stop.remove(&index);
+        let error = if failure_stop_failed
+            || operation == Operation::Dispose
+                && graph.observed().components[id].realization == RealizationState::CreationFailed
         {
             GraphError::Cleanup {
                 primary: graph.observed().components[id]
@@ -493,9 +562,70 @@ impl Operations {
         }
         graph.release_failed_subscriber(id);
         graph.switch_subscriber(id, false);
+        // A failure of a started component goes through Stopping
+        // (`spec/component_state.qnt`): the graph calls its `stop` hook, and
+        // the component is Failed when the hook has returned. `advance_stop`
+        // launches that stop, as it does for a dependent that a failure stops.
+        // A failed update of a component at rest is the failure of the
+        // start that the update is the first part of.
+        if operation == Operation::Reconfigure {
+            let node = &graph.observed().components[id];
+            if node.realization == RealizationState::Created
+                && node.lifecycle == ComponentLifecycle::Stopped
+            {
+                update(graph, |state| {
+                    let node = state.components.get_mut(id).expect("component");
+                    node.waiting_for.clear();
+                    node.lifecycle = ComponentLifecycle::Starting;
+                });
+            }
+        }
+        let started = matches!(
+            operation,
+            Operation::Start | Operation::Process | Operation::Reconfigure
+        ) && {
+            let node = &graph.observed().components[id];
+            node.realization == RealizationState::Created
+                && matches!(
+                    node.lifecycle,
+                    ComponentLifecycle::Starting
+                        | ComponentLifecycle::Running
+                        | ComponentLifecycle::Quiescing
+                        | ComponentLifecycle::Quiesced
+                )
+        };
+        let stop_due = started
+            && match slot.take() {
+                Ok(lease) => lease.attempted,
+                Err(GraphError::OperationInProgress) => true,
+                Err(_) => false,
+            };
+        if started && !stop_due {
+            // No hook is due: the component only passes through Stopping.
+            update(graph, |state| {
+                state.components.get_mut(id).expect("component").lifecycle =
+                    ComponentLifecycle::Stopping;
+            });
+        }
+        if stop_due {
+            self.propagated_stop.insert(index);
+            self.failure_stop.insert(index);
+        }
+        // A `stop` that fails stays in Stopping (`spec/component_state.qnt`):
+        // the failure is on record, and the hook is called again at the next
+        // stop request, retry or shutdown.
+        let stop_failed = operation == Operation::Stop && {
+            let node = &graph.observed().components[id];
+            node.realization == RealizationState::Created
+                && node.lifecycle == ComponentLifecycle::Stopping
+        };
         update(graph, |state| {
             let node = state.components.get_mut(id).expect("component");
-            node.lifecycle = ComponentLifecycle::Failed;
+            node.lifecycle = if stop_due || stop_failed {
+                ComponentLifecycle::Stopping
+            } else {
+                ComponentLifecycle::Failed
+            };
             node.health = ComponentHealth::Unavailable;
             node.failure = Some(failure.clone());
             node.transition_time = Utc::now();
@@ -524,6 +654,7 @@ impl Operations {
         }
         if operation.is_cleanup() {
             self.propagated_stop.remove(&index);
+            self.failure_stop.remove(&index);
             for group in self
                 .stopping
                 .iter_mut()

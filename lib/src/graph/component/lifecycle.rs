@@ -28,6 +28,12 @@ pub const DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(30);
 pub const DEFAULT_CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const DEFAULT_ACTIVATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+/// How many times the graph tries a failed component again by itself before
+/// it waits for a request (`RETRY_LIMIT` in `spec/component_state.qnt`).
+pub const DEFAULT_RETRY_LIMIT: u32 = 5;
+/// A failure this long after the graph last tried a component again starts
+/// the count of its retries again.
+pub const DEFAULT_RETRY_RESET_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// A caller's lifecycle deadline expired; accepted work remains owned by the graph.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -121,6 +127,10 @@ pub enum RealizationState {
     Created,
     Blocked,
     CreationFailed,
+    /// The graph disposes the object, or deletes a node that has none. The
+    /// node leaves this value when it is deleted, or for `Pending` when the
+    /// object is gone and the node stays (a replacement or a shutdown).
+    Disposing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -459,6 +469,7 @@ impl GraphError {
             | Self::StartSuperseded { .. }
             | Self::StopTimeout { .. }
             | Self::Cancelled => Retryable,
+            Self::RequestRefused { .. } => Terminal,
             Self::Contract(_)
             | Self::Recovery(_)
             | Self::Validation { .. }
@@ -515,19 +526,19 @@ impl ComponentFailure {
     /// Whether an explicit stop acknowledges this failure.
     ///
     /// Activation, processing, and stop failures belong to one run, and the
-    /// next start begins a new one. A retryable creation failure is retried by
-    /// the next start. Terminal creation failures and validation, binding,
-    /// removal, and control failures need a specification or topology change,
-    /// so stopping cannot resolve them.
+    /// next start begins a new one. A creation failure is not cleared by a
+    /// stop: after a failed creation a stop request is not valid, and the
+    /// request there is a retry (`spec/component_state.qnt`). Validation,
+    /// binding, removal, and control failures need a specification or
+    /// topology change, so stopping cannot resolve them.
     pub(crate) fn cleared_by_stop(&self) -> bool {
         if self.cause.damages_generation() {
             return false;
         }
-        match self.phase {
-            FailurePhase::Activation | FailurePhase::Processing | FailurePhase::Stop => true,
-            FailurePhase::Creation => self.disposition == FailureDisposition::Retryable,
-            _ => false,
-        }
+        matches!(
+            self.phase,
+            FailurePhase::Activation | FailurePhase::Processing | FailurePhase::Stop
+        )
     }
 }
 
@@ -595,6 +606,10 @@ pub struct ObservedComponent {
     pub health: ComponentHealth,
     pub failure: Option<ComponentFailure>,
     pub waiting_for: Vec<DependencyWait>,
+    /// The graph holds the build of the object until a part in
+    /// `waiting_for` arrives. Read it through [`Self::build_deferred`] and
+    /// [`Self::build_queued`].
+    pub(crate) deferred: bool,
     pub exhausted: bool,
     /// A successful start has completed in this construction generation.
     pub started: bool,
@@ -603,20 +618,53 @@ pub struct ObservedComponent {
     /// Reaction inputs this construction generation skipped after a permanent
     /// delivery failure under `PermanentFailurePolicy::Skip`.
     pub skipped_inputs: u64,
+    /// How many times the graph has tried the component again by itself
+    /// since the last start, stop or retry request for it (`retries` in
+    /// `spec/component_state.qnt`). At the graph's retry limit the graph
+    /// leaves the component failed until a request. The count also starts
+    /// again at a failure that comes long enough after the last retry.
+    pub retries: u32,
     pub transition_time: DateTime<Utc>,
 }
 
 impl ObservedComponent {
     /// Whether an unchanged reconciliation retries the component: a
     /// retryable failure it does not recover from in place (a running
-    /// reaction retrying a delivery does), or a creation an explicit stop
-    /// acknowledged.
+    /// reaction retrying a delivery does).
     pub(crate) fn retried_by_reconciliation(&self) -> bool {
         self.failure.as_ref().is_some_and(|failure| {
             failure.disposition == FailureDisposition::Retryable
                 && !(failure.phase == FailurePhase::Processing
                     && self.lifecycle == ComponentLifecycle::Running)
-        }) || self.realization == RealizationState::CreationFailed && self.failure.is_none()
+        })
+    }
+
+    /// Whether the component has no object and the graph holds its build
+    /// until a part it waits for ([`Self::waiting_for`]) arrives: the
+    /// component is `Pending` and nothing happens until the graph changes.
+    pub fn build_deferred(&self) -> bool {
+        self.realization == RealizationState::Pending && self.deferred
+    }
+
+    /// Whether the component has no object and its build is queued: the
+    /// graph builds it without a change from outside, for example once the
+    /// producers that the same change adds are built.
+    pub fn build_queued(&self) -> bool {
+        self.realization == RealizationState::Pending && !self.deferred
+    }
+
+    /// Whether the object of this built component did not take an accepted
+    /// update of its configuration (a failure of the phase `Creation` on a
+    /// component that is built). The graph does not start that object again
+    /// and nothing is left to apply to it: a replacement, a new definition
+    /// or, for a failure that can pass, a retry builds the component anew
+    /// from the accepted configuration.
+    pub(crate) fn update_failed(&self) -> bool {
+        self.realization == RealizationState::Created
+            && self
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.phase == FailurePhase::Creation)
     }
 
     pub fn waiting_reason(&self) -> Option<String> {
@@ -666,10 +714,10 @@ impl ObservedComponent {
 
     /// Acknowledges the failure of a component that has nothing left to stop.
     ///
-    /// An explicit stop of a component whose creation, start, or processing
-    /// failed finds it already inactive, but must still leave it stopped. A
-    /// creation failure keeps `RealizationState::CreationFailed`, so the next
-    /// start retries creation.
+    /// An explicit stop of a component whose start or processing failed
+    /// finds it already inactive, but must still leave it stopped. A creation
+    /// failure is not acknowledged: it stays on record until the creation is
+    /// retried.
     /// Returns whether a failure was acknowledged.
     pub(crate) fn acknowledge_stopped(&mut self) -> bool {
         if !self
@@ -1028,6 +1076,11 @@ pub enum GraphSelection {
     Dependents(Vec<ComponentId>),
     All,
 }
+
+mod model;
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::graph) use model::record_published;
+pub use model::{LifecycleHook, LifecycleState};
 
 #[cfg(test)]
 mod tests;

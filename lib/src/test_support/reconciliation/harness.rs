@@ -137,10 +137,8 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                     .components
                     .get(node.descriptor.id())
                     .is_none_or(|state| {
-                        matches!(
-                            state.realization,
-                            RealizationState::Pending | RealizationState::Creating
-                        ) && state.failure.is_none()
+                        (state.build_queued() || state.realization == RealizationState::Creating)
+                            && state.failure.is_none()
                     })
             });
             let built = |id: &crate::graph::ComponentId| {
@@ -190,11 +188,20 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                 .map(|update| {
                     let state = observed.components.get(&update.component_id);
                     format!(
-                        "{} {:?} ({:?}, {:?})",
+                        "{} {:?} ({:?}, {:?}, {})",
                         update.component_id,
                         update.plan,
                         state.map(|state| state.realization),
-                        state.map(|state| state.lifecycle)
+                        state.map(|state| state.lifecycle),
+                        state
+                            .and_then(|state| state.failure.as_ref())
+                            .map_or_else(
+                                || "no failure".to_owned(),
+                                |failure| format!(
+                                    "{:?} {:?} failure: {}",
+                                    failure.phase, failure.disposition, failure.cause
+                                )
+                            )
                     )
                 })
                 .collect();

@@ -1370,6 +1370,644 @@ async fn explicit_activation_coupling_blocks_only_the_declared_dependency() {
     assert!(matches!(result, Err(GraphError::Cancelled)));
 }
 
+/// A source whose first start fails and a reaction that starts only while
+/// the source runs.
+fn waiting_start_graph(
+    name: &str,
+    reaction_calls: Arc<Calls>,
+) -> (Graph, mpsc::Receiver<ChangeEnvelope>) {
+    let source_calls = Arc::new(Calls::default());
+    source_calls.failures.store(1, Ordering::SeqCst);
+    let (received, receiver) = mpsc::channel(1);
+    let connection = edge(&component(77), &component(101));
+    let graph = Graph::builder(name)
+        .fixture_source(source(&component(77), source_calls, vec![]))
+        .fixture_reaction(reaction(&component(101), reaction_calls, received))
+        .bind_stream(endpoint(&component(77), "out"), stream("source"))
+        .connect(
+            connection.clone(),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .relationship_policy(
+            connection,
+            RelationshipPolicy {
+                activation: ActivationCoupling::RequiresRunning,
+                ..Default::default()
+            },
+        )
+        .build()
+        .expect("graph");
+    (graph, receiver)
+}
+
+/// `spec/component_state.qnt`: a built component whose start waits for a
+/// producer is Blocked, and Stopped means that it can start. It leaves
+/// Blocked when the producer runs.
+#[tokio::test]
+async fn a_start_that_waits_for_its_producer_is_blocked_until_the_producer_runs() {
+    let reaction_calls = Arc::new(Calls::default());
+    let (mut graph, _receiver) = waiting_start_graph("blocked-start", reaction_calls.clone());
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.expect("deployment");
+        let state = |number: u128| control.observed().components[&component(number)].state();
+        assert_eq!(state(101), LifecycleState::Stopped);
+        let report = control
+            .start_components(GraphRevision(1), GraphSelection::All)
+            .await
+            .expect("partial report");
+        assert!(matches!(
+            report.components[&component(101)],
+            StartOutcome::Blocked { .. }
+        ));
+        assert_eq!(state(101), LifecycleState::Blocked);
+        assert_eq!(
+            control.observed().components[&component(101)].waiting_for,
+            [DependencyWait::Component { id: component(77) }]
+        );
+        assert_eq!(reaction_calls.start.load(Ordering::SeqCst), 0);
+
+        // The source's first start failed. Stop it and start it again.
+        control
+            .stop_components(GraphRevision(1), GraphSelection::Exact(vec![component(77)]))
+            .await
+            .expect("stop the failed source");
+        assert_eq!(state(101), LifecycleState::Blocked);
+        control
+            .start_components(GraphRevision(1), GraphSelection::Exact(vec![component(77)]))
+            .await
+            .expect("start the source");
+        let mut observed = control.subscribe_observed();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(101)].state() == LifecycleState::Running
+            }),
+        )
+        .await
+        .expect("the reaction starts when its producer runs")
+        .expect("graph remains open");
+        assert!(control.observed().components[&component(101)]
+            .waiting_for
+            .is_empty());
+        assert_eq!(reaction_calls.start.load(Ordering::SeqCst), 1);
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+}
+
+/// A stop request withdraws a start that waits: the component is Stopped
+/// again and waits for nothing.
+#[tokio::test]
+async fn a_stop_request_withdraws_a_start_that_waits() {
+    let reaction_calls = Arc::new(Calls::default());
+    let (mut graph, _receiver) = waiting_start_graph("withdrawn-start", reaction_calls.clone());
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.expect("deployment");
+        control
+            .start_components(GraphRevision(1), GraphSelection::All)
+            .await
+            .expect("partial report");
+        let reaction = || control.observed().components[&component(101)].clone();
+        assert_eq!(reaction().state(), LifecycleState::Blocked);
+        control
+            .stop_components(
+                GraphRevision(1),
+                GraphSelection::Exact(vec![component(101)]),
+            )
+            .await
+            .expect("stop the waiting reaction");
+        assert_eq!(reaction().state(), LifecycleState::Stopped);
+        assert!(reaction().waiting_for.is_empty());
+        assert_eq!(reaction_calls.start.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 0);
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+}
+
+/// A reaction that records the hooks that the graph calls on it. Its dispose
+/// reports that it began, waits to be released, and fails while `failures`
+/// is above zero.
+struct DisposedReaction {
+    descriptor: ComponentDescriptor,
+    hooks: Arc<Mutex<Vec<&'static str>>>,
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+    failures: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl Component for DisposedReaction {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
+        self.hooks.lock().expect("hooks").push("start");
+        Ok(())
+    }
+
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
+        self.hooks.lock().expect("hooks").push("stop");
+        Ok(())
+    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
+        self.hooks.lock().expect("hooks").push("dispose");
+        self.entered.notify_one();
+        self.release.notified().await;
+        if self
+            .failures
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                remaining.checked_sub(1)
+            })
+            .is_ok()
+        {
+            anyhow::bail!("the destination cannot be cleaned up");
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Reaction for DisposedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
+    }
+
+    async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a test holds of a [`DisposedReaction`].
+#[derive(Clone, Default)]
+struct DisposedProbe {
+    hooks: Arc<Mutex<Vec<&'static str>>>,
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+    failures: Arc<AtomicUsize>,
+}
+
+impl DisposedProbe {
+    fn hooks(&self) -> Vec<&'static str> {
+        self.hooks.lock().expect("hooks").clone()
+    }
+}
+
+/// The source `component(77)` and the reaction `component(101)` that reads it.
+fn disposed_reaction_graph(name: &str, probe: &DisposedProbe) -> Graph {
+    Graph::builder(name)
+        .fixture_source(source(&component(77), Arc::new(Calls::default()), vec![]))
+        .fixture_reaction(Box::new(DisposedReaction {
+            descriptor: descriptor(&component(101), &["in"], &[]),
+            hooks: probe.hooks.clone(),
+            entered: probe.entered.clone(),
+            release: probe.release.clone(),
+            failures: probe.failures.clone(),
+        }))
+        .bind_stream(endpoint(&component(77), "out"), stream("source"))
+        .connect(
+            edge(&component(77), &component(101)),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .build()
+        .expect("graph")
+}
+
+async fn start_and_wait_running(control: &GraphControl) {
+    control.deployment_report().await.expect("deployment");
+    control
+        .start_components(GraphRevision(1), GraphSelection::All)
+        .await
+        .expect("start");
+    let mut observed = control.subscribe_observed();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        observed
+            .wait_for(|graph| graph.components[&component(101)].state() == LifecycleState::Running),
+    )
+    .await
+    .expect("the reaction runs")
+    .expect("graph remains open");
+}
+
+async fn remove_reaction(control: &GraphControl) -> GraphResult<ReconciliationReport> {
+    let preview = control
+        .preview(
+            control.desired_snapshot().revision,
+            vec![DesiredMutation::RemoveComponents {
+                selection: GraphSelection::Exact(vec![component(101)]),
+                policy: RemovalPolicy::Drain,
+            }],
+        )
+        .await
+        .expect("preview");
+    control
+        .reconcile(preview, TopologyBindings::default())
+        .await
+}
+
+/// `spec/component_state.qnt`: the graph stops a started component, then
+/// disposes it. The component is Disposing while its `dispose` hook runs,
+/// and its node is deleted only from that state.
+#[tokio::test]
+async fn a_removed_component_is_stopped_then_disposed_then_deleted() {
+    let probe = DisposedProbe::default();
+    let mut graph = disposed_reaction_graph("disposing-removal", &probe);
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        start_and_wait_running(&control).await;
+        let (report, ()) = tokio::join!(remove_reaction(&control), async {
+            probe.entered.notified().await;
+            assert_eq!(probe.hooks(), ["start", "stop", "dispose"]);
+            assert_eq!(
+                control.observed().components[&component(101)].state(),
+                LifecycleState::Disposing
+            );
+            probe.release.notify_one();
+        });
+        assert!(report.expect("removal").committed);
+        assert!(!control.observed().components.contains_key(&component(101)));
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+}
+
+/// A run that is cancelled disposes its objects: the component is Disposing
+/// while its `dispose` hook runs. Its object is gone afterwards and its node
+/// stays, so it is Pending again.
+#[tokio::test]
+async fn a_cancelled_run_disposes_from_disposing_and_leaves_the_node_pending() {
+    let probe = DisposedProbe::default();
+    let mut graph = disposed_reaction_graph("disposing-shutdown", &probe);
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let state = || control.observed().components[&component(101)].state();
+    let (result, ()) = tokio::join!(run, async {
+        start_and_wait_running(&control).await;
+        control.cancel();
+        probe.entered.notified().await;
+        assert_eq!(probe.hooks(), ["start", "stop", "dispose"]);
+        assert_eq!(state(), LifecycleState::Disposing);
+        probe.release.notify_one();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(state(), LifecycleState::Pending);
+    graph.dispose().await.expect("nothing is left to dispose");
+    assert_eq!(probe.hooks(), ["start", "stop", "dispose"]);
+}
+
+/// A `dispose` that fails leaves the component in Disposing with its
+/// failure: the object is not gone, so the node is neither deleted nor
+/// Pending. The graph calls `dispose` again from that state.
+#[tokio::test]
+async fn a_failed_dispose_stays_in_disposing_and_is_tried_again() {
+    let probe = DisposedProbe::default();
+    probe.failures.store(1, Ordering::SeqCst);
+    let mut graph = disposed_reaction_graph("disposing-failure", &probe);
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let node = || control.observed().components[&component(101)].clone();
+    let (result, ()) = tokio::join!(run, async {
+        start_and_wait_running(&control).await;
+        let (report, ()) = tokio::join!(remove_reaction(&control), async {
+            probe.entered.notified().await;
+            probe.release.notify_one();
+        });
+        assert!(!report.expect("report").committed);
+        assert_eq!(node().state(), LifecycleState::Disposing);
+        assert!(node().failure.is_some());
+        // The end of the run disposes what is left.
+        control.cancel();
+        probe.entered.notified().await;
+        assert_eq!(node().state(), LifecycleState::Disposing);
+        probe.release.notify_one();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(probe.hooks(), ["start", "stop", "dispose", "dispose"]);
+    assert_eq!(node().state(), LifecycleState::Pending);
+}
+
+/// A source that fails, either in its `start` hook (for its first
+/// `start_failures` starts) or when it is asked for a change (for the first
+/// `processing_failures` times). Both failures can pass. It records the hooks
+/// that the graph calls on it, and its `stop` reports that it began and waits
+/// to be released.
+struct FailingSource {
+    descriptor: ComponentDescriptor,
+    probe: DisposedProbe,
+    start_failures: AtomicUsize,
+    processing_failures: AtomicUsize,
+}
+
+#[async_trait]
+impl Component for FailingSource {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
+        self.probe.hooks.lock().expect("hooks").push("start");
+        if self
+            .start_failures
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            // A refused connection can be tried again.
+            return Err(ComponentOperationError::new(
+                FailureDisposition::Retryable,
+                anyhow::anyhow!("the upstream refuses the connection"),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
+        self.probe.hooks.lock().expect("hooks").push("stop");
+        self.probe.entered.notify_one();
+        self.probe.release.notified().await;
+        Ok(())
+    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Source for FailingSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        if self
+            .processing_failures
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            // A lost connection can be made again.
+            return Err(ComponentOperationError::new(
+                FailureDisposition::Retryable,
+                anyhow::anyhow!("the upstream is gone"),
+            )
+            .into());
+        }
+        std::future::pending().await
+    }
+}
+
+/// A graph of a [`FailingSource`] (`component(77)`) and a reaction.
+fn failing_source_graph(
+    name: &str,
+    probe: &DisposedProbe,
+    start_failures: usize,
+    processing_failures: usize,
+) -> Graph {
+    let (received, _receiver) = mpsc::channel(1);
+    Graph::builder(name)
+        .fixture_source(Box::new(FailingSource {
+            descriptor: descriptor(&component(77), &[], &["out"]),
+            probe: probe.clone(),
+            start_failures: AtomicUsize::new(start_failures),
+            processing_failures: AtomicUsize::new(processing_failures),
+        }))
+        .fixture_reaction(reaction(
+            &component(101),
+            Arc::new(Calls::default()),
+            received,
+        ))
+        .bind_stream(endpoint(&component(77), "out"), stream("source"))
+        .connect(
+            edge(&component(77), &component(101)),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .build()
+        .expect("graph")
+}
+
+/// `spec/component_state.qnt`: a failure goes through Stopping. The graph
+/// calls `stop` on the component that failed, shows the failure meanwhile,
+/// and publishes Failed when the hook has returned. A later stop request or
+/// shutdown does not call `stop` again.
+async fn a_failure_is_stopped_before_it_is_failed(fail_start: bool) {
+    let probe = DisposedProbe::default();
+    let mut graph = failing_source_graph(
+        "failure-stop",
+        &probe,
+        if fail_start { usize::MAX } else { 0 },
+        if fail_start { 0 } else { usize::MAX },
+    );
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let node = || control.observed().components[&component(77)].clone();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.expect("deployment");
+        let (started, ()) = tokio::join!(
+            control.start_components(GraphRevision(1), GraphSelection::All),
+            async {
+                tokio::time::timeout(Duration::from_secs(5), probe.entered.notified())
+                    .await
+                    .expect("the graph calls `stop` on the component that failed");
+                assert_eq!(probe.hooks(), ["start", "stop"]);
+                assert_eq!(node().state(), LifecycleState::Stopping);
+                assert!(node().failure.is_some());
+                probe.release.notify_one();
+            }
+        );
+        started.expect("start report");
+        let mut observed = control.subscribe_observed();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(77)].state() == LifecycleState::Failed
+            }),
+        )
+        .await
+        .expect("the component is Failed when its stop has returned")
+        .expect("graph remains open");
+        assert!(node().failure.is_some());
+
+        // Nothing is left to stop: the request acknowledges the failure.
+        control
+            .stop_components(GraphRevision(1), GraphSelection::Exact(vec![component(77)]))
+            .await
+            .expect("stop the failed source");
+        assert_eq!(node().state(), LifecycleState::Stopped);
+        assert!(node().failure.is_none());
+        assert_eq!(probe.hooks(), ["start", "stop"]);
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(probe.hooks(), ["start", "stop"]);
+}
+
+#[tokio::test]
+async fn a_start_that_fails_is_stopped_before_it_is_failed() {
+    a_failure_is_stopped_before_it_is_failed(true).await;
+}
+
+#[tokio::test]
+async fn a_processing_failure_is_stopped_before_it_is_failed() {
+    a_failure_is_stopped_before_it_is_failed(false).await;
+}
+
+/// The `stop` of a start that failed ran when it failed. A retry calls no
+/// second `stop`: it starts the same object again.
+#[tokio::test]
+async fn a_retry_starts_a_failed_component_again_without_a_second_stop() {
+    let probe = DisposedProbe::default();
+    let mut graph = failing_source_graph("failure-retry", &probe, 1, 0);
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let state = || control.observed().components[&component(77)].state();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.expect("deployment");
+        let (started, ()) = tokio::join!(
+            control.start_components(GraphRevision(1), GraphSelection::All),
+            async {
+                tokio::time::timeout(Duration::from_secs(5), probe.entered.notified())
+                    .await
+                    .expect("the graph calls `stop` on the component that failed");
+                probe.release.notify_one();
+            }
+        );
+        started.expect("start report");
+        let mut observed = control.subscribe_observed();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(77)].state() == LifecycleState::Failed
+            }),
+        )
+        .await
+        .expect("the component is Failed when its stop has returned")
+        .expect("graph remains open");
+        assert_eq!(probe.hooks(), ["start", "stop"]);
+
+        let preview = control
+            .preview(
+                GraphRevision(1),
+                vec![DesiredMutation::Retry(GraphSelection::Exact(vec![component(77)]))],
+            )
+            .await
+            .expect("a retryable failure can be retried");
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .expect("retry");
+        assert!(report.committed);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(77)].state() == LifecycleState::Running
+            }),
+        )
+        .await
+        .expect("the retry starts the component")
+        .expect("graph remains open");
+        assert_eq!(state(), LifecycleState::Running);
+        assert!(control.observed().components[&component(77)]
+            .failure
+            .is_none());
+        assert_eq!(probe.hooks(), ["start", "stop", "start"]);
+        // The shutdown stops the running source: let that stop return.
+        probe.release.notify_one();
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(probe.hooks(), ["start", "stop", "start", "stop"]);
+}
+
+/// `spec/component_state.qnt` (`retryStart`): a retry of a failure that can
+/// pass starts the same object again. A processing failure does not replace
+/// the object: the graph calls `start` on it once more and builds nothing.
+#[tokio::test]
+async fn a_retry_of_a_processing_failure_starts_the_same_object_again() {
+    let probe = DisposedProbe::default();
+    let mut graph = failing_source_graph("processing-retry", &probe, 0, 1);
+    let run = graph.run().expect("controller");
+    let control = run.control();
+    let node = || control.observed().components[&component(77)].clone();
+    let (result, ()) = tokio::join!(run, async {
+        control.deployment_report().await.expect("deployment");
+        let generation = node().generation;
+        let (started, ()) = tokio::join!(
+            control.start_components(GraphRevision(1), GraphSelection::All),
+            async {
+                tokio::time::timeout(Duration::from_secs(5), probe.entered.notified())
+                    .await
+                    .expect("the graph calls `stop` on the component that failed");
+                probe.release.notify_one();
+            }
+        );
+        started.expect("start report");
+        let mut observed = control.subscribe_observed();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(77)].state() == LifecycleState::Failed
+            }),
+        )
+        .await
+        .expect("the component is Failed when its stop has returned")
+        .expect("graph remains open");
+        let failure = node().failure.expect("the failure is on record");
+        assert_eq!(failure.phase, FailurePhase::Processing);
+        assert_eq!(failure.disposition, FailureDisposition::Retryable);
+        assert_eq!(probe.hooks(), ["start", "stop"]);
+
+        let preview = control
+            .preview(
+                GraphRevision(1),
+                vec![DesiredMutation::Retry(GraphSelection::Exact(vec![component(77)]))],
+            )
+            .await
+            .expect("a retryable failure can be retried");
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .expect("retry");
+        assert!(report.committed);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            observed.wait_for(|graph| {
+                graph.components[&component(77)].state() == LifecycleState::Running
+            }),
+        )
+        .await
+        .expect("the retry starts the component")
+        .expect("graph remains open");
+        assert!(node().failure.is_none());
+        assert_eq!(node().generation, generation, "the object is not replaced");
+        assert_eq!(probe.hooks(), ["start", "stop", "start"]);
+        // The shutdown stops the running source: let that stop return.
+        probe.release.notify_one();
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(probe.hooks(), ["start", "stop", "start", "stop"]);
+}
+
 struct PendingStartSource {
     descriptor: ComponentDescriptor,
     entered: Arc<tokio::sync::Notify>,

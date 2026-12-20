@@ -80,7 +80,6 @@ impl Operations {
                 {
                     node.started = false;
                     node.failure = None;
-                    node.waiting_for.clear();
                     node.lifecycle_requested = true;
                 }
             }
@@ -202,6 +201,14 @@ impl Operations {
                     GraphError::Reported { cause },
                     FailurePhase::Activation,
                 )))
+            } else if let Some(failed) =
+                current.failure.as_ref().filter(|_| current.update_failed())
+            {
+                // The object did not take its accepted update, so it is not
+                // started again with the configuration it has: a
+                // replacement, a new definition or a retry that can pass
+                // builds the component anew from the accepted configuration.
+                Some(StartOutcome::StartFailed(failed.clone()))
             } else if current.realization != RealizationState::Created {
                 if current.failure.is_none()
                     && !current.waiting_for.is_empty()
@@ -278,8 +285,10 @@ impl Operations {
                 Some(StartOutcome::Started)
             } else if self.active.contains_key(&index)
                 || self.exhausted.contains(&index)
-                || (current.lifecycle == ComponentLifecycle::Failed
-                    && graph.components[index].take()?.attempted)
+                || (matches!(
+                    current.lifecycle,
+                    ComponentLifecycle::Failed | ComponentLifecycle::Stopping
+                ) && graph.components[index].take()?.attempted)
             {
                 Some(StartOutcome::Blocked {
                     dependencies: vec![id.clone()],
@@ -316,6 +325,22 @@ impl Operations {
                 }
             };
             group.pending.remove(&index);
+            // A start that waits no longer leaves Blocked for Stopped before
+            // anything else is published for it (`spec/component_state.qnt`).
+            if !matches!(outcome, Some(StartOutcome::Blocked { .. }))
+                && current.realization == RealizationState::Created
+                && current.lifecycle == ComponentLifecycle::Stopped
+                && !current.waiting_for.is_empty()
+            {
+                update(graph, |state| {
+                    state
+                        .components
+                        .get_mut(id)
+                        .expect("component")
+                        .waiting_for
+                        .clear();
+                });
+            }
             if let Some(outcome) = outcome {
                 decided = true;
                 if let StartOutcome::Blocked { dependencies } = &outcome {
