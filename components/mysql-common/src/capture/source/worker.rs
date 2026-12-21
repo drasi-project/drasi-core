@@ -64,6 +64,21 @@ impl Reconnect for Worker {
     }
 }
 
+/// A failure reconnection could not cure (no budget, or the budget spent)
+/// that a later activation may: transient, so reconciliation starts the
+/// source again from its retained position. Permanent failures stay
+/// unclassified here and keep their own kind.
+fn retry_later(error: anyhow::Error) -> anyhow::Error {
+    if errors::is_transient(&error) {
+        anyhow::Error::new(drasi_contracts::ClassifiedError::new(
+            drasi_contracts::FailureKind::Transient,
+            error,
+        ))
+    } else {
+        error
+    }
+}
+
 /// Reads the next event within the dead-peer window.
 pub(super) async fn read_live(
     connection: &mut Option<Connection>,
@@ -145,7 +160,9 @@ impl Worker {
                 reopen_timeout: self.config.timeout(),
                 deliberate,
             };
-            reconnect_loop(self, error, reconnection).await?;
+            reconnect_loop(self, error, reconnection)
+                .await
+                .map_err(retry_later)?;
         }
     }
 
@@ -485,5 +502,29 @@ pub(super) async fn progress_changed(
     match progress {
         Some(progress) => progress.changed().await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A failure reconnection gave up on is transient when a later
+    /// activation can resume, so reconciliation retries the source; a
+    /// permanent failure keeps its own kind.
+    #[test]
+    fn a_failure_reconnection_gave_up_on_is_retried_later() {
+        let ended = retry_later(
+            anyhow::Error::new(errors::StreamEnded).context("MySQL reconnect budget exhausted"),
+        );
+        assert_eq!(
+            drasi_contracts::failure_kind(&ended),
+            Some(drasi_contracts::FailureKind::Transient)
+        );
+        let purged = retry_later(errors::unsupported("binlog_format is not ROW"));
+        assert_ne!(
+            drasi_contracts::failure_kind(&purged),
+            Some(drasi_contracts::FailureKind::Transient)
+        );
     }
 }

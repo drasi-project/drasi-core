@@ -159,12 +159,14 @@ async fn wait_for_creation_state(control: &GraphControl, id: &ComponentId) -> Ob
         loop {
             let current = observed.borrow_and_update().components.get(id).cloned();
             if let Some(current) = current {
-                if matches!(
-                    current.realization,
-                    RealizationState::Created
-                        | RealizationState::Blocked
-                        | RealizationState::CreationFailed
-                ) {
+                if current.build_deferred()
+                    || matches!(
+                        current.realization,
+                        RealizationState::Created
+                            | RealizationState::Blocked
+                            | RealizationState::CreationFailed
+                    )
+                {
                     return current;
                 }
             }
@@ -190,7 +192,8 @@ async fn verify_late_resource() {
                 .await
                 .expect("valid declaration is accepted");
             let observed = wait_for_creation_state(&control, waiting.id()).await;
-            assert_eq!(observed.realization, RealizationState::Blocked);
+            assert_eq!(observed.realization, RealizationState::Pending);
+            assert!(observed.build_deferred(), "{observed:?}");
             assert!(observed.failure.is_none(), "{observed:?}");
             assert_eq!(
                 observed.waiting_for,
@@ -348,7 +351,8 @@ async fn verify_unresolved_reconstruction() {
             .component_handle_by_id(&component("waiting"))
             .expect("node");
         let observed = waiting.observed().expect("observation");
-        assert_eq!(observed.realization, RealizationState::Blocked);
+        assert_eq!(observed.realization, RealizationState::Pending);
+        assert!(observed.build_deferred());
         assert_eq!(
             observed.waiting_for,
             [

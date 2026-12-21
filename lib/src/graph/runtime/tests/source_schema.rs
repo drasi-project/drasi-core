@@ -798,7 +798,7 @@ async fn schema_missing_factory_remains_explicit() {
                 .observed
                 .components
                 .get(&id)
-                .is_some_and(|node| node.realization == RealizationState::Blocked)
+                .is_some_and(|node| node.build_deferred())
         }))
         .await??;
         let public = schema_probe_bounded(core.get_source_schema_by_name(&name)).await?;
@@ -810,7 +810,8 @@ async fn schema_missing_factory_remains_explicit() {
     shutdown.unwrap();
     let (blocked_public, blocked_observation) = evidence.unwrap();
     let blocked_observation = blocked_observation.unwrap();
-    assert_eq!(blocked_observation.realization, RealizationState::Blocked);
+    assert_eq!(blocked_observation.realization, RealizationState::Pending);
+    assert!(blocked_observation.build_deferred());
     assert!(!blocked_observation.waiting_for.is_empty());
     assert!(blocked_observation.failure.is_none());
     assert!(

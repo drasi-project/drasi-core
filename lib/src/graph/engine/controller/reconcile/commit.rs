@@ -134,6 +134,19 @@ pub(super) fn commit_desired(
     let recorded = crate::test_support::reconciliation::recorded(&graph.execution_scope)
         .then(|| graph.snapshot.select(GraphSelection::All))
         .transpose()?;
+    // What a verified drain retired, which this commit builds again.
+    #[cfg(feature = "test-support")]
+    let (drained, drained_resources): (BTreeSet<ComponentId>, BTreeSet<ResourceId>) = graph
+        .retirement
+        .as_ref()
+        .filter(|state| state.retired())
+        .map(|state| {
+            (
+                state.components.keys().cloned().collect(),
+                state.resources.keys().cloned().collect(),
+            )
+        })
+        .unwrap_or_default();
     let next_generation = graph
         .next_generation
         .checked_add(
@@ -405,10 +418,16 @@ pub(super) fn commit_desired(
                 new.reaction_batch = old.reaction_batch.take();
                 new.outputs = std::mem::take(&mut old.outputs);
                 new.bootstrap = old.bootstrap.clone();
+                // A component whose recovery domain a drain retired starts
+                // its outputs again from its new, empty state; its
+                // subscribers, in the same domain, are rebuilt with it.
+                let retired = graph.component_retired(&id);
+                new.rejoins_inputs = retired;
                 new.sequences = std::mem::take(&mut old.sequences)
                     .into_iter()
                     .filter(|(port, _)| {
-                        node.output_streams.contains_key(port)
+                        !retired
+                            && node.output_streams.contains_key(port)
                             && graph.nodes[index].output_streams.get(port)
                                 == node.output_streams.get(port)
                     })
@@ -597,6 +616,20 @@ pub(super) fn commit_desired(
     }
     drop(leases);
     graph.publish_desired();
+    // A retry the graph made by itself is timed, so that a failure long
+    // after it starts the count again; a retry that was asked for is not.
+    for (id, retries) in &plan.retried {
+        graph.retry_requests.lock_recover().remove(id);
+        if *retries == 0 {
+            graph.retry_times.remove(id);
+        } else {
+            graph.retry_times.insert(id.clone(), Utc::now());
+        }
+    }
+    for id in &plan.remove {
+        graph.retry_requests.lock_recover().remove(id);
+        graph.retry_times.remove(id);
+    }
     update(graph, |state| {
         state.revision = plan.desired.revision;
         for id in &plan.remove {
@@ -621,10 +654,12 @@ pub(super) fn commit_desired(
                     health: ComponentHealth::Unknown,
                     failure: None,
                     waiting_for: Vec::new(),
+                    deferred: false,
                     exhausted: false,
                     started: false,
                     lifecycle_requested: stopped_requested,
                     skipped_inputs: 0,
+                    retries: plan.retried.get(id).copied().unwrap_or(0),
                     transition_time: Utc::now(),
                 },
             );
@@ -636,6 +671,13 @@ pub(super) fn commit_desired(
             #[allow(clippy::expect_used)]
             let component = state.components.get_mut(&id).expect("observed component");
             component.revision = state.revision;
+        }
+        // A retry that starts the same object again keeps its record: the
+        // count of the graph's own retries is written here.
+        for (id, retries) in &plan.retried {
+            if let Some(component) = state.components.get_mut(id) {
+                component.retries = *retries;
+            }
         }
         for id in plan.restart.iter().chain(&plan.reactivate) {
             if let Some(component) = state.components.get_mut(id) {
@@ -853,6 +895,8 @@ pub(super) fn commit_desired(
             unbind: plan.unbind.clone(),
             resources: plan.resources.clone(),
             remove_resources: plan.remove_resources.clone(),
+            retired: drained,
+            retired_resources: drained_resources,
             ..CommittedPlan::default()
         };
         committed.compare(&old, &plan.desired);

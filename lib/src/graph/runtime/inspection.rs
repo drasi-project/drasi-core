@@ -608,7 +608,7 @@ impl Runtime {
                 if observed.realization == RealizationState::CreationFailed {
                     anyhow::bail!(GraphError::CreationStopped { component: id });
                 }
-                if observed.realization == RealizationState::Pending {
+                if observed.build_queued() {
                     anyhow::ensure!(
                         !observed.lifecycle_requested
                             || observed.lifecycle != ComponentLifecycle::Stopped,
@@ -632,7 +632,7 @@ impl Runtime {
                         .or_insert(observed.operation);
                     continue;
                 }
-                if observed.realization == RealizationState::Blocked {
+                if observed.realization == RealizationState::Blocked || observed.build_deferred() {
                     anyhow::bail!(GraphError::Creation {
                         component: id,
                         disposition: FailureDisposition::Retryable,

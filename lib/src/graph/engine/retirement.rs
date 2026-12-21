@@ -243,10 +243,14 @@ mod tests {
             FailurePhase::Control,
         ] {
             for lifecycle in [ComponentLifecycle::Stopped, ComponentLifecycle::Failed] {
+                // The state is reached on a path that the model has.
+                controller::publish_state(
+                    &graph,
+                    &id,
+                    crate::graph::LifecycleState::published(RealizationState::Created, lifecycle),
+                );
                 controller::update(&graph, |observed| {
                     let node = observed.components.get_mut(&id).unwrap();
-                    node.realization = RealizationState::Created;
-                    node.lifecycle = lifecycle;
                     node.failure = Some(ComponentFailure {
                         phase,
                         disposition: FailureDisposition::Terminal,

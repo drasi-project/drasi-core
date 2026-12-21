@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+"""Check DrasiLib's formal models.
+
+Typechecks every Quint model in this directory, then runs the checks that each
+model declares, with TLC. A model declares a check on a comment line:
+
+    // check: <instance> <invariant|temporal> <property> <holds|violated>
+
+`holds` means TLC must explore every reachable state of the instance without
+finding a violation. `violated` means TLC must find a counterexample: either a
+known defect that the instance reproduces, or a witness showing that a
+property is not vacuous. Text after the expectation is a note.
+
+The invariants that an instance must hold are checked together, in one run of
+the model checker; if that run finds a violation, each is checked again on its
+own to tell which. Every other check has a run of its own. Each line of the
+report gives the states and time of the run that decided the check.
+
+Requires Quint 0.35.0 (`npm install -g @informalsystems/quint@0.35.0`) and a
+JDK 17 or later, which TLC runs on. Pass `--quint` or set `QUINT` to use a
+Quint that is not on the PATH.
+"""
+
+import argparse
+import concurrent.futures
+import dataclasses
+import os
+import pathlib
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+SPEC_DIR = pathlib.Path(__file__).resolve().parent
+CHECK = re.compile(
+    r"^\s*//\s*check:\s+(?P<instance>\S+)\s+(?P<kind>invariant|temporal)\s+"
+    r"(?P<prop>\S+)\s+(?P<expect>holds|violated)\b(?P<note>.*)$"
+)
+STATES = re.compile(r"(\d+) distinct states? found")
+VIOLATION = re.compile(r"\[violation\]|is violated|was violated|found a counterexample")
+
+
+@dataclasses.dataclass(frozen=True)
+class Check:
+    path: pathlib.Path
+    line: int
+    instance: str
+    kind: str
+    prop: str
+    expect: str
+    note: str
+
+    @property
+    def name(self):
+        return f"{self.path.name}:{self.line} {self.instance} {self.kind} {self.prop}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Result:
+    actual: str
+    states: str
+    seconds: float
+    output: str
+
+
+@dataclasses.dataclass
+class Outcome:
+    check: Check
+    result: Result
+
+    @property
+    def passed(self):
+        return self.result.actual == self.check.expect
+
+
+def find_quint(explicit):
+    candidate = explicit or os.environ.get("QUINT") or shutil.which("quint")
+    if not candidate:
+        sys.exit(
+            "quint was not found: install it with "
+            "`npm install -g @informalsystems/quint@0.35.0`, or pass --quint"
+        )
+    return candidate
+
+
+def models():
+    return sorted(SPEC_DIR.glob("*.qnt"))
+
+
+def checks_in(path):
+    found = []
+    for number, text in enumerate(path.read_text().splitlines(), start=1):
+        match = CHECK.match(text)
+        if match:
+            found.append(
+                Check(
+                    path=path,
+                    line=number,
+                    instance=match["instance"],
+                    kind=match["kind"],
+                    prop=match["prop"],
+                    expect=match["expect"],
+                    note=match["note"].strip(" -"),
+                )
+            )
+    return found
+
+
+def typecheck(quint, path):
+    proc = subprocess.run(
+        [quint, "typecheck", str(path)], capture_output=True, text=True, check=False
+    )
+    return proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def plan(checks):
+    """One model checker run for the invariants each instance must hold, and
+    one for every other check. Runs that explore every state go first."""
+    runs = []
+    batches = {}
+    for check in checks:
+        if check.kind == "invariant" and check.expect == "holds":
+            key = (check.path, check.instance)
+            if key not in batches:
+                batches[key] = []
+                runs.append(batches[key])
+            batches[key].append(check)
+        else:
+            runs.append([check])
+    runs.sort(key=lambda run: run[0].expect != "holds")
+    return [tuple(run) for run in runs]
+
+
+def stop_groups(procs):
+    """Stops the process groups of runs: Quint, and the Apalache server and
+    TLC it starts. They are given a moment to exit cleanly."""
+
+    def send(sig):
+        for proc in procs:
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+
+    def alive(proc):
+        proc.poll()
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    send(signal.SIGTERM)
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        procs = [proc for proc in procs if alive(proc)]
+        if not procs:
+            return
+        time.sleep(0.1)
+    send(signal.SIGKILL)
+
+
+class Processes:
+    """The runs in progress. Each runs in a process group of its own, so that a
+    run that times out or is interrupted leaves no Apalache server behind."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.running = set()
+        self.stopped = False
+
+    def start(self, command, cwd):
+        with self.lock:
+            if self.stopped:
+                return None
+            proc = subprocess.Popen(
+                command,
+                cwd=cwd,
+                # Apalache's launcher makes a directory with mktemp each time
+                # it starts and never removes it. Where mktemp honors TMPDIR,
+                # the run's own directory, removed after the run, takes it;
+                # elsewhere remove_server_directories does.
+                env=dict(os.environ, TMPDIR=cwd),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+            self.running.add(proc)
+            return proc
+
+    def finish(self, proc):
+        with self.lock:
+            self.running.discard(proc)
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            running = list(self.running)
+        stop_groups(running)
+
+
+def run_model_checker(quint, run, timeout, ports, processes):
+    """Runs TLC once, on checks of one instance and kind."""
+    first = run[0]
+    started = time.monotonic()
+    # Each concurrent run needs its own Apalache server, which translates the
+    # model for TLC, and Quint and TLC write working files into the current
+    # directory.
+    port = ports.get()
+    try:
+        with tempfile.TemporaryDirectory(prefix="drasi-spec-") as cwd:
+            command = [
+                quint,
+                "verify",
+                "--backend=tlc",
+                f"--server-endpoint=localhost:{port}",
+                f"--main={first.instance}",
+                f"--{first.kind}={','.join(check.prop for check in run)}",
+                str(first.path),
+            ]
+            proc = processes.start(command, cwd)
+            if proc is None:
+                return Result("stopped", "-", 0.0, "")
+            try:
+                output, _ = proc.communicate(timeout=timeout)
+                if proc.returncode == 0 and "[ok]" in output:
+                    actual = "holds"
+                elif VIOLATION.search(output):
+                    actual = "violated"
+                else:
+                    actual = "error"
+            except subprocess.TimeoutExpired:
+                stop_groups([proc])
+                try:
+                    output, _ = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    output = ""
+                output = f"timed out after {timeout} s\n{output}"
+                actual = "timeout"
+            finally:
+                processes.finish(proc)
+    finally:
+        ports.put(port)
+    states = STATES.findall(output)
+    return Result(
+        actual=actual,
+        states=states[-1] if states else "-",
+        seconds=time.monotonic() - started,
+        output=output,
+    )
+
+
+def server_directories():
+    """The directories Apalache's launcher made in the temporary folder, one
+    for each server it started. macOS's mktemp puts them there whatever
+    TMPDIR says."""
+    return set(pathlib.Path(tempfile.gettempdir()).glob("SANYXXXXXXXXXX.*"))
+
+
+def remove_server_directories(before):
+    """Removes the empty directories that the runs' servers left behind,
+    keeping any that a running process still uses."""
+    in_use = subprocess.run(
+        ["ps", "-A", "-ww", "-o", "args="], capture_output=True, text=True, check=False
+    ).stdout
+    for path in server_directories() - before:
+        if path.name in in_use:
+            continue
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--quint", help="the quint executable")
+    parser.add_argument("--filter", default="", help="run only checks whose name contains this text")
+    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument("--timeout", type=int, default=900, help="seconds for each run of the model checker")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8830,
+        help="first port of the Apalache servers; each concurrent run uses the next one",
+    )
+    parser.add_argument("--list", action="store_true", help="list the checks and exit")
+    parser.add_argument("--verbose", action="store_true", help="print the output of every check that fails")
+    args = parser.parse_args()
+
+    files = models()
+    if not files:
+        sys.exit(f"no models in {SPEC_DIR}")
+    checks = [check for path in files for check in checks_in(path) if args.filter in check.name]
+    if args.list:
+        for check in checks:
+            print(f"{check.name} {check.expect}" + (f" ({check.note})" if check.note else ""))
+        return 0
+
+    quint = find_quint(args.quint)
+    if not shutil.which("java") and not os.environ.get("JAVA_HOME"):
+        sys.exit("TLC needs a JDK 17 or later: put java on the PATH or set JAVA_HOME")
+
+    failed = False
+    for path in files:
+        if args.filter and not any(check.path == path for check in checks):
+            continue
+        ok, output = typecheck(quint, path)
+        if not ok:
+            failed = True
+            print(f"TYPECHECK FAILED {path.name}\n{output}")
+    if failed:
+        return 1
+    if not checks:
+        sys.exit("no checks match")
+
+    jobs = max(1, args.jobs)
+    ports = queue.Queue()
+    for slot in range(jobs):
+        ports.put(args.port + slot)
+    processes = Processes()
+    signal.signal(signal.SIGTERM, interrupted)
+
+    def run(batch):
+        return run_model_checker(quint, batch, args.timeout, ports, processes)
+
+    started = time.monotonic()
+    runs = plan(checks)
+    results = {}
+    directories = server_directories()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+    try:
+        again = []
+        for batch, result in zip(runs, pool.map(run, runs)):
+            if len(batch) > 1 and result.actual != "holds":
+                again.extend((check,) for check in batch)
+            else:
+                results.update((check, result) for check in batch)
+        for batch, result in zip(again, pool.map(run, again)):
+            results[batch[0]] = result
+    except KeyboardInterrupt:
+        processes.stop()
+        pool.shutdown(wait=True, cancel_futures=True)
+        print("\ninterrupted", file=sys.stderr)
+        return 130
+    finally:
+        pool.shutdown()
+        remove_server_directories(directories)
+    elapsed = time.monotonic() - started
+
+    outcomes = [Outcome(check, results[check]) for check in checks]
+    width = max(len(outcome.check.name) for outcome in outcomes)
+    for outcome in outcomes:
+        verdict = "PASS" if outcome.passed else "FAIL"
+        result = outcome.result
+        print(
+            f"{verdict}  {outcome.check.name:<{width}}  expected {outcome.check.expect:<8} "
+            f"got {result.actual:<8} states {result.states:>8}  {result.seconds:6.1f} s"
+        )
+    failures = [outcome for outcome in outcomes if not outcome.passed]
+    for outcome in failures:
+        if args.verbose:
+            print(f"\n==== {outcome.check.name}\n{outcome.result.output}")
+    count = len(runs) + len(again)
+    print(
+        f"\n{len(outcomes) - len(failures)} of {len(outcomes)} checks as expected, "
+        f"in {count} run{'' if count == 1 else 's'} of the model checker "
+        f"({int(elapsed // 60)} min {int(elapsed % 60)} s)"
+    )
+    if failures and not args.verbose:
+        print("Rerun with --verbose to see the output of the failed checks.")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

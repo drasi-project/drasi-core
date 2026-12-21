@@ -228,9 +228,14 @@ async fn scenario(invalid_emission: bool) {
         inputs[0].send(Event::Fail).await.unwrap();
     }
     let mut observed = control.subscribe_observed();
+    // The failure is published at once. The component is Failed when its
+    // stop has returned.
     step(
         "source failure publication",
-        observed.wait_for(|state| state.components[&component(453)].failure.is_some()),
+        observed.wait_for(|state| {
+            let node = &state.components[&component(453)];
+            node.failure.is_some() && node.lifecycle == ComponentLifecycle::Failed
+        }),
     )
     .await
     .unwrap();

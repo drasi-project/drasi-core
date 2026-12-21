@@ -1,0 +1,15 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+#
+# The changes of a component's published state that DrasiLib makes today and
+# that the accepted model does not have (`TRANSITIONS` in
+# `component_state.qnt`). Each line is a defect of the code against the
+# model. `conformance.py` reads this list: a change that is neither in the
+# model's table nor here fails the check, and so does a line here whose
+# change no test makes any more.
+#
+# Never add a line to make a new change pass: fix the code, or ask for a
+# change of the model. Delete a line when its step is done.
+#
+# Columns, separated by tabs: from, to, the step that removes the difference,
+# and what the code does today. `-` is a component that is not in the graph.

@@ -145,6 +145,7 @@ pub(super) async fn realize_component(
             .and_then(|_| operations.launch(graph, index, operation))
     };
     if let Err(error) = launched {
+        super::super::publish_creating_if_pending(graph, &id);
         let failed = operations.fail_operation(graph, index, operation, error)?;
         update(graph, |state| {
             let node = state.components.get_mut(&id).expect("declared component");
@@ -198,7 +199,7 @@ pub(super) async fn realize_component(
         CreationOutcome::CreationFailed(failure.clone())
     } else if node.realization == RealizationState::Created {
         CreationOutcome::Created
-    } else if node.realization == RealizationState::Blocked {
+    } else if node.realization == RealizationState::Blocked || node.build_deferred() {
         CreationOutcome::Blocked {
             dependencies: node
                 .waiting_for

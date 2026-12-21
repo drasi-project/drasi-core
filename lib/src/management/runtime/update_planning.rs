@@ -1030,15 +1030,27 @@ impl Driver {
             let constructed = publication
                 .source_schema_admission(id)
                 .is_some_and(|(_, constructed)| constructed);
-            if realization == Some(RealizationState::Pending)
-                || realization == Some(RealizationState::Blocked) && !constructed
+            let deferred = publication
+                .observed
+                .components
+                .get(id)
+                .is_some_and(|node| node.build_deferred());
+            if realization == Some(RealizationState::Pending) && !deferred
+                || (realization == Some(RealizationState::Blocked) || deferred) && !constructed
             {
                 continue;
             }
             // A built component that does not run (blocked, or failed) is
             // built again from its new configuration, and the change records
-            // that plan for the controller to apply.
-            let blocked = realization != Some(RealizationState::Created);
+            // that plan for the controller to apply. An object that did not
+            // take its update is not asked about a later change: it is not
+            // started again, and the component is built anew.
+            let update_failed = publication
+                .observed
+                .components
+                .get(id)
+                .is_some_and(|node| node.update_failed());
+            let blocked = realization != Some(RealizationState::Created) || update_failed;
             anyhow::ensure!(
                 held.contains_key(id)
                     || !self
@@ -1093,7 +1105,8 @@ impl Driver {
                     if built != proposed {
                         factory.validate(proposed)?;
                     }
-                    let live = if change == crate::graph::FingerprintChange::State {
+                    let live = if change == crate::graph::FingerprintChange::State || update_failed
+                    {
                         crate::graph::LiveAnswer::Assessed(None)
                     } else {
                         publication.assess_live(id, built, proposed)?

@@ -16,6 +16,7 @@ pub mod pipe_profiles;
 pub mod query;
 pub mod results;
 pub mod runtime;
+pub mod scripted;
 
 use drasi_lib::{
     config::{ComponentId, ComponentName},

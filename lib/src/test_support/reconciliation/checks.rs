@@ -82,6 +82,9 @@ pub enum Internal {
     DependentResource,
     /// An observation resource a component reports.
     Observation,
+    /// A component or resource of a recovery domain a verified drain
+    /// retired, built again over the changed domain.
+    Retirement,
 }
 
 /// What [`correspondence`] found.
@@ -216,8 +219,12 @@ pub fn correspondence(transition: &Transition<'_>) -> Result<Correspondence, Vec
     let observed = transition.observed;
     let mut problems = Vec::new();
     let mut found = Correspondence::default();
+    let mut retired = BTreeSet::new();
+    let mut retired_resources = BTreeSet::new();
     for (_, plan) in committed(transition.steps) {
         found.executed.extend(plan_intents(plan, before));
+        retired.extend(plan.retired.iter().cloned());
+        retired_resources.extend(plan.retired_resources.iter().cloned());
     }
     let (commit, directives) = transition
         .change
@@ -310,6 +317,12 @@ pub fn correspondence(transition: &Transition<'_>) -> Result<Correspondence, Vec
                 .iter()
                 .any(|edge| &edge.from.component == id || &edge.to.component == id)
                 .then_some(Internal::DependentRestart),
+            MutationIntent::ReplaceComponent(id) if retired.contains(id) => {
+                Some(Internal::Retirement)
+            }
+            MutationIntent::RebindResource(id) if retired_resources.contains(id) => {
+                Some(Internal::Retirement)
+            }
             MutationIntent::ReplaceComponent(id) => {
                 let uses = needs(before, id)
                     .union(&needs(after, id))

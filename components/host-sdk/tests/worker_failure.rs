@@ -285,11 +285,13 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
             .reconcile(preview, TopologyBindings::default())
             .await?;
         anyhow::ensure!(report.summary == OperationSummary::Completed, "{report:?}");
+        // The retry starts the same object again: a failure that can pass
+        // does not replace it (`lib/spec/component_state.qnt`).
         let restarted = observe(&control, "restarted", |node| {
-            node.generation != first.generation && node.lifecycle == ComponentLifecycle::Running
+            node.failure.is_none() && node.lifecycle == ComponentLifecycle::Running
         })
         .await?;
-        assert!(restarted.failure.is_none(), "{restarted:?}");
+        assert_eq!(restarted.generation, first.generation, "{restarted:?}");
         next_peer(&mut observed_peers, |peer| *peer == Peer::Ready).await?;
 
         send.send(3).await?;

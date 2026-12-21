@@ -1100,12 +1100,17 @@ impl crate::DrasiLib {
 
     /// Deletes the stored configuration snapshot with this name.
     ///
+    /// `expected_revision` is the revision of the snapshot itself (the
+    /// revision that the configuration had when the snapshot was stored), as
+    /// [`ConfigurationSnapshotSummary::revision`] gives it. It is not the
+    /// current revision of the configuration.
+    ///
     /// Returns whether a snapshot was deleted.
     ///
     /// # Errors
     ///
-    /// Returns an error if the name is invalid, `expected_revision` is not
-    /// the current revision, or the store fails.
+    /// Returns an error if the name is invalid, the snapshot is not at
+    /// `expected_revision`, or the store fails.
     pub async fn delete_configuration_snapshot(
         &self,
         name: impl Into<String>,

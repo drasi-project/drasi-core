@@ -546,12 +546,6 @@ impl ComponentHandle {
                         cause: failure.cause.clone(),
                     });
                 }
-                // A stop acknowledges a creation failure without retrying it.
-                if node.realization == RealizationState::CreationFailed {
-                    return Err(GraphError::CreationStopped {
-                        component: self.id.clone(),
-                    });
-                }
             }
             tokio::select! {
                 biased;
@@ -605,6 +599,7 @@ impl ComponentHandle {
 
     pub async fn start(&self) -> GraphResult<()> {
         let deadline = self.lifecycle_deadline("start", self.control.startup_timeout)?;
+        self.refuse_after_failed_creation("start")?;
         let report = match self.start_requested_until(&deadline).await {
             Err(GraphError::OperationInProgress)
                 if matches!(
@@ -644,8 +639,26 @@ impl ComponentHandle {
         }
     }
 
+    /// Refuses a start or a stop request after a failed creation, where
+    /// neither is valid (`spec/component_state.qnt`): nothing is done, the
+    /// failure stays on record, and the request there is a retry. The
+    /// controller makes the same check when it takes a request for one
+    /// component; this one also covers a request for a component group.
+    fn refuse_after_failed_creation(&self, request: &'static str) -> GraphResult<()> {
+        let state = self.observed()?.state();
+        if state == super::super::LifecycleState::CreationFailed {
+            return Err(GraphError::RequestRefused {
+                component: self.id.clone(),
+                request,
+                state,
+            });
+        }
+        Ok(())
+    }
+
     pub async fn stop(&self) -> GraphResult<()> {
         let deadline = self.lifecycle_deadline("stop", self.control.shutdown_timeout)?;
+        self.refuse_after_failed_creation("stop")?;
         if let Some(members) = &self.lifecycle_members {
             self.observed()?;
             let report = deadline
@@ -1174,10 +1187,12 @@ pub(super) fn insert(
                 health: super::super::ComponentHealth::Unknown,
                 failure: None,
                 waiting_for: Vec::new(),
+                deferred: false,
                 exhausted: false,
                 started: false,
                 lifecycle_requested: false,
                 skipped_inputs: 0,
+                retries: 0,
                 transition_time: chrono::Utc::now(),
             },
         );

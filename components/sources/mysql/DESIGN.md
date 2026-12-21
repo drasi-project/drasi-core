@@ -305,8 +305,9 @@ running. The SDK `PauseGate` is not used because it has no acknowledgement.
 
 ### Reconnection
 
-A transport failure (I/O error, timeout, a dead peer, or server errors 1040,
-1053, 1077-1079, 1152-1161, 1203, 1927, 3169, 4031) reconnects in every mode
+A transport failure (I/O error, timeout, a dead peer, a binlog stream the
+server ended with an EOF packet as it shut down or restarted, or server errors
+1040, 1053, 1077-1079, 1152-1161, 1203, 1927, 3169, 4031) reconnects in every mode
 with the shared jittered exponential backoff (250 ms doubling to 30 s,
 `drasi_contracts::reconnect::BackoffPolicy`) until
 `reconnectBudgetMs` is spent; `0` disables it. The worker reconnects at the end
@@ -319,7 +320,9 @@ modes: the binding; untracked: key facts of the captured tables) and
 retention. Untracked row mode may repeat the rows of a transaction that was
 interrupted mid-way, because it emits rows before their commit.
 Permanent failures (`SourceFailure`, authentication, protocol violations)
-never reconnect.
+never reconnect. A transport failure that reconnection did not cure, because
+`reconnectBudgetMs` is `0` or was spent, fails the source `transient`, so
+reconciliation starts it again from its retained position.
 
 The **dead-peer watchdog** fails a read that sees no event or heartbeat for
 three `heartbeatIntervalMs` periods (at least `ioTimeoutMs`); this is a

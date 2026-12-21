@@ -16,6 +16,56 @@
 
 use super::*;
 
+/// Carries out a stop of a component that has no `stop` hook to call: its
+/// object was never started, or its stop ran when it failed
+/// (`spec/component_state.qnt`: a failure goes through Stopping).
+///
+/// A failure that a stop clears is acknowledged, which leaves the component
+/// stopped with idle outputs, and a start that waits is withdrawn. Returns
+/// whether a failure was acknowledged.
+// INVARIANT: the observed state has an entry for every node of this graph.
+#[allow(clippy::expect_used)]
+pub(super) fn acknowledge_stop(graph: &Graph, id: &ComponentId) -> bool {
+    // A start that was cancelled before its hook ran may still be published
+    // as started.
+    if graph.observed().components[id]
+        .failure
+        .as_ref()
+        .is_some_and(crate::graph::ComponentFailure::cleared_by_stop)
+    {
+        super::publish_stopping_if_started(graph, id);
+    }
+    let mut acknowledged = false;
+    update(graph, |state| {
+        let node = state.components.get_mut(id).expect("component");
+        acknowledged = node.acknowledge_stopped();
+        // A stop request withdraws a start that waits.
+        if node.realization == RealizationState::Created
+            && node.lifecycle == ComponentLifecycle::Stopped
+            && node.failure.is_none()
+        {
+            node.waiting_for.clear();
+        }
+        if acknowledged {
+            // The outputs of a stopped component are idle.
+            let edges = state
+                .outgoing_relationships(id)
+                .filter(|(_, observed)| {
+                    observed.binding == BindingState::Bound
+                        && observed.availability != DataAvailability::Exhausted
+                })
+                .map(|(edge, _)| edge.clone())
+                .collect::<Vec<_>>();
+            for edge in edges {
+                if let Some(relationship) = state.relationships.get_mut(&edge) {
+                    relationship.availability = DataAvailability::Idle;
+                }
+            }
+        }
+    });
+    acknowledged
+}
+
 impl Operations {
     pub(super) fn begin_stop(
         &mut self,
@@ -230,6 +280,7 @@ impl Operations {
             }
             graph.switch_subscriber(graph.nodes[index].descriptor.id(), false);
             self.propagated_stop.remove(&index);
+            self.failure_stop.remove(&index);
             let id = graph.nodes[index].descriptor.id();
             self.supersede_queued_starts(id);
             for starting in &mut self.starting {
@@ -279,14 +330,7 @@ impl Operations {
                     group.pending.insert(index);
                     continue;
                 }
-                let mut acknowledged = false;
-                update(graph, |state| {
-                    acknowledged = state
-                        .components
-                        .get_mut(id)
-                        .expect("selected component")
-                        .acknowledge_stopped();
-                });
+                let acknowledged = acknowledge_stop(graph, id);
                 let outcome = if acknowledged {
                     StopOutcome::Stopped
                 } else if graph.observed().components[id].realization != RealizationState::Created {
@@ -414,6 +458,10 @@ impl Operations {
             };
             if attempted {
                 self.propagated_stop.insert(index);
+            } else {
+                // No hook is due: a dependent that is published as started
+                // only passes through Stopping.
+                super::publish_stopping_if_started(graph, &id);
             }
             update(graph, |state| {
                 let node = state.components.get_mut(&id).expect("dependent");

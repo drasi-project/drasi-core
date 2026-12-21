@@ -469,6 +469,26 @@ pub(super) async fn stop_instance(
         dispose && lease.component.is_constructed() && !lease.disposed
     };
     if !slot.take()?.attempted && !delete_owned_resources && !needs_disposal {
+        // A removed component with no object to dispose has no hook to run:
+        // it is Disposing from here until the change deletes its node. So is
+        // a replaced one whose object is already disposed.
+        let failed = {
+            let node = &graph.observed().components[&slot.id];
+            node.realization == RealizationState::Created
+                && node.lifecycle == ComponentLifecycle::Failed
+        };
+        if let Some(retirement) = retirement {
+            let built =
+                graph.observed().components[&slot.id].realization != RealizationState::Pending;
+            if built || retirement.reason == crate::graph::DisposeReason::Removal {
+                super::super::publish_disposing(graph, &slot.id);
+            }
+        } else if failed {
+            // The component failed and its stop ran then: this stop only
+            // acknowledges the failure, as a stop request does, so that a
+            // restart can start the object again.
+            super::super::stop::acknowledge_stop(graph, &slot.id);
+        }
         return Ok(());
     }
     if delete_owned_resources {

@@ -86,7 +86,12 @@ use graph_control::*;
 use handle_requests::*;
 pub(super) use instance::InstanceSlot;
 use instance::*;
-pub(super) use observations::{failure, initial_observations, mark_cleanup_required, update};
+#[cfg(test)]
+pub(super) use observations::publish_state;
+pub(super) use observations::{
+    failure, initial_observations, mark_cleanup_required, publish_creating_if_pending,
+    publish_disposing, publish_stopping_if_started, update,
+};
 use operations::*;
 use peers::*;
 use retire::*;

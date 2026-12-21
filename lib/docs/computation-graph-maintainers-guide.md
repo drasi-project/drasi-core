@@ -51,8 +51,9 @@ configuration changes, plugin hosting, observability and diagnosis.
 [Reference: types, states and limits](#reference-types-states-and-limits)
 collects the exact names, state machines and limits.
 [Making and validating a change](#making-and-validating-a-change)
-explains how to test and measure a change, and an appendix maps the
-Component Graph design onto this one.
+explains how to check a design against the formal models and how to test and
+measure a change, and an appendix maps the Component Graph design onto this
+one.
 
 The repository-local references describe the
 [graph definition format](../../docs/reference/graph-definition.md),
@@ -5293,14 +5294,19 @@ stateDiagram-v2
     Creating --> Created: success
     Creating --> Blocked: incomplete wiring
     Creating --> CreationFailed: failure or cancelled creation
+    Creating --> Pending: graph shutdown
     Blocked --> Created: required wiring completes
+    Blocked --> Creating: dependency available
     Blocked --> Pending: prepare reconstruction
     CreationFailed --> Pending: permitted retry or replacement
-    Created --> Pending: replace with a new instance
+    Created --> Creating: update in place
+    Created --> Blocked: incompatible connection
+    Created --> Pending: replacement or graph shutdown
 ```
 
 Only a retryable failure may be retried; a terminal one needs a changed
-specification or removal.
+specification or removal. A creation that cannot be launched is
+`CreationFailed` from whichever state it was in.
 
 **Component execution, `ComponentLifecycle`.**
 
@@ -5311,23 +5317,34 @@ stateDiagram-v2
     Starting --> Running: start hook or readiness confirmation
     Starting --> Failed: startup fails
     Running --> Quiescing: request pause
+    Starting --> Quiescing: pause before readiness
     Quiescing --> Quiesced: reach a processing boundary
+    Quiescing --> Running: pause withdrawn
+    Starting --> Quiesced: start completes held by a drain or an update
+    Running --> Quiesced: held by a drain or a reconciliation
     Quiesced --> Running: resume without start hook
+    Quiesced --> Starting: resume before readiness
     Starting --> Stopping: stop or cancellation
     Running --> Stopping: stop, replacement or removal
     Quiescing --> Stopping: stop supersedes pause
     Quiesced --> Stopping: stop requested
+    Stopped --> Stopping: stop after it aborted a creation
     Failed --> Stopping: cleanup
+    Failed --> Stopped: stop acknowledges the failure
+    Failed --> Starting: start with nothing to stop
     Running --> Failed: processing fails
     Quiescing --> Failed: processing fails
+    Stopped --> Failed: a dependency or a cleanup fails
     Stopping --> Stopped: stop hook succeeds
     Stopping --> Failed: stop fails
 ```
 
-`Quiescing` is pausing and `Quiesced` paused. A component is normally ready
-when its start hook succeeds; one that needs later confirmation declares it and
-calls `ComponentControl::ready`. Source exhaustion sets `exhausted` and closes
-the output without calling the stop hook. `started` records readiness of the
+`Quiescing` is pausing and `Quiesced` paused. A failed operation, or damage to
+the component's generation, makes it `Failed` from whichever state it is in;
+the diagram shows the usual cases. A component is normally ready when its
+start hook succeeds; one that needs later confirmation declares it and calls
+`ComponentControl::ready`. Source exhaustion sets `exhausted` and closes the
+output without calling the stop hook. `started` records readiness of the
 latest activation, not continuing health.
 
 `ComponentHealth` is `Unknown`, `Healthy`, `Degraded` or `Unavailable`. A
@@ -5525,8 +5542,8 @@ failure messages.
 
 A change is ready when it sits in the owning layer and has been measured and
 tested at that layer's boundary. This section covers where a change belongs,
-how to measure the path it changed, which tests protect each boundary, and what
-counts as qualification.
+how to check its design against the formal models, how to measure the path it
+changed, which tests protect each boundary, and what counts as qualification.
 
 ### Keep the change in its owning layer
 
@@ -5559,6 +5576,26 @@ The essential review questions are:
   assuming unrelated counters are comparable?
 - Can reset or bootstrap retirement race source-owned I/O after graph
   polling is paused?
+
+### Check the design against the formal models
+
+[`lib/spec`](../spec/README.md) holds executable models of component
+lifecycle, start groups, reconciliation, pipes, journals, catch-up and the
+recovery chain. Each model states as named properties what this guide
+promises, and TLC checks every reachable state of small instances. `make spec`
+runs every check; it needs Quint and a JDK.
+
+When a change touches one of these areas:
+
+- Reproduce a defect in its model before fixing it. If the model allows the
+  behavior, the design or a property is wrong. If the model forbids it, the
+  code does not do what the model describes.
+- Compare candidate fixes in the model until every property holds, then
+  change the code.
+- When the change alters behavior, change the model in the same pull request.
+
+A model covers only its bounds, and no test links it to the code, so it adds
+to the tests below rather than replacing them.
 
 ### Measure the path actually changed
 

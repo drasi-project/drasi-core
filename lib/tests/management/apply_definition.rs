@@ -455,6 +455,9 @@ reactions:
     let mut applied = components(&outcome.change);
     applied.sort();
     assert_eq!(applied, changed);
+    // The configuration is stored when the call returns; the running graph
+    // then converges on it. Read the graph once it has.
+    converged(&core).await?;
     assert_eq!(
         id(&core, "overdue"),
         late,

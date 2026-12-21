@@ -381,7 +381,11 @@ Verified drain supports constructed shared-storage domains, standalone persisten
 QoS journals, initialized built-in queries/transaction sequences, and
 delivery reactions with validated completed ledgers and successful storage cleanup.
 Bootstrap providers must supply their own positively stopped retirement gate;
-source-progress resources must match their actual processing owner.
+source-progress resources must match their actual processing owner. A store
+of the domain that no component processes on, such as a default store that
+holds only checkpoints, journals or component progress, needs no processing
+owner, and an output-snapshot policy holds no state; both retire with the
+domain. A refusal names a resource the drain cannot retire.
 Quiesce producers and stop the instance after handling its outstanding output,
 then submit the desired change. Ordinary stop may interrupt an active handoff
 and require reconstruction. The graph
@@ -393,7 +397,13 @@ storage declarations, or an unlocked progress sample are insufficient.
 These leases remain held through configuration commit and authoritative readback.
 A confirmed rejection releases the same old owners. Acceptance fences them and
 reconstructs changed domains, preserving provider recipes even for same-path
-replacement. Uncertain acceptance retains the leases until reconciliation can
+replacement. A reconstructed component starts from its domain's new state:
+its outputs are numbered again from that state, not after the outputs of the
+object it replaces, and its subscribers, in the same domain, are rebuilt with
+it. Each reads its input journals from their retained start, as a new
+subscriber does. A store that moved starts empty, so what the domain kept
+there is gone: a component rebuilds what it can from those journals and its
+starting state. Uncertain acceptance retains the leases until reconciliation can
 read authoritative state. Cancelling a waiting API caller does not cancel the
 management owner. Abandoning the proof itself fences affected ownership and
 requires instance reconstruction; it never grants permission to discard work.

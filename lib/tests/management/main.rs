@@ -14,6 +14,7 @@ mod configuration_changes;
 mod configuration_graph_wiring;
 mod configuration_snapshot;
 mod definition_compile;
+mod drasilib_unit;
 mod host_components;
 mod instance;
 mod managed_identity;

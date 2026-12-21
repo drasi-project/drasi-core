@@ -270,7 +270,10 @@ impl PluginComponentProxy {
         if !update.prepared {
             if reopen_processing {
                 if !update.preparing {
-                    if !(self.stop.get_mut().completed && self.stop.get_mut().cleanup_complete) {
+                    // An object that was never started has no stop to
+                    // complete: it is at the stop boundary already.
+                    let stopped = self.stop.get_mut().completed || !self.activated;
+                    if !(stopped && self.stop.get_mut().cleanup_complete) {
                         return Err(ApplyError::Failed(anyhow::anyhow!(
                             "restart update requires completed stop and cleanup"
                         )));

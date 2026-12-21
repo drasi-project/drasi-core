@@ -32,6 +32,7 @@ pub struct GraphControl {
     pub(super) peers: Arc<super::super::ControlPlane>,
     pub(super) registry: watch::Receiver<Arc<GraphRegistrySnapshot>>,
     pub(super) rejected_additions: Arc<std::sync::Mutex<Vec<Arc<addition::RejectedAddition>>>>,
+    pub(super) retry_requests: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
     pub(super) management_protected: Arc<std::sync::atomic::AtomicBool>,
     pub(super) management_access: bool,
     pub(super) allow_external_component_ids: bool,
@@ -111,6 +112,13 @@ impl GraphControl {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn output_catalogue(&self) -> super::super::OutputCatalogue {
         super::super::OutputCatalogue::from_publications(self.registry.clone(), self.state.clone())
+    }
+
+    /// Marks the next retry of the component by a reconciliation as asked
+    /// for: it is made although the graph's own retries are used up, and it
+    /// starts their count again (`spec/component_state.qnt`: a request).
+    pub(crate) fn request_retry(&self, component: &ComponentId) {
+        self.retry_requests.lock_recover().insert(component.clone());
     }
 
     pub(crate) fn protect_configuration(&self) {

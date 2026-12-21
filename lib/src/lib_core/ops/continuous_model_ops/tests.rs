@@ -75,8 +75,9 @@ async fn add_continuous_model_missing_source_is_retained_as_waiting() {
     let observed = handle.observed().unwrap();
     assert_eq!(
         observed.realization,
-        crate::graph::RealizationState::Blocked
+        crate::graph::RealizationState::Pending
     );
+    assert!(observed.build_deferred());
     assert!(observed.failure.is_none());
     assert!(observed
         .waiting_reason()

@@ -776,7 +776,8 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         let reaction =
             &observed.components[&ComponentId::try_new("dcead356-cd75-56ec-974a-fbc4d5aa7325")?];
         assert!(reaction.failure.is_none(), "{reaction:?}");
-        assert_eq!(reaction.realization, RealizationState::Blocked);
+        assert_eq!(reaction.realization, RealizationState::Pending);
+        assert!(reaction.build_deferred(), "{reaction:?}");
         assert!(
             reaction.waiting_for.contains(&DependencyWait::Factory {
                 implementation: ReactionFactory::new()?.descriptor().implementation.clone(),

@@ -62,6 +62,9 @@ pub(super) fn cleanup_blockers(
 #[allow(clippy::expect_used)]
 pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) -> Vec<GraphError> {
     mark_cleanup_required(&graph.observed);
+    // Publish the marks on their own: each started component is seen to pass
+    // through Stopping, whatever the clean-up publishes for it next.
+    update(graph, |_| {});
     graph.tasks.cancel();
     let mut errors = Vec::new();
     let mut joined_stops = BTreeSet::new();
@@ -138,13 +141,24 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
                     if !matches!(error, GraphError::Cancelled) {
                         let error = graph.components[completion.index].preserve_failure(error);
                         let failure = failure(error, completion.operation.phase());
+                        // The shutdown stops a started component next, and it
+                        // has marked it Stopping (`mark_cleanup_required`): a
+                        // start or processing that fails now leaves it there
+                        // (`spec/component_state.qnt`). A `stop` that fails
+                        // or times out also stays in Stopping, with the
+                        // failure on record: the hook is called again at the
+                        // next shutdown.
                         update(graph, |state| {
                             if let Some(node) = state
                                 .components
                                 .get_mut(graph.nodes[completion.index].descriptor.id())
                             {
                                 if node.generation == completion.generation {
-                                    node.lifecycle = ComponentLifecycle::Failed;
+                                    if !(node.realization == RealizationState::Created
+                                        && node.lifecycle == ComponentLifecycle::Stopping)
+                                    {
+                                        node.lifecycle = ComponentLifecycle::Failed;
+                                    }
                                     node.failure = Some(failure.clone());
                                 }
                             }
@@ -191,6 +205,9 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
     for index in graph.order.iter().copied() {
         let slot = &graph.components[index];
         if let Some(cause) = slot.damage() {
+            // The shutdown stops a started component next, and it has marked
+            // it Stopping (`mark_cleanup_required`): it stays there until that
+            // stop returns (`spec/component_state.qnt`).
             update(graph, |state| {
                 let node = state.components.get_mut(&slot.id).expect("component");
                 if !node
@@ -203,7 +220,11 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
                         FailurePhase::Processing,
                     ));
                 }
-                node.lifecycle = ComponentLifecycle::Failed;
+                if node.realization != RealizationState::Created
+                    || node.lifecycle != ComponentLifecycle::Stopping
+                {
+                    node.lifecycle = ComponentLifecycle::Failed;
+                }
                 node.health = ComponentHealth::Unavailable;
             });
         }
@@ -276,7 +297,8 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
         let stopped = matches!(&completion.result, Ok(Ok(())));
         if let Err(error) = operations.complete(graph, completion, &controls) {
             errors.push(error);
-        } else if stopped {
+        } else if stopped && !operations.active.contains_key(&index) {
+            // A stop that a dispose follows is not the end of the clean-up.
             unfinished.remove(&index);
         }
         if let Some(failure) = graph.observed().components[graph.nodes[index].descriptor.id()]
@@ -310,6 +332,9 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             }) {
                 errors.push(error);
             }
+            // A start that was cancelled before its hook ran is still
+            // published as started.
+            super::publish_stopping_if_started(graph, &slot.id);
             update(graph, |state| {
                 if let Some(observed) = state.components.get_mut(&slot.id) {
                     observed.record_stopped(ComponentLifecycle::Stopped);
@@ -317,6 +342,17 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             });
         }
     }
+    // The components that still have an object that is not disposed.
+    let live: BTreeSet<ComponentId> = graph
+        .order
+        .iter()
+        .filter(|index| {
+            graph.components[**index].take().map_or(true, |lease| {
+                lease.component.is_constructed() && !lease.disposed
+            })
+        })
+        .map(|index| graph.components[*index].id.clone())
+        .collect();
     update(graph, |state| {
         for id in state.relationships.keys().cloned().collect::<Vec<_>>() {
             let edge = state
@@ -331,11 +367,21 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
         }
         for id in state.components.keys().cloned().collect::<Vec<_>>() {
             let node = state.components.get_mut(&id).expect("observed component");
-            if matches!(
-                node.realization,
-                RealizationState::Created | RealizationState::Creating
-            ) {
+            // The graph publishes only what is true when it is taken down.
+            // A disposed object leaves Disposing for Pending, and an object
+            // whose dispose did not complete stays in Disposing. An object
+            // that is kept stays as it is: it is built, and a later run of
+            // the graph does not build it again. A construction that the
+            // take-down interrupted is a failed creation.
+            if node.realization == RealizationState::Disposing && !live.contains(&id) {
                 node.realization = RealizationState::Pending;
+                node.deferred = false;
+            } else if node.realization == RealizationState::Creating {
+                node.realization = RealizationState::CreationFailed;
+                node.deferred = false;
+                if node.failure.is_none() {
+                    node.failure = Some(failure(GraphError::Cancelled, FailurePhase::Creation));
+                }
             }
         }
     });

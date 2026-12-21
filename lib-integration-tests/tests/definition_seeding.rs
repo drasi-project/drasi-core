@@ -257,9 +257,9 @@ async fn memory_seeding() -> anyhow::Result<()> {
     assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
     let desired = core.desired_configuration()?.desired;
     assert_eq!(core.config().id, "seeded");
-    // The reaction's constructor fails once; a later start creates it again.
-    anyhow::ensure!(core.start().await.is_err(), "the first start fails");
-    core.stop().await?;
+    // The reaction's constructor fails once, when the instance is built. A
+    // start request is not valid after a failed creation, so the start of
+    // the instance retries the creation, and the instance then carries data.
     carries(&core, &calls).await?;
     // Each constructor receives the ID and streams DrasiLib assigned; the
     // reaction's constructor was called again after it failed.
@@ -303,6 +303,59 @@ async fn a_memory_instance_seeds_from_yaml_and_from_a_file() -> anyhow::Result<(
     tokio::time::timeout(Duration::from_secs(60), memory_seeding())
         .await
         .context("the seeded instances did not carry data in time")?
+}
+
+/// `lib/spec/component_state.qnt`: the graph tries a failed creation again
+/// by itself only up to its retry limit. Then the component stays failed
+/// until a request, and a request starts the count again.
+async fn retry_limit() -> anyhow::Result<()> {
+    let calls = Arc::new(Calls::default());
+    *calls.failures.lock().expect("calls") = usize::MAX;
+    let core = with_constructors(DrasiLib::builder().with_definition_yaml(PIPELINE), &calls)
+        .build()
+        .await?;
+    let name = ComponentName::try_new("audit")?;
+    let audit =
+        || -> anyhow::Result<ObservedComponent> { Ok(core.component_by_name(&name)?.observed()?) };
+    // The reaction's constructor failed when the instance was built.
+    assert_eq!(calls.of("audit").len(), 1);
+    assert_eq!(audit()?.retries, 0);
+    // Each reconciliation tries it again, up to the limit of five.
+    for pass in 1..=8_usize {
+        core.reconcile_desired_state().await?;
+        let tried = pass.min(DEFAULT_RETRY_LIMIT as usize);
+        assert_eq!(calls.of("audit").len(), 1 + tried, "pass {pass}");
+        let observed = audit()?;
+        assert_eq!(observed.retries as usize, tried, "pass {pass}");
+        assert_eq!(observed.state(), LifecycleState::CreationFailed);
+        assert!(observed.failure.is_some(), "the failure stays on record");
+    }
+    // A start request for the reaction is a request: the creation is tried
+    // again although the graph's own retries are used up, and the count
+    // starts again.
+    anyhow::ensure!(
+        core.start_reaction_by_name(&name).await.is_err(),
+        "the creation still fails"
+    );
+    assert_eq!(calls.of("audit").len(), 2 + DEFAULT_RETRY_LIMIT as usize);
+    assert_eq!(audit()?.retries, 0);
+    // The graph tries again by itself, and the creation now passes.
+    *calls.failures.lock().expect("calls") = 0;
+    core.reconcile_desired_state().await?;
+    assert_eq!(calls.of("audit").len(), 3 + DEFAULT_RETRY_LIMIT as usize);
+    let observed = audit()?;
+    assert_eq!(observed.retries, 1);
+    assert!(observed.failure.is_none(), "{observed:?}");
+    assert_ne!(observed.state(), LifecycleState::CreationFailed);
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_graph_retries_a_failed_creation_up_to_its_limit() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), retry_limit())
+        .await
+        .context("the retries did not finish in time")?
 }
 
 #[tokio::test]

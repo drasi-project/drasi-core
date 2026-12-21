@@ -46,6 +46,7 @@ mod libraries;
 mod orphans;
 mod plain_changes;
 mod production;
+mod rebuild;
 mod recovery;
 mod snapshot;
 mod storedproc;

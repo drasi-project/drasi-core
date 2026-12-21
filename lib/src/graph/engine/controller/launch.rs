@@ -126,6 +126,18 @@ impl Operations {
         retirement: Option<Retirement>,
         start_guard: Option<crate::graph::instance::StartupCancellation>,
     ) -> GraphResult<()> {
+        // A dispose of a started object is two operations, so that each hook
+        // runs in its own state (`spec/component_state.qnt`): the Stop here,
+        // and the Dispose when that stop completes (`Operations::complete`).
+        let dispose_follows = operation == Operation::Dispose
+            && graph.components[index]
+                .take()
+                .is_ok_and(|lease| lease.attempted);
+        let operation = if dispose_follows {
+            Operation::Stop
+        } else {
+            operation
+        };
         #[cfg(feature = "test-support")]
         let recorded = {
             use crate::test_support::reconciliation::ComponentOperation;
@@ -392,26 +404,45 @@ impl Operations {
         } else {
             None
         };
+        // The clean-up of a failed initialization is part of the creation and
+        // has no state of its own. Every other dispose is Disposing.
+        let disposing = operation == Operation::Dispose
+            && retirement.map_or(lease.initialized, |retirement| {
+                retirement.reason != crate::graph::DisposeReason::InitializationFailure
+            });
+        if disposing {
+            publish_disposing(graph, &slot.id);
+        }
+        // A stop operation on a stopped component whose `stop` hook is not due
+        // only releases what the graph holds for it: it has no state.
+        let stop_hook_due = lease.attempted;
         update(graph, |state| {
             let observed = state.components.get_mut(&slot.id).expect("component");
-            let cleanup_only = operation.is_cleanup()
-                && operation == Operation::Dispose
-                && observed.lifecycle == ComponentLifecycle::Stopped;
             observed.operation = epoch;
             if operation != Operation::Process {
                 observed.read_epoch = epoch;
             }
             observed.revision = state.revision;
             observed.transition_time = Utc::now();
-            if matches!(operation, Operation::Create | Operation::Reconfigure) {
+            // Only a construction is Creating (`spec/component_state.qnt`).
+            // An object that is built is not built again when a later run of
+            // the graph finds it, and an update of an object in place leaves
+            // the state as it is.
+            if operation == Operation::Create
+                && !matches!(
+                    observed.realization,
+                    RealizationState::Created | RealizationState::Blocked
+                )
+            {
                 observed.realization = RealizationState::Creating;
+                observed.deferred = false;
                 observed.waiting_for.clear();
-            } else if operation != Operation::Process && !cleanup_only {
-                observed.lifecycle = if operation == Operation::Start {
-                    ComponentLifecycle::Starting
-                } else {
-                    ComponentLifecycle::Stopping
-                };
+            } else if operation == Operation::Start {
+                observed.lifecycle = ComponentLifecycle::Starting;
+            } else if operation == Operation::Stop
+                && (stop_hook_due || observed.lifecycle != ComponentLifecycle::Stopped)
+            {
+                observed.lifecycle = ComponentLifecycle::Stopping;
             }
         });
         let future = async move {
@@ -818,7 +849,10 @@ impl Operations {
                         // a new subscriber does. One built as a new component
                         // without such support keeps its output sequence and
                         // reads on.
-                        if lease.pending_update.as_ref().is_some_and(|update| {
+                        // One a verified drain rebuilt does too: its state may
+                        // have started empty with a moved store, and what it
+                        // kept is skipped as handled.
+                        if lease.rejoins_inputs || lease.pending_update.as_ref().is_some_and(|update| {
                             update.plan.mode == crate::graph::ComponentUpdateMode::Recreate
                                 && (update.plan.data == crate::graph::ComponentUpdateData::Rebootstrap
                                     || update.plan.data == crate::graph::ComponentUpdateData::Reset
@@ -831,6 +865,7 @@ impl Operations {
                                     component_error(&node, "rewind input journal", source.into())
                                 })?;
                             }
+                            lease.rejoins_inputs = false;
                         }
                         lease.bootstrap.take_cuts();
                         lease.bootstrap.arm_windows();
@@ -1308,6 +1343,9 @@ impl Operations {
                 reply: None,
             },
         );
+        if dispose_follows {
+            self.dispose_after_stop.insert(index, retirement);
+        }
         Ok(())
     }
 }

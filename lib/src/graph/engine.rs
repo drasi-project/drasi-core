@@ -163,6 +163,16 @@ pub struct Graph {
     resource_construction_timeout: Duration,
     startup_timeout: Duration,
     shutdown_timeout: Duration,
+    /// How many times the graph tries a failed component again by itself.
+    retry_limit: u32,
+    /// A failure this long after the graph's last retry of a component
+    /// starts the count of its retries again.
+    retry_reset_after: Duration,
+    /// When the graph last tried each component again by itself.
+    retry_times: BTreeMap<ComponentId, chrono::DateTime<chrono::Utc>>,
+    /// The components whose next retry was asked for: it is made whatever
+    /// the count, and starts the count again.
+    retry_requests: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
     resource_handles: BTreeMap<ResourceId, ResourceHandle>,
     resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
     pending_resource_cleanup: BTreeMap<ResourceId, ResourceHandle>,
@@ -293,6 +303,8 @@ impl Graph {
             resource_construction_timeout: super::DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT,
             startup_timeout: super::DEFAULT_STARTUP_TIMEOUT,
             shutdown_timeout: super::DEFAULT_SHUTDOWN_TIMEOUT,
+            retry_limit: super::DEFAULT_RETRY_LIMIT,
+            retry_reset_after: super::DEFAULT_RETRY_RESET_AFTER,
             lifecycle_policies: BTreeMap::new(),
             relationship_policies: BTreeMap::new(),
             resources: BTreeMap::new(),
@@ -520,6 +532,7 @@ impl Graph {
             peers: self.peers.clone(),
             registry: self.registry.subscribe(),
             rejected_additions: self.rejected_additions.clone(),
+            retry_requests: self.retry_requests.clone(),
             management_protected: self.management_protected.clone(),
             management_access: false,
             allow_external_component_ids: self.allow_external_component_ids,

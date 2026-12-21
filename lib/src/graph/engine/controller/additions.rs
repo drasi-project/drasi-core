@@ -29,7 +29,20 @@ impl Operations {
         self.pending_creation.insert(index, operation);
         let id = graph.nodes[index].descriptor.id();
         let current = graph.observed();
-        let unchanged = current.components[id].realization == RealizationState::Blocked
+        // A component that waits before it has an initialized object is
+        // Pending; one that waits with that object is Blocked
+        // (`spec/component_state.qnt`). An object that a program supplied and
+        // the graph has not initialized yet is not one.
+        let built = graph.components[index]
+            .take()
+            .is_ok_and(|lease| lease.initialized && !lease.disposed);
+        let realization = if built {
+            RealizationState::Blocked
+        } else {
+            RealizationState::Pending
+        };
+        let unchanged = current.components[id].realization == realization
+            && current.components[id].deferred != built
             && current.components[id].waiting_for == waiting;
         let outcome = CreationOutcome::Blocked {
             dependencies: waiting
@@ -50,7 +63,8 @@ impl Operations {
         if !unchanged {
             update(graph, |state| {
                 let node = state.components.get_mut(id).expect("declared component");
-                node.realization = RealizationState::Blocked;
+                node.realization = realization;
+                node.deferred = !built;
                 node.waiting_for = waiting;
                 node.transition_time = Utc::now();
                 if let Some(report) = &mut state.deployment {
@@ -165,14 +179,13 @@ impl Operations {
                 creating.insert(id.clone());
                 self.pending_creation.insert(index, operation);
                 let current = &graph.observed().components[id];
-                if current.realization != RealizationState::Pending
-                    || current.waiting_for != waiting
-                {
+                if !current.build_queued() || current.waiting_for != waiting {
                     update(graph, |state| {
                         // INVARIANT: declared component
                         #[allow(clippy::expect_used)]
                         let node = state.components.get_mut(id).expect("declared component");
                         node.realization = RealizationState::Pending;
+                        node.deferred = false;
                         node.waiting_for = waiting;
                         node.transition_time = Utc::now();
                     });
@@ -184,6 +197,7 @@ impl Operations {
                 .and_then(|_| self.launch(graph, index, operation))
             {
                 let failure = failure(error, FailurePhase::Creation);
+                super::publish_creating_if_pending(graph, id);
                 update(graph, |state| {
                     // INVARIANT: declared component; ready component
                     #[allow(clippy::expect_used)]
@@ -421,6 +435,7 @@ pub(super) fn accept_addition(
             if let Err(error) = setup {
                 let phase = super::super::addition::creation_phase(&error);
                 let failure = failure(error, phase);
+                super::publish_creating_if_pending(graph, &id);
                 update(graph, |state| {
                     // INVARIANT: pending addition; added component; rejected addition retains ownership
                     #[allow(clippy::expect_used)]

@@ -1,0 +1,1601 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+//
+// DrasiLib as a unit: what a host is promised by one DrasiLib instance. The
+// host is Drasi Server, a worker, or a program of its own. It builds the
+// instance, starts and stops it, gives it definitions, and reads its status.
+// It does not see inside the graph.
+//
+// This model states a design, like `component_state.qnt`. It was written
+// from rules that were agreed with the project's owner, not from DrasiLib's
+// code, and DrasiLib differs from it today (see "Where DrasiLib differs
+// today" below). `unit_change.qnt` carries the steps of this model out on
+// the components of `component_state.qnt`.
+//
+// What it describes:
+// - U1. The instance. A graph is inside one DrasiLib instance and lives as
+//   long as it. The instance is built, started and stopped any number of
+//   times, and shut down. A shut-down instance does not run again, and it
+//   has no object. A start starts each component that is to run by its
+//   definition (`AUTO_START`). A stop stops every component and keeps the
+//   objects. A new process builds a new instance: from the configuration
+//   store when the store keeps the configuration on disk (`PERSISTENT`), and
+//   from the builder's definition (`FIRST`) when it does not.
+// - U2. A change. Every change of the graph is a definition. DrasiLib
+//   checks it before it stores anything. A definition with a fault of its
+//   own is refused whole, and so is a request for a revision that the
+//   configuration has left. A refusal stores nothing and uses no revision.
+//   A definition is not refused because a part is absent: it is accepted and
+//   the component waits. An accepted definition is stored in one step with a
+//   new revision and one journal entry. Journal entries do not change. A
+//   request that is sent twice is accepted one time, and a definition that
+//   changes nothing gets no revision. A start, a stop and a retry of one
+//   component are operations: they are not stored and get no revision.
+// - U3. Carrying a change out. The plan follows from the accepted
+//   configuration and the objects that the graph has. A new component is
+//   built. A removed component is stopped, disposed and erased. A changed
+//   component gets its update on the same object (`InPlace`, `Restart`) or
+//   as a new object (`Recreate`). The status is Changing while the graph has
+//   a step of its own to take, and then Settled. Settled does not mean that
+//   the graph works: the list of what needs fixing names each component
+//   that is not as the configuration says, with the cause.
+// - U4. An update that fails. An object that refuses or fails its update is
+//   an error of the component: the component is Failed with the cause, the
+//   accepted configuration stays accepted, and the rest goes on. The object
+//   is not started again and the graph takes no other step for it. A later
+//   definition that changes the component builds it anew.
+// - U5. Best effort or all-or-nothing. Each definition says which. A
+//   best-effort change is carried out one component at a time and nothing
+//   is put back. An all-or-nothing change is one bundle. DrasiLib prepares
+//   it: it builds each new object as a staged object and asks each object
+//   that gets an update on itself if it can take the update. Then it applies
+//   the bundle. If a part fails before the removals begin, DrasiLib puts the
+//   previous configuration back as a new revision, with a journal entry that
+//   reverses the entry of the change. The promise is about the
+//   configuration: after a put-back a component can be Failed. The removals
+//   are last, and a change is not put back after they begin, so a put-back
+//   erases no data. A component that fails after it got the settings of
+//   the change fails the change. A component that was Failed before
+//   DrasiLib began to apply the change does not: it stays Failed. A wait is
+//   not a failure: the change stays open until the part arrives, its time
+//   limit passes or the host withdraws it. Every all-or-nothing change has
+//   a time limit: DrasiLib uses a default when the request gives none. So
+//   an open change always has an end, and the status is Changing while a
+//   change is open. While a change is open DrasiLib refuses another
+//   definition. A new instance that finds an open change in the store puts
+//   it back.
+// - U6. Active and staged objects. A node holds at most two objects of its
+//   component. The active object is the component: its state is the state of
+//   the component. The staged object is built and is not started. A switch
+//   stops the active object, makes the staged object the active one and
+//   starts it. The other object is disposed when the switch is done. In an
+//   open all-or-nothing change the object of the previous configuration is
+//   kept until the change is applied, so that a put-back is a switch back.
+//   A component that an all-or-nothing change adds gets its node at once:
+//   the node holds the prepared object as its staged object and is Pending
+//   until the change is applied, and a put-back removes it.
+//   Every update that needs a new object goes through the staged object. In
+//   a best-effort change, when the new object cannot be built, the active
+//   object keeps its old settings and the component is in the list of what
+//   needs fixing. A staged object is not in the configuration, in the store
+//   or in an export.
+// - U7. Supplied objects. A program can hand DrasiLib an object that it
+//   built, in the same request as a definition. The object is not started:
+//   the graph initializes, starts, stops and disposes it. DrasiLib cannot
+//   build it again. From that request the instance does not keep its
+//   configuration: the store keeps the configuration of the revision before,
+//   and a new instance starts there. Keeping does not start again in the
+//   same instance. Data that a component keeps on disk stays. The next
+//   instance erases the data of each component that is not in its
+//   configuration.
+// - U8. Snapshots and export. A snapshot is a named copy of the
+//   configuration that does not change. A host can apply a snapshot at any
+//   time: that is a definition like any other, with a new revision. An
+//   export is the accepted configuration. An instance that holds a supplied
+//   object gives no export and takes no snapshot.
+//
+// What DrasiLib has today (the committed code):
+// - `DrasiLib::start`, `stop` and `shutdown`, the `running` flag and
+//   `is_running` (lib/src/lib_core.rs). A start that leaves a component
+//   failed returns `PartialStartError` (lib/src/error.rs).
+// - `DrasiLib::apply_definition` and `preview_definition` with
+//   `ApplyOptions` (`request_id`, `expected_revision`;
+//   lib/src/management/apply.rs), and `DrasiLib::create_components` for
+//   supplied objects (lib/src/graph/instance/ops.rs).
+// - `ConfigurationStore` (`capabilities`, `initialize_if_absent`,
+//   `complete_updates`; lib/src/management/store.rs) and the journal
+//   (lib/src/management/journal.rs).
+// - `snapshot_desired_configuration`, `list_configuration_snapshots`,
+//   `load_configuration_snapshot`, `delete_configuration_snapshot`,
+//   `restore_configuration_snapshot` and `export_definition`
+//   (lib/src/management.rs).
+// - The three boundaries of an update, stored as `InPlace`, `Restart` and
+//   `Recreate` (lib/AGENTS.md, "Updates are separate from the lifecycle").
+//
+// Where DrasiLib differs today:
+// - Every change is best effort. There is no all-or-nothing change, no
+//   put-back, no time limit and no request that withdraws a change.
+// - A node holds one object. An update that needs a new object stops and
+//   disposes the old object before it builds the new one, so a new object
+//   that cannot be built leaves the component without an object.
+// - An instance whose store keeps the configuration on disk refuses a
+//   supplied object ("process-local bindings are not persistently
+//   reconstructible", lib/src/management/runtime/prepare.rs).
+// - A definition that changes a component whose accepted update is not
+//   complete is refused (lib/src/management/runtime/apply.rs). In this
+//   model the later definition replaces the plan.
+// - A snapshot is restored (`restore_configuration_snapshot`); it is not
+//   exported as a definition without that.
+//
+// The environment is the host, the components and the process. The host
+// sends definitions, operations, snapshots, starts, stops and a shutdown. A
+// build, an update, a start and a removal can fail, a started component can
+// fail at any time, and an object can say that it cannot take an update.
+// The part that a component is built with can be absent. A process can end
+// at any time, and a new process builds a new instance.
+//
+// Abstracted away:
+// - The steps inside a component's change of state (Creating, Starting,
+//   Stopping, Disposing, a pause): `component_state.qnt` and
+//   `unit_change.qnt`. In this model a build, a start, a switch and a
+//   removal are one step each. So the model does not show that a staged
+//   object never holds the data of its component: `unit_change.qnt` does.
+// - Connections, the order of the steps by data dependencies, and the
+//   components that a change reaches without naming them (the rebuilds of
+//   `changing_graph.qnt`, rule C1).
+// - The content of a definition and of a journal entry, and the preview: a
+//   preview is the plan of this model without the store.
+// - The graph's own retries (`component_state.qnt`).
+// - A definition that adds a component again while its removal is not
+//   complete, and a change of a supplied component other than its removal.
+// - A supplied object that is built with the part that can be absent.
+// - Secrets, owners (`apply_host_change`) and isolation groups.
+// - The directives of a definition request (`replace`, `restart` and
+//   `retire`; lib/AGENTS.md, "The configuration change").
+// - A shutdown that does not complete (`DrasiLib::shutdown_with_outcome`,
+//   lib/src/lib_core.rs): in this model a shutdown is one step.
+// - Two or more instances that keep their configurations in one store.
+//
+// Enumerations are strings, as in `component_state.qnt`.
+//
+// Bounds: N components with VERSIONS settings each, MAX_CHANGES accepted
+// definitions, MAX_OPERATIONS operations, MAX_FAULTS failures and
+// MAX_INSTANCES instances, fixed by the instances at the end of the file.
+// ALLOWED names what the host and the environment do in an instance.
+
+module drasilib_unit {
+  // ------------------------------------------------------------------
+  // Constants
+  // ------------------------------------------------------------------
+
+  // The components are 0 to N - 1. The settings of a component are a number
+  // from 1 to VERSIONS, and 0 means that the component is not in the
+  // configuration.
+  const N: int
+  const VERSIONS: int
+  // The configuration store keeps the configuration on disk
+  // (`configurationPersistence`).
+  const PERSISTENT: bool
+  // The definition that the builder gives to the first instance.
+  const FIRST: int -> int
+  // The components that are to run when the instance starts (`auto_start`).
+  const AUTO_START: Set[int]
+  // The components that are built with the part that can be absent.
+  const USES: Set[int]
+  // The components whose object a program can supply.
+  const SUPPLIABLE: Set[int]
+  // The boundaries that an update can need.
+  const KINDS: Set[str]
+  // What the host and the environment do: "apply", "allOrNothing", "limit"
+  // (the time limit of an open change passes), "withdraw", "refusals",
+  // "provide", "operate", "instance", "shutdown", "newInstance", "part",
+  // "snapshot".
+  const ALLOWED: Set[str]
+  const SNAPSHOT_NAMES: Set[str]
+  const MAX_CHANGES: int
+  const MAX_OPERATIONS: int
+  const MAX_FAULTS: int
+  const MAX_INSTANCES: int
+
+  // ------------------------------------------------------------------
+  // Types
+  // ------------------------------------------------------------------
+
+  type Config = int -> int
+
+  type InstanceLife = str
+  pure val NotRunning: InstanceLife = "NotRunning"
+  pure val IsRunning: InstanceLife = "IsRunning"
+  pure val ShutDown: InstanceLife = "ShutDown"
+
+  // The states of `component_state.qnt` in which no hook runs, without
+  // Blocked: this model has no connections.
+  type ComponentState = str
+  pure val NotInGraph: ComponentState = "NotInGraph"
+  pure val Pending: ComponentState = "Pending"
+  pure val CreationFailed: ComponentState = "CreationFailed"
+  pure val Stopped: ComponentState = "Stopped"
+  pure val Running: ComponentState = "Running"
+  pure val Failed: ComponentState = "Failed"
+
+  // What failed (`FailurePhase`). `Update` is a failure of the phase
+  // `Creation` on a built component (`ObservedComponent::update_failed`).
+  type FailurePhase = str
+  pure val NoFailure: FailurePhase = ""
+  pure val Creation: FailurePhase = "Creation"
+  pure val Activation: FailurePhase = "Activation"
+  pure val Processing: FailurePhase = "Processing"
+  pure val Update: FailurePhase = "Update"
+  pure val Removal: FailurePhase = "Removal"
+
+  type UpdateMode = str
+  pure val NoUpdate: UpdateMode = ""
+  pure val InPlace: UpdateMode = "InPlace"
+  pure val Restart: UpdateMode = "Restart"
+  pure val Recreate: UpdateMode = "Recreate"
+
+  type ChangeMode = str
+  pure val BestEffort: ChangeMode = "BestEffort"
+  pure val AllOrNothing: ChangeMode = "AllOrNothing"
+
+  type Phase = str
+  pure val NoChange: Phase = ""
+  pure val Preparing: Phase = "Preparing"
+  pure val Applying: Phase = "Applying"
+
+  type Outcome = str
+  pure val Done: Outcome = "Done"
+  pure val Accepted: Outcome = "Accepted"
+  pure val Unchanged: Outcome = "Unchanged"
+  pure val Repeated: Outcome = "Repeated"
+  pure val RefusedFault: Outcome = "RefusedFault"
+  pure val RefusedRevision: Outcome = "RefusedRevision"
+  pure val RefusedInProgress: Outcome = "RefusedInProgress"
+  pure val RefusedRequest: Outcome = "RefusedRequest"
+  pure val PutBack: Outcome = "PutBack"
+  pure val REFUSALS: Set[Outcome] = Set(RefusedFault, RefusedRevision, RefusedInProgress, RefusedRequest)
+
+  type GraphStatus = str
+  pure val Changing: GraphStatus = "Changing"
+  pure val Settled: GraphStatus = "Settled"
+
+  // The node of a component.
+  type Node = {
+    state: ComponentState,
+    // The settings of the active object and of the staged object. 0 means
+    // that the node does not have the object.
+    active: int,
+    staged: int,
+    // A program supplied the object of this component.
+    supplied: bool,
+    // The component is to run. An addition and a start of the instance set
+    // it from AUTO_START, and a start or a stop operation changes it.
+    toRun: bool,
+    failure: FailurePhase,
+    // The boundary of the accepted update that is not applied yet.
+    update: UpdateMode,
+    // The object said that it can take its update.
+    agreed: bool,
+    // The new object could not be built: the active object keeps its old
+    // settings.
+    stale: bool,
+    // The configuration does not have the component: it is to be removed.
+    leaving: bool,
+  }
+
+  // A journal entry. `reverses` is the revision of the entry that it
+  // reverses, or 0.
+  type Entry = { revision: int, request: int, mode: ChangeMode, reverses: int }
+  type Snapshot = { name: str, config: Config }
+
+  // What the configuration store has on disk. `open` says that the last
+  // entry is an all-or-nothing change that is not applied yet, and
+  // `previous` is the configuration before it.
+  type Stored = {
+    revision: int, config: Config, journal: List[Entry], snapshots: Set[Snapshot],
+    open: bool, previous: Config,
+  }
+
+  // The all-or-nothing change that is open. `data` is a ghost: the
+  // components that had data when the change was accepted.
+  type Change = { phase: Phase, previous: Config, limit: bool, kind: UpdateMode, data: Set[int] }
+
+  // Monitors of the last step.
+  type Last = {
+    kind: str, outcome: Outcome,
+    revision: int, entries: List[Entry], stored: int, snapshots: Set[Snapshot],
+    previous: Config, erased: Set[int],
+  }
+
+  type State = {
+    instance: int,
+    life: InstanceLife,
+    config: Config,
+    revision: int,
+    journal: List[Entry],
+    snapshots: Set[Snapshot],
+    nodes: int -> Node,
+    change: Change,
+    // The instance keeps its configuration in the store, and the revision
+    // before the request that ended that.
+    keeping: bool,
+    keptUntil: int,
+    store: Stored,
+    // The part that the components of USES are built with is there.
+    part: bool,
+    // The components that have data on disk.
+    disk: Set[int],
+    // Ghost: the components that lost their data to a put-back.
+    lost: Set[int],
+    changes: int,
+    operations: int,
+    faults: int,
+    last: Last,
+  }
+
+  var s: State
+
+  // ------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------
+
+  pure val COMPONENTS: Set[int] = 0.to(N - 1)
+  pure val NONE: Config = COMPONENTS.mapBy(_ => 0)
+  pure val CONFIGS: Set[Config] = COMPONENTS.setOfMaps(0.to(VERSIONS))
+  pure val NO_JOURNAL: List[Entry] = List()
+  pure val NO_SNAPSHOTS: Set[Snapshot] = Set()
+  pure val NO_COMPONENTS: Set[int] = Set()
+  pure val SEED: Entry = { revision: 1, request: 0, mode: BestEffort, reverses: 0 }
+
+  pure val NO_NODE: Node = {
+    state: NotInGraph, active: 0, staged: 0, supplied: false, toRun: false,
+    failure: NoFailure, update: NoUpdate, agreed: false, stale: false, leaving: false,
+  }
+  pure def added(c: int, supplied: bool): Node =
+    { ...NO_NODE, state: Pending, toRun: AUTO_START.contains(c), supplied: supplied }
+  pure def freshNodes(config: Config): int -> Node =
+    COMPONENTS.mapBy(c => if (config.get(c) != 0) added(c, false) else NO_NODE)
+
+  pure val NO_CHANGE: Change = { phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, data: NO_COMPONENTS }
+  pure val NO_STORE: Stored = {
+    revision: 0, config: NONE, journal: NO_JOURNAL, snapshots: NO_SNAPSHOTS, open: false, previous: NONE,
+  }
+  pure val NO_LAST: Last = {
+    kind: "", outcome: Done, revision: 0, entries: NO_JOURNAL, stored: 0, snapshots: NO_SNAPSHOTS,
+    previous: NONE, erased: NO_COMPONENTS,
+  }
+
+  pure def inGraph(x: Node): bool = x.state != NotInGraph
+
+  // The state after a step, with the monitors of the step.
+  pure def record(before: State, after: State, kind: str, outcome: Outcome): State = { ...after, last: {
+    kind: kind, outcome: outcome,
+    revision: before.revision, entries: before.journal, stored: before.store.revision,
+    snapshots: before.snapshots,
+    previous:
+      if (kind == "newInstance" and outcome == PutBack) before.store.previous
+      else if (outcome == PutBack or kind == "endChange") before.change.previous
+      else NONE,
+    erased: before.disk.exclude(after.disk),
+  } }
+
+  pure def spendFault(st: State, ok: bool): State = if (ok) st else { ...st, faults: st.faults + 1 }
+  pure def withNode(st: State, c: int, x: Node): State = { ...st, nodes: st.nodes.set(c, x) }
+
+  // What the store has after the instance stored `st`.
+  pure def stored(st: State, open: bool, previous: Config): Stored = {
+    revision: st.revision, config: st.config, journal: st.journal, snapshots: st.snapshots,
+    open: open, previous: previous,
+  }
+
+  // The previous configuration is put back: a new revision, and a journal
+  // entry that reverses the entry of the change. The plan of each component
+  // follows from the configuration that is put back.
+  pure def putBack(st: State): State = {
+    val back = st.change.previous
+    val entry = { revision: st.revision + 1, request: 0, mode: BestEffort, reverses: st.revision }
+    val result = { ...st,
+      config: back,
+      revision: st.revision + 1,
+      journal: st.journal.append(entry),
+      nodes: COMPONENTS.mapBy(c => {
+        val x = st.nodes.get(c)
+        val now = st.config.get(c)
+        val was = back.get(c)
+        if (now == was) x
+        else if (was == 0) { ...x, leaving: true }
+        else if (now == 0) { ...x, leaving: false }
+        else if (x.active == 0) { ...x, state: Pending, failure: NoFailure, update: NoUpdate, agreed: false, stale: false }
+        else { ...x,
+          // The object of the previous configuration is still there: the
+          // component is switched back to it.
+          update:
+            if (x.failure == Update or x.staged == was) Recreate
+            else if (x.active == was) NoUpdate
+            else st.change.kind,
+          agreed: false, stale: false }
+      }),
+      change: NO_CHANGE,
+      lost: st.lost.union(COMPONENTS.filter(c =>
+        back.get(c) != 0 and st.change.data.contains(c) and not(st.disk.contains(c)))),
+    }
+    { ...result, store: if (st.keeping) stored(result, false, NONE) else st.store }
+  }
+
+  def node(c: int): Node = s.nodes.get(c)
+  def cfg(c: int): int = s.config.get(c)
+  def open: bool = s.change.phase != NoChange
+  // The open change names the component.
+  def changedBy(c: int): bool = open and s.change.previous.get(c) != cfg(c)
+  def partOk(c: int): bool = not(USES.contains(c)) or s.part
+  def wantsRun(c: int): bool = s.life == IsRunning and node(c).toRun
+
+  // ------------------------------------------------------------------
+  // The plan: what the graph does by itself
+  // ------------------------------------------------------------------
+
+  // The component is in the graph and in the configuration.
+  def live(c: int): bool = s.life != ShutDown and inGraph(node(c)) and not(node(c).leaving) and cfg(c) != 0
+
+  // The component needs a new object: it has none, or its update needs one.
+  // An object that is Failed does not take an update on itself, and an
+  // object that did not take an update is not used again.
+  def needsNewObject(c: int): bool = or {
+    node(c).active == 0,
+    node(c).update != NoUpdate and (node(c).update == Recreate or node(c).state == Failed),
+  }
+
+  // The component gets its update on the object that it has.
+  def onSameObject(c: int): bool = and {
+    node(c).active != 0, node(c).active != cfg(c),
+    Set(InPlace, Restart).contains(node(c).update), node(c).state != Failed,
+  }
+
+  // An open change applies its components only after it prepared them all.
+  def mayApply(c: int): bool = not(changedBy(c)) or s.change.phase == Applying
+
+  // The first object of a component, outside an open change.
+  def canBuild(c: int): bool = and {
+    live(c), node(c).state == Pending, node(c).active == 0, node(c).staged == 0,
+    not(changedBy(c)), partOk(c),
+  }
+
+  // A new object beside the active one, and each new object of an open
+  // change.
+  def canStage(c: int): bool = and {
+    live(c), needsNewObject(c), node(c).active != 0 or changedBy(c),
+    node(c).staged == 0, not(node(c).stale), partOk(c),
+    node(c).active == 0 implies node(c).state == Pending,
+  }
+
+  def canAsk(c: int): bool = and {
+    live(c), changedBy(c), s.change.phase == Preparing, onSameObject(c), not(node(c).agreed),
+  }
+
+  def canUpdate(c: int): bool = and {
+    live(c), onSameObject(c), mayApply(c), changedBy(c) implies node(c).agreed,
+  }
+
+  def canSwitch(c: int): bool = and {
+    live(c), node(c).staged != 0, node(c).staged == cfg(c),
+    node(c).active != cfg(c) or node(c).update == Recreate, mayApply(c),
+  }
+
+  def canStart(c: int): bool = and {
+    live(c), s.life == IsRunning, node(c).state == Stopped, node(c).toRun, node(c).active != 0,
+  }
+
+  // The staged object is not the one that the configuration asks for, or
+  // the active object is. The object that a switch of an open change
+  // replaced is kept while the change is open.
+  def canDiscard(c: int): bool = and {
+    s.life != ShutDown, inGraph(node(c)), not(node(c).leaving), node(c).staged != 0,
+    node(c).staged != cfg(c) or (node(c).active == cfg(c) and node(c).update != Recreate),
+    not(canStart(c)),
+    not(changedBy(c) and node(c).active == cfg(c) and node(c).update == NoUpdate
+      and node(c).staged == s.change.previous.get(c)),
+  }
+
+  // The removals of an open change are last.
+  def canRemove(c: int): bool = and {
+    s.life != ShutDown, inGraph(node(c)), node(c).leaving, node(c).failure != Removal,
+    not(changedBy(c)),
+  }
+
+  def prepared(c: int): bool = or {
+    cfg(c) == 0,
+    needsNewObject(c) and node(c).staged == cfg(c),
+    onSameObject(c) and node(c).agreed,
+    not(needsNewObject(c)) and not(onSameObject(c)),
+  }
+  // The change has no step left for the component: it has the settings of
+  // the change, and no start is outstanding. A component that was Failed
+  // before DrasiLib applied the change stays Failed, in the list of what
+  // needs fixing.
+  def applied(c: int): bool = or {
+    cfg(c) == 0,
+    node(c).active == cfg(c) and node(c).update == NoUpdate and not(canStart(c)),
+  }
+
+  def canBeginApply: bool = and {
+    s.life != ShutDown, s.change.phase == Preparing, COMPONENTS.forall(c => changedBy(c) implies prepared(c)),
+  }
+  def canEndChange: bool = and {
+    s.life != ShutDown, s.change.phase == Applying, COMPONENTS.forall(c => changedBy(c) implies applied(c)),
+  }
+
+  // A failure of this component puts the open change back: the component
+  // has the settings of the change.
+  def failsTheChange(c: int): bool = changedBy(c) and s.change.phase == Applying and node(c).active == cfg(c)
+
+  // ------------------------------------------------------------------
+  // What a host reads
+  // ------------------------------------------------------------------
+
+  // The graph has a step to take now.
+  val busy: bool = or {
+    COMPONENTS.exists(c => or {
+      canBuild(c), canStage(c), canAsk(c), canUpdate(c), canSwitch(c), canStart(c), canDiscard(c), canRemove(c),
+    }),
+    canBeginApply,
+    canEndChange,
+  }
+  // The graph has a step of its own to take. An open change is such a
+  // step: it has a time limit, and the graph puts it back when the limit
+  // passes.
+  val changing: bool = busy or (open and s.change.limit)
+  val graphStatus: GraphStatus = if (changing) Changing else Settled
+
+  // The component waits for the part that it is built with.
+  def waitsForPart(c: int): bool = and {
+    live(c), not(partOk(c)), needsNewObject(c), not(node(c).stale), node(c).staged != cfg(c),
+    node(c).active == 0 implies node(c).state == Pending,
+  }
+
+  type Problem = str
+  pure val CreationHasFailed: Problem = "creation failed"
+  pure val HasFailed: Problem = "failed"
+  pure val UpdateHasFailed: Problem = "update failed"
+  pure val CleanUpHasFailed: Problem = "clean-up failed"
+  // The component runs, and not with the accepted settings.
+  pure val CannotBuildNew: Problem = "new object cannot be built"
+  pure val PartAbsent: Problem = "part absent"
+
+  def problemsAt(c: int): Set[Problem] = Set(
+    if (node(c).state == CreationFailed) CreationHasFailed else "",
+    if (Set(Activation, Processing).contains(node(c).failure)) HasFailed else "",
+    if (node(c).failure == Update) UpdateHasFailed else "",
+    if (node(c).failure == Removal) CleanUpHasFailed else "",
+    if (node(c).stale) CannotBuildNew else "",
+    if (waitsForPart(c)) PartAbsent else "",
+  ).exclude(Set(""))
+
+  type Cause = { component: int, problem: Problem }
+  def needsFixing: Set[Cause] =
+    COMPONENTS.map(c => problemsAt(c).map(p => { component: c, problem: p })).flatten()
+
+  // The components that a start of the instance names in its error.
+  def failedComponents: Set[int] = COMPONENTS.filter(c => node(c).failure != NoFailure)
+
+  def holdsSupplied: bool = COMPONENTS.exists(c => node(c).supplied)
+
+  // ------------------------------------------------------------------
+  // Initial state: the first instance, built from the builder's definition.
+  // ------------------------------------------------------------------
+
+  pure val FIRST_STATE: State = {
+    instance: 1, life: NotRunning,
+    config: FIRST, revision: 1, journal: List(SEED), snapshots: NO_SNAPSHOTS,
+    nodes: freshNodes(FIRST), change: NO_CHANGE,
+    keeping: PERSISTENT, keptUntil: 0, store: NO_STORE,
+    part: true, disk: NO_COMPONENTS, lost: NO_COMPONENTS,
+    changes: 0, operations: 0, faults: 0,
+    last: { ...NO_LAST, revision: 1, entries: List(SEED), stored: if (PERSISTENT) 1 else 0 },
+  }
+
+  action init = s' = { ...FIRST_STATE, store: if (PERSISTENT) stored(FIRST_STATE, false, NONE) else NO_STORE }
+
+  // ------------------------------------------------------------------
+  // The host: definitions
+  // ------------------------------------------------------------------
+
+  // The state after DrasiLib accepted the configuration `to`.
+  pure def accept(st: State, target: Config, mode: ChangeMode, request: int, limit: bool, kind: UpdateMode, provided: Set[int]): State = {
+    val keeping = st.keeping and provided == Set()
+    val result = { ...st,
+      config: target,
+      revision: st.revision + 1,
+      journal: st.journal.append({ revision: st.revision + 1, request: request, mode: mode, reverses: 0 }),
+      nodes: COMPONENTS.mapBy(c => {
+        val x = st.nodes.get(c)
+        val before = st.config.get(c)
+        val after = target.get(c)
+        if (before == after) x
+        else if (after == 0) { ...x, leaving: true }
+        else if (before == 0) added(c, provided.contains(c))
+        else if (x.active == 0) { ...x, state: Pending, failure: NoFailure, update: NoUpdate, agreed: false, stale: false }
+        else { ...x,
+          update: if (x.failure == Update) Recreate else if (x.active == after) NoUpdate else kind,
+          agreed: false, stale: false }
+      }),
+      change:
+        if (mode == AllOrNothing) { phase: Preparing, previous: st.config, limit: true, kind: kind, data: st.disk }
+        else st.change,
+      keeping: keeping,
+      keptUntil: if (st.keeping and not(keeping)) st.revision else st.keptUntil,
+      changes: st.changes + 1,
+    }
+    { ...result, store: if (keeping) stored(result, mode == AllOrNothing, st.config) else st.store }
+  }
+
+  // The definitions that the model sends (see "Abstracted away").
+  def sendable(target: Config, provided: Set[int]): bool = and {
+    COMPONENTS.forall(c => (target.get(c) != 0 and cfg(c) == 0) implies not(inGraph(node(c)))),
+    COMPONENTS.forall(c => (node(c).supplied and target.get(c) != 0) implies target.get(c) == cfg(c)),
+    provided.subseteq(COMPONENTS.filter(c => cfg(c) == 0 and target.get(c) != 0 and SUPPLIABLE.contains(c))),
+  }
+
+  // DrasiLib's answer to a definition. `fault` says that the definition has
+  // a fault of its own, and `conflict` that it names a revision that the
+  // configuration has left.
+  def answer(kind: str, target: Config, mode: ChangeMode, request: int, fault: bool, conflict: bool,
+             limit: bool, boundary: UpdateMode, provided: Set[int]): State =
+    if (s.journal.select(e => e.request == request).length() > 0) record(s, s, kind, Repeated)
+    else if (fault) record(s, s, kind, RefusedFault)
+    else if (conflict) record(s, s, kind, RefusedRevision)
+    else if (open) record(s, s, kind, RefusedInProgress)
+    else if (target == s.config and provided == Set()) record(s, s, kind, Unchanged)
+    else record(s, accept(s, target, mode, request, limit, boundary, provided), kind, Accepted)
+
+  def mayChange: bool = s.life != ShutDown and s.changes < MAX_CHANGES
+
+  pure val MODES: Set[ChangeMode] = if (ALLOWED.contains("allOrNothing")) Set(BestEffort, AllOrNothing) else Set(BestEffort)
+  pure val YES_NO: Set[bool] = Set(true, false)
+  pure val REFUSAL_CHOICES: Set[bool] = if (ALLOWED.contains("refusals")) YES_NO else Set(false)
+  def requestIds: Set[int] = if (ALLOWED.contains("refusals")) 1.to(MAX_CHANGES) else Set(s.changes + 1)
+  pure val PROVIDED: Set[Set[int]] = if (ALLOWED.contains("provide")) SUPPLIABLE.powerset() else Set(NO_COMPONENTS)
+
+  action apply = {
+    nondet target = CONFIGS.oneOf()
+    nondet mode = MODES.oneOf()
+    nondet request = requestIds.oneOf()
+    nondet fault = REFUSAL_CHOICES.oneOf()
+    nondet conflict = REFUSAL_CHOICES.oneOf()
+    nondet boundary = KINDS.oneOf()
+    nondet provided = PROVIDED.oneOf()
+    all {
+      ALLOWED.contains("apply"), mayChange, sendable(target, provided),
+      s' = answer("apply", target, mode, request, fault, conflict, mode == AllOrNothing, boundary, provided),
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // The host: snapshots and export
+  // ------------------------------------------------------------------
+
+  // The export: the accepted configuration. None while the instance holds a
+  // supplied object.
+  def canExport: bool = not(holdsSupplied)
+  def exported: Config = s.config
+
+  action takeSnapshot = {
+    nondet name = SNAPSHOT_NAMES.oneOf()
+    all {
+      ALLOWED.contains("snapshot"), s.life != ShutDown, s.operations < MAX_OPERATIONS,
+      not(s.snapshots.exists(p => p.name == name)),
+      s' = if (holdsSupplied) record(s, s, "takeSnapshot", RefusedRequest)
+        else {
+          val result = { ...s, snapshots: s.snapshots.union(Set({ name: name, config: s.config })), operations: s.operations + 1 }
+          record(s, { ...result, store: if (s.keeping) { ...s.store, snapshots: result.snapshots } else s.store }, "takeSnapshot", Done)
+        },
+    }
+  }
+
+  action deleteSnapshot = {
+    nondet name = SNAPSHOT_NAMES.oneOf()
+    all {
+      ALLOWED.contains("snapshot"), s.life != ShutDown, s.operations < MAX_OPERATIONS,
+      s.snapshots.exists(p => p.name == name),
+      s' = {
+        val result = { ...s, snapshots: s.snapshots.filter(p => p.name != name), operations: s.operations + 1 }
+        record(s, { ...result, store: if (s.keeping) { ...s.store, snapshots: result.snapshots } else s.store }, "deleteSnapshot", Done)
+      },
+    }
+  }
+
+  // A snapshot is applied: a definition of the whole graph, like any other.
+  action applySnapshot = {
+    nondet snapshot = s.snapshots.oneOf()
+    nondet mode = MODES.oneOf()
+    nondet boundary = KINDS.oneOf()
+    all {
+      ALLOWED.contains("snapshot"), mayChange, sendable(snapshot.config, Set()),
+      s' = answer("applySnapshot", snapshot.config, mode, s.changes + 1, false, false, mode == AllOrNothing, boundary, Set()),
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // The host: operations on one component. They are not stored.
+  // ------------------------------------------------------------------
+
+  def mayOperate(c: int): bool = and {
+    ALLOWED.contains("operate"), s.life != ShutDown, s.operations < MAX_OPERATIONS,
+    inGraph(node(c)), not(node(c).leaving),
+  }
+  pure def spendOperation(st: State): State = { ...st, operations: st.operations + 1 }
+
+  // A start. After a failed creation it creates again. After a failed
+  // update it is refused: that object is not started again.
+  action requestStart = {
+    nondet c = COMPONENTS.oneOf()
+    val x = node(c)
+    all {
+      mayOperate(c),
+      s' = if (x.failure == Update or (x.state == CreationFailed and x.supplied))
+          record(s, spendOperation(s), "operation", RefusedRequest)
+        else if (x.state == CreationFailed)
+          record(s, spendOperation(withNode(s, c, { ...x, state: Pending, failure: NoFailure, toRun: true })), "operation", Done)
+        else if (x.state == Failed)
+          record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, toRun: true, stale: false })), "operation", Done)
+        else record(s, spendOperation(withNode(s, c, { ...x, toRun: true })), "operation", Done),
+    }
+  }
+
+  // A stop. It is not valid after a failed creation.
+  action requestStop = {
+    nondet c = COMPONENTS.oneOf()
+    val x = node(c)
+    all {
+      mayOperate(c),
+      s' = if (x.state == CreationFailed) record(s, spendOperation(s), "operation", RefusedRequest)
+        else if (x.state == Running or (x.state == Failed and x.failure != Update))
+          record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, toRun: false, stale: false })), "operation", Done)
+        else record(s, spendOperation(withNode(s, c, { ...x, toRun: false })), "operation", Done),
+    }
+  }
+
+  // A retry: of a failed creation, of a start, or of a new object that
+  // could not be built. A failed update is terminal.
+  action requestRetry = {
+    nondet c = COMPONENTS.oneOf()
+    val x = node(c)
+    all {
+      mayOperate(c),
+      s' = if (x.state == CreationFailed and not(x.supplied))
+          record(s, spendOperation(withNode(s, c, { ...x, state: Pending, failure: NoFailure })), "operation", Done)
+        else if (x.state == Failed and x.failure != Update)
+          record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, stale: false })), "operation", Done)
+        else if (x.stale)
+          record(s, spendOperation(withNode(s, c, { ...x, stale: false })), "operation", Done)
+        else record(s, spendOperation(s), "operation", RefusedRequest),
+    }
+  }
+
+  // A retry of a removal whose clean-up failed.
+  action requestRemoveAgain = {
+    nondet c = COMPONENTS.oneOf()
+    all {
+      ALLOWED.contains("operate"), s.life != ShutDown, s.operations < MAX_OPERATIONS,
+      node(c).leaving, node(c).failure == Removal,
+      s' = record(s, spendOperation(withNode(s, c, { ...node(c), failure: NoFailure })), "operation", Done),
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // The host: the instance
+  // ------------------------------------------------------------------
+
+  // A start: each component that is to run by its definition starts, and a
+  // failed creation is tried again.
+  action start = all {
+    s.life == NotRunning,
+    s' = record(s, { ...s, life: IsRunning, nodes: COMPONENTS.mapBy(c => {
+      val x = node(c)
+      if (not(inGraph(x))) x
+      else if (x.state == CreationFailed and not(x.supplied) and not(x.leaving))
+        { ...x, state: Pending, failure: NoFailure, toRun: AUTO_START.contains(c) }
+      else { ...x, toRun: AUTO_START.contains(c) }
+    }) }, "start", Done),
+  }
+
+  // A stop: every component stops, and the objects are kept.
+  action stop = all {
+    ALLOWED.contains("instance"), s.life == IsRunning,
+    s' = record(s, { ...s, life: NotRunning, nodes: COMPONENTS.mapBy(c =>
+      if (node(c).state == Running) { ...node(c), state: Stopped } else node(c)) }, "stop", Done),
+  }
+
+  // The nodes of an instance without objects.
+  def withoutObjects: int -> Node = COMPONENTS.mapBy(c =>
+    if (inGraph(node(c)))
+      { ...node(c), state: Pending, active: 0, staged: 0, failure: NoFailure, update: NoUpdate, agreed: false, stale: false }
+    else node(c))
+
+  // A shutdown: every object is stopped and disposed, and the stores are
+  // closed. The data of the components stays.
+  action shutdown = all {
+    ALLOWED.contains("shutdown"), s.life != ShutDown,
+    s' = record(s, { ...s, life: ShutDown, nodes: withoutObjects, change: NO_CHANGE }, "shutdown", Done),
+  }
+
+  // A new process builds a new instance, after a shutdown or after the
+  // process ended at any other time. It starts from the store, or from the
+  // builder's definition. An all-or-nothing change that the store has as
+  // open is put back. The data of each component that the configuration
+  // does not have is erased.
+  action newInstance = all {
+    ALLOWED.contains("newInstance"), s.instance < MAX_INSTANCES,
+    s' = {
+      val base = if (PERSISTENT) { ...s,
+          config: s.store.config, revision: s.store.revision, journal: s.store.journal, snapshots: s.store.snapshots,
+          change: { ...NO_CHANGE, previous: s.store.previous },
+        } else { ...s, config: FIRST, revision: 1, journal: List(SEED), snapshots: NO_SNAPSHOTS, change: NO_CHANGE }
+      val undo = PERSISTENT and s.store.open
+      val from = { ...base, keeping: PERSISTENT, keptUntil: 0, nodes: COMPONENTS.mapBy(_ => NO_NODE) }
+      val built = if (undo) putBack(from) else { ...from, change: NO_CHANGE }
+      record(s, { ...built,
+        instance: s.instance + 1, life: NotRunning,
+        nodes: freshNodes(built.config),
+        disk: s.disk.filter(c => built.config.get(c) != 0),
+        lost: s.lost,
+      }, "newInstance", if (undo) PutBack else Done)
+    },
+  }
+
+  // ------------------------------------------------------------------
+  // The graph: its own steps
+  // ------------------------------------------------------------------
+
+  def mayFail(ok: bool): bool = ok or s.faults < MAX_FAULTS
+
+  // The first object of a component is built and initialized.
+  action build = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canBuild(c), mayFail(ok),
+      s' = record(s, spendFault(withNode(s, c,
+        if (ok) { ...node(c), state: Stopped, active: cfg(c), failure: NoFailure }
+        else { ...node(c), state: CreationFailed, failure: Creation }), ok), "build", Done),
+    }
+  }
+
+  // A new object is built as the staged object. When it cannot be built, an
+  // open change is put back, and a best-effort change leaves the active
+  // object as it is.
+  action stage = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canStage(c), mayFail(ok),
+      s' = if (ok) record(s, withNode(s, c, { ...node(c), staged: cfg(c) }), "stage", Done)
+        else if (changedBy(c)) record(s, putBack(spendFault(s, false)), "stage", PutBack)
+        else record(s, spendFault(withNode(s, c, { ...node(c), stale: true }), false), "stage", Done),
+    }
+  }
+
+  // DrasiLib asks an object if it can take its update.
+  action ask = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canAsk(c), mayFail(ok),
+      s' = if (ok) record(s, withNode(s, c, { ...node(c), agreed: true }), "ask", Done)
+        else record(s, putBack(spendFault(s, false)), "ask", PutBack),
+    }
+  }
+
+  action beginApply = all {
+    canBeginApply,
+    s' = record(s, { ...s, change: { ...s.change, phase: Applying } }, "beginApply", Done),
+  }
+
+  // An update on the object that the component has.
+  action update = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canUpdate(c), mayFail(ok),
+      s' = if (ok) record(s, withNode(s, c, { ...node(c), active: cfg(c), update: NoUpdate, agreed: false, stale: false }), "update", Done)
+        else if (changedBy(c)) record(s, putBack(spendFault(s, false)), "update", PutBack)
+        else record(s, spendFault(withNode(s, c,
+          { ...node(c), state: Failed, failure: Update, update: NoUpdate, agreed: false }), false), "update", Done),
+    }
+  }
+
+  // The switch: the active object is stopped, the staged object becomes the
+  // active one, and the other object waits in the staged place until the
+  // switch is done.
+  action switch = {
+    nondet c = COMPONENTS.oneOf()
+    all {
+      canSwitch(c),
+      s' = record(s, withNode(s, c, { ...node(c),
+        state: Stopped, active: node(c).staged, staged: node(c).active,
+        failure: NoFailure, update: NoUpdate, agreed: false, stale: false,
+      }), "switch", Done),
+    }
+  }
+
+  action startComponent = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canStart(c), mayFail(ok),
+      s' = if (ok) record(s, { ...withNode(s, c, { ...node(c), state: Running }), disk: s.disk.union(Set(c)) }, "startComponent", Done)
+        else {
+          val failed = spendFault(withNode(s, c, { ...node(c), state: Failed, failure: Activation }), false)
+          if (failsTheChange(c)) record(s, putBack(failed), "startComponent", PutBack)
+          else record(s, failed, "startComponent", Done)
+        },
+    }
+  }
+
+  // A started component fails.
+  action fails = {
+    nondet c = COMPONENTS.oneOf()
+    all {
+      s.life != ShutDown, node(c).state == Running, s.faults < MAX_FAULTS,
+      s' = {
+        val failed = spendFault(withNode(s, c, { ...node(c), state: Failed, failure: Processing }), false)
+        if (failsTheChange(c)) record(s, putBack(failed), "fails", PutBack)
+        else record(s, failed, "fails", Done)
+      },
+    }
+  }
+
+  action discard = {
+    nondet c = COMPONENTS.oneOf()
+    all {
+      canDiscard(c),
+      s' = record(s, withNode(s, c, { ...node(c), staged: 0 }), "discard", Done),
+    }
+  }
+
+  // A removal: the component is stopped, disposed and erased.
+  action remove = {
+    nondet c = COMPONENTS.oneOf()
+    nondet ok = YES_NO.oneOf()
+    all {
+      canRemove(c), mayFail(ok),
+      s' = if (ok) record(s, { ...withNode(s, c, NO_NODE), disk: s.disk.exclude(Set(c)) }, "remove", Done)
+        else record(s, spendFault(withNode(s, c, { ...node(c), failure: Removal }), false), "remove", Done),
+    }
+  }
+
+  // The open change is applied. The removals follow, and the change is not
+  // put back any more.
+  action endChange = all {
+    canEndChange,
+    s' = record(s, { ...s, change: NO_CHANGE, store: if (s.keeping) { ...s.store, open: false, previous: NONE } else s.store },
+      "endChange", Done),
+  }
+
+  // The time limit of the open change passes.
+  action timeLimit = all {
+    ALLOWED.contains("limit"), s.life != ShutDown, open, s.change.limit,
+    s' = record(s, putBack(s), "timeLimit", PutBack),
+  }
+
+  // The host withdraws the open change: the previous configuration goes
+  // back.
+  action withdraw = all {
+    ALLOWED.contains("withdraw"), s.life != ShutDown, open,
+    s' = record(s, putBack(s), "withdraw", PutBack),
+  }
+
+  // ------------------------------------------------------------------
+  // The environment: the part that components are built with
+  // ------------------------------------------------------------------
+
+  // The part goes away. Each object that was built with it is disposed.
+  action partLeaves = all {
+    ALLOWED.contains("part"), s.life != ShutDown, s.part,
+    s' = record(s, { ...s, part: false, nodes: COMPONENTS.mapBy(c => {
+      val x = node(c)
+      if (USES.contains(c) and inGraph(x) and not(x.leaving) and (x.active != 0 or x.staged != 0))
+        { ...x, state: if (x.active != 0) Pending else x.state, active: 0, staged: 0,
+          failure: if (x.active != 0) NoFailure else x.failure, update: NoUpdate, agreed: false, stale: false }
+      else x
+    }) }, "partLeaves", Done),
+  }
+
+  action partArrives = all {
+    ALLOWED.contains("part"), s.life != ShutDown, not(s.part),
+    s' = record(s, { ...s, part: true }, "partArrives", Done),
+  }
+
+  action step = any {
+    apply, withdraw, takeSnapshot, deleteSnapshot, applySnapshot,
+    requestStart, requestStop, requestRetry, requestRemoveAgain,
+    start, stop, shutdown, newInstance,
+    build, stage, ask, beginApply, update, switch, startComponent, fails, discard, remove, endChange, timeLimit,
+    partLeaves, partArrives,
+  }
+
+  // ------------------------------------------------------------------
+  // Properties
+  // ------------------------------------------------------------------
+
+  // U1: a component runs only in an instance that is running.
+  val runsOnlyInARunningInstance = COMPONENTS.forall(c => node(c).state == Running implies s.life == IsRunning)
+
+  // U1: a shut-down instance has no object.
+  val shutDownHasNoObject = s.life == ShutDown implies
+    COMPONENTS.forall(c => node(c).active == 0 and node(c).staged == 0)
+
+  // U1: a new instance starts from the store, or from the builder's
+  // definition. It is not running, and it has no object.
+  val newInstanceStartsFromItsConfiguration = s.last.kind == "newInstance" implies and {
+    s.life == NotRunning,
+    COMPONENTS.forall(c => node(c) == (if (cfg(c) != 0) added(c, false) else NO_NODE)),
+    PERSISTENT implies and {
+      s.keeping, s.store.config == s.config,
+      s.revision == s.last.stored + (if (s.last.outcome == PutBack) 1 else 0),
+    },
+    not(PERSISTENT) implies (s.config == FIRST and s.revision == 1),
+  }
+
+  // U1: a component that waits has no failure, so a start of the instance
+  // does not name it in its error.
+  val aWaitIsNotAFailure = COMPONENTS.forall(c =>
+    (node(c).state == Pending and not(node(c).leaving)) implies not(failedComponents.contains(c)))
+
+  // U2: only an accepted definition, a put-back and a new instance change
+  // the revision. A refusal, a repeated request, a definition that changes
+  // nothing, an operation and a step of the graph do not.
+  val onlyAChangeGetsARevision = s.revision != s.last.revision implies
+    (Set(Accepted, PutBack).contains(s.last.outcome) or s.last.kind == "newInstance")
+
+  // U2: a refusal, a repeated request and an operation store nothing.
+  val refusalsAndOperationsStoreNothing =
+    (REFUSALS.union(Set(Repeated, Unchanged)).contains(s.last.outcome) or s.last.kind == "operation") implies and {
+      s.journal == s.last.entries, s.store.revision == s.last.stored, s.snapshots == s.last.snapshots,
+    }
+
+  // U2: an accepted definition is stored in one step: one revision and one
+  // journal entry, and the store has them while the instance keeps its
+  // configuration.
+  val acceptedIsStoredInOneStep = s.last.outcome == Accepted implies and {
+    s.revision == s.last.revision + 1,
+    s.journal.length() == s.last.entries.length() + 1,
+    s.keeping implies (s.store.revision == s.revision and s.store.config == s.config),
+  }
+
+  // U2: the journal has one entry for each revision.
+  val journalMatchesTheRevisions = and {
+    s.journal.length() == s.revision,
+    s.journal.indices().forall(i => s.journal[i].revision == i + 1),
+  }
+
+  pure def isPrefix(a: List[Entry], b: List[Entry]): bool =
+    a.length() <= b.length() and a.indices().forall(i => a[i] == b[i])
+
+  // U2: journal entries do not change, in the instance and in the store.
+  val journalEntriesDoNotChange = and {
+    s.last.kind != "newInstance" implies isPrefix(s.last.entries, s.journal),
+    PERSISTENT implies isPrefix(s.store.journal, s.journal),
+  }
+
+  // U2: a request is accepted one time.
+  val aRequestIsAcceptedOnce = s.journal.indices().forall(i => s.journal.indices().forall(j =>
+    (i != j and s.journal[i].request != 0) implies s.journal[i].request != s.journal[j].request))
+
+  // U3: when the graph is Settled and nothing needs fixing, the graph is as
+  // the accepted configuration says: each component of it has its settings
+  // on one object and runs if it is to run, and the graph has no other
+  // component.
+  val nothingToFixMeansAsAccepted =
+    (graphStatus == Settled and needsFixing == Set() and s.life != ShutDown) implies COMPONENTS.forall(c => and {
+      inGraph(node(c)) == (cfg(c) != 0),
+      cfg(c) != 0 implies and {
+        node(c).active == cfg(c), node(c).staged == 0,
+        node(c).state == (if (wantsRun(c)) Running else Stopped),
+      },
+    })
+
+  // The component is not as the accepted configuration says.
+  def gap(c: int): bool = or {
+    inGraph(node(c)) and cfg(c) == 0,
+    cfg(c) != 0 and node(c).active != cfg(c),
+    cfg(c) != 0 and wantsRun(c) and node(c).state != Running,
+  }
+
+  // U3: when the graph is Settled, the list of what needs fixing has each
+  // component that is not as the configuration says. The graph is not
+  // Settled while a change is open.
+  val everyGapIsInTheList = (graphStatus == Settled and s.life != ShutDown) implies COMPONENTS.forall(c =>
+    gap(c) implies problemsAt(c) != Set())
+
+  // U4: a failed update is an error of the component: it is Failed, it is
+  // in the list, and the graph does not start that object.
+  val failedUpdateIsAnError = COMPONENTS.forall(c => node(c).failure == Update implies and {
+    node(c).state == Failed, problemsAt(c).contains(UpdateHasFailed), not(canStart(c)),
+  })
+
+  // U5: only an all-or-nothing change is put back, by the entry after it.
+  val onlyAllOrNothingIsPutBack = s.journal.indices().forall(i =>
+    s.journal[i].reverses != 0 implies and {
+      s.journal[i].reverses == s.journal[i].revision - 1,
+      s.journal[s.journal[i].reverses - 1].mode == AllOrNothing,
+      s.journal[s.journal[i].reverses - 1].reverses == 0,
+    })
+
+  // U5: a put-back restores the configuration before the change, as a new
+  // revision, and closes the change.
+  val putBackRestoresTheConfiguration = s.last.outcome == PutBack implies and {
+    s.config == s.last.previous,
+    s.journal[s.revision - 1].reverses == s.revision - 1,
+    not(open),
+    s.keeping implies (s.store.config == s.config and not(s.store.open)),
+  }
+
+  // U5: a put-back erases the data of no component of the configuration
+  // that it restores.
+  val putBackErasesNoData = s.lost == Set()
+
+  // U5: no other definition is accepted while a change is open.
+  val openChangeIsTheLastEntry = open implies and {
+    s.journal[s.revision - 1].mode == AllOrNothing, s.journal[s.revision - 1].reverses == 0,
+  }
+
+  // U5: when a change ends without a put-back, it is applied whole: each
+  // component that it names has its settings, and runs if it is to run. A
+  // component that was Failed before DrasiLib applied the change is Failed.
+  val anAppliedChangeIsWhole = s.last.kind == "endChange" implies COMPONENTS.forall(c =>
+    (s.last.previous.get(c) != cfg(c) and cfg(c) != 0) implies and {
+      node(c).active == cfg(c), not(wantsRun(c)) or Set(Running, Failed).contains(node(c).state),
+    })
+
+  // U5: an open change that has no step to take now waits for a part.
+  val anOpenChangeWaitsOnlyForAPart = (open and not(busy) and s.life != ShutDown) implies
+    COMPONENTS.exists(c => changedBy(c) and waitsForPart(c))
+
+  // U5: an open change that waits has an end: every all-or-nothing change
+  // has a time limit, so the status is Changing while a change is open.
+  val anOpenChangeDoesNotWaitWithoutEnd = not(open and graphStatus == Settled and s.life != ShutDown)
+  val everyOpenChangeHasATimeLimit = open implies s.change.limit
+
+  // U6: the state of a component is the state of its active object. A
+  // staged object alone does not make the component built.
+  val stateIsOfTheActiveObject = COMPONENTS.forall(c => and {
+    (node(c).active == 0) == Set(NotInGraph, Pending, CreationFailed).contains(node(c).state),
+    not(inGraph(node(c))) implies node(c).staged == 0,
+  })
+
+  // U6: when a new object cannot be built, the active object keeps its old
+  // settings and the component is in the list.
+  val oldObjectStaysWhenNewCannotBeBuilt = COMPONENTS.forall(c => node(c).stale implies and {
+    node(c).active != 0, node(c).active != cfg(c) or node(c).failure == Update,
+    problemsAt(c).contains(CannotBuildNew),
+  })
+
+  // U7: an instance keeps its configuration from its build to the first
+  // supplied object, and not after that.
+  val keepingEndsAtTheFirstSuppliedObject = and {
+    s.keeping == (PERSISTENT and s.keptUntil == 0),
+    s.keeping implies not(holdsSupplied),
+  }
+
+  // U7: while the instance keeps its configuration, the store has it.
+  val storeHasTheConfigurationWhileKeeping = s.keeping implies and {
+    s.store.revision == s.revision, s.store.config == s.config,
+    s.store.journal == s.journal, s.store.snapshots == s.snapshots,
+    s.life != ShutDown implies s.store.open == open,
+  }
+
+  // U7: after the first supplied object, the store keeps the revision
+  // before it.
+  val storeKeepsThePointBefore = (PERSISTENT and not(s.keeping)) implies and {
+    s.store.revision == s.keptUntil, s.store.revision < s.revision,
+  }
+
+  // U7: only a component of the graph has data.
+  val dataOnlyOfComponents = s.disk.forall(c => inGraph(node(c)))
+
+  // U8: a snapshot does not change.
+  val snapshotsDoNotChange = s.last.kind != "newInstance" implies
+    s.snapshots.forall(p => s.last.snapshots.forall(q => q.name == p.name implies q == p))
+
+  // U8: the export of an instance that keeps its configuration is what the
+  // store builds a new instance from.
+  val exportIsTheStoredConfiguration = (s.keeping and canExport) implies exported == s.store.config
+
+  // ------------------------------------------------------------------
+  // Witnesses
+  // ------------------------------------------------------------------
+
+  def lastEntry: Entry = s.journal[s.revision - 1]
+
+  // The instance runs, the graph is Settled, and every component runs with
+  // the accepted settings.
+  val witnessNoGraphAsAccepted = not(graphStatus == Settled and s.life == IsRunning and s.revision > 1
+    and COMPONENTS.forall(c => node(c).state == Running and node(c).active == cfg(c)))
+  val witnessNoRefusedFault = not(s.last.outcome == RefusedFault)
+  val witnessNoRefusedRevision = not(s.last.outcome == RefusedRevision)
+  val witnessNoRepeatedRequest = not(s.last.outcome == Repeated)
+  val witnessNoUnchangedDefinition = not(s.last.outcome == Unchanged)
+  val witnessNoRefusedWhileOpen = not(s.last.outcome == RefusedInProgress)
+  // A definition is accepted while its part is absent, and the component
+  // waits.
+  val witnessNoAcceptedAndWaits = not(graphStatus == Settled and not(open) and s.revision > 1
+    and COMPONENTS.exists(c => node(c).state == Pending and waitsForPart(c)))
+  // A start of the instance leaves one component failed, and another runs.
+  val witnessNoStartLeavesAFailure = not(graphStatus == Settled and s.life == IsRunning
+    and COMPONENTS.exists(c => node(c).failure == Activation) and COMPONENTS.exists(c => node(c).state == Running))
+  // A stop of the instance keeps the objects.
+  val witnessNoStopKeepsTheObjects = not(s.last.kind == "stop"
+    and COMPONENTS.exists(c => node(c).state == Stopped and node(c).active != 0))
+  // A definition is carried out while the instance is stopped.
+  val witnessNoChangeWhileStopped = not(graphStatus == Settled and s.life == NotRunning and s.revision > 1
+    and COMPONENTS.forall(c => node(c).state == Stopped and node(c).active == cfg(c)))
+  val witnessNoShutDown = not(s.life == ShutDown and COMPONENTS.exists(c => inGraph(node(c))))
+  // An update failed, and another component runs.
+  val witnessNoFailedUpdate = not(COMPONENTS.exists(c => node(c).failure == Update)
+    and COMPONENTS.exists(c => node(c).state == Running))
+  val witnessNoStartRefusedAfterFailedUpdate = not(s.last.kind == "operation" and s.last.outcome == RefusedRequest
+    and COMPONENTS.exists(c => node(c).failure == Update))
+  // A later definition builds a component anew after its update failed.
+  val witnessNoRebuiltAfterFailedUpdate =
+    not(COMPONENTS.exists(c => node(c).failure == Update and node(c).staged != 0 and node(c).staged == cfg(c)
+      and node(c).active == cfg(c)))
+  // A new object could not be built, and the component runs with its old
+  // settings.
+  val witnessNoOldSettingsKept = not(graphStatus == Settled
+    and COMPONENTS.exists(c => node(c).stale and node(c).state == Running and node(c).active != cfg(c)))
+  // After a switch the old object waits in the staged place.
+  val witnessNoSwitch = not(s.last.kind == "switch"
+    and COMPONENTS.exists(c => node(c).active == cfg(c) and node(c).staged != 0 and node(c).staged != cfg(c)))
+  // The old object is disposed when the new one runs.
+  val witnessNoOldObjectDisposed = not(s.last.kind == "discard"
+    and COMPONENTS.exists(c => node(c).state == Running and node(c).active == cfg(c) and s.revision > 1))
+  // In a best-effort change the new object fails to start, and the
+  // component is Failed.
+  val witnessNoNewObjectFailsToStart = not(s.last.kind == "startComponent" and s.last.outcome == Done
+    and COMPONENTS.exists(c => node(c).failure == Activation and node(c).staged != 0))
+  val witnessNoRemovalFailed = not(COMPONENTS.exists(c => node(c).leaving and node(c).failure == Removal))
+  // A change is put back while DrasiLib prepares it: a new object cannot be
+  // built, or an object says that it cannot take its update.
+  val witnessNoPutBackForANewObject = not(s.last.outcome == PutBack and s.last.kind == "stage")
+  val witnessNoPutBackForAnAnswer = not(s.last.outcome == PutBack and s.last.kind == "ask")
+  // A change is put back while DrasiLib applies it.
+  val witnessNoPutBackForAnUpdate = not(s.last.outcome == PutBack and s.last.kind == "update")
+  val witnessNoPutBackForAStart = not(s.last.outcome == PutBack and s.last.kind == "startComponent")
+  val witnessNoPutBackAtTheLimit = not(s.last.kind == "timeLimit")
+  // The host withdraws an open change that waits for a part.
+  val witnessNoWithdrawn = not(s.last.kind == "withdraw")
+  // After a put-back a component is switched back to the object of the
+  // previous configuration.
+  val witnessNoSwitchBack = not(s.last.kind == "switch" and lastEntry.reverses != 0)
+  // After a put-back the configuration is the previous one and a component
+  // is Failed.
+  val witnessNoFailedAfterPutBack = not(graphStatus == Settled and lastEntry.reverses != 0
+    and COMPONENTS.exists(c => node(c).state == Failed))
+  // After a put-back every component runs with the previous settings.
+  val witnessNoRunningAfterPutBack = not(graphStatus == Settled and lastEntry.reverses != 0 and needsFixing == Set()
+    and COMPONENTS.exists(c => node(c).state == Running))
+  // A change of two components is applied whole.
+  val witnessNoChangeAppliedWhole = not(s.last.kind == "endChange"
+    and COMPONENTS.forall(c => s.last.previous.get(c) != cfg(c)))
+  // A removal of an all-or-nothing change, after the change was applied.
+  val witnessNoRemovalLast = not(s.last.kind == "remove" and lastEntry.mode == AllOrNothing)
+  val witnessNoSuppliedRunning = not(COMPONENTS.exists(c => node(c).supplied and node(c).state == Running))
+  // The instance does not keep its configuration any more, and it accepted
+  // a definition after that.
+  val witnessNoChangeInMemoryOnly = not(PERSISTENT and not(s.keeping) and s.revision > s.keptUntil + 1)
+  // A new instance starts from the revision before the supplied object.
+  val witnessNoInstanceFromThePointBefore = not(s.last.kind == "newInstance" and s.revision < s.last.revision)
+  val witnessNoPutBackAtBuild = not(s.last.kind == "newInstance" and s.last.outcome == PutBack)
+  val witnessNoDataErasedAtBuild = not(s.last.kind == "newInstance" and s.last.erased != Set())
+  val witnessNoDataKeptAcrossInstances = not(s.last.kind == "newInstance" and s.disk != Set())
+  val witnessNoSnapshotApplied = not(s.last.kind == "applySnapshot" and s.last.outcome == Accepted)
+  val witnessNoSnapshotInMemoryOnly = not(PERSISTENT and not(s.keeping) and s.snapshots != s.store.snapshots)
+  val witnessNoSnapshotRefused = not(s.last.kind == "takeSnapshot" and s.last.outcome == RefusedRequest)
+}
+
+// Best-effort changes of the example of the notes: `orders`, a source, and
+// `big-orders`, a query. The builder's definition has `orders`. The host
+// starts the instance, sends definitions with their refusals, and starts,
+// stops and retries one component.
+// check: drasilib_unit_best_effort invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_best_effort invariant shutDownHasNoObject holds
+// check: drasilib_unit_best_effort invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_best_effort invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_best_effort invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_best_effort invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_best_effort invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_best_effort invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_best_effort invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_best_effort invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_best_effort invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_best_effort invariant everyGapIsInTheList holds
+// check: drasilib_unit_best_effort invariant failedUpdateIsAnError holds
+// check: drasilib_unit_best_effort invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_best_effort invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_best_effort invariant putBackErasesNoData holds
+// check: drasilib_unit_best_effort invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_best_effort invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_best_effort invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_best_effort invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_best_effort invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_best_effort invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_best_effort invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_best_effort invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_best_effort invariant dataOnlyOfComponents holds
+// check: drasilib_unit_best_effort invariant snapshotsDoNotChange holds
+// check: drasilib_unit_best_effort invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_best_effort invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_best_effort invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_best_effort invariant witnessNoGraphAsAccepted violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoRefusedFault violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoRefusedRevision violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoRepeatedRequest violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoUnchangedDefinition violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoStartLeavesAFailure violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoStopKeepsTheObjects violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoChangeWhileStopped violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoFailedUpdate violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoStartRefusedAfterFailedUpdate violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoRebuiltAfterFailedUpdate violated -- witness: the later definition asks for the settings that the object has, and the component is still built anew
+// check: drasilib_unit_best_effort invariant witnessNoOldSettingsKept violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoSwitch violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoOldObjectDisposed violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoNewObjectFailsToStart violated -- witness
+// check: drasilib_unit_best_effort invariant witnessNoRemovalFailed violated -- witness
+module drasilib_unit_best_effort {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = false,
+    FIRST = Map(0 -> 1, 1 -> 0),
+    AUTO_START = Set(0, 1), USES = Set(), SUPPLIABLE = Set(),
+    KINDS = Set("InPlace", "Recreate"),
+    ALLOWED = Set("apply", "refusals", "operate", "instance"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 2, MAX_OPERATIONS = 1, MAX_FAULTS = 2, MAX_INSTANCES = 1
+  ).*
+}
+
+// All-or-nothing changes of `orders` and `big-orders`, which the builder's
+// definition has. A change updates, removes and adds them in one bundle,
+// and its time limit can pass.
+// check: drasilib_unit_all_or_nothing invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_all_or_nothing invariant shutDownHasNoObject holds
+// check: drasilib_unit_all_or_nothing invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_all_or_nothing invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_all_or_nothing invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_all_or_nothing invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_all_or_nothing invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_all_or_nothing invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_all_or_nothing invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_all_or_nothing invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_all_or_nothing invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_all_or_nothing invariant everyGapIsInTheList holds
+// check: drasilib_unit_all_or_nothing invariant failedUpdateIsAnError holds
+// check: drasilib_unit_all_or_nothing invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_all_or_nothing invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_all_or_nothing invariant putBackErasesNoData holds
+// check: drasilib_unit_all_or_nothing invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_all_or_nothing invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_all_or_nothing invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_all_or_nothing invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_all_or_nothing invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_all_or_nothing invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_all_or_nothing invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_all_or_nothing invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_all_or_nothing invariant dataOnlyOfComponents holds
+// check: drasilib_unit_all_or_nothing invariant snapshotsDoNotChange holds
+// check: drasilib_unit_all_or_nothing invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_all_or_nothing invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_all_or_nothing invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_all_or_nothing invariant witnessNoGraphAsAccepted violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoRefusedWhileOpen violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoPutBackForANewObject violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoPutBackForAnAnswer violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoPutBackForAnUpdate violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoPutBackForAStart violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoPutBackAtTheLimit violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoSwitchBack violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoFailedAfterPutBack violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoRunningAfterPutBack violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoChangeAppliedWhole violated -- witness
+// check: drasilib_unit_all_or_nothing invariant witnessNoRemovalLast violated -- witness
+module drasilib_unit_all_or_nothing {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = false,
+    FIRST = Map(0 -> 1, 1 -> 1),
+    AUTO_START = Set(0, 1), USES = Set(), SUPPLIABLE = Set(),
+    KINDS = Set("InPlace", "Recreate"),
+    ALLOWED = Set("apply", "allOrNothing", "limit"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 2, MAX_OPERATIONS = 0, MAX_FAULTS = 2, MAX_INSTANCES = 1
+  ).*
+}
+
+// A part that can be absent: `big-orders` is built with the store `disk`.
+// A definition is accepted while `disk` is absent, and an all-or-nothing
+// change waits for it.
+// check: drasilib_unit_wait invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_wait invariant shutDownHasNoObject holds
+// check: drasilib_unit_wait invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_wait invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_wait invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_wait invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_wait invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_wait invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_wait invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_wait invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_wait invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_wait invariant everyGapIsInTheList holds
+// check: drasilib_unit_wait invariant failedUpdateIsAnError holds
+// check: drasilib_unit_wait invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_wait invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_wait invariant putBackErasesNoData holds
+// check: drasilib_unit_wait invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_wait invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_wait invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_wait invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_wait invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_wait invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_wait invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_wait invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_wait invariant dataOnlyOfComponents holds
+// check: drasilib_unit_wait invariant snapshotsDoNotChange holds
+// check: drasilib_unit_wait invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_wait invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_wait invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_wait invariant witnessNoAcceptedAndWaits violated -- witness
+// check: drasilib_unit_wait invariant witnessNoPutBackAtTheLimit violated -- witness
+// check: drasilib_unit_wait invariant witnessNoWithdrawn violated -- witness
+// check: drasilib_unit_wait invariant witnessNoRefusedWhileOpen violated -- witness
+module drasilib_unit_wait {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = false,
+    FIRST = Map(0 -> 1, 1 -> 0),
+    AUTO_START = Set(0, 1), USES = Set(1), SUPPLIABLE = Set(),
+    KINDS = Set("Recreate"),
+    ALLOWED = Set("apply", "allOrNothing", "limit", "withdraw", "part"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 2, MAX_OPERATIONS = 0, MAX_FAULTS = 1, MAX_INSTANCES = 1
+  ).*
+}
+
+// A store that keeps the configuration on disk, and a program that can
+// supply the object of `email`, a reaction. The process ends at any time,
+// and a new process builds a new instance from the store.
+// check: drasilib_unit_store invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_store invariant shutDownHasNoObject holds
+// check: drasilib_unit_store invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_store invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_store invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_store invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_store invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_store invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_store invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_store invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_store invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_store invariant everyGapIsInTheList holds
+// check: drasilib_unit_store invariant failedUpdateIsAnError holds
+// check: drasilib_unit_store invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_store invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_store invariant putBackErasesNoData holds
+// check: drasilib_unit_store invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_store invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_store invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_store invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_store invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_store invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_store invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_store invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_store invariant dataOnlyOfComponents holds
+// check: drasilib_unit_store invariant snapshotsDoNotChange holds
+// check: drasilib_unit_store invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_store invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_store invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_store invariant witnessNoSuppliedRunning violated -- witness
+// check: drasilib_unit_store invariant witnessNoChangeInMemoryOnly violated -- witness
+// check: drasilib_unit_store invariant witnessNoInstanceFromThePointBefore violated -- witness
+// check: drasilib_unit_store invariant witnessNoPutBackAtBuild violated -- witness
+// check: drasilib_unit_store invariant witnessNoDataErasedAtBuild violated -- witness
+// check: drasilib_unit_store invariant witnessNoDataKeptAcrossInstances violated -- witness
+// check: drasilib_unit_store invariant witnessNoShutDown violated -- witness
+module drasilib_unit_store {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = true,
+    FIRST = Map(0 -> 1, 1 -> 0),
+    AUTO_START = Set(0, 1), USES = Set(), SUPPLIABLE = Set(1),
+    KINDS = Set("InPlace"),
+    ALLOWED = Set("apply", "allOrNothing", "provide", "shutdown", "newInstance"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 3, MAX_OPERATIONS = 0, MAX_FAULTS = 1, MAX_INSTANCES = 2
+  ).*
+}
+
+// Snapshots of a configuration that the store keeps, with a supplied
+// object.
+// check: drasilib_unit_snapshots invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_snapshots invariant shutDownHasNoObject holds
+// check: drasilib_unit_snapshots invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_snapshots invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_snapshots invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_snapshots invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_snapshots invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_snapshots invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_snapshots invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_snapshots invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_snapshots invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_snapshots invariant everyGapIsInTheList holds
+// check: drasilib_unit_snapshots invariant failedUpdateIsAnError holds
+// check: drasilib_unit_snapshots invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_snapshots invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_snapshots invariant putBackErasesNoData holds
+// check: drasilib_unit_snapshots invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_snapshots invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_snapshots invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_snapshots invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_snapshots invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_snapshots invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_snapshots invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_snapshots invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_snapshots invariant dataOnlyOfComponents holds
+// check: drasilib_unit_snapshots invariant snapshotsDoNotChange holds
+// check: drasilib_unit_snapshots invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_snapshots invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_snapshots invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_snapshots invariant witnessNoSnapshotApplied violated -- witness
+// check: drasilib_unit_snapshots invariant witnessNoSnapshotInMemoryOnly violated -- witness
+// check: drasilib_unit_snapshots invariant witnessNoSnapshotRefused violated -- witness
+module drasilib_unit_snapshots {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = true,
+    FIRST = Map(0 -> 1, 1 -> 0),
+    AUTO_START = Set(0, 1), USES = Set(), SUPPLIABLE = Set(1),
+    KINDS = Set("InPlace"),
+    ALLOWED = Set("apply", "snapshot", "provide", "newInstance"),
+    SNAPSHOT_NAMES = Set("a"),
+    MAX_CHANGES = 3, MAX_OPERATIONS = 2, MAX_FAULTS = 0, MAX_INSTANCES = 2
+  ).*
+}
+
+// A store that keeps the configuration in memory: a new instance starts
+// from the builder's definition.
+// check: drasilib_unit_memory invariant runsOnlyInARunningInstance holds
+// check: drasilib_unit_memory invariant shutDownHasNoObject holds
+// check: drasilib_unit_memory invariant newInstanceStartsFromItsConfiguration holds
+// check: drasilib_unit_memory invariant aWaitIsNotAFailure holds
+// check: drasilib_unit_memory invariant onlyAChangeGetsARevision holds
+// check: drasilib_unit_memory invariant refusalsAndOperationsStoreNothing holds
+// check: drasilib_unit_memory invariant acceptedIsStoredInOneStep holds
+// check: drasilib_unit_memory invariant journalMatchesTheRevisions holds
+// check: drasilib_unit_memory invariant journalEntriesDoNotChange holds
+// check: drasilib_unit_memory invariant aRequestIsAcceptedOnce holds
+// check: drasilib_unit_memory invariant nothingToFixMeansAsAccepted holds
+// check: drasilib_unit_memory invariant everyGapIsInTheList holds
+// check: drasilib_unit_memory invariant failedUpdateIsAnError holds
+// check: drasilib_unit_memory invariant onlyAllOrNothingIsPutBack holds
+// check: drasilib_unit_memory invariant putBackRestoresTheConfiguration holds
+// check: drasilib_unit_memory invariant putBackErasesNoData holds
+// check: drasilib_unit_memory invariant openChangeIsTheLastEntry holds
+// check: drasilib_unit_memory invariant anAppliedChangeIsWhole holds
+// check: drasilib_unit_memory invariant anOpenChangeWaitsOnlyForAPart holds
+// check: drasilib_unit_memory invariant stateIsOfTheActiveObject holds
+// check: drasilib_unit_memory invariant oldObjectStaysWhenNewCannotBeBuilt holds
+// check: drasilib_unit_memory invariant keepingEndsAtTheFirstSuppliedObject holds
+// check: drasilib_unit_memory invariant storeHasTheConfigurationWhileKeeping holds
+// check: drasilib_unit_memory invariant storeKeepsThePointBefore holds
+// check: drasilib_unit_memory invariant dataOnlyOfComponents holds
+// check: drasilib_unit_memory invariant snapshotsDoNotChange holds
+// check: drasilib_unit_memory invariant exportIsTheStoredConfiguration holds
+// check: drasilib_unit_memory invariant anOpenChangeDoesNotWaitWithoutEnd holds
+// check: drasilib_unit_memory invariant everyOpenChangeHasATimeLimit holds
+// check: drasilib_unit_memory invariant witnessNoInstanceFromThePointBefore violated -- witness: the new instance starts from the builder's definition
+// check: drasilib_unit_memory invariant witnessNoShutDown violated -- witness
+module drasilib_unit_memory {
+  import drasilib_unit(
+    N = 2, VERSIONS = 2, PERSISTENT = false,
+    FIRST = Map(0 -> 1, 1 -> 0),
+    AUTO_START = Set(0, 1), USES = Set(), SUPPLIABLE = Set(),
+    KINDS = Set("Recreate"),
+    ALLOWED = Set("apply", "instance", "shutdown", "newInstance"),
+    SNAPSHOT_NAMES = Set(),
+    MAX_CHANGES = 2, MAX_OPERATIONS = 0, MAX_FAULTS = 1, MAX_INSTANCES = 2
+  ).*
+}

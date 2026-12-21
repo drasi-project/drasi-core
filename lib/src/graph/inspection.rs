@@ -172,6 +172,11 @@ impl GraphInspector {
             .back()
             .cloned()
             .expect("initial publication");
+        #[cfg(any(test, feature = "test-support"))]
+        crate::graph::component::lifecycle::record_published(
+            &previous.observed,
+            &snapshot.observed,
+        );
         history.entries.push_back(snapshot.clone());
         while history.entries.len() > 256 {
             history.entries.pop_front();

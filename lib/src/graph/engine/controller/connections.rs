@@ -144,6 +144,12 @@ impl Operations {
                 }
             }
             let failure = failure(error, FailurePhase::Control);
+            // `propagate` below queues the stop of a damaged component: one
+            // that is started, or that already stops, is Failed when that
+            // stop has returned (`spec/component_state.qnt`).
+            if damaged {
+                super::publish_stopping_if_started(graph, &completed.component);
+            }
             update(graph, |state| {
                 // INVARIANT: the observed state has an entry for every node of this graph.
                 #[allow(clippy::expect_used)]
@@ -152,7 +158,11 @@ impl Operations {
                     .get_mut(&completed.component)
                     .expect("component");
                 node.health = if damaged {
-                    node.lifecycle = ComponentLifecycle::Failed;
+                    if node.realization != RealizationState::Created
+                        || node.lifecycle != ComponentLifecycle::Stopping
+                    {
+                        node.lifecycle = ComponentLifecycle::Failed;
+                    }
                     ComponentHealth::Unavailable
                 } else {
                     ComponentHealth::Degraded

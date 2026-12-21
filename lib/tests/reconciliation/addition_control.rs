@@ -1040,7 +1040,8 @@ async fn an_unresolved_factory_does_not_block_unrelated_changes() {
         };
         let broken = control.add_component(broken).await.unwrap();
         let observed = broken.observed().unwrap();
-        assert_eq!(observed.realization, RealizationState::Blocked);
+        assert_eq!(observed.realization, RealizationState::Pending);
+        assert!(observed.build_deferred());
         assert!(observed.failure.is_none());
         assert_eq!(
             observed.waiting_for,

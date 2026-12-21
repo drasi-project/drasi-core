@@ -259,6 +259,21 @@ impl PluginComponentFactory {
         progress: crate::plugins::PluginSourceBootstrapProgress,
         identity: Option<Arc<crate::plugins::IdentityResource>>,
     ) -> anyhow::Result<Arc<crate::plugins::PluginSourceBootstrapResource>> {
+        self.create_source_bootstrap_for(id, configuration, scope, progress, identity, None)
+    }
+
+    /// [`Self::create_source_bootstrap`] for a source built with
+    /// `update_directive`: the source must match its coordinator's creation
+    /// request, directive included.
+    pub(in crate::plugins) fn create_source_bootstrap_for(
+        &self,
+        id: ComponentId,
+        configuration: serde_json::Value,
+        scope: Scope,
+        progress: crate::plugins::PluginSourceBootstrapProgress,
+        identity: Option<Arc<crate::plugins::IdentityResource>>,
+        update_directive: Option<wire::UpdateDirective>,
+    ) -> anyhow::Result<Arc<crate::plugins::PluginSourceBootstrapResource>> {
         anyhow::ensure!(
             identity.is_none() || self.extensions.activation_credentials.is_some(),
             "source bootstrap identity requires activation credentials"
@@ -278,6 +293,7 @@ impl PluginComponentFactory {
         )?;
         let mut request = self.request(id, configuration, Some(scope), Vec::new());
         request.activation_credentials_bound = identity.is_some();
+        request.update_directive = update_directive;
         crate::plugins::PluginSourceBootstrapResource::create(
             request,
             progress,

@@ -514,7 +514,16 @@ async fn startup_failures() {
                 report.components[&component(failing)],
                 StartOutcome::StartFailed(_)
             ));
-            assert!(signals.stops.lock().expect("stop log").is_empty());
+            // A component whose start fails is stopped before it is Failed
+            // (`spec/component_state.qnt`). No other component is stopped.
+            let mut observed = control.subscribe_observed();
+            observed
+                .wait_for(|state| {
+                    state.components[&component(failing)].lifecycle == ComponentLifecycle::Failed
+                })
+                .await
+                .expect("graph remains open");
+            assert_eq!(&*signals.stops.lock().expect("stop log"), &[failing]);
             control.cancel();
         });
         assert!(matches!(result, Err(GraphError::Cancelled)));
@@ -727,24 +736,43 @@ async fn processing_errors_are_visible_without_stopping_independent_components()
                 .await
                 .unwrap();
             let mut observed = control.subscribe_observed();
+            // A source or a continuous model that fails is stopped before it
+            // is Failed (`spec/component_state.qnt`). A reaction tries its
+            // delivery again and keeps running. No other component is stopped.
             observed
                 .wait_for(|state| {
-                    state.components[&component(position)]
-                        .failure
-                        .as_ref()
-                        .is_some_and(|failure| failure.phase == FailurePhase::Processing)
+                    let node = &state.components[&component(position)];
+                    node.lifecycle != ComponentLifecycle::Stopping
+                        && node
+                            .failure
+                            .as_ref()
+                            .is_some_and(|failure| failure.phase == FailurePhase::Processing)
                 })
                 .await
                 .unwrap();
-            assert!(signals.stops.lock().unwrap().is_empty());
+            let lifecycle = control.observed().components[&component(position)].lifecycle;
+            if position == "reaction" {
+                assert_eq!(lifecycle, ComponentLifecycle::Running);
+                assert!(signals.stops.lock().unwrap().is_empty());
+            } else {
+                assert_eq!(lifecycle, ComponentLifecycle::Failed);
+                assert_eq!(&*signals.stops.lock().unwrap(), &[position]);
+            }
             control.cancel();
         });
         assert!(matches!(result, Err(GraphError::Cancelled)));
         assert_eq!(graph.state(), GraphState::Cancelled);
-        assert_eq!(
-            &*signals.stops.lock().unwrap(),
-            &["source", "transform", "reaction"]
-        );
+        // The shutdown stops the others, and does not stop a failed one again.
+        let stopped_at_failure = (position != "reaction").then_some(position);
+        let expected: Vec<_> = stopped_at_failure
+            .into_iter()
+            .chain(
+                ["source", "transform", "reaction"]
+                    .into_iter()
+                    .filter(|name| Some(*name) != stopped_at_failure),
+            )
+            .collect();
+        assert_eq!(&*signals.stops.lock().unwrap(), &expected);
     }
 }
 

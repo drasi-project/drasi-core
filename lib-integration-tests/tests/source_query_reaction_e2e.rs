@@ -113,9 +113,10 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     let observed = query.observed().expect("query observation");
     assert_eq!(
         observed.realization,
-        RealizationState::Blocked,
+        RealizationState::Pending,
         "{observed:#?}"
     );
+    assert!(observed.build_deferred(), "{observed:#?}");
     assert!(observed.waiting_for.contains(&source_wait));
     assert!(observed.failure.is_none());
     let saved = drasi

@@ -22,14 +22,14 @@ pub fn server_error(error: &anyhow::Error) -> Option<&MySqlServerError> {
         .find_map(|cause| cause.downcast_ref::<MySqlServerError>())
 }
 
-/// A transport-level failure ([`drasi_contracts::is_transport_failure`]) or
-/// a dead peer.
+/// A transport-level failure ([`drasi_contracts::is_transport_failure`]), a
+/// dead peer, or a binlog stream the server ended.
 fn transport(error: &anyhow::Error) -> bool {
     drasi_contracts::is_transport_failure(error)
         || error
             .chain()
             .take(CHAIN_LIMIT)
-            .any(|cause| cause.is::<DeadPeer>())
+            .any(|cause| cause.is::<DeadPeer>() || cause.is::<StreamEnded>())
 }
 
 /// Server errors a new connection may cure:
@@ -78,6 +78,22 @@ pub fn schema_changed(detail: impl Into<String>) -> anyhow::Error {
 pub fn unsupported(detail: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(SourceFailure::Unsupported(detail.into()))
 }
+
+/// The server ended a blocking binlog dump with an EOF packet: it is
+/// shutting down or restarting, or closed replication. Reconnecting at the
+/// last emitted boundary resumes the stream.
+#[derive(Debug)]
+pub struct StreamEnded;
+
+impl std::fmt::Display for StreamEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the MySQL server ended the binlog stream; it is shutting down or closed replication",
+        )
+    }
+}
+
+impl std::error::Error for StreamEnded {}
 
 /// No binlog event or heartbeat arrived within the dead-peer window.
 #[derive(Debug)]

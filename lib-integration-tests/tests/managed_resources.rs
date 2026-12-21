@@ -1233,10 +1233,9 @@ async fn wrong_role_resource_is_not_injected_and_retains_cleanup_ownership_until
         graph.observed().resources[&id].realization,
         ResourceRealization::CleanupRequired
     );
-    assert_eq!(
-        graph.observed().components[&topology_component_id("changed-user")].realization,
-        RealizationState::Blocked
-    );
+    let user = graph.observed().components[&topology_component_id("changed-user")].clone();
+    assert_eq!(user.realization, RealizationState::Pending);
+    assert!(user.build_deferred(), "{user:?}");
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 2);
     let invalid = resolver.listener("changed")?;
     invalid.fail_cleanup.store(true, Ordering::Release);
