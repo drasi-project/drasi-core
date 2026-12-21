@@ -373,6 +373,18 @@ fn statuses(count: usize) -> impl Fn(&[String]) -> bool {
     }
 }
 
+/// A drain confirms that its outputs reached the writer's journal, not that
+/// the writer handled them: wait for the writer to have `count` fires.
+fn fired(count: usize) -> impl Fn(&[String]) -> bool {
+    move |summary| {
+        summary
+            .iter()
+            .filter(|change| change.starts_with("+Fire "))
+            .count()
+            >= count
+    }
+}
+
 /// The site's time examples: weekdays at 9 a.m. in Los Angeles, `at` and
 /// `after`, on the test clock and across a restart.
 #[tokio::test(flavor = "multi_thread")]
@@ -410,8 +422,8 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
 
     let quiet = first.advance("2026-12-08T16:14:59Z").await?;
     assert!(writer.fires().is_empty());
-    // The drain returns after the writer handled the fire.
     let report = first.advance("2026-12-08T16:15:00Z").await?;
+    writer.wait(fired(1)).await?;
     assert_eq!(writer.fires(), ["soon@2026-12-08T16:15:00Z"]);
     assert_eq!(report.physical_time_ms, t("2026-12-08T16:15:00Z"));
     assert!(report.output_sequence > quiet.output_sequence);
@@ -419,6 +431,7 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
     assert_eq!(report.publication, QueryPublicationMode::Atomic);
 
     let report = first.advance("2026-12-08T17:00:00Z").await?;
+    writer.wait(fired(3)).await?;
     let mut fires = writer.fires();
     fires.sort();
     assert_eq!(
@@ -447,6 +460,7 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
         report.output_generation, generation,
         "the output keeps its epoch"
     );
+    writer.wait(fired(4)).await?;
     let fires = writer.fires();
     assert_eq!(fires.len(), 4, "{fires:?}");
     assert_eq!(fires[3], "weekdays@2026-12-09T17:00:00Z");
@@ -564,6 +578,7 @@ async fn a_slow_writer_holds_back_the_next_fire() -> Result<()> {
     assert_eq!(writer.entered.load(Ordering::Acquire), entered + 2);
     gate.add_permits(100);
     instance.control.wake(WAIT).await?;
+    writer.wait(fired(3)).await?;
     let mut fires = writer.fires();
     fires.sort();
     assert_eq!(
@@ -608,6 +623,7 @@ async fn a_restart_after_hours_follows_each_catch_up_policy() -> Result<()> {
         .await?;
     writer.wait(statuses(3)).await?;
     first.advance("2026-12-08T08:10:00Z").await?;
+    writer.wait(fired(3)).await?;
     assert_eq!(writer.fires().len(), 3);
     tokio::time::timeout(WAIT, first.core.shutdown()).await??;
     drop(first);
@@ -620,6 +636,7 @@ async fn a_restart_after_hours_follows_each_catch_up_policy() -> Result<()> {
     )
     .await?;
     second.control.wake(WAIT).await?;
+    writer.wait(fired(7)).await?;
     let fires = writer.fires();
     let mut after: Vec<&str> = fires[3..].iter().map(String::as_str).collect();
     after.sort();
@@ -646,6 +663,13 @@ async fn a_restart_after_hours_follows_each_catch_up_policy() -> Result<()> {
     );
     // `none` fires its next time, reporting what it skipped.
     second.advance("2026-12-08T11:10:00Z").await?;
+    writer
+        .wait(|summary| {
+            summary
+                .iter()
+                .any(|change| change == "+Fire none@2026-12-08T11:10:00Z")
+        })
+        .await?;
     assert_eq!(
         integer(&writer.fire("none@2026-12-08T11:10:00Z"), "missed"),
         17
@@ -723,6 +747,7 @@ async fn an_unconfirmed_fire_replays_with_its_id_after_a_restart() -> Result<()>
     second.control.wake(WAIT).await?;
     assert_eq!(writer.fires(), ["s@2026-12-08T09:00:00Z"]);
     second.advance("2026-12-09T09:00:00Z").await?;
+    writer.wait(fired(2)).await?;
     assert_eq!(
         writer.fires(),
         ["s@2026-12-08T09:00:00Z", "s@2026-12-09T09:00:00Z"]

@@ -487,9 +487,12 @@ async fn subscribers_resume_partial_fanout_with_shared_and_separate_journals() -
                     let (result, ()) = tokio::time::timeout(TIMEOUT, async {
                         tokio::join!(run, async {
                             let mut observed = control.subscribe_observed();
+                            // The failure is on record while the stop hook
+                            // runs (Stopping); it is Failed once that returns.
                             observed
                                 .wait_for(|state| {
-                                    state.components[&id("left")].failure.is_some()
+                                    state.components[&id("left")].lifecycle
+                                        == ComponentLifecycle::Failed
                                         && state.components[&id("right")].exhausted
                                 })
                                 .await
@@ -498,10 +501,6 @@ async fn subscribers_resume_partial_fanout_with_shared_and_separate_journals() -
                             let failure = state.components[&id("left")].failure.as_ref().unwrap();
                             assert_eq!(failure.phase, FailurePhase::Processing);
                             assert_eq!(failure.disposition, FailureDisposition::Terminal);
-                            assert_eq!(
-                                state.components[&id("left")].lifecycle,
-                                ComponentLifecycle::Failed
-                            );
                             assert_eq!(control.state(), GraphState::Running);
                             assert_eq!(
                                 channels[1].progress().await.unwrap().processed["target"],
