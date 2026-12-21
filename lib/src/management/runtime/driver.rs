@@ -1122,7 +1122,16 @@ impl Driver {
                             None => self.store.new_request_id().await?,
                         };
                         let expected = expected.unwrap_or(self.current.revision);
-                        self.accept(expected, request, operation).await
+                        // What waits before and after the request
+                        // (`lib/spec/graph_topology.qnt`, V1); a replay
+                        // changes nothing, so it makes and clears nothing.
+                        let was = crate::management::findings(&self.current.desired);
+                        let receipt = self.accept(expected, request, operation).await?;
+                        let findings = crate::management::Findings::from_waits(
+                            was,
+                            crate::management::findings(&self.current.desired),
+                        );
+                        Ok((receipt, findings))
                     }
                     .await;
                     let accepted = result.is_ok() || self.current.revision != previous;
@@ -1145,6 +1154,7 @@ impl Driver {
                     reply,
                 } => {
                     let previous = self.current.revision;
+                    let was = crate::management::findings(&self.current.desired);
                     let snapshot = self.store.load_snapshot(&name).await;
                     let result = match snapshot {
                         Ok(Some(snapshot)) => {
@@ -1173,7 +1183,14 @@ impl Driver {
                         }
                         Ok(None) => Err(anyhow::anyhow!("configuration snapshot does not exist")),
                         Err(error) => Err(error),
-                    };
+                    }
+                    .map(|receipt| {
+                        let findings = crate::management::Findings::from_waits(
+                            was,
+                            crate::management::findings(&self.current.desired),
+                        );
+                        (receipt, findings)
+                    });
                     let accepted = result.is_ok() || self.current.revision != previous;
                     let _ = reply.send(result);
                     if accepted {

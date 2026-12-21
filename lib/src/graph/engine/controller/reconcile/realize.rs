@@ -527,5 +527,31 @@ pub(super) async fn realize(
             }
         }
     }
+    // A built component at rest that waits for parts publishes what it
+    // waits for now: a change can make it wait for another part (a
+    // removed producer, `spec/graph_topology.qnt` T3) without touching
+    // the component itself.
+    let waiting: Vec<_> = graph.snapshot.awaiting.keys().cloned().collect();
+    for id in waiting {
+        let Some(&index) = graph.ids.get(&id) else {
+            continue;
+        };
+        if operations.active.contains_key(&index) {
+            continue;
+        }
+        let observed = &graph.observed().components[&id];
+        let at_rest = observed.failure.is_none()
+            && !observed.deferred
+            && (observed.realization == RealizationState::Blocked
+                || observed.realization == RealizationState::Created
+                    && observed.lifecycle == ComponentLifecycle::Stopped);
+        let now = binding_waits(graph, &id);
+        if at_rest && observed.waiting_for != now {
+            update(graph, |state| {
+                let component = state.components.get_mut(&id).expect("component");
+                component.waiting_for = now;
+            });
+        }
+    }
     Ok(())
 }

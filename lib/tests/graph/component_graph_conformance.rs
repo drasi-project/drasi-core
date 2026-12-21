@@ -118,7 +118,19 @@ continuousModels:
         );
         let serialized = serde_json::to_value(&running).unwrap();
         assert_eq!(serialized["instance_id"], "inspection-contract");
-        assert!(core.remove_component("source").await.is_err());
+        // A removal is never refused for what a reader requires
+        // (`graph_topology.qnt`, T3); its preview leaves the query waiting
+        // and changes nothing.
+        let preview = core
+            .preview(drasi_lib::management::Request::removal("source"))
+            .await
+            .unwrap();
+        assert!(preview
+            .findings
+            .will_wait
+            .iter()
+            .any(|cause| cause.component == "source"
+                && cause.holds_back.contains(&"query".to_owned())));
         assert!(core.graph().await.unwrap().contains_by_name(&source_name));
         crate::support::remove(&core, "query").await.unwrap();
         assert!(!core.graph().await.unwrap().contains_by_name(&query_name));
@@ -282,12 +294,27 @@ reactions:
         );
 
         assert!(core.remove_component("test-instance").await.is_err());
-        assert!(core.remove_component("source-1").await.is_err());
-        assert!(core.remove_component("query-1").await.is_err());
+        // A removal of a producer is never refused for its readers
+        // (`graph_topology.qnt`, T3): its preview leaves them waiting.
+        for producer in ["source-1", "query-1"] {
+            let preview = core
+                .preview(drasi_lib::management::Request::removal(producer))
+                .await
+                .unwrap();
+            assert!(
+                preview
+                    .findings
+                    .will_wait
+                    .iter()
+                    .any(|cause| cause.component == producer),
+                "{:?}",
+                preview.findings
+            );
+        }
         assert_eq!(
             serde_json::to_value(core.graph().await.unwrap()).unwrap(),
             serialized,
-            "rejected removals cannot change membership, status, or relationships"
+            "a refused removal and a preview cannot change membership, status, or relationships"
         );
         crate::support::remove(&core, "reaction-1").await.unwrap();
         for id in ["query-1", "query-2", "source-1", "source-2"] {

@@ -530,6 +530,7 @@ fn resolve_waits(
         .map(|resource| &resource.id)
         .collect();
     let mut entries = Vec::new();
+    let mut owned_export: Option<GraphDefinition> = None;
     for component in &current.topology.components {
         let id = component.descriptor.id();
         if current.configuration.origin(id).is_some()
@@ -564,6 +565,15 @@ fn resolve_waits(
                 .iter()
                 .any(|resource| !present.contains(resource) && declared.contains(resource));
         if !producer && !resource {
+            continue;
+        }
+        // A host's component is compiled again from the host's own export.
+        if let Some(owner) = context.owner {
+            let owned =
+                owned_export.get_or_insert_with(|| super::export_owned(current, context, owner));
+            if let Some(entry) = owned.section(section).get(component.name.as_str()) {
+                entries.push((section, component.name.to_string(), entry.clone()));
+            }
             continue;
         }
         match super::export_component(current, context, id) {

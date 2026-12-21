@@ -538,9 +538,22 @@ impl Driver {
                         {
                             Some(DesiredMutation::ReplaceComponent(node))
                         }
+                        // A component the request leaves waiting for a part
+                        // (`ComponentRecord::awaiting`) that its drain left
+                        // Quiesced is stopped and started again: the start
+                        // waits, so it is Blocked (`graph_topology.qnt`, T3).
                         (DirectiveAction::Restart, Some(state))
                             if state.realization == RealizationState::Created
-                                && state.lifecycle == ComponentLifecycle::Running =>
+                                && (state.lifecycle == ComponentLifecycle::Running
+                                    || state.lifecycle == ComponentLifecycle::Quiesced
+                                        && state.failure.is_none()
+                                        && self
+                                            .current
+                                            .desired
+                                            .configuration
+                                            .components
+                                            .get(id)
+                                            .is_some_and(|record| !record.awaiting.is_empty())) =>
                         {
                             Some(DesiredMutation::Restart(exact()))
                         }
@@ -572,14 +585,35 @@ impl Driver {
                         _ => None,
                     };
                     if let Some(change) = change {
-                        let preview = control
-                            .preview(control.desired_snapshot().revision, vec![change])
-                            .await?;
-                        let bindings = TopologyBindings {
-                            factories: self.effective_factories().await?,
-                            ..Default::default()
+                        let factories = self.effective_factories().await?;
+                        // The work the accepted change started (a start, a
+                        // drain) may still hold the component: the directive
+                        // waits for it, as `settle_lifecycle` does.
+                        let deadline = tokio::time::Instant::now() + LIFECYCLE_SETTLE;
+                        let report = loop {
+                            let attempt = async {
+                                let preview = control
+                                    .preview(
+                                        control.desired_snapshot().revision,
+                                        vec![change.clone()],
+                                    )
+                                    .await?;
+                                let bindings = TopologyBindings {
+                                    factories: factories.clone(),
+                                    ..Default::default()
+                                };
+                                control.reconcile(preview, bindings).await
+                            }
+                            .await;
+                            match attempt {
+                                Err(crate::graph::GraphError::OperationInProgress)
+                                    if tokio::time::Instant::now() < deadline =>
+                                {
+                                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                                }
+                                other => break other?,
+                            }
                         };
-                        let report = control.reconcile(preview, bindings).await?;
                         anyhow::ensure!(
                             report.committed,
                             "the `{action:?}` directive of component {id} did not complete: {:?}",

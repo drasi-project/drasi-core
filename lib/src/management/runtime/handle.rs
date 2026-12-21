@@ -235,6 +235,21 @@ impl Management {
         operation: AuthoringOperation,
     ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
         Box::pin(async move {
+            self.accept_found(expected, request, operation)
+                .await
+                .map(|(receipt, _)| receipt)
+        })
+    }
+
+    /// As [`Self::accept_with`], with what waits before and after the
+    /// request (`lib/spec/graph_topology.qnt`, V1).
+    pub(crate) fn accept_found(
+        &self,
+        expected: Option<u64>,
+        request: Option<String>,
+        operation: AuthoringOperation,
+    ) -> BoxFuture<'_, Result<(AcceptanceReceipt, super::super::Findings)>> {
+        Box::pin(async move {
             if let Some(request) = &request {
                 anyhow::ensure!(
                     !request.is_empty() && request.len() <= 1024,
@@ -242,7 +257,7 @@ impl Management {
                 );
             }
             let refresh = refreshes_query_inputs(&operation);
-            let receipt = self
+            let (receipt, findings) = self
                 .request(|reply| Command::AcceptAuto {
                     expected,
                     request,
@@ -260,7 +275,7 @@ impl Management {
                     );
                 }
             }
-            Ok(receipt)
+            Ok((receipt, findings))
         })
     }
 
@@ -408,8 +423,8 @@ impl Management {
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-    ) -> Result<AcceptanceReceipt> {
-        self.accept_with(
+    ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
+        self.accept_found(
             expected,
             request_id,
             AuthoringOperation::Definition(request),
@@ -423,7 +438,7 @@ impl Management {
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-    ) -> Result<ConfigurationChange> {
+    ) -> Result<super::Previewed> {
         self.request(|reply| Command::Preview {
             request,
             expected,
@@ -438,7 +453,7 @@ impl Management {
         name: String,
         expected: u64,
         request: String,
-    ) -> Result<AcceptanceReceipt> {
+    ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
         self.request(|reply| Command::RestoreSnapshot {
             name,
             expected,

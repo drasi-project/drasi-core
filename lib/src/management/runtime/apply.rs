@@ -31,6 +31,7 @@ impl Driver {
     ) -> Result<Prepared> {
         let current = &self.current.desired;
         let providers = &self.temporary.providers;
+        let mut readers = BTreeSet::new();
         let (proposed, mut directives) = match request {
             DefinitionRequest::Apply {
                 definition,
@@ -42,11 +43,23 @@ impl Driver {
                 // part of the configuration; the host's own components are
                 // laid over the result again (4.7).
                 let mut authored = hosted::authored(current);
+                let mut definition = std::borrow::Cow::Borrowed(definition.as_ref());
                 if !removals.is_empty() {
-                    authored = without_removals(&authored, definition, *mode, removals)?;
+                    let export = CompileContext::new(&self.factories, &self.instance_id)
+                        .with_provider_registry(providers);
+                    let removed =
+                        without_removals(&authored, &definition, *mode, removals, &export)?;
+                    authored = removed.base;
+                    // Each component that reads a removed one is compiled
+                    // again from its export: it waits for that name (T3).
+                    let merged = definition.to_mut();
+                    for (section, name, entry) in removed.readers {
+                        merged.section_mut(section).insert(name, entry);
+                    }
+                    readers = removed.ids;
                 }
                 let proposed = self.compile_definition(
-                    definition,
+                    &definition,
                     &authored,
                     *mode == ApplyMode::Merge,
                     control,
@@ -74,9 +87,20 @@ impl Driver {
         if !recreated.is_empty() {
             directives.push(ChangeDirective::Replace(recreated));
         }
-        let resolved = self.resolved_recreations(&proposed, control);
+        let resolved = self.resolved_recreations(&proposed, control, &readers);
         if !resolved.is_empty() {
             directives.push(ChangeDirective::Replace(resolved));
+        }
+        let replaced: BTreeSet<ComponentId> = directives
+            .iter()
+            .flat_map(|directive| match directive {
+                ChangeDirective::Replace(ids) => ids.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let restarted = self.waiting_restarts(&proposed, control, &replaced);
+        if !restarted.is_empty() {
+            directives.push(ChangeDirective::Restart(restarted));
         }
         let mut issues = self.refused_updates(&proposed, &directives, control);
         // Check point 1: the whole proposed state, and the plugin's own
@@ -266,24 +290,31 @@ impl Driver {
     }
 
     /// The components of `proposed` whose wait for a part this request
-    /// resolves (`lib/spec/graph_topology.qnt`, T4) while they are built and
-    /// their factory binds its own inputs. The request has no fault of its
-    /// own (T1), so each is recreated with its new inputs in the same
-    /// request (CW-94).
+    /// resolves (`lib/spec/graph_topology.qnt`, T4), and the `readers` of a
+    /// component the request removes, which now wait for it (T3), while they
+    /// are built and their factory binds its own inputs. The request has no
+    /// fault of its own (T1), so each is recreated with its new inputs in
+    /// the same request (CW-94).
     pub(super) fn resolved_recreations(
         &self,
         proposed: &DesiredInstance,
         control: &GraphControl,
+        readers: &BTreeSet<ComponentId>,
     ) -> Vec<ComponentId> {
         let publication = control.registry_snapshot();
         let current = &self.current.desired;
+        let none = crate::management::Awaiting::default();
         current
             .topology
             .components
             .iter()
             .filter_map(|component| {
                 let id = component.descriptor.id();
-                let before = &current.configuration.components.get(id)?.awaiting;
+                let before = current
+                    .configuration
+                    .components
+                    .get(id)
+                    .map_or(&none, |record| &record.awaiting);
                 let after = proposed
                     .configuration
                     .components
@@ -297,12 +328,54 @@ impl Driver {
                 let ComponentConstruction::Factory(specification) = &component.construction else {
                     return None;
                 };
-                (!before.is_empty()
+                ((!before.is_empty() && after != Some(before) || readers.contains(id))
                     && kept
-                    && after != Some(before)
                     && self.rebinds_inputs(&publication, proposed, id, specification))
                 .then(|| id.clone())
             })
+            .collect()
+    }
+
+    /// The components of `proposed` that the request makes wait for
+    /// another part while they run: a reader of a component the request
+    /// removes (`lib/spec/graph_topology.qnt`, T3) that no plan and no
+    /// `replace` rebuilds. Each is stopped and started again in the same
+    /// request (a `restart`): the drain of the removed connection leaves it
+    /// Quiesced, and its start waits, so it is Blocked and says what it
+    /// waits for. A component the request recreates (`replaced`) is left
+    /// to that, and one that does not run already says what it waits for.
+    pub(super) fn waiting_restarts(
+        &self,
+        proposed: &DesiredInstance,
+        control: &GraphControl,
+        replaced: &BTreeSet<ComponentId>,
+    ) -> Vec<ComponentId> {
+        let observed = control.observed();
+        let current = &self.current.desired;
+        proposed
+            .configuration
+            .components
+            .iter()
+            .filter(|(id, record)| {
+                !record.awaiting.is_empty()
+                    && current
+                        .configuration
+                        .components
+                        .get(*id)
+                        .map(|before| &before.awaiting)
+                        != Some(&record.awaiting)
+                    && !replaced.contains(*id)
+                    && current
+                        .topology
+                        .components
+                        .iter()
+                        .any(|component| component.descriptor.id() == *id)
+                    && observed
+                        .components
+                        .get(*id)
+                        .is_some_and(|component| component.state().is_active())
+            })
+            .map(|(id, _)| id.clone())
             .collect()
     }
 
@@ -331,13 +404,14 @@ impl Driver {
     }
 
     /// The change `request` would make, computed as an accepted request's
-    /// is, without committing anything or allocating IDs for good.
+    /// is, without committing anything or allocating IDs for good, with
+    /// what then waits.
     pub(super) async fn preview(
         &mut self,
         request: DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-    ) -> Result<ConfigurationChange> {
+    ) -> Result<super::Previewed> {
         anyhow::ensure!(
             !self.shutdown.load(Ordering::Acquire),
             ManagementError::Closed
@@ -377,7 +451,11 @@ impl Driver {
             change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id));
         change.owner = request.owner().map(str::to_owned);
         change.erased_unread = erased_unread(&change, &control.observed());
-        Ok(change)
+        Ok(super::Previewed {
+            change,
+            findings: crate::management::Findings::between(&self.current.desired, &desired),
+            authored: crate::management::findings(&hosted::authored(&desired)),
+        })
     }
 }
 
@@ -413,17 +491,36 @@ fn erased_unread(
         .collect()
 }
 
+/// What a merge's removals leave: the author's configuration without the
+/// removed components, and the entry of each component that stays and reads
+/// one of them, which the merge compiles again so that it waits for that
+/// name (`lib/spec/graph_topology.qnt`, T3).
+struct Removed {
+    base: DesiredInstance,
+    readers: Vec<(
+        crate::definition::RoleSection,
+        String,
+        crate::definition::ComponentEntry,
+    )>,
+    ids: BTreeSet<ComponentId>,
+}
+
 /// `authored` without the components a merge removes, by name, with what
-/// they hold and their connections. Refused at `remove[i]`: a name no
-/// component of `authored` has, a name the merge also puts, a removal from a
-/// request that is not a merge, and a component that reads a removed one
-/// and that the merge does not put again.
+/// they hold and their connections, and the readers that stay. Refused at
+/// `remove[i]`: a name no component of `authored` has, a name the merge
+/// also puts, and a removal from a request that is not a merge. No
+/// removal is refused for what a reader requires (T1, T3): each reader the
+/// merge does not put is taken from its export, made with `export`, as
+/// `authored` has it before the removal, and waits for the removed name. A
+/// reader that has no entry (an object the program supplied) cannot wait,
+/// and the removal is refused at `remove`.
 fn without_removals(
     authored: &DesiredInstance,
     definition: &crate::definition::GraphDefinition,
     mode: ApplyMode,
     removals: &[String],
-) -> Result<DesiredInstance> {
+    export: &CompileContext<'_>,
+) -> Result<Removed> {
     let mut issues = Vec::new();
     if mode != ApplyMode::Merge {
         issues.push(DefinitionIssue::new(
@@ -460,33 +557,66 @@ fn without_removals(
             )),
         }
     }
-    for relationship in &authored.topology.relationships {
-        let edge = &relationship.definition;
-        if !removed.contains(&edge.from.component) || removed.contains(&edge.to.component) {
-            continue;
-        }
-        if let Some(reader) = authored
-            .topology
-            .components
-            .iter()
-            .find(|component| component.descriptor.id() == &edge.to.component)
-            .filter(|reader| !putting.contains(reader.name.as_str()))
-        {
-            issues.push(DefinitionIssue::new(
-                "remove",
-                format!(
-                    "component `{}` reads a component the request removes; remove it or put it without that input",
-                    reader.name
-                ),
-            ));
-        }
-    }
     if !issues.is_empty() {
         issues.dedup_by(|a, b| a.location == b.location && a.message == b.message);
         return Err(DefinitionError { issues }.into());
     }
     removed.extend(own_helpers(authored, &removed));
-    Ok(requests::without(authored, &removed))
+    let named = |id: &ComponentId| {
+        authored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.descriptor.id() == id)
+    };
+    let gone: BTreeSet<String> = removed
+        .iter()
+        .filter_map(&named)
+        .map(|component| component.name.to_string())
+        .collect();
+    let names: BTreeSet<String> = authored
+        .topology
+        .components
+        .iter()
+        .map(|component| component.name.to_string())
+        .collect();
+    let mut readers = Vec::new();
+    let mut ids = BTreeSet::new();
+    for id in requests::readers_of(authored, &removed) {
+        let Some(reader) = named(&id).filter(|reader| !putting.contains(reader.name.as_str()))
+        else {
+            continue;
+        };
+        let section = crate::definition::RoleSection::of(reader.role);
+        match crate::definition::export_component(authored, export, &id) {
+            Ok(crate::definition::ComponentExport::Entry(mut entry)) => {
+                hosted::rewire(&mut entry, &gone, &BTreeMap::new(), &names);
+                readers.push((section, reader.name.to_string(), entry));
+                ids.insert(id);
+            }
+            Ok(crate::definition::ComponentExport::NoEntry(reason)) => {
+                issues.push(DefinitionIssue::new(
+                    "remove",
+                    format!(
+                        "component `{}` reads a component the request removes and cannot wait for it ({reason}); remove it too",
+                        reader.name
+                    ),
+                ));
+            }
+            Err(refused) => issues.push(DefinitionIssue::new(
+                format!("{}.{}", section.key(), reader.name),
+                refused.to_string(),
+            )),
+        }
+    }
+    if !issues.is_empty() {
+        return Err(DefinitionError { issues }.into());
+    }
+    Ok(Removed {
+        base: requests::without(authored, &removed),
+        readers,
+        ids,
+    })
 }
 
 /// The scheduled sources that only the components `removed` read: a query

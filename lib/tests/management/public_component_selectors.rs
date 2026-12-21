@@ -267,7 +267,16 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
         core.component("input").await?.dependents,
         vec![query.id().clone()]
     );
-    assert!(core.preview(Request::removal("input")).await.is_err());
+    // A removal is never refused for what a reader requires
+    // (`graph_topology.qnt`, T3): the query would wait for `input`.
+    let preview = core.preview(Request::removal("input")).await?;
+    assert!(
+        preview.findings.will_wait.iter().any(
+            |cause| cause.component == "input" && cause.holds_back.contains(&"view".to_owned())
+        ),
+        "{:?}",
+        preview.findings
+    );
 
     core.stop_component("output").await?;
     core.stop_component("view").await?;

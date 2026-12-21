@@ -2717,8 +2717,13 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
         )
         .await
         .unwrap_err();
+    // The query names its source in a setting (`config.inputs[].component`),
+    // which cannot wait: compiled again without the source, it is refused
+    // there (R3), and the removal with it.
     assert!(
-        format!("{error:#}").contains("component `query` reads a component the request removes"),
+        format!("{error:#}").contains(
+            "continuousModels.query.config.inputs[0].component: this setting requires component `source`"
+        ),
         "{error:#}"
     );
     assert_eq!(core.configuration().unwrap(), before);

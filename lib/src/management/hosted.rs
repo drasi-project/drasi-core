@@ -174,13 +174,14 @@ pub(crate) fn uses(desired: &DesiredInstance, resource: &ResourceId) -> Option<S
         .map(|component| component.name.to_string())
 }
 
-/// `entry` as it reads after the author's change: what it reads from a
-/// component of `gone` (removed, or renamed without `id`, which is a
-/// removal and an addition) is dropped, and a component `renamed` with its
-/// `id`, which is still the same component, is named by its new name. Its
-/// inputs, control inputs, bootstrap provider and current-output readers
-/// change. `names` are the names of the components it may read, to tell a
-/// dotted name from `name.port`.
+/// `entry` as it reads after a change: a component `renamed` with its `id`,
+/// which is still the same component, is named by its new name. An input
+/// or a bootstrap provider from a component of `gone` (removed, or renamed
+/// without `id`, which is a removal and an addition) is kept as written:
+/// compiled again, it waits for that name (`lib/spec/graph_topology.qnt`,
+/// T2, T3). A control input and a current-output reader of a component of
+/// `gone` cannot wait, and are dropped. `names` are the names of the
+/// components it may read, to tell a dotted name from `name.port`.
 pub(crate) fn rewire(
     entry: &mut ComponentEntry,
     gone: &BTreeSet<String>,
@@ -211,13 +212,6 @@ pub(crate) fn rewire(
             };
         }
     };
-    entry.inputs.retain(|input| {
-        let from = match input {
-            InputEntry::Name(text) => split(text).0,
-            InputEntry::Map(settings) => settings.from.clone(),
-        };
-        !gone.contains(&from)
-    });
     for input in &mut entry.inputs {
         match input {
             InputEntry::Name(text) => rename_text(text),
@@ -228,10 +222,6 @@ pub(crate) fn rewire(
         .control_inputs
         .retain(|producer| !gone.contains(producer));
     entry.control_inputs.iter_mut().for_each(rename);
-    if matches!(&entry.bootstrap, Some(BootstrapEntry::Provider(provider)) if gone.contains(&provider.provider))
-    {
-        entry.bootstrap = None;
-    }
     if let Some(BootstrapEntry::Provider(provider)) = &mut entry.bootstrap {
         rename(&mut provider.provider);
     }

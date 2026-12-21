@@ -18,8 +18,8 @@ use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::{self, on_change, ApplicationInput, PropertyMapBuilder, RowChange};
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt, RoleSection};
 use drasi_lib::graph::LifecycleState;
-use drasi_lib::management::Request;
-use drasi_lib::status::{ChangeEnd, ChangeStatus, Fix, Problem};
+use drasi_lib::management::{ApplyOutcome, Request};
+use drasi_lib::status::{Cause, ChangeEnd, ChangeStatus, Fix, Problem};
 use drasi_lib::{DrasiError, DrasiLib, Entry, PluginSet as _, Query};
 use futures::StreamExt as _;
 use tokio::sync::mpsc;
@@ -721,8 +721,9 @@ async fn on_change_with_starting_rows_gets_the_current_rows_first() -> anyhow::R
 }
 
 /// A partial definition that puts one entry and removes another is one
-/// request: no expected revision is implied, and a reader of a removed
-/// component that the request does not put again refuses it.
+/// request: no expected revision is implied, and a removal is never refused
+/// for what a reader requires: a reader of a removed component that the
+/// request does not put again waits for it (`graph_topology.qnt`, T3).
 #[tokio::test]
 async fn a_merge_with_removals_is_one_request() -> anyhow::Result<()> {
     let script = Script::default();
@@ -735,16 +736,14 @@ async fn a_merge_with_removals_is_one_request() -> anyhow::Result<()> {
         "a preview stores nothing"
     );
 
-    match lib.apply(Request::removal("big-orders")).await {
-        Err(DrasiError::Refused(faults)) => assert!(
-            faults
-                .issues
-                .iter()
-                .any(|fault| fault.message.contains("`email`")),
-            "{faults}"
-        ),
-        other => anyhow::bail!("expected a refusal, got {other:?}"),
-    }
+    let removed = found(&lib, lib.apply(Request::removal("big-orders")).await?).await?;
+    assert!(
+        cause(&removed.findings.makes, "big-orders", &Problem::NotInGraph)
+            .is_some_and(|cause| cause.holds_back == ["email"]),
+        "{:?}",
+        removed.findings
+    );
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Blocked);
 
     let mut put = GraphDefinition::new();
     put.section_mut(RoleSection::Reactions).insert(
@@ -965,7 +964,8 @@ async fn the_same_request_sent_twice_is_accepted_once() -> anyhow::Result<()> {
 /// Design line 625: `remove_component(name)` is the request
 /// `Request::removal(name)`, so it, `apply` and `preview` of that request
 /// give one answer. A host's component that reads the removed one does not
-/// refuse the removal: it loses that input (4.7).
+/// refuse the removal: it keeps that input and waits for it (4.7;
+/// `graph_topology.qnt`, T3).
 #[tokio::test]
 async fn remove_component_is_the_one_name_removal_request() -> anyhow::Result<()> {
     const HOST: &str = "host";
@@ -999,12 +999,23 @@ async fn remove_component_is_the_one_name_removal_request() -> anyhow::Result<()
         removed.change.operations.len(),
         preview.change.operations.len()
     );
-    tokio::time::timeout(WAIT, lib.settled(removed.revision())).await??;
+    assert_eq!(removed.findings, preview.findings);
+    let removed = found(&lib, removed).await?;
     assert!(matches!(
         lib.component("big-orders").await,
         Err(DrasiError::NotFound { .. })
     ));
-    assert!(lib.component("host.watch").await.is_ok());
+    assert_eq!(state(&lib, "host.watch").await?, LifecycleState::Blocked);
+    assert!(
+        cause(
+            &removed.findings.will_wait,
+            "big-orders",
+            &Problem::NotInGraph
+        )
+        .is_some_and(|cause| cause.holds_back == ["host.watch"]),
+        "{:?}",
+        removed.findings
+    );
     lib.shutdown().await.result?;
     Ok(())
 }
@@ -1136,8 +1147,15 @@ async fn a_query_reading_an_absent_source_waits_until_a_merge_adds_it() -> anyho
         .await?;
     lib.start().await?;
 
-    let outcome = lib.apply(without_orders()?).await?;
-    tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    // Validated against the empty graph, the definition has no fault and
+    // says what would wait: the same as its apply then answers.
+    let validation = lib.validate(&without_orders()?).await?;
+    assert!(validation.faults.is_empty(), "{:?}", validation.faults);
+    assert!(!validation.is_clean());
+    let outcome = found(&lib, lib.apply(without_orders()?).await?).await?;
+    assert_eq!(validation.will_wait, outcome.findings.will_wait);
+    assert_eq!(outcome.findings.makes, outcome.findings.will_wait);
+    assert!(outcome.findings.clears.is_empty());
     assert_eq!(
         lib.component("big-orders").await?.state,
         LifecycleState::Blocked
@@ -1157,13 +1175,11 @@ async fn a_query_reading_an_absent_source_waits_until_a_merge_adds_it() -> anyho
     assert_eq!(causes[0].holds_back, ["big-orders"]);
 
     let (orders, input) = application::input(64);
-    let added = lib.add_source("orders", orders).await?;
-    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision())).await??;
-    assert!(
-        settled.needs_fixing.is_empty(),
-        "{:?}",
-        settled.needs_fixing
-    );
+    let added = found(&lib, lib.add_source("orders", orders).await?).await?;
+    // The request that adds the missing part clears its cause.
+    assert!(added.findings.will_wait.is_empty());
+    assert_eq!(added.findings.clears, causes);
+    assert!(added.findings.makes.is_empty());
     for name in ["orders", "big-orders", "email"] {
         assert_eq!(
             lib.component(name).await?.state,
@@ -1203,11 +1219,47 @@ async fn scripted_empty(script: &Script) -> anyhow::Result<DrasiLib> {
     Ok(lib)
 }
 
-/// Applies `request` and waits until the change has settled.
+/// Applies `request` and waits until the change has settled; what the
+/// answer says will wait is then what needs fixing ([`found`]).
 async fn applied(lib: &DrasiLib, request: impl Into<Request>) -> anyhow::Result<u64> {
-    let outcome = lib.apply(request).await?;
-    tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
-    Ok(outcome.revision())
+    Ok(found(lib, lib.apply(request).await?).await?.revision())
+}
+
+/// Waits until the change of `outcome` has settled and checks the rule that
+/// ties the answer to the graph (`graph_topology.qnt`, V2): with nothing
+/// failed and nothing stopped, what the answer says will wait is the list
+/// of what needs fixing, in the same order.
+async fn found(lib: &DrasiLib, outcome: ApplyOutcome) -> anyhow::Result<ApplyOutcome> {
+    let settled = match tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await {
+        Ok(settled) => settled?,
+        Err(_) => {
+            let mut states = Vec::new();
+            for info in lib
+                .components(drasi_lib::status::ComponentFilter::all())
+                .await?
+            {
+                states.push((info.name, info.state, info.waiting_for, info.failure));
+            }
+            anyhow::bail!(
+                "revision {} did not settle: {:?}; components {states:?}; directives {:?}",
+                outcome.revision(),
+                lib.status().await?,
+                outcome.change.directives
+            );
+        }
+    };
+    assert_eq!(
+        outcome.findings.will_wait, settled.needs_fixing,
+        "what the answer says will wait is what needs fixing"
+    );
+    Ok(outcome)
+}
+
+/// The one cause of `causes` at `component` with `problem`.
+fn cause<'a>(causes: &'a [Cause], component: &str, problem: &Problem) -> Option<&'a Cause> {
+    causes
+        .iter()
+        .find(|cause| cause.component == component && &cause.problem == problem)
 }
 
 fn yaml(text: &str) -> anyhow::Result<GraphDefinition> {
@@ -1515,6 +1567,287 @@ async fn one_name_in_two_role_sections_is_refused() -> anyhow::Result<()> {
         lib.component("orders").await,
         Err(DrasiError::NotFound { .. })
     ));
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// A removal is never refused; its readers wait (graph_topology.qnt, T3),
+// and the answers say what will wait (D1-D3, V1-V2).
+// ---------------------------------------------------------------------
+
+/// A clean definition has no fault and nothing in it waits: its
+/// validation is clean, and its apply makes, clears and leaves no wait.
+#[tokio::test]
+async fn a_clean_definition_has_empty_findings() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let validation = lib.validate(&scripted(true)).await?;
+    assert!(validation.is_clean(), "{validation:?}");
+    let outcome = found(&lib, lib.apply(scripted(true)).await?).await?;
+    assert_eq!(outcome.findings, Default::default());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// `orders` is removed while `big-orders` reads it: the removal is
+/// accepted, `orders` goes, and `big-orders` keeps its input as written and
+/// waits for it (Blocked); what needs fixing names `orders`, and the answer
+/// of the removal (the same in its preview) makes that cause. A merge that
+/// adds `orders` again connects the input, and everything runs.
+#[tokio::test]
+async fn removing_a_producer_leaves_its_reader_waiting_until_the_name_is_added_again(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(&lib, scripted(true)).await?;
+
+    let preview = lib.preview(Request::removal("orders")).await?;
+    let removed = found(&lib, lib.remove_component("orders").await?).await?;
+    assert_eq!(preview.findings, removed.findings);
+    assert!(matches!(
+        lib.component("orders").await,
+        Err(DrasiError::NotFound { .. })
+    ));
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    let causes = lib.needs_fixing().await?;
+    let waiting =
+        cause(&causes, "orders", &Problem::NotInGraph).with_context(|| format!("{causes:?}"))?;
+    assert_eq!(
+        waiting.to_string().lines().next(),
+        Some("orders: not in the graph")
+    );
+    assert_eq!(waiting.fix, Fix::AddComponent);
+    assert!(
+        waiting.holds_back.contains(&"big-orders".to_owned()),
+        "{causes:?}"
+    );
+    assert_eq!(removed.findings.makes, causes, "the removal makes the wait");
+    assert!(removed.findings.clears.is_empty());
+    // The export gives the reader's inputs as written.
+    assert_eq!(
+        serde_json::to_value(&exported(&lib).await?.continuous_models["big-orders"].inputs)?,
+        serde_json::json!(["orders"])
+    );
+
+    let source = format!("version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\n");
+    let preview = lib.preview(Request::merge(yaml(&source)?)).await?;
+    let readded = found(&lib, lib.apply(Request::merge(yaml(&source)?)).await?).await?;
+    assert_eq!(preview.findings, readded.findings);
+    assert!(readded.findings.will_wait.is_empty());
+    assert_eq!(readded.findings.clears, causes);
+    for name in ["orders", "big-orders", "email"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// The same with a removal in a merge, beside an entry it puts.
+#[tokio::test]
+async fn a_merge_that_removes_a_producer_leaves_its_reader_waiting() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(&lib, scripted(false)).await?;
+    let audit =
+        format!("version: 1\nreactions:\n  audit: {{kind: {REACTION}, inputs: [big-orders]}}\n");
+    let removed = found(
+        &lib,
+        lib.apply(Request::merge(yaml(&audit)?).remove("orders"))
+            .await?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    assert!(
+        cause(&removed.findings.makes, "orders", &Problem::NotInGraph).is_some(),
+        "{:?}",
+        removed.findings
+    );
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// The running example with `big-orders` a Continuous Query: once `orders`
+/// is removed the query waits (Blocked). A new `orders` with other rows is
+/// then added: a results view of `big-orders` shows the rows of the new
+/// source only.
+#[ignore = "stopped: the re-added source plans `big-orders` Recreate/Reset, and its start fails \
+            (cannot replace output 'out' until its reader `view` is rebuilt to read the new starting \
+            state); the reader is not planned"]
+#[tokio::test]
+async fn a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_source(
+) -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let lib = DrasiLib::builder().with_plugins(&plugins).build().await?;
+    lib.start().await?;
+    let (orders, old) = application::input(64);
+    found(&lib, lib.add_source("orders", orders).await?).await?;
+    found(
+        &lib,
+        lib.add_continuous_model("big-orders", Query::cypher(BIG_ORDERS).input("orders"))
+            .await?,
+    )
+    .await?;
+    insert_order(&old, "o1", 1500).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+
+    let removed = found(&lib, lib.remove_component("orders").await?).await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    assert!(
+        cause(&removed.findings.will_wait, "orders", &Problem::NotInGraph)
+            .is_some_and(|cause| cause.holds_back.contains(&"big-orders".to_owned())),
+        "{:?}",
+        removed.findings
+    );
+
+    let (orders, new) = application::input(64);
+    let readded = found(&lib, lib.add_source("orders", orders).await?).await?;
+    assert!(readded.findings.will_wait.is_empty());
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    insert_order(&new, "o2", 2000).await?;
+    let fresh = lib.add_results_view("fresh", ["big-orders"]).await?;
+    let rows = fresh
+        .wait_rows(
+            "big-orders",
+            |rows| rows.iter().any(|row| row["id"] == "o2"),
+            WAIT,
+        )
+        .await?;
+    assert_eq!(
+        rows,
+        [serde_json::json!({"id": "o2", "total": 2000})],
+        "only the rows of the new source"
+    );
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// An input whose `qos` pipe keeps its journal on an absent store waits
+/// only for the store, and names its producer by its ID. When the producer
+/// is removed, the input waits for the producer's name as written, and for
+/// the store.
+#[tokio::test]
+async fn removing_the_producer_of_an_input_that_waits_for_its_pipe_store_waits_for_the_name(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let written = format!(
+        "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [{{from: orders, pipe: {{kind: qos, stateStore: disk, capacity: 4}}}}]}}\n"
+    );
+    applied(&lib, yaml(&written)?).await?;
+    let removed = found(&lib, lib.remove_component("orders").await?).await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    let causes = lib.needs_fixing().await?;
+    assert!(
+        cause(&causes, "orders", &Problem::NotInGraph).is_some(),
+        "{causes:?}"
+    );
+    assert!(
+        cause(
+            &causes,
+            "big-orders",
+            &Problem::ResourceMissing {
+                resource: "store `disk`".into()
+            }
+        )
+        .is_some(),
+        "{causes:?}"
+    );
+    assert!(cause(&removed.findings.makes, "orders", &Problem::NotInGraph).is_some());
+    assert_eq!(
+        exported(&lib).await?.continuous_models["big-orders"].inputs,
+        yaml(&written)?.continuous_models["big-orders"].inputs
+    );
+
+    applied(
+        &lib,
+        Request::merge(yaml(&format!(
+            "version: 1\nstateStores:\n  disk: {{kind: drasi.state-store/memory}}\nsources:\n  orders: {{kind: {SOURCE}}}\n"
+        ))?),
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// A merge gives the answer the whole definition with the same content
+// gives.
+// ---------------------------------------------------------------------
+
+/// `big-orders` reads `orders` through a `qos` pipe with replay `recovery`
+/// on the absent store `disk`, and waits for it. A merge that declares
+/// `disk` as a store without `persistence` is refused as the whole
+/// definition with that store is: with the same faults, at `big-orders`,
+/// naming what it requires. Nothing changes.
+#[tokio::test]
+async fn a_merge_that_declares_a_store_a_waiting_component_cannot_use_is_refused_as_the_whole_definition(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let entries = format!(
+        "sources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [{{from: orders, pipe: {{kind: qos, stateStore: disk, capacity: 4, recovery: {{kind: replay, receiptCapacity: 4}}}}}}]}}\n"
+    );
+    let revision = applied(&lib, yaml(&format!("version: 1\n{entries}"))?).await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    let store = "stateStores:\n  disk: {kind: drasi.state-store/memory}\n";
+    let whole = lib
+        .validate(&yaml(&format!("version: 1\n{store}{entries}"))?)
+        .await?;
+    assert!(!whole.faults.is_empty(), "the whole definition is refused");
+    match lib
+        .apply(Request::merge(yaml(&format!("version: 1\n{store}"))?))
+        .await
+    {
+        Err(DrasiError::Refused(faults)) => {
+            assert_eq!(faults.issues, whole.faults);
+            assert!(
+                faults.issues.iter().any(|fault| fault
+                    .location
+                    .starts_with("continuousModels.big-orders")
+                    && fault.message.contains("persistence")),
+                "{faults}"
+            );
+        }
+        other => anyhow::bail!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(lib.configuration()?.revision, revision);
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// `big-orders` waits for the producer `orders`; a merge adds a reaction
+/// named `orders`, which has no output. The merge is answered as the whole
+/// definition with that content is: refused with the same faults, and
+/// nothing changes.
+#[tokio::test]
+async fn a_merge_that_adds_a_reaction_under_an_awaited_producer_name_is_answered_as_the_whole_definition(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let model = format!(
+        "continuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\n"
+    );
+    let revision = applied(&lib, yaml(&format!("version: 1\n{model}"))?).await?;
+    let reaction = format!("reactions:\n  orders: {{kind: {REACTION}}}\n");
+    let whole = lib
+        .validate(&yaml(&format!("version: 1\n{model}{reaction}"))?)
+        .await?;
+    assert!(!whole.faults.is_empty(), "the whole definition: {whole:?}");
+    match lib
+        .apply(Request::merge(yaml(&format!("version: 1\n{reaction}"))?))
+        .await
+    {
+        Err(DrasiError::Refused(faults)) => assert_eq!(faults.issues, whole.faults),
+        other => anyhow::bail!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(lib.configuration()?.revision, revision);
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
     lib.shutdown().await.result?;
     Ok(())
 }

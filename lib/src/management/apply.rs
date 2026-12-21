@@ -52,7 +52,8 @@ pub struct ApplyOptions {
     pub directives: Vec<Directive>,
 }
 
-/// What an apply accepted: its receipt and the change it made.
+/// What an apply accepted: its receipt, the change it made and what then
+/// waits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApplyOutcome {
     /// The request's receipt.
@@ -61,6 +62,12 @@ pub struct ApplyOutcome {
     /// carried no directive kept its revision: its change has no operation
     /// and no directive, and is from and to that revision.
     pub change: ConfigurationChange,
+    /// What waits in the graph as the request leaves it, and which waits
+    /// the request makes and clears (`lib/spec/graph_topology.qnt`, V1): the
+    /// same answer [`crate::DrasiLib::preview`] gives for it. A request sent
+    /// again with its ID (a replay) answers with the waits of the stored
+    /// configuration as it is now, and makes and clears nothing.
+    pub findings: super::Findings,
 }
 
 impl ApplyOutcome {
@@ -84,12 +91,16 @@ impl ApplyOutcome {
             && self.change.from_revision == self.change.revision
     }
 
-    pub(crate) fn new(receipt: AcceptanceReceipt) -> Self {
+    pub(crate) fn new(receipt: AcceptanceReceipt, findings: super::Findings) -> Self {
         let change = receipt
             .change
             .clone()
             .unwrap_or_else(|| empty_change(receipt.revision, &receipt.request_id));
-        Self { receipt, change }
+        Self {
+            receipt,
+            change,
+            findings,
+        }
     }
 }
 
@@ -277,6 +288,51 @@ pub(crate) fn without(
     detach(&mut desired, removed, true);
     drop_unused(&mut desired);
     desired
+}
+
+/// The components of `desired` that stay when `removed` go and read one of
+/// them: through a connection (an input or a bootstrap provider), or
+/// through an input that waits only for its pipe's store and names its
+/// producer by its ID. A component generated for another counts as the one
+/// it was generated for. Each is compiled again from its export, so that
+/// what it reads from a removed component waits for that name
+/// (`lib/spec/graph_topology.qnt`, T2, T3).
+pub(crate) fn readers_of(
+    desired: &DesiredInstance,
+    removed: &BTreeSet<ComponentId>,
+) -> BTreeSet<ComponentId> {
+    let origin = |id: &ComponentId| -> ComponentId {
+        desired
+            .configuration
+            .origin(id)
+            .map_or_else(|| id.clone(), |origin| origin.component.clone())
+    };
+    let gone = |id: &ComponentId| removed.contains(id) || removed.contains(&origin(id));
+    let mut readers: BTreeSet<ComponentId> = desired
+        .topology
+        .relationships
+        .iter()
+        .map(|relationship| &relationship.definition)
+        .filter(|edge| gone(&edge.from.component) && !gone(&edge.to.component))
+        .map(|edge| origin(&edge.to.component))
+        .collect();
+    readers.extend(
+        desired
+            .configuration
+            .components
+            .iter()
+            .filter(|(id, record)| {
+                !gone(id)
+                    && record.awaiting.inputs.iter().any(|input| {
+                        input
+                            .producer
+                            .as_ref()
+                            .is_some_and(|producer| removed.contains(producer))
+                    })
+            })
+            .map(|(id, _)| origin(id)),
+    );
+    readers
 }
 
 /// Takes `components` out of `desired`, with what was generated for them,
@@ -994,11 +1050,11 @@ impl crate::DrasiLib {
             directives: options.directives,
             removals: Vec::new(),
         };
-        let receipt = self
+        let (receipt, findings) = self
             .management()?
             .apply_definition(request, options.expected_revision, options.request_id)
             .await
             .map_err(request_error)?;
-        Ok(ApplyOutcome::new(receipt))
+        Ok(ApplyOutcome::new(receipt, findings))
     }
 }

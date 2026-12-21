@@ -22,6 +22,9 @@
 pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
 pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
+mod findings;
+pub(crate) use findings::findings;
+pub use findings::Findings;
 pub(crate) mod request;
 pub use request::{ChangeRequest, Preview, Request, Validation};
 mod store;
@@ -57,7 +60,7 @@ pub use pruning::{
     PruningStatus, StoreListing,
 };
 mod runtime;
-pub(crate) use runtime::{AuthoringOperation, Management};
+pub(crate) use runtime::{AuthoringOperation, Management, Previewed};
 mod declarations;
 pub mod isolation;
 mod record;
@@ -639,8 +642,8 @@ impl crate::DrasiLib {
     /// and the external state its plugin owns.
     ///
     /// Components that other components depend on are rejected, except a
-    /// host's own component (4.7): it loses that input in the same change,
-    /// and is recreated when it is built and binds its own inputs. Retries with the
+    /// host's own component (4.7): it keeps that input, which waits for the
+    /// removed name, and is recreated when it runs and binds its own inputs. Retries with the
     /// same [`ComponentRemoval::request_id`] are safe after success or failure.
     ///
     /// # Errors

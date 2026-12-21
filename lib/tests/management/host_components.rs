@@ -189,6 +189,17 @@ async fn converged(core: &DrasiLib) -> anyhow::Result<()> {
     .context("the instance did not converge")?
 }
 
+/// Waits until the accepted revision settles: what can run runs and each
+/// component that waits says what it waits for (a waiting component never
+/// converges, so a test with one waits for this instead).
+async fn settled(core: &DrasiLib) -> anyhow::Result<()> {
+    let revision = core.status().await?.accepted_revision;
+    tokio::time::timeout(Duration::from_secs(30), core.settled(revision))
+        .await
+        .context("the revision did not settle")??;
+    Ok(())
+}
+
 fn definition(yaml: &str) -> GraphDefinition {
     GraphDefinition::from_yaml(yaml).expect("a definition")
 }
@@ -258,6 +269,40 @@ fn inputs(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<String>> {
         .collect();
     names.sort();
     Ok(names)
+}
+
+/// The producers `name` waits for, as its entry writes them: the inputs
+/// it keeps while their producer is absent (`graph_topology.qnt`, T2, T3).
+fn awaited(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<String>> {
+    let desired = core.configuration()?.desired;
+    let mut names: Vec<String> = desired
+        .configuration
+        .components
+        .get(&id(core, name))
+        .map(|record| {
+            record
+                .awaiting
+                .inputs
+                .iter()
+                .map(|input| match &input.entry {
+                    InputEntry::Name(text) => text.clone(),
+                    InputEntry::Map(settings) => settings.from.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    Ok(names)
+}
+
+/// Whether what needs fixing names `producer` as not in the graph, holding
+/// back `reader`.
+async fn waits_for(core: &DrasiLib, reader: &str, producer: &str) -> anyhow::Result<bool> {
+    Ok(core.needs_fixing().await?.iter().any(|cause| {
+        cause.component == producer
+            && cause.problem == drasi_lib::status::Problem::NotInGraph
+            && cause.holds_back.iter().any(|name| name == reader)
+    }))
 }
 
 fn locations(error: &drasi_lib::DrasiError) -> Vec<String> {
@@ -421,18 +466,19 @@ continuousModels:
 }
 
 #[tokio::test]
-async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_reads(
+async fn an_authors_removal_leaves_and_a_rename_keeps_the_input_a_host_component_reads(
 ) -> anyhow::Result<()> {
     let core = instance().await?;
     core.start().await?;
-    converged(&core).await?;
+    settled(&core).await?;
     core.apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
-    converged(&core).await?;
+    settled(&core).await?;
     let view_id = id(&core, VIEW);
 
-    // `late` is removed: the view no longer reads it, in the same change,
-    // and is recreated with its new inputs (CW-94).
+    // `late` is removed: the view keeps its input as written and waits for
+    // it; its connection goes in the same change, and it is recreated with
+    // its new inputs (CW-94).
     let without_late = FIRST.replace(
         "  late:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [orders]\n    config: {query: \"MATCH (o:Order) WHERE o.late RETURN o.id AS id\"}\n",
         "",
@@ -453,7 +499,9 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     );
     assert_eq!(applied.change.owner, None, "the author's change");
     assert_eq!(inputs(&core, VIEW)?, ["totals"]);
-    converged(&core).await?;
+    assert_eq!(awaited(&core, VIEW)?, ["late"]);
+    settled(&core).await?;
+    assert!(waits_for(&core, VIEW, "late").await?);
 
     // A rename with `id` is the same component: the view keeps reading it,
     // under its new name, and its connection is untouched.
@@ -472,10 +520,12 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     )));
     assert!(applied.change.directives.is_empty());
     assert_eq!(inputs(&core, VIEW)?, ["sums"]);
+    assert_eq!(awaited(&core, VIEW)?, ["late"]);
     assert_eq!(id(&core, VIEW), view_id);
-    converged(&core).await?;
+    settled(&core).await?;
 
-    // A rename without `id` is a removal and an addition: the input goes.
+    // A rename without `id` is a removal and an addition: the input keeps
+    // the old name and waits for it.
     let readded = renamed.replace(&format!("  sums:\n    id: {totals}\n"), "  counts:\n");
     let applied = core.apply(definition(&readded)).await?;
     assert_eq!(
@@ -486,13 +536,15 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
             ("updated", VIEW.to_owned())
         ]
     );
-    assert_eq!(
-        applied.change.directives,
-        [ChangeDirective::Replace(vec![view_id.clone()])]
-    );
+    // The view already waits for `late`, so it is not running: its new
+    // inputs are its planned update, applied when it next starts, and no
+    // directive rebuilds it now.
+    assert!(applied.change.directives.is_empty());
     assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
+    assert_eq!(awaited(&core, VIEW)?, ["late", "sums"]);
     assert_eq!(id(&core, VIEW), view_id);
-    converged(&core).await?;
+    settled(&core).await?;
+    assert!(waits_for(&core, VIEW, "sums").await?);
     core.shutdown().await.result?;
     Ok(())
 }
@@ -622,13 +674,14 @@ async fn a_seed_refuses_a_name_with_a_reserved_prefix() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyhow::Result<()> {
+async fn removing_a_component_a_host_component_reads_leaves_that_input_waiting(
+) -> anyhow::Result<()> {
     let core = instance().await?;
     core.start().await?;
-    converged(&core).await?;
+    settled(&core).await?;
     core.apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
-    converged(&core).await?;
+    settled(&core).await?;
     let view_id = id(&core, VIEW);
     let revision = core.configuration()?.revision;
 
@@ -651,8 +704,86 @@ async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyho
         [ChangeDirective::Replace(vec![view_id.clone()])]
     );
     assert_eq!(inputs(&core, VIEW)?, ["totals"]);
+    assert_eq!(awaited(&core, VIEW)?, ["late"]);
     assert_eq!(id(&core, VIEW), view_id);
-    converged(&core).await?;
+    settled(&core).await?;
+    assert_eq!(
+        core.component(VIEW).await?.state,
+        drasi_lib::graph::LifecycleState::Blocked
+    );
+    assert!(waits_for(&core, VIEW, "late").await?);
+
+    // Adding `late` again connects the view's input.
+    core.apply(Request::merge(definition(
+        r#"
+version: 1
+continuousModels:
+  late:
+    kind: drasi.continuous-model/query
+    bootstrap: none
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
+"#,
+    )))
+    .await?;
+    settled(&core).await?;
+    assert_eq!(inputs(&core, VIEW)?, ["late", "totals"]);
+    assert!(awaited(&core, VIEW)?.is_empty());
+    assert!(core.needs_fixing().await?.is_empty());
+    assert_eq!(id(&core, VIEW), view_id);
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// A host removes its own Continuous Query, which its own view reads: the
+/// removal is accepted, the view keeps the input and waits for it, and the
+/// host's change that puts the query again connects it.
+#[tokio::test]
+async fn a_host_removes_its_own_producer_and_its_reader_waits() -> anyhow::Result<()> {
+    const QUERY: &str = "drasi-server.late";
+    let core = instance().await?;
+    core.start().await?;
+    settled(&core).await?;
+    let query = || -> anyhow::Result<GraphDefinition> {
+        Ok(definition(&format!(
+            r#"
+version: 1
+continuousModels:
+  {QUERY}:
+    kind: drasi.continuous-model/query
+    bootstrap: none
+    inputs: [orders]
+    config: {{query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}}
+"#
+        )))
+    };
+    let mut change = put(vec![view(VIEW, &[QUERY])]);
+    change.put.continuous_models = query()?.continuous_models;
+    core.apply(Request::host(change)).await?;
+    settled(&core).await?;
+    let view_id = id(&core, VIEW);
+    assert_eq!(inputs(&core, VIEW)?, [QUERY]);
+
+    let removed = core
+        .apply(Request::host(HostChange {
+            owner: OWNER.into(),
+            put: GraphDefinition::new(),
+            remove: vec![QUERY.into()],
+        }))
+        .await?;
+    assert!(components(&removed.change).contains(&("deleted", QUERY.to_owned())));
+    assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
+    assert_eq!(awaited(&core, VIEW)?, [QUERY]);
+    assert_eq!(id(&core, VIEW), view_id);
+    settled(&core).await?;
+    assert!(waits_for(&core, VIEW, QUERY).await?);
+
+    let mut change = put(Vec::new());
+    change.put.continuous_models = query()?.continuous_models;
+    core.apply(Request::host(change)).await?;
+    settled(&core).await?;
+    assert_eq!(inputs(&core, VIEW)?, [QUERY]);
+    assert!(core.needs_fixing().await?.is_empty());
     core.shutdown().await.result?;
     Ok(())
 }

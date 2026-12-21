@@ -302,7 +302,7 @@ fn resource_problem(
 
 /// How what needs fixing names a resource: a declared store or provider
 /// by its role and name (``store `disk` ``), any other by its ID.
-fn resource_name(resource: &ResourceId) -> String {
+pub(crate) fn resource_name(resource: &ResourceId) -> String {
     for (prefix, role) in [
         ("state-store/", "store"),
         ("identity-provider/", "identity provider"),

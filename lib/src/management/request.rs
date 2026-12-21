@@ -259,6 +259,10 @@ pub struct Preview {
     /// removal would throw away that its subscribers have not read
     /// (`erased_unread`).
     pub change: ConfigurationChange,
+    /// What would wait, and which waits the request would make and clear:
+    /// what [`DrasiLib::apply`] then answers ([`super::ApplyOutcome::findings`],
+    /// `lib/spec/graph_topology.qnt`, V1).
+    pub findings: super::Findings,
 }
 
 /// What is wrong with a full definition ([`DrasiLib::validate`]).
@@ -271,11 +275,17 @@ pub struct Preview {
 pub struct Validation {
     /// Every fault, in document order.
     pub faults: Vec<DefinitionIssue>,
+    /// For a definition with no fault, every wait it would have once it is
+    /// applied, validated against the empty graph
+    /// (`lib/spec/graph_topology.qnt`, V1): the list of what needs fixing
+    /// it would then give ([`crate::status::Cause`]), while nothing fails and
+    /// no component is stopped. Empty when the definition has a fault.
+    pub will_wait: Vec<crate::status::Cause>,
 }
 
 impl Validation {
-    /// Whether the definition has no fault.
+    /// Whether the definition has no fault and nothing in it would wait.
     pub fn is_clean(&self) -> bool {
-        self.faults.is_empty()
+        self.faults.is_empty() && self.will_wait.is_empty()
     }
 }

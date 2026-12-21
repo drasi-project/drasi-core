@@ -15,8 +15,6 @@ use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use drasi_contracts::configuration_change::ConfigurationChange;
-
 use crate::application::{ApplicationConstructor, ResultsView};
 use crate::builder::{Entry, IntoEntry};
 use crate::definition::{
@@ -66,7 +64,10 @@ impl<'a> IntoFuture for ChangeRequest<'a, Preview> {
             self.lib
                 .preview_action(self.action, self.options)
                 .await
-                .map(|change| Preview { change })
+                .map(|previewed| Preview {
+                    change: previewed.change,
+                    findings: previewed.findings,
+                })
                 .map_err(|error| error.answer_for(request_id.as_deref()))
         })
     }
@@ -166,7 +167,11 @@ impl DrasiLib {
 
     /// Every fault of the full definition `definition`, as data: what the
     /// entries themselves decide, each with its place. A definition that
-    /// [`Self::apply`] would refuse is not an error here.
+    /// [`Self::apply`] would refuse is not an error here. For a definition
+    /// with no fault, what would wait once it is applied
+    /// ([`Validation::will_wait`]): the definition is validated against the
+    /// empty graph (`lib/spec/graph_topology.qnt`, V1), so the waits are its
+    /// own, and a host's components are not counted.
     ///
     /// A mistake that only the plugin finds when it builds the object is not
     /// in the answer.
@@ -183,10 +188,14 @@ impl DrasiLib {
             )
             .await;
         match preview {
-            Ok(_) => Ok(Validation::default()),
+            Ok(previewed) => Ok(Validation {
+                faults: Vec::new(),
+                will_wait: previewed.authored,
+            }),
             Err(error) => match error.answer() {
                 DrasiError::Refused(refused) => Ok(Validation {
                     faults: refused.issues,
+                    will_wait: Vec::new(),
                 }),
                 other => Err(other),
             },
@@ -1206,14 +1215,14 @@ impl DrasiLib {
                     "in this version supplied objects go in a request of their own: `.provide(batch)` takes only an empty partial definition (Request::merge(GraphDefinition::new())) and no directive",
                 ));
             }
-            let receipt = management
-                .accept_with(
+            let (receipt, findings) = management
+                .accept_found(
                     options.expected_revision,
                     options.request_id,
                     crate::management::AuthoringOperation::Provided(batch),
                 )
                 .await?;
-            return Ok(ApplyOutcome::new(receipt));
+            return Ok(ApplyOutcome::new(receipt, findings));
         }
         // The same request sent again with its ID gets the stored answer
         // (design rule 11): checks against the configuration it changed do
@@ -1243,10 +1252,10 @@ impl DrasiLib {
                     Some(id) => id,
                     None => management.new_request_id().await?,
                 };
-                let receipt = management
+                let (receipt, findings) = management
                     .restore_snapshot(name, expected, request_id)
                     .await?;
-                return Ok(ApplyOutcome::new(receipt));
+                return Ok(ApplyOutcome::new(receipt, findings));
             }
             Action::Request(request) => {
                 self.definition_request(request, &mut options, replay)
@@ -1274,10 +1283,10 @@ impl DrasiLib {
                 }
             }
         };
-        let receipt = management
+        let (receipt, findings) = management
             .apply_definition(request, options.expected_revision, options.request_id)
             .await?;
-        Ok(ApplyOutcome::new(receipt))
+        Ok(ApplyOutcome::new(receipt, findings))
     }
 
     /// The change a request would make, committing nothing.
@@ -1285,7 +1294,7 @@ impl DrasiLib {
         &self,
         action: Action,
         mut options: RequestOptions,
-    ) -> Result<ConfigurationChange> {
+    ) -> Result<crate::management::Previewed> {
         self.ready()?;
         if options.provided.is_some() {
             return Err(DrasiError::invalid_config(
