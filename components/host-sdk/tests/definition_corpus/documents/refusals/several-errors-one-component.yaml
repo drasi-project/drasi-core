@@ -1,8 +1,8 @@
 # Several problems in two components: every one is reported (4.1: a compile
 # reports every error it finds, not only the first).
-# expect: continuousModels.totals.inputs[0] :: missing
+# expect: continuousModels.totals.inputs[0].pipe.stateStore :: does not apply to a bounded pipe
 # expect: continuousModels.totals.config.stream :: derived
-# expect: reactions.audit.stateStore :: nowhere
+# expect: reactions.audit.publication :: takes no `publication`
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
@@ -11,12 +11,12 @@ sources:
 continuousModels:
   totals:
     kind: drasi.continuous-model/query
-    inputs: [missing]
+    inputs: [{from: orders, pipe: {kind: bounded, stateStore: memory}}]
     config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}
 reactions:
   audit:
     kind: drasi.reaction/log
-    stateStore: nowhere
+    publication: atomic
     inputs:
     - {from: shipments, as: events}
     - {from: orders, as: events}

@@ -1,9 +1,9 @@
 # A document with a problem in each of several components and sections:
 # every one is reported.
 # expect: sources.orders.kind :: is not registered
-# expect: continuousModels.relay.inputs[0] :: missing
+# expect: continuousModels.relay.inputs[0].toPort :: nowhere
 # expect: continuousModels.totals.config.stream :: derived
-# expect: reactions.archive.stateStore :: nowhere
+# expect: reactions.archive.publication :: not an application component
 # expect: reactions.audit.inputs[1].as :: label `events`
 version: 1
 sources:
@@ -11,13 +11,13 @@ sources:
   shipments: {kind: drasi.source/application}
   returns: {kind: drasi.source/application}
 continuousModels:
-  relay: {kind: drasi.continuous-model/application, inputs: [missing]}
+  relay: {kind: drasi.continuous-model/application, inputs: [{from: shipments, toPort: nowhere}]}
   totals:
     kind: drasi.continuous-model/query
     inputs: [shipments]
     config: {query: "MATCH (o:Order) RETURN o.id AS id", stream: totals/out}
 reactions:
-  archive: {kind: drasi.reaction/application, completion: handled, stateStore: nowhere, inputs: [shipments]}
+  archive: {kind: drasi.reaction/application, completion: handled, publication: atomic, inputs: [shipments]}
   audit:
     kind: drasi.reaction/log
     inputs:

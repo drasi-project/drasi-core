@@ -29,6 +29,7 @@ mod refusals;
 mod run_values;
 mod slots;
 mod temporary;
+mod waits;
 
 pub(crate) const INSTANCE: &str = "test-instance";
 

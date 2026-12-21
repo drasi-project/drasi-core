@@ -276,6 +276,148 @@ pub struct ComponentRecord {
     /// (7.3), so a changed plugin fingerprint version is a state change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprints: Option<drasi_contracts::Fingerprints>,
+    /// What the component's entry names that the graph does not have yet,
+    /// as written (`lib/spec/graph_topology.qnt`, T2): each input whose
+    /// producer or pipe store is absent, with its position in `inputs`,
+    /// and an absent bootstrap provider. It has no connection while it
+    /// waits; the request that adds or declares the part resolves it once,
+    /// to the part's ID. This is the one stored fact that names a component
+    /// by its name.
+    #[serde(default, skip_serializing_if = "Awaiting::is_empty")]
+    pub awaiting: Awaiting,
+}
+
+pub use drasi_contracts::configuration_change::{AwaitedInput, Awaiting};
+
+/// The written name of the producer an awaited input reads.
+pub(crate) fn awaited_producer(entry: &drasi_contracts::definition::InputEntry) -> &str {
+    match entry {
+        drasi_contracts::definition::InputEntry::Name(text) => text,
+        drasi_contracts::definition::InputEntry::Map(settings) => &settings.from,
+    }
+}
+
+/// Whether the written input names a component of `names`, by the
+/// compiler's rule: the whole text, else, written as a name, the text
+/// before its last dot.
+pub(crate) fn names_present(
+    entry: &drasi_contracts::definition::InputEntry,
+    names: &BTreeSet<&str>,
+) -> bool {
+    let text = awaited_producer(entry);
+    names.contains(text)
+        || matches!(entry, drasi_contracts::definition::InputEntry::Name(_))
+            && text
+                .rsplit_once('.')
+                .is_some_and(|(name, _)| names.contains(name))
+}
+
+/// An awaited input as an entry writes it: a producer named by its ID
+/// under its current name.
+pub(crate) fn written_awaited(
+    input: &AwaitedInput,
+    desired: &super::DesiredInstance,
+) -> drasi_contracts::definition::InputEntry {
+    let mut entry = input.entry.clone();
+    if let (Some(producer), drasi_contracts::definition::InputEntry::Map(settings)) =
+        (&input.producer, &mut entry)
+    {
+        if let Some(component) = desired
+            .topology
+            .components
+            .iter()
+            .find(|component| component.descriptor.id() == producer)
+        {
+            settings.from = component.name.to_string();
+        }
+    }
+    entry
+}
+
+/// The store an awaited input's pipe names, when it names one.
+pub(crate) fn awaited_store(entry: &drasi_contracts::definition::InputEntry) -> Option<&str> {
+    match entry {
+        drasi_contracts::definition::InputEntry::Name(_) => None,
+        drasi_contracts::definition::InputEntry::Map(settings) => settings
+            .pipe
+            .as_ref()
+            .and_then(|pipe| pipe.state_store.as_deref()),
+    }
+}
+
+/// The parts each component of `desired` waits for that its entry names
+/// and `desired` does not have (`lib/spec/graph_topology.qnt`, T2): the
+/// producer or bootstrap provider no component is named, and the store of
+/// an input's pipe that no entry declares. The graph holds the start of
+/// each such component ([`crate::graph::DesiredTopology::awaiting`]).
+pub(crate) fn awaited_parts(
+    desired: &super::DesiredInstance,
+) -> BTreeMap<ComponentId, BTreeSet<crate::graph::AwaitedPart>> {
+    use crate::graph::AwaitedPart;
+    let names: BTreeSet<&str> = desired
+        .topology
+        .components
+        .iter()
+        .map(|component| component.name.as_str())
+        .collect();
+    let stores: BTreeSet<&str> = desired
+        .providers
+        .iter()
+        .filter(|provider| provider.role == ResourceRole::StateStore)
+        .map(|provider| provider.name.as_str())
+        .chain([drasi_contracts::definition::MEMORY_STORE])
+        .collect();
+    let ids: BTreeSet<&ComponentId> = desired
+        .topology
+        .components
+        .iter()
+        .map(|component| component.descriptor.id())
+        .collect();
+    let name = |text: &str| crate::graph::ComponentName::try_new(text).ok();
+    let mut awaiting = BTreeMap::new();
+    for (id, record) in &desired.configuration.components {
+        let mut parts = BTreeSet::new();
+        for input in &record.awaiting.inputs {
+            let mut absent = false;
+            let present = match &input.producer {
+                Some(producer) => ids.contains(producer),
+                None => names_present(&input.entry, &names),
+            };
+            if !present {
+                absent = true;
+                if input.producer.is_none() {
+                    parts.extend(name(awaited_producer(&input.entry)).map(AwaitedPart::Component));
+                }
+            }
+            if let Some(store) = awaited_store(&input.entry).filter(|store| !stores.contains(store))
+            {
+                absent = true;
+                parts.extend(
+                    provider_resource(ResourceRole::StateStore, store).map(AwaitedPart::Resource),
+                );
+            }
+            // A request resolves what it adds: an input kept waiting with
+            // every part present still does not start.
+            if !absent {
+                match &input.producer {
+                    None => parts
+                        .extend(name(awaited_producer(&input.entry)).map(AwaitedPart::Component)),
+                    Some(_) => parts.extend(
+                        awaited_store(&input.entry)
+                            .and_then(|store| provider_resource(ResourceRole::StateStore, store))
+                            .map(AwaitedPart::Resource),
+                    ),
+                }
+            }
+        }
+        if let Some(provider) = &record.awaiting.bootstrap {
+            parts.extend(name(&provider.provider).map(AwaitedPart::Component));
+        }
+        if !parts.is_empty() {
+            awaiting.insert(id.clone(), parts);
+        }
+    }
+    awaiting
 }
 
 impl ComponentRecord {

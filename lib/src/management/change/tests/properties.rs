@@ -99,6 +99,20 @@ sources:
 reactions:
   audit: {kind: drasi.reaction/application, completion: handled, inputs: [mine]}
 "#,
+    // Parts that are absent: inputs, a bootstrap provider, a pipe's store,
+    // a component's store and an identity provider, each a wait.
+    r#"
+version: 1
+defaults: {identity: corp}
+sources:
+  mine: {kind: drasi.source/application}
+  feed: {kind: test.source/feed}
+continuousModels:
+  totals: {kind: test.continuous-model/stateful, stateStore: disk, inputs: [mine, {from: orders, pipe: {kind: qos, stateStore: disk, capacity: 4}}]}
+  late: {kind: test.continuous-model/model, inputs: [returns.out, mine], bootstrap: {provider: snap}}
+reactions:
+  audit: {kind: drasi.reaction/application, completion: handled, inputs: [mine, {from: feed, pipe: {kind: retained, stateStore: disk, capacity: 8}}]}
+"#,
 ];
 
 /// The states: each definition applied to the state before it, then the

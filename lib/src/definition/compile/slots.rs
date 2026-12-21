@@ -14,7 +14,7 @@ use drasi_contracts::resources::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosChannelSettings, QosRecovery,
 };
 
-use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
+use super::super::{error::Location, Admission, ResourceRole, Retention, RoleSection, NO_IDENTITY};
 use super::{inputs::Journal, lit, Compiler};
 use crate::graph as g;
 use crate::management::{references, ResourceOrigin, ResourceSetting};
@@ -191,13 +191,12 @@ impl Compiler<'_, '_> {
         location: &Location,
     ) -> Option<Journal> {
         let storage = admission.state_store.clone();
-        let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
-            self.issue(
-                &location.key("stateStore"),
-                super::undeclared_store("`admission`", &storage),
-            );
-            return None;
-        };
+        // A store no entry declares is bound by its ID: the journal, and so
+        // the source, waits for it (`graph_topology.qnt`, T2).
+        let volatile = self
+            .stores
+            .get(&storage)
+            .is_some_and(|store| store.volatile);
         // A journal on a store without `persistence` is refused when the
         // state is matched (M1.h): it keeps every write it accepts across a
         // restart.
@@ -523,7 +522,8 @@ impl Compiler<'_, '_> {
             .as_ref()
             .map(|journal| journal.resource.clone());
         let delivery_location = member.location.key("delivery");
-        let volatile = self.stores.get(&store).is_none_or(|store| store.volatile);
+        // A store no entry declares is bound by its ID, and waited for.
+        let volatile = self.stores.get(&store).is_some_and(|store| store.volatile);
         let origin = || ResourceOrigin::Slot {
             component: id.clone(),
             slot: slot.to_string(),
@@ -595,7 +595,13 @@ impl Compiler<'_, '_> {
                         .as_ref()
                         .and_then(|defaults| defaults.identity.clone()),
                 };
-                name.and_then(|name| self.identity_providers.get(&name).cloned())
+                // A provider no entry declares is bound by its ID, and
+                // waited for (`graph_topology.qnt`, T2).
+                name.and_then(|name| {
+                    self.identity_providers.get(&name).cloned().or_else(|| {
+                        crate::management::provider_resource(ResourceRole::IdentityProvider, &name)
+                    })
+                })
             }
             Binding::Delivery => {
                 let Some(delivery) = entry.delivery.clone() else {

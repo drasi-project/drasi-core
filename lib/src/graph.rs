@@ -445,7 +445,7 @@ pub(crate) use engine::{
     refused_at_placeholder, ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
 };
 pub use engine::{
-    emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,
+    emission_id, AwaitedPart, BindingToken, CapturedComponentConfiguration, ComponentAddition,
     ComponentConflict, ComponentConstruction, ComponentCreationError, ComponentFactory,
     ComponentHandle, ComponentRole, ComponentSpecification, ComponentUpdateContext,
     ConfigurationField, ConfigurationResolver, ConfigurationResolverResource, ConfigurationSchema,

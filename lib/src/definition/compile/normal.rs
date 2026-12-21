@@ -187,7 +187,7 @@ impl Compiler<'_, '_> {
             _ => None,
         };
         let asks = member.facts.iter().any(|input| input.requested);
-        let inputs = member
+        let mut inputs: Vec<(usize, InputEntry)> = member
             .facts
             .iter()
             .filter_map(|facts| {
@@ -222,9 +222,26 @@ impl Compiler<'_, '_> {
                         .filter(|policy| *policy != PolicyEntry::default()),
                     from: settings.from,
                 };
-                Some(input_entry(normal, |name| self.by_name.contains_key(name)))
+                Some((
+                    facts.position,
+                    input_entry(normal, |name| self.by_name.contains_key(name)),
+                ))
             })
             .collect();
+        // An input that waits for its producer or its pipe's store is kept
+        // as written, at its place (`graph_topology.qnt`, T2).
+        inputs.extend(member.awaiting.inputs.iter().map(|input| {
+            let mut entry = input.entry.clone();
+            // A producer named by its ID is written under its name.
+            if let (Some(producer), InputEntry::Map(settings)) = (&input.producer, &mut entry) {
+                if let Some((name, _)) = self.ids.iter().find(|(_, id)| *id == producer) {
+                    settings.from = name.clone();
+                }
+            }
+            (input.position, entry)
+        }));
+        inputs.sort_by_key(|(position, _)| *position);
+        let inputs: Vec<InputEntry> = inputs.into_iter().map(|(_, entry)| entry).collect();
         let bootstrap = match provider {
             Some(provider) => Some(BootstrapEntry::Provider(self.normal_bootstrap(provider))),
             None if !member.facts.is_empty() && !asks => {

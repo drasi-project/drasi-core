@@ -515,6 +515,7 @@ pub(super) async fn realize(
                 NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
             )
             && binding_dependencies(graph, id).is_empty()
+            && !awaits(graph, id)
         {
             update(graph, |state| {
                 let component = state.components.get_mut(id).expect("component");

@@ -113,11 +113,14 @@
 //
 // Where DrasiLib differs today (docs/reference/capabilities.md, "When checks
 // run" and "Connection rules"):
-// - A graph definition that names an absent component, store or provider is
-//   refused (rule R3), and so is one whose scope lacks `secrets` or
-//   `identity` (M1.k, M1.l). A component added through the API waits instead
-//   (`DependencyWait`, lib/src/graph/component/lifecycle.rs). The design
-//   makes both wait.
+// - A graph definition that names an absent secret store is refused (rule
+//   R3), and so is one whose scope lacks `secrets` or `identity` (M1.k,
+//   M1.l). The design makes these wait. An absent producer of an input, an
+//   absent bootstrap provider, an absent state store (of a component, an
+//   admission journal, a pipe or the defaults) and an absent identity
+//   provider make the component wait, as T2 says
+//   (`ComponentRecord::awaiting`, components/contracts; `resolve_waits`,
+//   lib/src/definition/compile.rs).
 // - A removal follows a removal policy and may be refused.
 // - A graph definition with a mismatch between present parts is refused
 //   (M1, check point 1). A mismatch found at binding does not refuse the
@@ -141,11 +144,13 @@
 //   subscriber that commits its progress and can catch up in no way is
 //   refused when the connection is bound (`CatchUpUnavailable`,
 //   lib/AGENTS.md).
-// - Validation: `DrasiLib::preview_definition` (lib/src/management/apply.rs)
-//   compiles and checks a definition without storing it. It answers with
-//   the change, or with a `DefinitionError` that lists each problem at its
-//   place in the definition (`DefinitionIssue`: location, message, rule;
-//   lib/src/definition/error.rs). It lists refusals. It does not list what
+// - Validation: `DrasiLib::preview` and `DrasiLib::validate`
+//   (lib/src/lib_core/api.rs) compile and check a definition without storing
+//   it. `preview` answers with the change, or with a `DefinitionError` that
+//   lists each problem at its place in the definition (`DefinitionIssue`:
+//   location, message, rule; lib/src/definition/error.rs). `validate`
+//   answers with the same list (`Validation::faults`,
+//   lib/src/management/request.rs). Each lists refusals. Neither lists what
 //   an accepted change leaves waiting.
 // - What needs fixing: each component's observation lists what it waits for
 //   (`ObservedComponent::waiting_for`, `DependencyWait`: a component, a

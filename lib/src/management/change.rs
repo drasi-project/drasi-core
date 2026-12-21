@@ -373,6 +373,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             .collect();
         record.authored_fields = facts.authored_fields.clone();
         record.fingerprints = facts.fingerprints.clone();
+        record.awaiting = facts.awaiting.clone();
     }
 
     let mut connections: BTreeMap<ConnectionKey, change::ConnectionRecord> = BTreeMap::new();
@@ -571,6 +572,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         authored_initial_state: BTreeSet::new(),
         authored_fields: BTreeSet::new(),
         fingerprints: None,
+        awaiting: change::Awaiting::default(),
     };
     match &component.construction {
         ComponentConstruction::Factory(specification) => {
@@ -627,6 +629,7 @@ fn compose(
             readiness_required: BTreeSet::new(),
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
+            awaiting: BTreeMap::new(),
         },
         providers: Vec::new(),
         defaults: None,
@@ -858,6 +861,7 @@ fn compose_component(
         authored_fields: record.authored_fields,
         authored_inputs: BTreeSet::new(),
         fingerprints: record.fingerprints,
+        awaiting: record.awaiting,
     };
     if !facts.is_empty() {
         desired.configuration.components.insert(id, facts);

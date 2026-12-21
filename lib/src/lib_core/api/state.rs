@@ -270,7 +270,7 @@ fn resource_problem(
             state.realization == ResourceRealization::Created && state.failure.is_none()
         });
         return (prerequisite && !created).then(|| Problem::ResourceMissing {
-            resource: resource.to_string(),
+            resource: resource_name(resource),
         });
     }
     if let Some((state, failure)) =
@@ -281,7 +281,7 @@ fn resource_problem(
                 cause: format!("resource {resource}: {}", failure.cause),
             },
             _ => Problem::ResourceMissing {
-                resource: resource.to_string(),
+                resource: resource_name(resource),
             },
         });
     }
@@ -296,8 +296,23 @@ fn resource_problem(
             })
         });
     waits.then(|| Problem::ResourceMissing {
-        resource: resource.to_string(),
+        resource: resource_name(resource),
     })
+}
+
+/// How what needs fixing names a resource: a declared store or provider
+/// by its role and name (``store `disk` ``), any other by its ID.
+fn resource_name(resource: &ResourceId) -> String {
+    for (prefix, role) in [
+        ("state-store/", "store"),
+        ("identity-provider/", "identity provider"),
+        ("secret-store/", "secret store"),
+    ] {
+        if let Some(name) = resource.as_str().strip_prefix(prefix) {
+            return format!("{role} `{name}`");
+        }
+    }
+    resource.to_string()
 }
 
 /// `problemsAt`, for the problems that need fixing (`TO_FIX`).
@@ -344,9 +359,23 @@ fn problems_at(part: &Part, desired: &GraphSnapshot, observed: &ObservedGraph) -
                     })
                 }
                 DependencyWait::Resource { id } => problems.push(Problem::ResourceMissing {
-                    resource: id.to_string(),
+                    resource: resource_name(id),
                 }),
                 _ => {}
+            }
+        }
+    }
+    // A built component that cannot start because the store of an input's
+    // pipe is absent (`graph_topology.qnt`, T2).
+    if component.state() == LifecycleState::Blocked {
+        for wait in &component.waiting_for {
+            if let DependencyWait::Resource { id } = wait {
+                let problem = Problem::ResourceMissing {
+                    resource: resource_name(id),
+                };
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
             }
         }
     }

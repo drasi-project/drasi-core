@@ -558,6 +558,13 @@ pub(super) fn commit_desired(
         .filter(|(id, _)| graph.ids.contains_key(*id))
         .map(|(id, resources)| (id.clone(), resources.clone()))
         .collect();
+    graph.snapshot.awaiting = plan
+        .desired
+        .awaiting
+        .iter()
+        .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
+        .map(|(id, parts)| (id.clone(), parts.clone()))
+        .collect();
     graph.snapshot.component_plugins = plan
         .desired
         .component_plugins

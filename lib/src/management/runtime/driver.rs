@@ -660,8 +660,10 @@ impl Driver {
                 pending_resources.extend(pending.resources().await?);
             }
             let factories = self.effective_factories().await?;
+            let mut topology = configuration.topology.clone();
+            topology.awaiting = crate::management::awaited_parts(configuration);
             let mut compiled = ComponentBatch {
-                definition: configuration.topology.clone(),
+                definition: topology,
                 bindings: TopologyBindings {
                     factories: factories.clone(),
                     deferred_management_validation: true,

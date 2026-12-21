@@ -415,8 +415,17 @@ continuousModels:
         refused_at(&error, "sources.wide.admission"),
         "a source with `admission` has exactly one output port; kind `test.source/wide` has 2"
     );
-    assert!(refused_at(&error, "sources.lost.admission.stateStore")
-        .contains("declares no store `nowhere`"));
+    // An absent store is no fault: the journal, and so the source, waits
+    // for it (`graph_topology.qnt`, T2). The journal's own settings are
+    // still checked.
+    assert!(
+        error.at("sources.lost.admission.stateStore").is_none(),
+        "{error}"
+    );
+    assert_eq!(
+        refused_at(&error, "sources.lost.admission.capacity"),
+        "capacity is at least 1"
+    );
     // A journal on a store without `persistence` is refused when the whole
     // state is matched (M1.h).
     assert_eq!(error.issues.len(), 5, "{error}");

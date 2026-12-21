@@ -396,6 +396,10 @@ pub(crate) fn compose_definition(
     current
         .subscriptions
         .extend(desired.subscriptions.iter().cloned());
+    // What a component waits for comes with the configuration that names
+    // it (`graph_topology.qnt`, T2).
+    current.awaiting.retain(|id, _| !old_nodes.contains(id));
+    current.awaiting.extend(desired.awaiting.clone());
     current
         .readiness_required
         .retain(|id| !old_nodes.contains(id));

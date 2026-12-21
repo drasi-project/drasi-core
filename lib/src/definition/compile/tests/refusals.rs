@@ -107,14 +107,6 @@ reactions:
     .unwrap_err();
     for (location, expected) in [
         ("instance.id", "the definition is for instance `elsewhere`"),
-        (
-            "defaults.stateStore.reactions",
-            "declares no store `nowhere`",
-        ),
-        (
-            "defaults.identity",
-            "declares no identity provider `nobody`",
-        ),
         ("sources.orders.inputs", "has no input port"),
         ("sources.orders.streams.late", "is not a data output port"),
         ("sources.orders.bootstrap", "a source has no inputs"),
@@ -123,14 +115,6 @@ reactions:
             "does not admit writes from outside the graph",
         ),
         ("sources.orders.completion", "declares its own"),
-        (
-            "continuousModels.late.stateStore",
-            "declares no store `missing`",
-        ),
-        (
-            "continuousModels.late.identity",
-            "declares no identity provider `someone`",
-        ),
         (
             "continuousModels.late.controlInputs[0]",
             "declares no component `ghost`",
@@ -152,6 +136,20 @@ reactions:
         refused_at(&error, "reactions.log.delivery"),
         "kind `test.reaction/plain` has no delivery tracking"
     );
+    // `identity` is still refused for a fault of its own.
+    assert_eq!(
+        refused_at(&error, "continuousModels.late.identity"),
+        "kind `test.continuous-model/model` takes no credentials"
+    );
+    // A store or identity provider that is absent is no fault: the
+    // component waits for it (`graph_topology.qnt`, T2).
+    for location in [
+        "defaults.stateStore.reactions",
+        "defaults.identity",
+        "continuousModels.late.stateStore",
+    ] {
+        assert!(error.at(location).is_none(), "{location}: {error}");
+    }
 }
 
 #[test]

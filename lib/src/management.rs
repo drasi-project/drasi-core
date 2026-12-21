@@ -61,11 +61,14 @@ pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
 pub mod isolation;
 mod record;
-pub(crate) use record::{authored_input, provider_dependencies, provider_resource};
+pub(crate) use record::{
+    authored_input, awaited_parts, awaited_producer, awaited_store, names_present,
+    provider_dependencies, provider_resource, written_awaited,
+};
 pub use record::{
-    AuthoredField, AuthoredInput, ComponentBindings, ComponentRecord, ConfigurationRecord,
-    ConnectionSetting, GeneratedFor, IdentityBinding, InputField, ReferenceAddress, ReferenceSite,
-    ResourceOrigin, ResourceSetting,
+    AuthoredField, AuthoredInput, AwaitedInput, Awaiting, ComponentBindings, ComponentRecord,
+    ConfigurationRecord, ConnectionSetting, GeneratedFor, IdentityBinding, InputField,
+    ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,
 };
 pub(crate) mod references;
 pub(crate) mod seed;

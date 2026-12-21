@@ -22,7 +22,7 @@ use drasi_lib::definition::{
     ComponentEntry, GraphDefinition, InputEntry, InputSettings, PipeEntry, PipeKind, PolicyEntry,
     RoleSection, Setting, StoreEntry,
 };
-use drasi_lib::graph::{ComponentId, ResourceId};
+use drasi_lib::graph::{ComponentConstruction, ComponentId, ResourceId};
 use drasi_lib::management::{apply_change, diff, DesiredInstance};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -961,11 +961,29 @@ pub(crate) fn variants(definition: &GraphDefinition, stored: &DesiredInstance) -
     });
     for name in definition.state_stores.keys() {
         let resource = format!("state-store/{name}");
-        if stored
+        // A store something uses is not one nothing uses: removing it makes
+        // its users wait for it, which changes their records too.
+        let used = stored
             .topology
-            .resource_configurations
-            .keys()
-            .any(|id| id.as_str() == resource)
+            .resource_dependencies
+            .values()
+            .any(|dependencies| dependencies.keys().any(|id| id.as_str() == resource))
+            || stored.configuration.resource_origins.values().any(|origin| {
+                matches!(origin,
+                    drasi_lib::management::ResourceOrigin::Channel { state_store, .. }
+                    | drasi_lib::management::ResourceOrigin::Pipe { state_store, .. }
+                        if state_store == name)
+            })
+            || stored.topology.components.iter().any(|component| {
+                matches!(&component.construction, ComponentConstruction::Factory(specification)
+                    if specification.dependencies.values().flatten().any(|id| id.as_str() == resource))
+            });
+        if used
+            || stored
+                .topology
+                .resource_configurations
+                .keys()
+                .any(|id| id.as_str() == resource)
         {
             continue;
         }

@@ -424,7 +424,10 @@ async fn hosted_file_snapshot() -> Result<()> {
             ),
         ] {
             if remove_primary {
-                core.remove_component("query").await?;
+                // The removal returns at acceptance: wait until the graph has
+                // carried it out, so the source is no longer paused for it.
+                let outcome = core.remove_component("query").await?;
+                tokio::time::timeout(TIMEOUT, core.settled(outcome.revision())).await??;
                 let removed = drasi_core_types::ComponentName::try_new("query")
                     .expect("fixture component name");
                 queries.retain(|query| query != &removed);

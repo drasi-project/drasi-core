@@ -1,0 +1,23 @@
+# Coverage: a part that is absent is a wait, not a fault
+# (lib/spec/graph_topology.qnt, T2). The definition is accepted and keeps
+# what it names as written: inputs whose producer is not declared (a name,
+# a dotted name, and an entry whose pipe keeps its journal on a store that
+# is not declared), each at its place; a bootstrap provider that is not
+# declared; and a component's store, an admission store, a default store and
+# an identity provider that are not declared.
+
+version: 1
+defaults: {stateStore: {reactions: shelf}}
+sources:
+  orders: {kind: drasi.source/application, stateStore: nowhere, identity: nobody}
+  shipments: {kind: drasi.source/application, admission: {stateStore: vault}}
+continuousModels:
+  relay: {kind: drasi.continuous-model/application, inputs: [orders], bootstrap: {provider: nobody}}
+reactions:
+  audit:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs:
+    - missing
+    - returns.out
+    - {from: orders, pipe: {kind: qos, stateStore: ledger, capacity: 4}}

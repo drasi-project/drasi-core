@@ -894,6 +894,21 @@ impl<'a> Exporter<'a> {
                 .is_some_and(|record| record.authored_fields.contains(&AuthoredField::Bootstrap))
                 .then_some(BootstrapEntry::Mode(BootstrapMode::Inputs)),
         };
+        // What the component waits for is written back as written, each
+        // input at its place (`graph_topology.qnt`, T2).
+        let Some(awaiting) = record.map(|record| &record.awaiting) else {
+            return (inputs, bootstrap);
+        };
+        let mut awaited: Vec<_> = awaiting.inputs.iter().collect();
+        awaited.sort_by_key(|input| input.position);
+        for input in awaited {
+            let at = input.position.min(inputs.len());
+            inputs.insert(at, crate::management::written_awaited(input, self.desired));
+        }
+        let bootstrap = match &awaiting.bootstrap {
+            Some(provider) => Some(BootstrapEntry::Provider(provider.clone())),
+            None => bootstrap,
+        };
         (inputs, bootstrap)
     }
 

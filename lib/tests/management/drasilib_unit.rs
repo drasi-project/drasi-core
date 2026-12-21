@@ -273,6 +273,31 @@ async fn u1_a_component_waiting_for_an_absent_producer_is_a_wait() {
     core.shutdown().await.result.expect("shutdown");
 }
 
+/// U1, U2: a component whose producer is not in the graph at all is a
+/// wait, not an error (`graph_topology.qnt`, T2): the definition is
+/// accepted, the start succeeds, and the component is built and Blocked.
+#[tokio::test]
+async fn u1_a_component_reading_a_producer_not_in_the_graph_is_a_wait() {
+    let script = Script::default();
+    let core = script
+        .builder(&format!(
+            "version: 1\ncontinuousModels:\n  big-orders:\n    kind: {MODEL}\n    bootstrap: none\n    inputs: [orders]\n"
+        ))
+        .build()
+        .await
+        .expect("an absent producer is not a fault");
+    core.start().await.expect("a wait is not a start error");
+    // The instance does not converge while a component waits; it settles.
+    tokio::time::timeout(Duration::from_secs(20), core.settled(revision(&core)))
+        .await
+        .expect("the change settled")
+        .expect("settled");
+    wait_status(&core, "big-orders", LifecycleState::Blocked).await;
+    assert_eq!(script.count("big-orders", Hook::Build), 1);
+    assert_eq!(script.count("big-orders", Hook::Start), 0);
+    core.shutdown().await.result.expect("shutdown");
+}
+
 /// U1: a component that is not to run (`autoStart: false`) is not started
 /// by the instance's start.
 #[tokio::test]
@@ -307,9 +332,10 @@ async fn u2_a_definition_with_a_fault_is_refused_whole() {
     let before = revision(&core);
     let export = exported(&core).await;
     let mark = script.mark();
-    // It adds `audit` and gives `big-orders` an input no component gives.
+    // It adds `audit` and gives `big-orders` an input to a port its kind
+    // does not have.
     let faulty = Graph {
-        big_orders: "    inputs: [nowhere]\n".into(),
+        big_orders: "    inputs: [{from: orders, toPort: nowhere}]\n".into(),
         audit: true,
         ..Graph::default()
     };

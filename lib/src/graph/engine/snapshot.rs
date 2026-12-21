@@ -107,6 +107,9 @@ pub struct GraphSnapshot {
     pub readiness_required: BTreeSet<ComponentId>,
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
+    /// What each component's entry names that the graph does not have yet:
+    /// the component does not start until a request resolves it.
+    pub awaiting: BTreeMap<ComponentId, BTreeSet<super::topology::AwaitedPart>>,
 }
 
 impl GraphSnapshot {

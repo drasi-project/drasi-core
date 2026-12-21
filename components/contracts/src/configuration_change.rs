@@ -31,8 +31,8 @@ use serde_json::Value;
 
 use crate::data::{ComponentId, PortId, ResourceId, StreamId};
 use crate::definition::{
-    Admission, Defaults, Delivery, InputMerge, InstanceSettings, IsolationGroup,
-    ParameterDefinition, Publication, ResourceRole, Setting,
+    Admission, BootstrapProvider, Defaults, Delivery, InputEntry, InputMerge, InstanceSettings,
+    IsolationGroup, ParameterDefinition, Publication, ResourceRole, Setting,
 };
 use crate::resources::{OutputSnapshotSelector, ResourceEntry};
 use crate::{
@@ -421,6 +421,52 @@ pub struct ComponentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<StoredFingerprints>"))]
     pub fingerprints: Option<crate::Fingerprints>,
+    /// What its entry names that the graph does not have yet, kept as
+    /// written until a request resolves it.
+    #[serde(default, skip_serializing_if = "Awaiting::is_empty")]
+    pub awaiting: Awaiting,
+}
+
+/// What a component's entry names that the graph does not have yet: the
+/// component waits for it (`lib/spec/graph_topology.qnt`, T2). Each part is
+/// kept as written, names included, because it has no ID yet; the request
+/// that adds or declares the part resolves it once, to its ID.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Awaiting {
+    /// Each input whose producer, or whose pipe's store, is absent, with
+    /// its position in `inputs`, in the order of their positions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<AwaitedInput>,
+    /// The bootstrap provider it names, when it is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bootstrap: Option<BootstrapProvider>,
+}
+
+impl Awaiting {
+    /// Whether the component waits for nothing its entry names.
+    pub fn is_empty(&self) -> bool {
+        self.inputs.is_empty() && self.bootstrap.is_none()
+    }
+}
+
+/// One input of a component that waits, as written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AwaitedInput {
+    /// Its position in the component's `inputs`.
+    pub position: usize,
+    /// The input as written. When `producer` is set, its `from` holds that
+    /// ID: an export writes the producer's current name there.
+    pub entry: InputEntry,
+    /// The producer, when it is present and the input waits only for the
+    /// store of its pipe: the input names it by its ID, so a rename of the
+    /// producer with `id` keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub producer: Option<ComponentId>,
 }
 
 /// The schema of stored [`crate::Fingerprints`]: the kind's fingerprint

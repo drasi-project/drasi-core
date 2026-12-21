@@ -223,7 +223,7 @@ impl Operations {
                     || !graph.snapshot.lifecycle_policies[id].auto_start)
             {
                 Some(StartOutcome::NotRequested)
-            } else if !binding_dependencies(graph, id).is_empty() {
+            } else if !binding_dependencies(graph, id).is_empty() || awaits(graph, id) {
                 self.pending_auto_start.insert(index, group.intent(index));
                 Some(StartOutcome::Blocked {
                     dependencies: binding_dependencies(graph, id),

@@ -127,6 +127,24 @@ pub struct DesiredTopology {
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
+    /// What each component's entry names that the graph does not have yet
+    /// (`lib/spec/graph_topology.qnt`, T2): the component is built and does
+    /// not start until a request resolves it. Configuration management
+    /// derives it from its record when it gives the topology to the graph;
+    /// it is never stored here.
+    #[serde(skip)]
+    pub awaiting: BTreeMap<ComponentId, BTreeSet<AwaitedPart>>,
+}
+
+/// A part a component's entry names that the graph does not have: a
+/// producer or bootstrap provider by its name as written, or the store of
+/// an input's pipe.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AwaitedPart {
+    /// A component no component of the graph is named.
+    Component(ComponentName),
+    /// A resource the graph does not declare.
+    Resource(ResourceId),
 }
 
 fn instance_graph_id() -> String {
@@ -841,6 +859,12 @@ impl DesiredTopology {
         graph.snapshot.readiness_required = self.readiness_required.clone();
         graph.snapshot.component_resources = self.component_resources.clone();
         graph.snapshot.component_plugins = self.component_plugins.clone();
+        graph.snapshot.awaiting = self
+            .awaiting
+            .iter()
+            .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
+            .map(|(id, parts)| (id.clone(), parts.clone()))
+            .collect();
         graph.snapshot.external_bindings = self
             .components
             .iter()
@@ -1061,6 +1085,12 @@ impl GraphSnapshot {
                 .iter()
                 .filter(|(id, _)| selected.contains(*id))
                 .map(|(id, plugin)| (id.clone(), plugin.clone()))
+                .collect(),
+            awaiting: self
+                .awaiting
+                .iter()
+                .filter(|(id, _)| selected.contains(*id))
+                .map(|(id, parts)| (id.clone(), parts.clone()))
                 .collect(),
         })
     }

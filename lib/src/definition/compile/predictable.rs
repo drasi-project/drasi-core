@@ -46,6 +46,10 @@ pub(crate) struct IdFacts<'a> {
     pub(crate) fingerprints: &'a drasi_contracts::Fingerprints,
     /// The name and kind of each store the component is bound to.
     pub(crate) stores: &'a BTreeSet<(String, String)>,
+    /// The name of each producer and bootstrap provider it waits for, as
+    /// written: a part that has no ID yet. Its ID is derived once, when it
+    /// is added, and never again: the part's arrival does not change it.
+    pub(crate) awaits: &'a BTreeSet<String>,
 }
 
 /// The predictable ID of a component with `facts`, whose producers (feedback
@@ -66,6 +70,7 @@ pub(crate) fn predictable_id(facts: &IdFacts<'_>, producers: &BTreeSet<String>) 
     ];
     fields.extend(producers.iter().map(|id| ("producer", id.as_str())));
     fields.extend(stores.iter().map(|store| ("store", store.as_str())));
+    fields.extend(facts.awaits.iter().map(|name| ("awaits", name.as_str())));
     g::ComponentId::predictable(fields)
 }
 
@@ -212,6 +217,26 @@ fn derive_one(
         .and_then(|declaration| declaration.fingerprints)
         .unwrap_or_else(|| super::super::fallback_fingerprints(entry));
     let stores = bound_stores(pass, component);
+    let awaits: BTreeSet<String> = pass
+        .configuration
+        .components
+        .get(placeholder)
+        .into_iter()
+        .flat_map(|record| {
+            record
+                .awaiting
+                .inputs
+                .iter()
+                .map(|input| crate::management::awaited_producer(&input.entry).to_owned())
+                .chain(
+                    record
+                        .awaiting
+                        .bootstrap
+                        .iter()
+                        .map(|provider| provider.provider.clone()),
+                )
+        })
+        .collect();
     Some(predictable_id(
         &IdFacts {
             instance_id: context.instance_id,
@@ -219,6 +244,7 @@ fn derive_one(
             kind: &entry.kind,
             fingerprints: &fingerprints,
             stores: &stores,
+            awaits: &awaits,
         },
         producers,
     ))

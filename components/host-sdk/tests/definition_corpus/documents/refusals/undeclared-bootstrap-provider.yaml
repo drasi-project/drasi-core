@@ -1,7 +1,0 @@
-# A bootstrap provider the definition does not declare.
-# expect: continuousModels.relay.bootstrap.provider :: nobody
-version: 1
-sources:
-  orders: {kind: drasi.source/application}
-continuousModels:
-  relay: {kind: drasi.continuous-model/application, inputs: [orders], bootstrap: {provider: nobody}}

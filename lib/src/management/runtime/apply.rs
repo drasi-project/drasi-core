@@ -74,6 +74,10 @@ impl Driver {
         if !recreated.is_empty() {
             directives.push(ChangeDirective::Replace(recreated));
         }
+        let resolved = self.resolved_recreations(&proposed, control);
+        if !resolved.is_empty() {
+            directives.push(ChangeDirective::Replace(resolved));
+        }
         let mut issues = self.refused_updates(&proposed, &directives, control);
         // Check point 1: the whole proposed state, and the plugin's own
         // rules for what the change adds or updates (5.5).
@@ -259,6 +263,47 @@ impl Driver {
             }
         }
         issues
+    }
+
+    /// The components of `proposed` whose wait for a part this request
+    /// resolves (`lib/spec/graph_topology.qnt`, T4) while they are built and
+    /// their factory binds its own inputs. The request has no fault of its
+    /// own (T1), so each is recreated with its new inputs in the same
+    /// request (CW-94).
+    pub(super) fn resolved_recreations(
+        &self,
+        proposed: &DesiredInstance,
+        control: &GraphControl,
+    ) -> Vec<ComponentId> {
+        let publication = control.registry_snapshot();
+        let current = &self.current.desired;
+        current
+            .topology
+            .components
+            .iter()
+            .filter_map(|component| {
+                let id = component.descriptor.id();
+                let before = &current.configuration.components.get(id)?.awaiting;
+                let after = proposed
+                    .configuration
+                    .components
+                    .get(id)
+                    .map(|record| &record.awaiting);
+                let kept = proposed
+                    .topology
+                    .components
+                    .iter()
+                    .any(|component| component.descriptor.id() == id);
+                let ComponentConstruction::Factory(specification) = &component.construction else {
+                    return None;
+                };
+                (!before.is_empty()
+                    && kept
+                    && after != Some(before)
+                    && self.rebinds_inputs(&publication, proposed, id, specification))
+                .then(|| id.clone())
+            })
+            .collect()
     }
 
     /// Whether the request to `proposed` changes the inputs of component

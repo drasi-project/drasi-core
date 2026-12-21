@@ -17,13 +17,16 @@ use anyhow::Context as _;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::{self, on_change, ApplicationInput, PropertyMapBuilder, RowChange};
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt, RoleSection};
+use drasi_lib::graph::LifecycleState;
 use drasi_lib::management::Request;
 use drasi_lib::status::{ChangeEnd, ChangeStatus, Fix, Problem};
-use drasi_lib::{DrasiError, DrasiLib, Entry, Query};
+use drasi_lib::{DrasiError, DrasiLib, Entry, PluginSet as _, Query};
 use futures::StreamExt as _;
 use tokio::sync::mpsc;
 
-use crate::support::scripted::{Hook, Outcome, Script, UpdateAnswer, MODEL, REACTION, SOURCE};
+use crate::support::scripted::{
+    Hook, Outcome, Script, UpdateAnswer, KEEPER, MODEL, REACTION, SOURCE,
+};
 
 const BIG_ORDERS: &str = "MATCH (o:Order) WHERE o.total > 1000 RETURN o.id AS id, o.total AS total";
 const BIGGER_ORDERS: &str =
@@ -1100,6 +1103,418 @@ async fn a_seeded_entry_with_its_own_id_is_accepted_with_external_ids() -> anyho
         .graph_control()?
         .component_handle_by_name(&drasi_lib::ComponentName::try_new("orders")?)?;
     assert_eq!(orders.id().to_string(), id);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// A part that is absent is a wait, not a fault (graph_topology.qnt, T1,
+// T2, T4).
+// ---------------------------------------------------------------------
+
+/// The running example without `orders`, with `big-orders` a Continuous
+/// Query and `email` a scripted reaction.
+fn without_orders() -> anyhow::Result<GraphDefinition> {
+    Ok(GraphDefinition::from_yaml(&format!(
+        "version: 1\ncontinuousModels:\n  big-orders:\n    kind: drasi.continuous-model/query\n    inputs: [orders]\n    config: {{query: \"{BIG_ORDERS}\"}}\nreactions:\n  email:\n    kind: {REACTION}\n    inputs: [big-orders]\n"
+    ))?)
+}
+
+/// A definition whose Continuous Query reads a source that is not in the
+/// graph is accepted: the query and its reader are built and wait
+/// (Blocked), and what needs fixing names `orders`. A merge that adds
+/// `orders` resolves the wait: every component runs and the query reads
+/// the source.
+#[tokio::test]
+async fn a_query_reading_an_absent_source_waits_until_a_merge_adds_it() -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let script = Script::default();
+    let lib = DrasiLib::builder()
+        .with_plugins(&plugins)
+        .with_component_factories(script.added_to(plugins.component_factories()?))
+        .build()
+        .await?;
+    lib.start().await?;
+
+    let outcome = lib.apply(without_orders()?).await?;
+    tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    assert_eq!(
+        lib.component("big-orders").await?.state,
+        LifecycleState::Blocked
+    );
+    // `email` is held back by `big-orders`; it is not Blocked only where
+    // DrasiLib differs from `component_state.qnt` today: a producer that does
+    // not run holds back a start only across a `RequiresRunning` connection.
+    let causes = lib.needs_fixing().await?;
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    assert_eq!(causes[0].component, "orders");
+    assert_eq!(causes[0].problem, Problem::NotInGraph);
+    assert_eq!(
+        causes[0].to_string().lines().next(),
+        Some("orders: not in the graph")
+    );
+    // `email` runs (the difference above), so it is not held back.
+    assert_eq!(causes[0].holds_back, ["big-orders"]);
+
+    let (orders, input) = application::input(64);
+    let added = lib.add_source("orders", orders).await?;
+    let settled = tokio::time::timeout(WAIT, lib.settled(added.revision())).await??;
+    assert!(
+        settled.needs_fixing.is_empty(),
+        "{:?}",
+        settled.needs_fixing
+    );
+    for name in ["orders", "big-orders", "email"] {
+        assert_eq!(
+            lib.component(name).await?.state,
+            LifecycleState::Running,
+            "{name}"
+        );
+    }
+    // The input is bound: a change of `orders` reaches the query.
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    let mut changes = view.changes::<BigOrder>();
+    insert_order(&input, "o1", 1500).await?;
+    let change = tokio::time::timeout(WAIT, changes.next())
+        .await?
+        .context("the view closed")??;
+    assert_eq!(
+        change,
+        RowChange::Added(BigOrder {
+            id: "o1".into(),
+            total: 1500.0
+        })
+    );
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A scripted instance with no configuration and the host's resolver of
+/// declared stores, started.
+async fn scripted_empty(script: &Script) -> anyhow::Result<DrasiLib> {
+    let lib = DrasiLib::builder()
+        .with_component_factories(script.factories())
+        .with_management_resources(std::sync::Arc::new(
+            crate::support::definition::host_resources(),
+        ))
+        .build()
+        .await?;
+    lib.start().await?;
+    Ok(lib)
+}
+
+/// Applies `request` and waits until the change has settled.
+async fn applied(lib: &DrasiLib, request: impl Into<Request>) -> anyhow::Result<u64> {
+    let outcome = lib.apply(request).await?;
+    tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await??;
+    Ok(outcome.revision())
+}
+
+fn yaml(text: &str) -> anyhow::Result<GraphDefinition> {
+    Ok(GraphDefinition::from_yaml(text)?)
+}
+
+async fn state(lib: &DrasiLib, name: &str) -> anyhow::Result<LifecycleState> {
+    Ok(lib.component(name).await?.state)
+}
+
+/// The input of `big-orders` waits for `orders`, then binds to it once:
+/// a rename of `orders` with its `id` keeps the connection, and a new
+/// component that takes the old name does not take it.
+#[tokio::test]
+async fn an_input_waits_then_binds_once_across_a_rename_and_a_reuse_of_its_name(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\ncontinuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+
+    let source = format!("version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\n");
+    applied(&lib, Request::merge(yaml(&source)?)).await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+
+    let (_, orders) = lib.component_entry("orders").context("entry")?;
+    let id = orders.id.context("an id")?;
+    applied(
+        &lib,
+        Request::merge(yaml(&format!(
+            "version: 1\nsources:\n  sales: {{kind: {SOURCE}, id: {id}}}\n"
+        ))?),
+    )
+    .await?;
+    applied(&lib, Request::merge(yaml(&source)?)).await?;
+    let (_, big_orders) = lib.component_entry("big-orders").context("entry")?;
+    assert_eq!(
+        serde_json::to_value(&big_orders.inputs)?,
+        serde_json::json!(["sales"])
+    );
+    for name in ["sales", "orders", "big-orders"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// `big-orders` keeps its state on the store `disk`, which is absent: the
+/// definition is accepted, `big-orders` cannot be built (Pending), and what
+/// needs fixing names the store. A merge that declares `disk` builds and
+/// starts it.
+#[tokio::test]
+async fn a_component_on_an_absent_store_is_pending_until_a_merge_declares_it() -> anyhow::Result<()>
+{
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  big-orders: {{kind: {KEEPER}, stateStore: disk, bootstrap: none, inputs: [orders]}}\nreactions:\n  email: {{kind: {REACTION}, inputs: [big-orders]}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Pending);
+    let causes = lib.needs_fixing().await?;
+    let cause = causes
+        .iter()
+        .find(|cause| cause.component == "big-orders")
+        .with_context(|| format!("{causes:?}"))?;
+    assert_eq!(
+        cause.problem,
+        Problem::ResourceMissing {
+            resource: "store `disk`".into()
+        }
+    );
+    assert_eq!(cause.fix, Fix::ProvideResource);
+    assert!(
+        cause.holds_back.contains(&"big-orders".to_owned()),
+        "{causes:?}"
+    );
+    assert_eq!(
+        cause.to_string().lines().next(),
+        Some("big-orders: store `disk` absent")
+    );
+
+    applied(
+        &lib,
+        Request::merge(yaml(
+            "version: 1\nstateStores:\n  disk: {kind: drasi.state-store/memory}\n",
+        )?),
+    )
+    .await?;
+    for name in ["orders", "big-orders", "email"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// An input whose `qos` pipe keeps its journal on an absent store has no
+/// connection yet: the subscriber is built and Blocked, and what needs
+/// fixing names the store. A merge that declares the store connects it.
+#[tokio::test]
+async fn an_input_on_an_absent_pipe_store_is_blocked_until_a_merge_declares_it(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [{{from: orders, pipe: {{kind: qos, stateStore: disk, capacity: 4}}}}]}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    let causes = lib.needs_fixing().await?;
+    assert!(
+        causes.iter().any(|cause| cause.component == "big-orders"
+            && cause.problem
+                == Problem::ResourceMissing {
+                    resource: "store `disk`".into()
+                }),
+        "{causes:?}"
+    );
+
+    applied(
+        &lib,
+        Request::merge(yaml(
+            "version: 1\nstateStores:\n  disk: {kind: drasi.state-store/memory}\n",
+        )?),
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A Continuous Query whose bootstrap provider is absent is built and
+/// Blocked; what needs fixing names the provider as not in the graph.
+#[tokio::test]
+async fn a_query_with_an_absent_bootstrap_provider_is_blocked() -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let lib = DrasiLib::builder().with_plugins(&plugins).build().await?;
+    lib.start().await?;
+    let (orders, _input) = application::input(64);
+    let added = lib.add_source("orders", orders).await?;
+    tokio::time::timeout(WAIT, lib.settled(added.revision())).await??;
+    applied(
+        &lib,
+        Request::merge(yaml(&format!(
+            "version: 1\ncontinuousModels:\n  big-orders:\n    kind: drasi.continuous-model/query\n    inputs: [orders]\n    bootstrap: {{provider: snap}}\n    config: {{query: \"{BIG_ORDERS}\"}}\n"
+        ))?),
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    let causes = lib.needs_fixing().await?;
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    assert_eq!(causes[0].component, "snap");
+    assert_eq!(causes[0].problem, Problem::NotInGraph);
+    assert_eq!(causes[0].holds_back, ["big-orders"]);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A component whose identity provider is absent cannot be built
+/// (Pending); what needs fixing names the provider.
+#[tokio::test]
+async fn a_component_with_an_absent_identity_provider_is_pending() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\ncontinuousModels:\n  big-orders: {{kind: {KEEPER}, identity: corp}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Pending);
+    let causes = lib.needs_fixing().await?;
+    assert!(
+        causes.iter().any(|cause| cause.component == "big-orders"
+            && cause.problem
+                == Problem::ResourceMissing {
+                    resource: "identity provider `corp`".into()
+                }),
+        "{causes:?}"
+    );
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A default store that is absent makes each component that takes it wait
+/// (Pending); a component that takes no store runs.
+#[tokio::test]
+async fn an_absent_default_store_makes_each_component_that_takes_it_pending() -> anyhow::Result<()>
+{
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\ndefaults: {{stateStore: {{continuousModels: disk}}}}\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  totals: {{kind: {KEEPER}, bootstrap: none, inputs: [orders]}}\n  late: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "totals").await?, LifecycleState::Pending);
+    assert_eq!(state(&lib, "late").await?, LifecycleState::Running);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A merge whose entry reads a component that waits for it closes a data
+/// cycle: it is refused at that entry, and nothing changes.
+#[tokio::test]
+async fn a_cycle_closed_through_a_waiting_name_is_refused_at_the_entry_that_closes_it(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let revision = applied(
+        &lib,
+        yaml(&format!(
+            "version: 1\ncontinuousModels:\n  a: {{kind: {MODEL}, bootstrap: none, inputs: [b]}}\n"
+        ))?,
+    )
+    .await?;
+    match lib
+        .apply(Request::merge(yaml(&format!(
+            "version: 1\ncontinuousModels:\n  b: {{kind: {MODEL}, bootstrap: none, inputs: [a]}}\n"
+        ))?))
+        .await
+    {
+        Err(DrasiError::Refused(faults)) => assert!(
+            faults
+                .issues
+                .iter()
+                .all(|fault| fault.location.starts_with("continuousModels.b")
+                    && fault.message.contains("cycle")),
+            "{faults}"
+        ),
+        other => anyhow::bail!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(lib.configuration()?.revision, revision);
+    assert!(matches!(
+        lib.component("b").await,
+        Err(DrasiError::NotFound { .. })
+    ));
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// The export of a definition with waiting inputs writes them as written,
+/// at their places, and applying the export changes nothing.
+#[tokio::test]
+async fn the_export_of_a_waiting_definition_gives_its_inputs_as_written() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let written = format!(
+        "version: 1\nsources:\n  stock: {{kind: {SOURCE}}}\ncontinuousModels:\n  late: {{kind: {MODEL}, bootstrap: none, inputs: [stock, orders, returns.out, {{from: refunds, pipe: {{capacity: 4}}}}]}}\n"
+    );
+    let revision = applied(&lib, yaml(&written)?).await?;
+    let export = exported(&lib).await?;
+    assert_eq!(
+        export.continuous_models["late"].inputs,
+        yaml(&written)?.continuous_models["late"].inputs
+    );
+    let outcome = lib.apply(export).await?;
+    assert_eq!(outcome.revision(), revision, "the export changes nothing");
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// One name declared for two components in two role sections is refused;
+/// nothing is built and the revision does not move.
+#[tokio::test]
+async fn one_name_in_two_role_sections_is_refused() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = scripted_empty(&script).await?;
+    let revision = lib.configuration()?.revision;
+    match lib
+        .apply(yaml(&format!(
+            "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  orders: {{kind: {MODEL}, bootstrap: none}}\n"
+        ))?)
+        .await
+    {
+        Err(DrasiError::Refused(faults)) => assert!(
+            faults
+                .issues
+                .iter()
+                .any(|fault| fault.message.contains("also declared under")),
+            "{faults}"
+        ),
+        other => anyhow::bail!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(lib.configuration()?.revision, revision);
+    assert!(matches!(
+        lib.component("orders").await,
+        Err(DrasiError::NotFound { .. })
+    ));
     lib.shutdown().await.result?;
     Ok(())
 }

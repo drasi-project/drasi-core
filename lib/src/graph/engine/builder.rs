@@ -731,6 +731,7 @@ impl GraphBuilder {
             readiness_required: self.readiness_required,
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
+            awaiting: BTreeMap::new(),
         };
         for ((_, component), node) in self.components.iter().zip(&nodes) {
             if let Some(admission) = component.recovery_contract().source_admission {

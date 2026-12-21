@@ -34,6 +34,10 @@ pub const SOURCE: &str = "drasi.source/scripted";
 pub const MODEL: &str = "drasi.continuous-model/scripted";
 /// The kind of the scripted reaction.
 pub const REACTION: &str = "drasi.reaction/scripted";
+/// The kind of the scripted continuous model that keeps its state on a
+/// store (its `state` slot) and has credentials (its `identity` slot), both
+/// optional.
+pub const KEEPER: &str = "drasi.continuous-model/scripted-keeper";
 
 /// What the script records and scripts. `Build` is the factory's `create`
 /// and `Update` the live object's `apply`; the others are the six hooks.
@@ -308,13 +312,21 @@ impl Script {
     /// A factory registry with the standard kinds and the three scripted
     /// kinds, all reading this script.
     pub fn factories(&self) -> FactoryRegistry {
-        let mut factories = FactoryRegistry::standard();
+        self.added_to(FactoryRegistry::standard())
+    }
+
+    /// `factories` with the scripted kinds added, for an instance that
+    /// also has plugins' kinds.
+    pub fn added_to(&self, mut factories: FactoryRegistry) -> FactoryRegistry {
         for role in [ComponentRole::Source, ComponentRole::ContinuousModel, ComponentRole::Reaction]
         {
             factories
                 .register(Arc::new(ScriptedFactory::new(role, self.clone())))
                 .expect("a scripted kind");
         }
+        factories
+            .register(Arc::new(ScriptedFactory::keeper(self.clone())))
+            .expect("a scripted kind");
         factories
     }
 
@@ -365,6 +377,24 @@ impl ScriptedFactory {
             },
             script,
         }
+    }
+
+    /// The continuous model of [`KEEPER`].
+    fn keeper(script: Script) -> Self {
+        let mut factory = Self::new(ComponentRole::ContinuousModel, script);
+        factory.descriptor.implementation =
+            ImplementationIdentity::try_new(KEEPER, "1").expect("kind");
+        let optional = |purpose| ResourceRequirement {
+            purpose,
+            minimum: 0,
+            maximum: Some(1),
+            concrete_type: None,
+        };
+        factory.descriptor.dependencies = BTreeMap::from([
+            (Arc::from("state"), optional(ResourcePurpose::StateStore)),
+            (Arc::from("identity"), optional(ResourcePurpose::Identity)),
+        ]);
+        factory
     }
 
     fn ports(&self) -> Vec<(&'static str, PortDirection)> {

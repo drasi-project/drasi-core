@@ -69,6 +69,14 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
             &serde_json::json!({"query": "late"}),
             &serde_json::json!({"query": "late", "pool": 2}),
         )),
+        awaiting: Awaiting {
+            inputs: vec![AwaitedInput {
+                position: 1,
+                entry: crate::definition::InputEntry::Name("returns".into()),
+                producer: None,
+            }],
+            bootstrap: None,
+        },
     })
 }
 
