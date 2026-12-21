@@ -32,7 +32,7 @@ sources:
 continuousModels:
   late: {kind: test.continuous-model/model, inputs: [orders, stock]}
 reactions:
-  alerts: {kind: test.reaction/plain, inputs: [late, orders], controlInputs: [stock]}
+  alerts: {kind: test.reaction/plain, inputs: [late, orders, stock]}
 "#,
     r#"
 version: 1

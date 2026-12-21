@@ -127,29 +127,6 @@ impl ConfigurationConstraint {
         }))
     }
 
-    // INVARIANT: constant component reference schema
-    #[allow(clippy::expect_used)]
-    /// Returns the constraint of a position that names a component of the
-    /// same graph. A definition writes the component's name there; the
-    /// stored value is its UUID.
-    pub fn component_reference() -> Self {
-        Self::try_new(Self::component_id()).expect("constant component reference schema")
-    }
-
-    // INVARIANT: constant namespace reference schema
-    #[allow(clippy::expect_used)]
-    /// Returns the constraint of a position that holds the namespace of a
-    /// producer's records. A definition writes `name` or `name.port` there;
-    /// the stored value is the namespace that output's records carry.
-    pub fn namespace_reference() -> Self {
-        Self::try_new(json!({
-            "type": "string",
-            "minLength": 1,
-            crate::definition::REFERENCE_KEYWORD: crate::definition::ReferenceTarget::Namespace.as_str(),
-        }))
-        .expect("constant namespace reference schema")
-    }
-
     // INVARIANT: constant nested steps schema
     #[allow(clippy::expect_used)]
     /// Returns the constraint of a position that holds a list of step

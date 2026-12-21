@@ -118,8 +118,6 @@ pub struct DesiredTopology {
     /// optional orphan links remain disconnected until explicitly rebound.
     pub boundary_relationships: Vec<DesiredRelationship>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub control_connections: Vec<(ComponentId, ComponentId)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<(ComponentId, ComponentId)>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub readiness_required: BTreeSet<ComponentId>,
@@ -818,9 +816,7 @@ impl DesiredTopology {
         let mut graph = builder.build()?;
         graph.order =
             super::dependency_order(&graph.ids, &graph.snapshot.edges, &self.subscriptions)?;
-        if self.control_connections.iter().any(|(from, to)| {
-            from == to || !graph.ids.contains_key(from) || !graph.ids.contains_key(to)
-        }) || self
+        if self
             .subscriptions
             .iter()
             .any(|(from, to)| from == to || !graph.ids.contains_key(to))
@@ -853,7 +849,6 @@ impl DesiredTopology {
             validate_identifier("plugin", &plugin.id)?;
             validate_identifier("plugin version", &plugin.version)?;
         }
-        graph.snapshot.control_connections = self.control_connections.clone().into();
         graph.snapshot.subscriptions = self.subscriptions.clone().into();
         graph.snapshot.recovery_requirements = self.recovery_requirements.clone();
         graph.snapshot.readiness_required = self.readiness_required.clone();
@@ -1057,12 +1052,6 @@ impl GraphSnapshot {
                 .cloned()
                 .collect(),
             boundary_relationships,
-            control_connections: self
-                .control_connections
-                .iter()
-                .filter(|(from, to)| selected.contains(from) && selected.contains(to))
-                .cloned()
-                .collect(),
             subscriptions: self
                 .subscriptions
                 .iter()

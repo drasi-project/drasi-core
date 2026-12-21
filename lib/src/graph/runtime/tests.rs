@@ -1154,9 +1154,6 @@ fn remove_definition(topology: &mut DesiredTopology, id: &ComponentId) {
     topology
         .subscriptions
         .retain(|(from, to)| from != id && to != id);
-    topology
-        .control_connections
-        .retain(|(from, to)| from != id && to != id);
     topology.readiness_required.remove(id);
     topology.component_plugins.remove(id);
     topology.component_resources.remove(id);

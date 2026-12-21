@@ -328,7 +328,6 @@ continuousModels:
     kind: test.continuous-model/model
     stateStore: "${env:STORE}"
     identity: "${env:IDENTITY}"
-    controlInputs: ["${env:CONTROL}"]
     bootstrap: {provider: "${env:PROVIDER}"}
     inputs:
       - "${env:INPUT}"
@@ -345,7 +344,6 @@ continuousModels:
         ("sources.feed.streams.out", "out"),
         ("continuousModels.late.stateStore", "stateStore"),
         ("continuousModels.late.identity", "identity"),
-        ("continuousModels.late.controlInputs[0]", "controlInputs"),
         ("continuousModels.late.bootstrap.provider", "provider"),
         ("continuousModels.late.inputs[0]", "inputs"),
         ("continuousModels.late.inputs[1].from", "from"),

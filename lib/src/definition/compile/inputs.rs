@@ -1,8 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Inputs, labels, pipes, connection policy, bootstrap and control inputs
-//! (3.4 to 3.6).
+//! Inputs, labels, pipes, connection policy and bootstrap (3.4 to 3.6).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,8 +11,8 @@ use std::{
 use drasi_contracts::resources::{QosChannelSettings, QosRecovery};
 
 use super::super::{
-    error::Location, BootstrapEntry, BootstrapMode, DefinitionIssue, DerivedSetting, GapPolicy,
-    InputEntry, InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
+    error::Location, BootstrapEntry, BootstrapMode, DerivedSetting, GapPolicy, InputEntry,
+    InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
 };
 use super::{lit, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
@@ -899,7 +898,6 @@ impl Compiler<'_, '_> {
             components: &self.ids,
             secret_stores: &self.secret_stores,
             own_secret_store: None,
-            namespaces: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
             sites: &sites,
@@ -1669,9 +1667,8 @@ impl Compiler<'_, '_> {
         true
     }
 
-    /// The input connections and control inputs (5.2).
+    /// The input connections (5.2).
     pub(super) fn wire(&mut self) {
-        let mut issues = Vec::new();
         for member in self.members.iter_mut().filter(|member| !member.kept) {
             let keeps_order = member.derived.values().any(|setting| {
                 matches!(
@@ -1696,25 +1693,7 @@ impl Compiler<'_, '_> {
                     .insert(input.relationship.definition.clone(), input.pipe_location);
                 self.relationships.push(input.relationship);
             }
-            let Some(id) = &member.id else {
-                continue;
-            };
-            for (position, name) in member.entry.control_inputs.iter().enumerate() {
-                let at = member.location.key("controlInputs").index(position);
-                match self.ids.get(name) {
-                    None => issues.push(DefinitionIssue::new(
-                        at.as_str(),
-                        super::undeclared_component(&format!("`{}`", member.name), name),
-                    )),
-                    Some(from) if from == id => issues.push(DefinitionIssue::new(
-                        at.as_str(),
-                        "a component cannot be its own control input",
-                    )),
-                    Some(from) => self.control_connections.push((from.clone(), id.clone())),
-                }
-            }
         }
-        self.issues.extend(issues);
     }
 }
 

@@ -71,9 +71,8 @@ pub(in crate::graph::engine) enum Command {
         resources: BTreeSet<super::super::ResourceId>,
         reply: oneshot::Sender<GraphResult<()>>,
     },
-    ControlConnections {
+    Subscriptions {
         connections: Vec<(ComponentId, ComponentId)>,
-        subscriptions: bool,
         subscriber: Option<(ComponentId, ComponentGeneration)>,
         management_access: bool,
         reply: oneshot::Sender<GraphResult<()>>,
@@ -242,7 +241,7 @@ impl Command {
             }
             Self::ProtectComponents { reply, .. }
             | Self::ConfirmUpdates { reply, .. }
-            | Self::ControlConnections { reply, .. }
+            | Self::Subscriptions { reply, .. }
             | Self::ControlHandler { reply, .. }
             | Self::RegisterFactory { reply, .. }
             | Self::ReadinessPolicy { reply, .. }

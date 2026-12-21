@@ -825,9 +825,6 @@ impl Driver {
             .subscriptions
             .retain(|(_, subscriber)| graph_topology.contains(subscriber));
         target
-            .control_connections
-            .retain(|(_, subscriber)| graph_topology.contains(subscriber));
-        target
             .component_resources
             .retain(|id, _| graph_topology.contains(id));
         target

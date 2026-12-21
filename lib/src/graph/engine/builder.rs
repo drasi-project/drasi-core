@@ -726,7 +726,6 @@ impl GraphBuilder {
             resource_configurations: self.resource_configurations,
             resource_dependencies: self.resource_dependencies,
             unbound_relationships: self.unbound_relationships.into(),
-            control_connections: Arc::from([]),
             subscriptions: Arc::from([]),
             readiness_required: self.readiness_required,
             component_resources: BTreeMap::new(),

@@ -483,12 +483,15 @@ async fn start_completion_race() {
             )
             .build()
             .unwrap();
-        graph.snapshot.control_connections = vec![(id(7), id(6))].into();
         let (_cancel, mut cancel) = watch::channel(false);
         let mut operations = Operations::default();
         let controls = deploy(&mut graph, &mut cancel, &mut operations)
             .await
             .unwrap();
+        // As the event loop does after a deployment.
+        for &index in &graph.order {
+            operations.attach_control(&graph, index).unwrap();
+        }
         operations.refresh_connections(&graph).unwrap();
         let bad = graph.ids[&id(6)];
         let healthy = graph.ids[&id(7)];
@@ -505,6 +508,10 @@ async fn start_completion_race() {
             graph.inspector.observe(&observer);
             Some(observer)
         } else {
+            // While `healthy` reads `bad`, the two are neighbours on the
+            // control channel.
+            graph.snapshot.subscriptions = vec![(id(6), id(7))].into();
+            operations.refresh_connections(&graph).unwrap();
             operations.peer_controls[&healthy]
                 .notify_neighbor(
                     &id(6),
@@ -521,6 +528,8 @@ async fn start_completion_race() {
             })
             .await
             .unwrap();
+            graph.snapshot.subscriptions = Arc::from([]);
+            operations.refresh_connections(&graph).unwrap();
             None
         };
         operations

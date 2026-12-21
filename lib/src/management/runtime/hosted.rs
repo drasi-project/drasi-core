@@ -218,17 +218,6 @@ impl Driver {
                 .iter()
                 .find(|component| component.descriptor.id() == id)
         };
-        let gone: BTreeSet<String> = removed
-            .iter()
-            .filter_map(&named)
-            .map(|component| component.name.to_string())
-            .collect();
-        let names: BTreeSet<String> = current
-            .topology
-            .components
-            .iter()
-            .map(|component| component.name.to_string())
-            .collect();
         let mut exports: BTreeMap<Option<String>, GraphDefinition> = BTreeMap::new();
         let mut readers = Vec::new();
         let mut issues = Vec::new();
@@ -263,10 +252,7 @@ impl Driver {
                 },
             };
             match entry {
-                Some(mut entry) => {
-                    hosted::rewire(&mut entry, &gone, &BTreeMap::new(), &names);
-                    readers.push((holder, section, name, entry));
-                }
+                Some(entry) => readers.push((holder, section, name, entry)),
                 None => issues.push(DefinitionIssue::new(
                     "remove",
                     format!(
@@ -324,13 +310,8 @@ impl Driver {
         let registry = self.factories.clone();
         for owner in owners.iter().map(String::as_str) {
             let after = named(&result);
-            // A component the change removes is gone; one renamed with its
-            // `id` keeps its ID, and is read under its new name.
-            let gone: BTreeSet<String> = before
-                .iter()
-                .filter(|(id, _)| !owned.contains_key(*id) && !after.contains_key(*id))
-                .map(|(_, name)| name.clone())
-                .collect();
+            // A component renamed with its `id` keeps its ID, and is read
+            // under its new name; one the change removes keeps its name.
             let renamed: BTreeMap<String, String> = before
                 .iter()
                 .filter(|(id, _)| !owned.contains_key(*id))
@@ -345,7 +326,7 @@ impl Driver {
             let mut definition = crate::definition::export_owned(current, &export, owner);
             for section in RoleSection::ALL {
                 for entry in definition.section_mut(section).values_mut() {
-                    hosted::rewire(entry, &gone, &renamed, &names);
+                    hosted::rewire(entry, &renamed, &names);
                 }
             }
             // The owner's components as they are, so that each entry keeps

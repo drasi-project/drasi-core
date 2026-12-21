@@ -34,7 +34,7 @@ use crate::definition::{
     Admission, BootstrapProvider, Defaults, Delivery, InputEntry, InputMerge, InstanceSettings,
     IsolationGroup, ParameterDefinition, Publication, ResourceRole, Setting,
 };
-use crate::resources::{OutputSnapshotSelector, ResourceEntry};
+use crate::resources::ResourceEntry;
 use crate::{
     ComponentDescriptor, ComponentRole, ComponentUpdateData, ComponentUpdateMode,
     ComponentUpdatePlan, ConfigurationValue, PipeCapability, PluginIdentity, ReactionCompletion,
@@ -365,10 +365,6 @@ pub struct ComponentRecord {
     /// (`waitForSubscribers`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub wait_for_subscribers: bool,
-    /// The components whose control output it reads (`controlInputs`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
-    pub control_inputs: Vec<ComponentId>,
     /// The producers it subscribes to by name before they exist.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
@@ -587,7 +583,7 @@ pub struct ComponentBindings {
     /// The `delivery` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
-    /// The `snapshots` settings, with the outputs named by component ID.
+    /// The `snapshots` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshots: Option<SnapshotsBinding>,
     /// The `admission` settings.
@@ -605,16 +601,12 @@ impl ComponentBindings {
     }
 }
 
-/// A component's `snapshots` as written, with each output it names by its
-/// component's ID, so that renaming that component changes nothing here.
+/// A component's `snapshots` as written. The outputs it may read are always
+/// its own inputs, derived from them, and are not stored here.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SnapshotsBinding {
-    /// The outputs the component may read; none means its inputs. A port
-    /// is named only when the author named one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outputs: Vec<OutputSnapshotSelector>,
     /// The most concurrent readers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_readers: Option<Setting<u64>>,

@@ -11,7 +11,7 @@
 //!   that changes what builds the component is a component that was never
 //!   built, so it is put again (replaced); one that changes only its name
 //!   or the metadata the graph holds for it (lifecycle, input merge,
-//!   readiness, control inputs, subscriptions, provided resources, plugin
+//!   readiness, subscriptions, provided resources, plugin
 //!   identity, recovery) is a [`MutationIntent::RenameComponent`], the
 //!   mutation that changes graph-owned metadata only. A field only the
 //!   configuration keeps (description, bindings, origin, references, input
@@ -230,7 +230,6 @@ fn graph_metadata(before: &ComponentRecord, after: &ComponentRecord) -> bool {
         || before.input_merge != after.input_merge
         || before.recovery != after.recovery
         || before.wait_for_subscribers != after.wait_for_subscribers
-        || before.control_inputs != after.control_inputs
         || before.subscriptions != after.subscriptions
         || before.resources != after.resources
         || before.host_plugin != after.host_plugin

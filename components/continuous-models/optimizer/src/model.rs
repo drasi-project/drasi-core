@@ -248,10 +248,6 @@ impl Sets {
                 .label
                 .as_ref()
                 .is_some_and(|label| !record.labels.iter().any(|l| **l == **label))
-                || definition
-                    .namespace
-                    .as_ref()
-                    .is_some_and(|namespace| **namespace != *record.namespace)
             {
                 continue;
             }

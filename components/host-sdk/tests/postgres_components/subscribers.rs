@@ -762,9 +762,6 @@ impl Graph {
         topology
             .subscriptions
             .retain(|(from, to)| !gone(from) && !gone(to));
-        topology
-            .control_connections
-            .retain(|(from, to)| !gone(from) && !gone(to));
         for id in &removed {
             topology.component_resources.remove(id);
             topology.component_plugins.remove(id);

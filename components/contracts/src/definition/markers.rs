@@ -121,9 +121,6 @@ impl std::fmt::Display for DerivedSetting {
 pub enum ReferenceTarget {
     /// A component: the author writes its name and the stored value is its ID.
     Component,
-    /// The namespace of a producer's records: the author writes `name` or
-    /// `name.port`.
-    Namespace,
 }
 
 impl ReferenceTarget {
@@ -131,14 +128,13 @@ impl ReferenceTarget {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Component => "component",
-            Self::Namespace => "namespace",
         }
     }
 }
 
 /// The namespace the records of one output port carry, as its factory
-/// declares it. A position marked `x-drasi-ref: namespace` that names the
-/// port is filled from this declaration.
+/// declares it. The bridge of an input that crosses an isolation boundary
+/// carries it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RecordNamespace {

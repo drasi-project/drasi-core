@@ -1685,7 +1685,6 @@ impl Driver {
         unchanged.relationships = remaining.relationships.clone();
         unchanged.boundary_relationships = remaining.boundary_relationships.clone();
         unchanged.subscriptions = remaining.subscriptions.clone();
-        unchanged.control_connections = remaining.control_connections.clone();
         unchanged.recovery_requirements = remaining.recovery_requirements.clone();
         // A resource its owner rebuilds with its users and that holds no
         // data (the resolver plans its change as Recreate with Preserve; for

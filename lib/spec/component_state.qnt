@@ -111,7 +111,12 @@
 // - A producer that does not run holds back a start only across a connection
 //   with `ActivationCoupling::RequiresRunning` (`decide_start_members`,
 //   controller/start.rs), and a stopped producer does not stop its
-//   subscribers.
+//   subscribers. When a removal leaves a producer waiting (source `orders`
+//   removed, continuous query `big-orders` Blocked), a results view of that
+//   producer is published as Stopped with nothing in `waiting_for`, not as
+//   Blocked. The list of what needs fixing names the view as held back
+//   (the test `a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_source`,
+//   lib/tests/management/drasilib_api.rs).
 // - A removal of a producer through DrasiLib (a definition, a merge, a
 //   removal request, a host's change) leaves each subscriber that stays
 //   waiting for it; `graph_topology.qnt` lists the removals that are still

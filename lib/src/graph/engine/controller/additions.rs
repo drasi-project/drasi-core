@@ -335,9 +335,8 @@ impl Operations {
                 .any(|edge| edge.definition.from.component == *id)
                 || graph
                     .snapshot
-                    .control_connections
+                    .subscriptions
                     .iter()
-                    .chain(graph.snapshot.subscriptions.iter())
                     .any(|(from, _)| from == id))
                 && graph.peers.downstream_ready(id))
     }

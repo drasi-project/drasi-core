@@ -433,7 +433,6 @@ impl Compiler<'_, '_> {
             components: &components,
             secret_stores: &self.secret_stores,
             own_secret_store: (provider.role == ResourceRole::SecretStore).then_some(provider.name),
-            namespaces: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
             sites: &sites,

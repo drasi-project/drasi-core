@@ -287,9 +287,6 @@ impl Runtime {
                         desired.topology.subscriptions.retain(|(from, to)| {
                             !selected.contains(from) && !selected.contains(to)
                         });
-                        desired.topology.control_connections.retain(|(from, to)| {
-                            !selected.contains(from) && !selected.contains(to)
-                        });
                         desired
                             .topology
                             .component_resources

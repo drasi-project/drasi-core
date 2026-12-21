@@ -667,15 +667,6 @@ impl<'a> Exporter<'a> {
             .as_ref()
             .and_then(|defaults| defaults.auto_start)
             .unwrap_or(true);
-        let mut control_inputs: Vec<String> = self
-            .desired
-            .topology
-            .control_connections
-            .iter()
-            .filter(|(_, to)| to == id)
-            .filter_map(|(from, _)| self.names.get(from).map(|name| (*name).to_owned()))
-            .collect();
-        control_inputs.sort();
         let topology = &self.desired.topology;
         Some(ComponentEntry {
             kind: if application {
@@ -692,7 +683,6 @@ impl<'a> Exporter<'a> {
                 .map(escape_literal),
             config: (!config.is_empty()).then_some(config),
             inputs,
-            control_inputs,
             bootstrap,
             state_store: bindings.state_store,
             publication: bindings.publication,
@@ -703,17 +693,6 @@ impl<'a> Exporter<'a> {
             admission: bindings.admission,
             delivery: bindings.delivery,
             snapshots: bindings.snapshots.map(|snapshots| super::SnapshotsEntry {
-                outputs: snapshots
-                    .outputs
-                    .iter()
-                    .filter_map(|output| {
-                        let name = self.names.get(&output.component)?;
-                        Some(match &output.port {
-                            Some(port) => format!("{name}.{port}"),
-                            None => (*name).to_owned(),
-                        })
-                    })
-                    .collect(),
                 max_readers: snapshots.max_readers,
                 timeout_ms: snapshots.timeout_ms,
             }),
@@ -1439,41 +1418,12 @@ impl<'a> Exporter<'a> {
         (entry != PolicyEntry::default()).then_some(entry)
     }
 
-    /// The name of the component `id` names, or of the producer port whose
-    /// records carry `namespace`.
+    /// The name of the component `id` names.
     fn name_of(&self, id: &str) -> Option<String> {
         self.declared
             .iter()
             .find(|(component, _)| component.as_str() == id)
             .map(|(_, component)| component.name.to_string())
-    }
-
-    fn namespace_of(&self, namespace: &str) -> Option<String> {
-        if let Some(name) = self.name_of(namespace) {
-            return Some(name);
-        }
-        for component in self.declared.values() {
-            let primary = self.primary(component, g::PortDirection::Output);
-            for port in component.descriptor.ports() {
-                if port.direction() != g::PortDirection::Output || !port.kind().is_data() {
-                    continue;
-                }
-                let dataset = drasi_contracts::output::identity::dataset_namespace(
-                    self.context.instance_id,
-                    self.context.graph_id,
-                    component.descriptor.id(),
-                    port.id(),
-                );
-                if dataset.as_deref().ok() == Some(namespace) {
-                    return Some(if primary.as_ref() == Some(port.id()) {
-                        component.name.to_string()
-                    } else {
-                        format!("{}.{}", component.name, port.id())
-                    });
-                }
-            }
-        }
-        None
     }
 
     /// The `${...}` spelling of a stored reference.
@@ -1632,32 +1582,19 @@ impl Values<'_, '_> {
             }
             None => {}
         }
-        match (self.is_target(position), value) {
-            (Some(ReferenceTarget::Component), Value::String(id)) => {
-                return match self.exporter.name_of(id) {
-                    Some(name) => Value::String(name),
-                    None => {
-                        self.exporter.refuse(format!(
-                            "{} at `{pointer}` names component {id}, which the configuration does not have",
-                            self.owner
-                        ));
-                        value.clone()
-                    }
-                };
-            }
-            (Some(ReferenceTarget::Namespace), Value::String(namespace)) => {
-                return match self.exporter.namespace_of(namespace) {
-                    Some(name) => Value::String(name),
-                    None => {
-                        self.exporter.refuse(format!(
-                            "{} at `{pointer}` holds the namespace `{namespace}`, which no component's records carry",
-                            self.owner
-                        ));
-                        value.clone()
-                    }
-                };
-            }
-            _ => {}
+        if let (Some(ReferenceTarget::Component), Value::String(id)) =
+            (self.is_target(position), value)
+        {
+            return match self.exporter.name_of(id) {
+                Some(name) => Value::String(name),
+                None => {
+                    self.exporter.refuse(format!(
+                        "{} at `{pointer}` names component {id}, which the configuration does not have",
+                        self.owner
+                    ));
+                    value.clone()
+                }
+            };
         }
         match value {
             Value::String(text) => {

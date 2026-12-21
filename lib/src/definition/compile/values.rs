@@ -42,9 +42,6 @@ pub(super) struct Scope<'c> {
     /// only the environment: the Host builds a secret store before any other
     /// secret store can resolve its settings.
     pub(super) own_secret_store: Option<&'c str>,
-    /// Fills a namespace position from `name` or `name.port`; `None` leaves
-    /// the position as written, for a first description of the component.
-    pub(super) namespaces: Option<&'c dyn Fn(&str) -> Result<String, String>>,
     /// Set when an environment reference needs the `configuration` entry.
     pub(super) uses_configuration: &'c Cell<bool>,
     /// The values parameter references resolve against.
@@ -136,32 +133,17 @@ pub(super) fn convert(
     let target = position
         .keyword(REFERENCE_KEYWORD)
         .and_then(|value| serde_json::from_value::<ReferenceTarget>(value.clone()).ok());
-    match (target, value) {
-        (Some(ReferenceTarget::Component), Value::String(name)) => {
-            return match scope.components.get(name) {
-                Some(id) => ConfigurationValue::Literal(Value::String(id.to_string())),
-                None => {
-                    issues.push(DefinitionIssue::new(
-                        location.as_str(),
-                        super::undeclared_component("this setting", name),
-                    ));
-                    ConfigurationValue::Literal(value.clone())
-                }
-            };
-        }
-        (Some(ReferenceTarget::Namespace), Value::String(name)) => {
-            return match scope.namespaces {
-                None => ConfigurationValue::Literal(value.clone()),
-                Some(resolve) => match resolve(name) {
-                    Ok(namespace) => ConfigurationValue::Literal(Value::String(namespace)),
-                    Err(message) => {
-                        issues.push(DefinitionIssue::new(location.as_str(), message));
-                        ConfigurationValue::Literal(value.clone())
-                    }
-                },
-            };
-        }
-        _ => {}
+    if let (Some(ReferenceTarget::Component), Value::String(name)) = (target, value) {
+        return match scope.components.get(name) {
+            Some(id) => ConfigurationValue::Literal(Value::String(id.to_string())),
+            None => {
+                issues.push(DefinitionIssue::new(
+                    location.as_str(),
+                    super::undeclared_component("this setting", name),
+                ));
+                ConfigurationValue::Literal(value.clone())
+            }
+        };
     }
     match value {
         Value::String(text) => string(text, at, secret, scope, issues),

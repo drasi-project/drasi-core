@@ -120,9 +120,6 @@ pub(crate) struct SetDef {
     /// Records carrying this label. Records form only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Records in this namespace (the producing component or source). Records form only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
     /// Expand each member of this earlier set. Expansion form only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
@@ -421,17 +418,17 @@ impl OptimizerConfig {
                 match (&set.from, &set.expand) {
                     (None, None) => {
                         ensure!(
-                        set.label.is_some() || set.namespace.is_some(),
-                        "set {} must select records by label or namespace, or expand an earlier set",
-                        set.name
-                    );
+                            set.label.is_some(),
+                            "set {} must select records by label, or expand an earlier set",
+                            set.name
+                        );
                         if let Some(key) = &set.key {
                             ensure!(!key.is_empty(), "set {} key must be nonempty", set.name);
                         }
                     }
                     (Some(from), Some(expand)) => {
                         ensure!(
-                            set.label.is_none() && set.namespace.is_none() && set.key.is_none(),
+                            set.label.is_none() && set.key.is_none(),
                             "expanded set {} cannot select records or declare a key",
                             set.name
                         );
@@ -762,17 +759,9 @@ impl OptimizerConfig {
                 "sets",
                 Array,
                 true,
-                "Ordered index sets: {name, label?, namespace?, where?, key?} selects input records; {name, from, expand: {count, index}, where?} expands an earlier set.",
+                "Ordered index sets: {name, label, where?, key?} selects input records; {name, from, expand: {count, index}, where?} expands an earlier set.",
             )
-            .try_constraint(constraint(json!({
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "namespace": ConfigurationConstraint::namespace_reference().schema(),
-                    },
-                },
-            }))),
+            .try_constraint(array()),
             Field::new(
                 "variables",
                 Array,

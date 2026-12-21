@@ -49,5 +49,5 @@ reactions:
   dashboard:
     kind: drasi.reaction/sse
     inputs: [late-orders]
-    snapshots: {outputs: [late-orders], maxReaders: 4, timeoutMs: 5000}
+    snapshots: {maxReaders: 4, timeoutMs: 5000}
     config: {port: 0}

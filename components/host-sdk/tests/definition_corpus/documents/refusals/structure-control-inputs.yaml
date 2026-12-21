@@ -1,0 +1,12 @@
+# `controlInputs` is not a setting: components that a connection joins
+# exchange their control messages over it.
+# expect: reactions.audit.controlInputs :: unknown key
+version: 1
+sources:
+  orders: {kind: drasi.source/application}
+reactions:
+  audit:
+    kind: drasi.reaction/application
+    completion: handled
+    inputs: [orders]
+    controlInputs: [orders]

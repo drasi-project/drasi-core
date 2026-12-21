@@ -359,13 +359,6 @@ pub(crate) fn factories() -> FactoryRegistry {
                 "properties": {"component": {"type": "string", "x-drasi-ref": "component"}},
             }})),
         ),
-    )
-    .field(
-        "namespace",
-        field(
-            T::String,
-            Some(json!({"type": "string", "x-drasi-ref": "namespace"})),
-        ),
     );
     let reaction = Fixture::new(
         "test.reaction/reaction",

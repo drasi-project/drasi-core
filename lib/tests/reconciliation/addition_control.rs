@@ -305,7 +305,7 @@ async fn readiness_autostart_waits_for_connected_downstream_not_unrelated_compon
         downstream.wait_created().await.unwrap();
         unrelated.wait_created().await.unwrap();
         control
-            .set_control_connections(vec![(id("upstream"), id("downstream"))])
+            .set_subscriptions(vec![(id("upstream"), id("downstream"))])
             .await
             .unwrap();
         assert_eq!(upstream_starts.load(Ordering::SeqCst), 0);

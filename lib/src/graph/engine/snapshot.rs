@@ -100,8 +100,6 @@ pub struct GraphSnapshot {
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub unbound_relationships: Arc<[DesiredRelationship]>,
-    /// Host-declared control-only adjacency.
-    pub control_connections: Arc<[(ComponentId, ComponentId)]>,
     /// Data subscriptions implemented by ordinary source/query/reaction hosts.
     pub subscriptions: Arc<[(ComponentId, ComponentId)]>,
     pub readiness_required: BTreeSet<ComponentId>,

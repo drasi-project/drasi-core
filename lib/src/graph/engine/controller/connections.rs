@@ -216,11 +216,7 @@ impl Operations {
                         .map_or(0, |state| state.generation),
                 );
         }
-        for pair in snapshot
-            .control_connections
-            .iter()
-            .chain(snapshot.subscriptions.iter())
-        {
+        for pair in snapshot.subscriptions.iter() {
             current.entry(pair.clone()).or_default();
         }
         let rebound: Vec<_> = current

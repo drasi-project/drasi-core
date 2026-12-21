@@ -12,18 +12,18 @@
 //! normal form compile to one desired state, which is what an export reads
 //! back (6.4).
 
-use drasi_contracts::definition::{NestedKind, ReferenceTarget, NESTED_KEYWORD, REFERENCE_KEYWORD};
+use drasi_contracts::definition::{NestedKind, NESTED_KEYWORD};
 use drasi_contracts::ConfigurationPosition;
 use serde_json::Value;
 
 use super::super::{
     error::Location, BootstrapEntry, BootstrapMode, BootstrapProvider, ComponentEntry, Defaults,
     GraphDefinition, IdentityProviderEntry, InputEntry, InputSettings, InstanceSettings, PipeEntry,
-    PluginConfig, PolicyEntry, RecordNamespace, ResourceRole, SecretStoreEntry, StepEntry,
-    StoreEntry, MEMORY_STATE_STORE_KIND,
+    PluginConfig, PolicyEntry, ResourceRole, SecretStoreEntry, StepEntry, StoreEntry,
+    MEMORY_STATE_STORE_KIND,
 };
 use super::{Compiler, Member};
-use crate::graph::{self as g, ConfigurationSchema};
+use crate::graph::ConfigurationSchema;
 use crate::management::references::{self, Piece};
 
 impl Compiler<'_, '_> {
@@ -150,11 +150,6 @@ impl Compiler<'_, '_> {
                 None => None,
             },
             inputs,
-            control_inputs: {
-                let mut names = written.control_inputs.clone();
-                names.sort();
-                names
-            },
             bootstrap,
             state_store: written.state_store.clone(),
             publication: written.publication,
@@ -315,13 +310,7 @@ impl Compiler<'_, '_> {
             Some(NestedKind::Steps) => return self.normal_steps(value),
             None => {}
         }
-        let target = position
-            .keyword(REFERENCE_KEYWORD)
-            .and_then(|target| serde_json::from_value::<ReferenceTarget>(target.clone()).ok());
         match value {
-            Value::String(text) if target == Some(ReferenceTarget::Namespace) => {
-                Value::String(self.normal_namespace(text))
-            }
             Value::String(text) => Value::String(
                 canonical_secret(text, &self.secret_store_names()).unwrap_or_else(|| text.clone()),
             ),
@@ -383,35 +372,6 @@ impl Compiler<'_, '_> {
             })
             .collect();
         serde_json::to_value(steps).unwrap_or_else(|_| value.clone())
-    }
-
-    /// `name` or `name.port` at a namespace position: `name` when the
-    /// producer's records carry its own ID on every port, or when the port
-    /// is its primary one.
-    fn normal_namespace(&self, text: &str) -> String {
-        let Some((name, port)) = self.producer_name(text) else {
-            return text.to_owned();
-        };
-        let producer = &self.members[self.by_name[name]];
-        let primary = producer
-            .primaries()
-            .resolve(producer.ports(), g::PortDirection::Output, None)
-            .ok();
-        let Some(port) = port
-            .and_then(|port| g::PortId::try_new(port).ok())
-            .or_else(|| primary.clone())
-        else {
-            return text.to_owned();
-        };
-        let declared = match (&producer.factory, &producer.specification) {
-            (Some(factory), Some(specification)) => factory.record_namespace(specification, &port),
-            _ => None,
-        };
-        if declared == Some(RecordNamespace::ComponentId) || primary.as_ref() == Some(&port) {
-            name.to_owned()
-        } else {
-            format!("{name}.{port}")
-        }
     }
 }
 

@@ -308,13 +308,13 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Three components with IDs the caller chose, and a control connection
-/// from the first to the second.
+/// Three components with IDs the caller chose, and a subscription of the
+/// second to the first.
 fn graph_topology(factory: &Factory, label: &str) -> GraphResult<DesiredTopology> {
     let root = ComponentId::generate();
     let other = ComponentId::generate();
     let helper = ComponentId::generate();
-    let control_connection = (root.clone(), other.clone());
+    let subscription = (root.clone(), other.clone());
     let mut topology = DesiredInstance::default().topology;
     for (id, name) in [(root, label), (other, "other"), (helper, "helper")] {
         let specification = factory
@@ -334,7 +334,7 @@ fn graph_topology(factory: &Factory, label: &str) -> GraphResult<DesiredTopology
             construction: ComponentConstruction::Factory(specification),
         });
     }
-    topology.control_connections.push(control_connection);
+    topology.subscriptions.push(subscription);
     Ok(topology)
 }
 
@@ -426,11 +426,7 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
     settle(&core).await?;
     assert_eq!(resources.1.load(Ordering::SeqCst), 2);
     assert_eq!(
-        core.configuration()?
-            .desired
-            .topology
-            .control_connections
-            .len(),
+        core.configuration()?.desired.topology.subscriptions.len(),
         1
     );
     core.shutdown().await.result?;

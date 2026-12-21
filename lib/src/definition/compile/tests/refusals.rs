@@ -91,7 +91,6 @@ continuousModels:
     kind: test.continuous-model/model
     stateStore: missing
     identity: someone
-    controlInputs: [ghost]
     inputs: [{from: orders, pipe: {kind: retained, stateStore: memory, capacity: 4}}]
   tail:
     kind: test.continuous-model/model
@@ -115,10 +114,6 @@ reactions:
             "does not admit writes from outside the graph",
         ),
         ("sources.orders.completion", "declares its own"),
-        (
-            "continuousModels.late.controlInputs[0]",
-            "declares no component `ghost`",
-        ),
         (
             "continuousModels.tail.inputs[0].pipe.stateStore",
             "does not apply to a bounded pipe",

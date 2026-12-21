@@ -154,7 +154,6 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
     graph
         .boundary_relationships
         .sort_by(|left, right| left.definition.cmp(&right.definition));
-    graph.control_connections.sort();
     graph.subscriptions.sort();
     graph
         .recovery_requirements
@@ -384,12 +383,6 @@ pub(crate) fn compose_definition(
     current
         .boundary_relationships
         .extend(desired.boundary_relationships.iter().cloned());
-    current
-        .control_connections
-        .retain(|edge| !previous.control_connections.contains(edge));
-    current
-        .control_connections
-        .extend(desired.control_connections.iter().cloned());
     current
         .subscriptions
         .retain(|edge| !previous.subscriptions.contains(edge));

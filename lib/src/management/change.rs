@@ -19,7 +19,7 @@
 //! - A **component** record holds the component as stored (name, role,
 //!   kind, version, configuration with its derived settings, dependency
 //!   bindings, ports, streams, `autoStart`, `inputMerge`), its recovery
-//!   assertion, `waitForSubscribers`, its control inputs and the producers it
+//!   assertion, `waitForSubscribers`, the producers it
 //!   subscribes to, and its configuration-only facts: description,
 //!   bindings, origin and input order.
 //! - A **connection** record holds the pipe and policy of one connection.
@@ -336,11 +336,6 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
     for id in &topology.readiness_required {
         owner(&mut components, id, "waitForSubscribers")?.wait_for_subscribers = true;
     }
-    for (producer, subscriber) in &topology.control_connections {
-        owner(&mut components, subscriber, "a control connection")?
-            .control_inputs
-            .push(producer.clone());
-    }
     for (producer, subscriber) in &topology.subscriptions {
         owner(&mut components, subscriber, "a subscription")?
             .subscriptions
@@ -558,7 +553,6 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         },
         recovery: Vec::new(),
         wait_for_subscribers: false,
-        control_inputs: Vec::new(),
         subscriptions: Vec::new(),
         resources: BTreeSet::new(),
         host_plugin: None,
@@ -624,7 +618,6 @@ fn compose(
             requirements: PipeRequirements::default(),
             recovery_requirements: Vec::new(),
             boundary_relationships: Vec::new(),
-            control_connections: Vec::new(),
             subscriptions: Vec::new(),
             readiness_required: BTreeSet::new(),
             component_resources: BTreeMap::new(),
@@ -763,7 +756,6 @@ fn compose(
     topology
         .boundary_relationships
         .sort_by(|left, right| left.definition.cmp(&right.definition));
-    topology.control_connections.sort();
     topology.subscriptions.sort();
     desired
         .providers
@@ -826,12 +818,6 @@ fn compose_component(
     if record.wait_for_subscribers {
         topology.readiness_required.insert(id.clone());
     }
-    topology.control_connections.extend(
-        record
-            .control_inputs
-            .into_iter()
-            .map(|producer| (producer, id.clone())),
-    );
     topology.subscriptions.extend(
         record
             .subscriptions

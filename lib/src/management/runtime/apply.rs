@@ -569,17 +569,6 @@ fn without_removals(
             .iter()
             .find(|component| component.descriptor.id() == id)
     };
-    let gone: BTreeSet<String> = removed
-        .iter()
-        .filter_map(&named)
-        .map(|component| component.name.to_string())
-        .collect();
-    let names: BTreeSet<String> = authored
-        .topology
-        .components
-        .iter()
-        .map(|component| component.name.to_string())
-        .collect();
     let mut readers = Vec::new();
     let mut ids = BTreeSet::new();
     for id in requests::readers_of(authored, &removed) {
@@ -589,8 +578,7 @@ fn without_removals(
         };
         let section = crate::definition::RoleSection::of(reader.role);
         match crate::definition::export_component(authored, export, &id) {
-            Ok(crate::definition::ComponentExport::Entry(mut entry)) => {
-                hosted::rewire(&mut entry, &gone, &BTreeMap::new(), &names);
+            Ok(crate::definition::ComponentExport::Entry(entry)) => {
                 readers.push((section, reader.name.to_string(), entry));
                 ids.insert(id);
             }

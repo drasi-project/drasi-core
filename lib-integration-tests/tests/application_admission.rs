@@ -894,7 +894,6 @@ async fn removed_subscriber_contract() -> Result<()> {
     topology.relationships.clear();
     topology.boundary_relationships.clear();
     topology.recovery_requirements.clear();
-    topology.control_connections.clear();
     topology.subscriptions.clear();
     topology.readiness_required.clear();
     topology.component_resources.clear();

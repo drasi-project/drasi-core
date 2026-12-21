@@ -393,9 +393,6 @@ pub fn topology_differences(committed: &DesiredTopology, running: &DesiredTopolo
         list.sort();
         list
     };
-    if sorted(&committed.control_connections) != sorted(&running.control_connections) {
-        differ("control connections".into());
-    }
     if sorted(&committed.subscriptions) != sorted(&running.subscriptions) {
         differ("subscriptions".into());
     }

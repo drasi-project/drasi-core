@@ -259,9 +259,6 @@ async fn remove_subscriber(control: &GraphControl, erase: bool) {
     desired
         .subscriptions
         .retain(|(_, subscriber)| subscriber != &id(LATE));
-    desired
-        .control_connections
-        .retain(|(from, to)| from != &id(LATE) && to != &id(LATE));
     desired.readiness_required.remove(&id(LATE));
     desired.component_resources.remove(&id(LATE));
     desired.component_plugins.remove(&id(LATE));

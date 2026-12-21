@@ -39,7 +39,6 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         input_merge: InputMerge::Arrival,
         recovery: Vec::new(),
         wait_for_subscribers: false,
-        control_inputs: Vec::new(),
         subscriptions: Vec::new(),
         resources: BTreeSet::new(),
         host_plugin: None,

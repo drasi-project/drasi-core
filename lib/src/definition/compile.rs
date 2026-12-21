@@ -7,7 +7,7 @@
 //! to the current components and assigns IDs, declares the stores and
 //! providers with their resource entries, turns each component's `config`
 //! into stored values with its derived settings, and resolves inputs,
-//! bootstrap and control inputs into connections. It changes nothing and
+//! and bootstrap into connections. It changes nothing and
 //! reports every problem it finds at its place in the document.
 //!
 //! It then generates each source's admission journal, binds every
@@ -49,7 +49,6 @@ use super::{
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::references::{self, Run};
 use drasi_contracts::configuration_change::SnapshotsBinding;
-use drasi_contracts::resources::OutputSnapshotSelector;
 
 use crate::management::{
     AuthoredField, ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance,
@@ -334,7 +333,7 @@ pub(crate) struct Kept {
 
 /// Compiles the entries of `definition` merged into the current state of
 /// `context` (7.8): nothing the definition does not mention is compiled
-/// again. A name in `inputs`, `controlInputs`, `bootstrap`, `stateStore`,
+/// again. A name in `inputs`, `bootstrap`, `stateStore`,
 /// `identity` or a position that names a component resolves to the
 /// definition's entry, else to what the instance has: its components (by
 /// their stored IDs, ports and streams), its declared stores and providers
@@ -994,7 +993,6 @@ pub(super) struct Compiler<'d, 'c> {
     /// Where each authored connection is written, for the problems the
     /// graph's own validation finds in it.
     connection_locations: BTreeMap<g::EdgeDefinition, Location>,
-    control_connections: Vec<(g::ComponentId, g::ComponentId)>,
     channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
     /// Each generated entry's dependencies on other resources.
     dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourcePurpose>>,
@@ -1075,7 +1073,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
             ids: BTreeMap::new(),
             relationships: Vec::new(),
             connection_locations: BTreeMap::new(),
-            control_connections: Vec::new(),
             channels: BTreeMap::new(),
             dependencies: BTreeMap::new(),
             generated: Vec::new(),
@@ -1997,17 +1994,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     }),
                     delivery: entry.delivery.clone(),
                     snapshots: entry.snapshots.as_ref().map(|snapshots| SnapshotsBinding {
-                        outputs: snapshots
-                            .outputs
-                            .iter()
-                            .filter_map(|output| {
-                                let (name, port) = self.producer_name(output)?;
-                                Some(OutputSnapshotSelector {
-                                    component: self.ids.get(name)?.clone(),
-                                    port: port.and_then(|port| g::PortId::try_new(port).ok()),
-                                })
-                            })
-                            .collect(),
                         max_readers: snapshots.max_readers.clone(),
                         timeout_ms: snapshots.timeout_ms.clone(),
                     }),
@@ -2070,7 +2056,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
         }
         topology.components.append(&mut self.generated);
         topology.relationships = std::mem::take(&mut self.relationships);
-        topology.control_connections = std::mem::take(&mut self.control_connections);
         topology.resources = std::mem::take(&mut self.resources);
         topology.resource_configurations = std::mem::take(&mut self.entries);
         topology.resource_dependencies = std::mem::take(&mut self.dependencies);

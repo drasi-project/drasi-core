@@ -240,9 +240,8 @@ impl Operations {
                         .chain(
                             graph
                                 .snapshot
-                                .control_connections
+                                .subscriptions
                                 .iter()
-                                .chain(graph.snapshot.subscriptions.iter())
                                 .filter(|(from, _)| from == id)
                                 .map(|(_, to)| to.clone()),
                         )

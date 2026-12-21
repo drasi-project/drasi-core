@@ -176,15 +176,13 @@ pub(crate) fn uses(desired: &DesiredInstance, resource: &ResourceId) -> Option<S
 
 /// `entry` as it reads after a change: a component `renamed` with its `id`,
 /// which is still the same component, is named by its new name. An input
-/// or a bootstrap provider from a component of `gone` (removed, or renamed
-/// without `id`, which is a removal and an addition) is kept as written:
-/// compiled again, it waits for that name (`lib/spec/graph_topology.qnt`,
-/// T2, T3). A control input and a current-output reader of a component of
-/// `gone` cannot wait, and are dropped. `names` are the names of the
-/// components it may read, to tell a dotted name from `name.port`.
+/// or a bootstrap provider from a removed component (or one renamed without
+/// `id`, which is a removal and an addition) is kept as written: compiled
+/// again, it waits for that name (`lib/spec/graph_topology.qnt`, T2, T3).
+/// `names` are the names of the components it may read, to tell a dotted
+/// name from `name.port`.
 pub(crate) fn rewire(
     entry: &mut ComponentEntry,
-    gone: &BTreeSet<String>,
     renamed: &BTreeMap<String, String>,
     names: &BTreeSet<String>,
 ) {
@@ -218,17 +216,7 @@ pub(crate) fn rewire(
             InputEntry::Map(settings) => rename(&mut settings.from),
         }
     }
-    entry
-        .control_inputs
-        .retain(|producer| !gone.contains(producer));
-    entry.control_inputs.iter_mut().for_each(rename);
     if let Some(BootstrapEntry::Provider(provider)) = &mut entry.bootstrap {
         rename(&mut provider.provider);
-    }
-    if let Some(snapshots) = &mut entry.snapshots {
-        snapshots
-            .outputs
-            .retain(|output| !gone.contains(&split(output).0));
-        snapshots.outputs.iter_mut().for_each(rename_text);
     }
 }

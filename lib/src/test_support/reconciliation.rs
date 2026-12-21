@@ -118,19 +118,12 @@ impl CommittedPlan {
         };
         type Links<'t> = (
             BTreeSet<(ComponentId, ComponentId)>,
-            BTreeSet<(ComponentId, ComponentId)>,
             bool,
             Option<&'t BTreeSet<ResourceId>>,
             Option<&'t crate::graph::PluginIdentity>,
             String,
         );
         fn links<'t>(topology: &'t DesiredTopology, id: &ComponentId) -> Links<'t> {
-            let control: BTreeSet<_> = topology
-                .control_connections
-                .iter()
-                .filter(|(from, to)| from == id || to == id)
-                .cloned()
-                .collect();
             let subscriptions: BTreeSet<_> = topology
                 .subscriptions
                 .iter()
@@ -143,7 +136,6 @@ impl CommittedPlan {
                 .filter(|requirement| &requirement.subscriber == id)
                 .collect();
             (
-                control,
                 subscriptions,
                 topology.readiness_required.contains(id),
                 topology

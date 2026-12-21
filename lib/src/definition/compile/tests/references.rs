@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! References in `config`, positions that name components or namespaces,
-//! and the stores and providers.
+//! References in `config`, positions that name components, and the stores
+//! and providers.
 
 use serde_json::json;
 
@@ -148,7 +148,7 @@ continuousModels:
 }
 
 #[test]
-fn positions_that_name_components_and_namespaces_are_filled() {
+fn positions_that_name_components_are_filled() {
     let text = r#"
 version: 1
 sources:
@@ -161,7 +161,6 @@ continuousModels:
     config:
       target: orders
       readers: [{component: feed}]
-      namespace: orders
 "#;
     let desired = compile_yaml(text).unwrap();
     let late = configuration(&desired, "late");
@@ -171,22 +170,12 @@ continuousModels:
         late["readers"],
         literal(json!([{"component": id(&desired, "feed").to_string()}]))
     );
-    assert_eq!(late["namespace"], literal(json!(orders.to_string())));
 
     let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
         refused_at(&error, "continuousModels.late.config.target"),
         "this setting requires component `missing` [R3]; this definition declares no \
          component `missing`: declare it, or name a component this definition declares"
-    );
-    // A namespace is filled once the producer is described, so its refusal
-    // comes from a definition without other problems.
-    assert_eq!(
-        refusal(
-            &text.replace("namespace: orders", "namespace: feed"),
-            "continuousModels.late.config.namespace"
-        ),
-        "kind `test.source/feed` declares no record namespace for its port `out`, so `feed` cannot be named here"
     );
 }
 

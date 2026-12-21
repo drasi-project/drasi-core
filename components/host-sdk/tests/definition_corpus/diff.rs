@@ -351,8 +351,7 @@ fn as_map(input: &InputEntry) -> InputSettings {
     }
 }
 
-/// Components that nothing names: no input, control input or bootstrap
-/// provider of another component, and no component reference in a
+/// Components that nothing names: no input or bootstrap provider of another component, and no component reference in a
 /// `config`.
 fn unreferenced(definition: &GraphDefinition, section: RoleSection) -> Vec<String> {
     let text = serde_json::to_string(definition).expect("serializable");
@@ -364,8 +363,8 @@ fn unreferenced(definition: &GraphDefinition, section: RoleSection) -> Vec<Strin
         .collect()
 }
 
-/// `definition` with every input, control input, bootstrap provider and
-/// `snapshots` output that names `old` naming `new` instead.
+/// `definition` with every input and bootstrap provider that names `old`
+/// naming `new` instead.
 fn rename_references(definition: &GraphDefinition, old: &str, new: &str) -> GraphDefinition {
     let rename = |text: &mut String| {
         if text == old {
@@ -383,14 +382,10 @@ fn rename_references(definition: &GraphDefinition, old: &str, new: &str) -> Grap
                     InputEntry::Map(settings) => rename(&mut settings.from),
                 }
             }
-            entry.control_inputs.iter_mut().for_each(&rename);
             if let Some(drasi_lib::definition::BootstrapEntry::Provider(provider)) =
                 &mut entry.bootstrap
             {
                 rename(&mut provider.provider);
-            }
-            if let Some(snapshots) = &mut entry.snapshots {
-                snapshots.outputs.iter_mut().for_each(&rename);
             }
         }
     }

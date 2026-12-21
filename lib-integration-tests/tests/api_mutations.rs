@@ -123,9 +123,6 @@ async fn accept_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> 
             && !components.contains(&relationship.definition.to.component)
     });
     topology
-        .control_connections
-        .retain(|(from, to)| !components.contains(from) && !components.contains(to));
-    topology
         .subscriptions
         .retain(|(from, to)| !components.contains(from) && !components.contains(to));
     topology

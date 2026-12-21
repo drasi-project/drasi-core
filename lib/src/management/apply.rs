@@ -239,9 +239,6 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     topology
         .boundary_relationships
         .extend(added.boundary_relationships);
-    topology
-        .control_connections
-        .extend(added.control_connections);
     topology.subscriptions.extend(added.subscriptions);
     topology
         .recovery_requirements
@@ -381,9 +378,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
     let linked = |producer: &ComponentId, subscriber: &ComponentId| {
         replaced.contains(subscriber) || removed && replaced.contains(producer)
     };
-    topology
-        .control_connections
-        .retain(|(producer, subscriber)| !linked(producer, subscriber));
     topology
         .subscriptions
         .retain(|(producer, subscriber)| !linked(producer, subscriber));
