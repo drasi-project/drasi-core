@@ -20,16 +20,14 @@
 //!
 //! # Module Organization
 //!
-//! - `source_ops`: Source management operations (add, remove, start, stop)
-//! - `continuous_model_ops`: Continuous model and query operations (create, remove, start, stop)
-//! - `reaction_ops`: Reaction management operations (add, remove, start, stop)
-//! - `graph_ops`: Component graph operations (snapshot, dependencies, impact analysis)
-//! - `metrics_ops`: Observability metrics (query output, reaction, lifecycle)
+//! - `source_ops`: the source schema read the change API uses
+//! - `continuous_model_ops`: the declaration of a continuous model in the query form
+//! - `graph_ops`: the component graph snapshot
+//! - `metrics_ops`: continuous model progress and output metrics
 
 mod continuous_model_ops;
 mod graph_ops;
 mod metrics_ops;
-mod reaction_ops;
 mod source_ops;
 
 // These modules add impl blocks to DrasiLib, they don't export types

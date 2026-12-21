@@ -32,6 +32,8 @@ impl Runtime {
                 metadata: HashMap::new(),
             }],
             edges: Vec::new(),
+            schema: crate::schema::GraphSchema::default(),
+            schema_unavailable: Vec::new(),
         };
         let Some(parent) = self.parent.get() else {
             return Ok(snapshot);

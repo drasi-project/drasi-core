@@ -34,12 +34,19 @@ async fn main() -> Result<()> {
     let operation: Result<()> = async {
         if args.len() == 7 {
             let desired: DesiredInstance = serde_json::from_slice(&std::fs::read(&args[5])?)?;
+            // The operations from the accepted configuration to `desired`.
+            let current = instance.configuration()?;
+            let operations = drasi_lib::management::configuration_change(
+                &current,
+                &desired,
+                &args[6],
+                &[],
+                Vec::new(),
+            )?
+            .map(|change| change.operations)
+            .unwrap_or_default();
             let receipt = instance
-                .apply_desired_state(
-                    instance.desired_configuration()?.revision,
-                    &args[6],
-                    desired,
-                )
+                .apply_operations(current.revision, &args[6], &operations, Vec::new())
                 .await?;
             println!("{}", serde_json::to_string(&receipt)?);
         }
@@ -55,7 +62,11 @@ async fn main() -> Result<()> {
         Ok(())
     }
     .await;
-    let shutdown = instance.shutdown().await.map_err(anyhow::Error::from);
+    let shutdown = instance
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     match (operation, shutdown) {
         (Ok(()), result) | (result, Ok(())) => result,
         (Err(error), Err(cleanup)) => {

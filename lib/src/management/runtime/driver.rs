@@ -660,8 +660,10 @@ impl Driver {
                 pending_resources.extend(pending.resources().await?);
             }
             let factories = self.effective_factories().await?;
+            let mut topology = configuration.topology.clone();
+            topology.awaiting = crate::management::awaited_parts(configuration);
             let mut compiled = ComponentBatch {
-                definition: configuration.topology.clone(),
+                definition: topology,
                 bindings: TopologyBindings {
                     factories: factories.clone(),
                     deferred_management_validation: true,
@@ -834,6 +836,7 @@ impl Driver {
             status.resource_errors = resource_errors(&control.observed(), desired);
             if report.committed {
                 status.applied = true;
+                self.runtime.forget_removed_logs(&current_bindings).await?;
             } else {
                 anyhow::bail!("component transition did not commit: {:?}", report.failures);
             }
@@ -1106,13 +1109,29 @@ impl Driver {
                 } => {
                     let previous = self.current.revision;
                     let result = async {
+                        // Obtaining an ID may expire older receipts: a
+                        // request without one waits until acceptance is
+                        // confirmed, as the store's IDs do.
+                        anyhow::ensure!(
+                            request.is_some() || self.confirmed.load(Ordering::Acquire),
+                            ManagementError::ConfigurationUnconfirmed
+                        );
                         self.refresh_committed().await?;
                         let request = match request {
                             Some(request) => request,
                             None => self.store.new_request_id().await?,
                         };
                         let expected = expected.unwrap_or(self.current.revision);
-                        self.accept(expected, request, operation).await
+                        // What waits before and after the request
+                        // (`lib/spec/graph_topology.qnt`, V1); a replay
+                        // changes nothing, so it makes and clears nothing.
+                        let was = crate::management::findings(&self.current.desired);
+                        let receipt = self.accept(expected, request, operation).await?;
+                        let findings = crate::management::Findings::from_waits(
+                            was,
+                            crate::management::findings(&self.current.desired),
+                        );
+                        Ok((receipt, findings))
                     }
                     .await;
                     let accepted = result.is_ok() || self.current.revision != previous;
@@ -1135,6 +1154,7 @@ impl Driver {
                     reply,
                 } => {
                     let previous = self.current.revision;
+                    let was = crate::management::findings(&self.current.desired);
                     let snapshot = self.store.load_snapshot(&name).await;
                     let result = match snapshot {
                         Ok(Some(snapshot)) => {
@@ -1163,7 +1183,14 @@ impl Driver {
                         }
                         Ok(None) => Err(anyhow::anyhow!("configuration snapshot does not exist")),
                         Err(error) => Err(error),
-                    };
+                    }
+                    .map(|receipt| {
+                        let findings = crate::management::Findings::from_waits(
+                            was,
+                            crate::management::findings(&self.current.desired),
+                        );
+                        (receipt, findings)
+                    });
                     let accepted = result.is_ok() || self.current.revision != previous;
                     let _ = reply.send(result);
                     if accepted {

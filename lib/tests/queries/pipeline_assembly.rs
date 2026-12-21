@@ -16,7 +16,12 @@
 
 #![cfg(test)]
 
-use drasi_lib::{application::PropertyMapBuilder, config::ComponentReference, graph::*, DrasiLib};
+use drasi_lib::builder::QueryConfigBuilder;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
+use drasi_lib::{
+    application::PropertyMapBuilder, config::ComponentReference, graph::*, DrasiLib, Query,
+};
 use std::{sync::Arc, time::Duration};
 
 use crate::support as fixture_support;
@@ -47,16 +52,17 @@ async fn settle(core: &DrasiLib) {
 #[tokio::test]
 async fn separately_assembled_pipelines_share_one_root_without_helper_collisions() {
     tokio::time::timeout(Duration::from_secs(15), async {
+        // The pipelines' queries are in the query form: the subject is a
+        // graph built directly, beside a query added as an entry.
         let query = |id| {
-            drasi_lib::Query::cypher(name(id))
+            QueryConfigBuilder::cypher(name(id))
                 .query("MATCH (n:Item) RETURN n.value AS value")
                 .with_input_by_name(name("input"))
                 .enable_bootstrap(false)
                 .build()
         };
-        let core = DrasiLib::builder()
+        let core = query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_factory())
             .with_id("shared-root-pipelines")
             .build()
             .await
@@ -65,7 +71,16 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .await
             .unwrap();
         source.wait_created().await.unwrap();
-        core.add_continuous_model_with_handle(query("plain"))
+        let added = core
+            .add_continuous_model(
+                "plain",
+                Query::cypher("MATCH (n:Item) RETURN n.value AS value")
+                    .input("input")
+                    .bootstrap(false),
+            )
+            .await
+            .unwrap();
+        fixture_support::settled_handle(&core, added.revision(), "plain")
             .await
             .unwrap()
             .wait_created()
@@ -74,29 +89,27 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
         let query_graph = core.inspect_graph().unwrap();
         let before = query_graph.snapshot();
         for id in ["first", "second"] {
-            let pipeline = core.pipeline().unwrap();
             let output = source_output(source.id());
             let mut config = query(id);
             config.inputs[0].component = ComponentReference::by_id(source.id().clone());
-            let receipt = core
-                .create_components(move |ids| {
-                    let query_id = ids.allocate()?;
-                    pipeline
-                        .graph_source(output)?
-                        .query(config.with_assigned_id(query_id))
-                        .build_owned(ids)
-                })
+            let query_id = ComponentId::generate();
+            let batch = core
+                .pipeline()
+                .unwrap()
+                .query_factory(query_factory())
+                .graph_source(output)
+                .unwrap()
+                .query(config.with_assigned_id(query_id.clone()))
+                .build()
+                .unwrap();
+            core.apply(Request::merge(GraphDefinition::new()))
+                .provide(batch)
                 .await
                 .unwrap();
             settle(&core).await;
-            let assigned = receipt
-                .creation
+            core.graph_control()
                 .unwrap()
-                .components
-                .into_iter()
-                .find(|component| component.name == name(id))
-                .expect("admitted query");
-            core.component_by_id(&assigned.id)
+                .component_handle_by_id(&query_id)
                 .unwrap()
                 .wait_created()
                 .await
@@ -116,10 +129,13 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
         assert_eq!(after.desired.id, before.desired.id);
         assert!(after.desired.revision > before.desired.revision);
         for id in ["plain", "first", "second"] {
-            assert!(after
-                .observed
-                .components
-                .contains_key(core.component_by_name(&name(id)).unwrap().id()));
+            assert!(after.observed.components.contains_key(
+                core.graph_control()
+                    .unwrap()
+                    .component_handle_by_name(&name(id))
+                    .unwrap()
+                    .id()
+            ));
         }
         for (id, state) in &before.observed.components {
             assert_eq!(after.observed.components[id].generation, state.generation);
@@ -151,7 +167,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             }
             tokio::task::yield_now().await;
         }
-        core.shutdown().await.unwrap();
+        core.shutdown().await.result.unwrap();
     })
     .await
     .expect("independent pipeline additions must complete");

@@ -14,13 +14,15 @@
 
 //! # DrasiLib Constructor Example
 //!
-//! This example demonstrates programmatic use of drasi-lib using config structs
-//! and the DrasiLib API instead of builder patterns. It shows:
+//! This example demonstrates programmatic use of drasi-lib using the
+//! plugins' settings structs and the DrasiLib API instead of the builder's
+//! role methods. It shows:
 //!
-//! - Configuring plugin components with their typed configuration structs
-//! - Writing a query configuration as a struct
-//! - Dynamically adding the source, query and log reaction to a running DrasiLib
-//!   instance with `add_components`
+//! - Configuring plugin components with their generated settings structs
+//! - Adding the source, the query and the log reaction to a DrasiLib instance
+//!   one at a time (`add_source`, `add_continuous_model`, `add_reaction`)
+//! - Adding an application bootstrap provider with a partial definition and
+//!   its code
 //!
 //! This approach is useful when you want to:
 //! - Add components dynamically at runtime
@@ -45,30 +47,30 @@
 //! ```
 
 use anyhow::{Context, Result};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use drasi_contracts::{OutputAlias, OutputAliases};
+use drasi_continuous_model_query::settings::ContinuousQuery;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
-use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::{graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage};
-use drasi_reaction_log::{
-    config::{LogOutput, LogTemplate, OperationTemplates},
-    LogReactionConfig, LOG_KIND,
+use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationContext};
+use drasi_lib::definition::{BootstrapEntry, BootstrapProvider, ComponentEntry, GraphDefinition};
+use drasi_lib::graph::{
+    BootstrapProviderComponent, ComponentDescription, ComponentId, ConstructedComponent,
+    SubscriberBootstrapProvider,
 };
-use drasi_source_http::{HttpSourceConfig, HTTP_KIND};
+use drasi_lib::management::Request;
+use drasi_lib::DrasiLib;
+use drasi_reaction_log::settings::{LogReaction, LogReactionOutput};
+use drasi_source_http::settings::HttpSource;
+use serde_json::json;
 use tokio::sync::RwLock;
 
 /// The HTTP source's component ID. Its event routes include it.
 const SOURCE_ID: &str = "5704c000-0000-4000-8000-000000000001";
-const QUERY_ID: &str = "5704c000-0000-4000-8000-000000000002";
-const LOGGER_ID: &str = "5704c000-0000-4000-8000-000000000010";
-const SOURCE_STREAM: &str = "stock-prices/out";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -93,7 +95,6 @@ async fn main() -> Result<()> {
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let factories = plugins.factory_registry()?;
     let core = Arc::new(
         DrasiLib::builder()
             .with_id("http-source-api-example")
@@ -104,156 +105,118 @@ async fn main() -> Result<()> {
     );
     println!("Created DrasiLib instance: http-source-api-example\n");
 
-    let result = run(&core, &factories).await;
+    let result = run(&core).await;
     println!(">>> Shutting down gracefully...");
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     println!(">>> Shutdown complete.");
     Ok(())
 }
 
-async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
+async fn run(core: &Arc<DrasiLib>) -> Result<()> {
     // =========================================================================
-    // Step 2: Create HTTP Source using Config Struct
+    // Step 2: Add the HTTP Source
     // =========================================================================
     // Start from the plugin's defaults and set the fields this example needs.
+    // The source keeps a fixed component ID, so that its event route does not
+    // change.
 
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let mut http_config: HttpSourceConfig =
-        serde_json::from_value(serde_json::json!({ "stream": SOURCE_STREAM }))?;
-    http_config.listener.host = "127.0.0.1".to_string();
-    http_config.port = 9000;
-    http_config.timeout_ms = 10_000;
-
-    // =========================================================================
-    // Step 3: Add Source to DrasiLib Dynamically
-    // =========================================================================
-    // The plugin's factory turns the configuration into a component
-    // specification; DrasiLib constructs the source from it.
-
-    let http_factory = factories.get_by_name(HTTP_KIND, Some("1"))?.clone();
-    let http_source = http_factory.specification_from_config(
-        source_id.clone(),
-        serde_json::to_value(&http_config)?.into(),
-    )?;
-    let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
-    core.add_components(
-        ComponentBatch::builder()
-            .component(
-                ComponentName::try_new("stock-prices")?,
-                http_source,
-                http_factory,
-            )
-            .bind_stream(source_output.clone(), StreamId::try_new(SOURCE_STREAM)?)
-            .build()?,
-    )
-    .await?;
+    let http_source = HttpSource {
+        host: "127.0.0.1".to_string(),
+        port: 9000,
+        timeout_ms: 10_000,
+        ..Default::default()
+    };
+    let source_entry = http_source
+        .entry()
+        .edit(|entry| entry.id = Some(source_id.clone()));
+    core.add_source("stock-prices", source_entry).await?;
     println!("Added HTTP source: stock-prices");
 
     // =========================================================================
-    // Step 4: Create Query using Config Struct
+    // Step 3: Add the application bootstrap provider
     // =========================================================================
-    // Create the query configuration struct directly instead of using
-    // Query::cypher(). The application bootstrap provider supplies its
-    // initial data from bootstrap_data.jsonl.
-
-    let query_id = ComponentId::try_new(QUERY_ID)?;
-    let query_config = AssignedQueryConfig {
-        id: query_id.clone(),
-        name: ComponentName::try_new("all-prices")?,
-        auto_start: true,
-        query: r#"
-            MATCH (sp:stock_prices)
-            RETURN sp.symbol AS symbol,
-                   sp.price AS price,
-                   sp.previous_close AS previous_close,
-                   sp.volume AS volume
-        "#
-        .to_string(),
-        query_language: QueryLanguage::Cypher,
-        middleware: vec![],
-        inputs: vec![QueryInputConfig::by_id(source_id.clone())],
-        result: Default::default(),
-        joins: None,
-        enable_bootstrap: true,
-        priority_queue_capacity: None,
-        state_store: None,
-        recovery_policy: None,
-        outbox_capacity: 1000,
-        bootstrap_timeout_ms: 300_000,
-        bootstrap_provider: None,
-    };
+    // The provider supplies the query's initial data from
+    // bootstrap_data.jsonl. A bootstrap provider has no shortcut: the program
+    // supplies its code, then adds its entry with a partial definition.
 
     let bootstrap_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bootstrap_data.jsonl");
     println!("Loading bootstrap data from: {}", bootstrap_path.display());
-    let bootstrap = Arc::new(ApplicationBootstrapProvider::with_shared_data(Arc::new(
-        RwLock::new(initial_data(&bootstrap_path, &source_id)?),
-    )));
+    let initial = Arc::new(RwLock::new(initial_data(&bootstrap_path, &source_id)?));
+    core.supply_application_component(
+        "stock-prices-bootstrap",
+        move |context: ApplicationContext| {
+            let initial = initial.clone();
+            let provider = BootstrapProviderComponent::with_descriptor(
+                context.descriptor().clone(),
+                Arc::new(move |_| {
+                    Ok(Arc::new(ApplicationBootstrapProvider::with_shared_data(
+                        initial.clone(),
+                    ))
+                        as Arc<dyn SubscriberBootstrapProvider>)
+                }),
+            )?
+            .with_description(ComponentDescription::undeclared());
+            Ok(ConstructedComponent::bootstrap_provider(Box::new(provider)))
+        },
+    )?;
+    let mut definition = GraphDefinition::new();
+    definition.bootstrap_providers.insert(
+        "stock-prices-bootstrap".into(),
+        ComponentEntry {
+            kind: "drasi.bootstrap-provider/application".into(),
+            ..ComponentEntry::default()
+        },
+    );
+    core.apply(Request::merge(definition)).await?;
 
     // =========================================================================
-    // Step 5: Add Query to DrasiLib Dynamically
+    // Step 4: Add the Query
     // =========================================================================
+    // The query plugin's settings struct, with the source as its input and
+    // the application bootstrap provider for its initial data.
 
-    let pipeline = core
-        .pipeline()?
-        .graph_source(source_output)?
-        .query_bootstrap(&query_id, bootstrap)?
-        .query(query_config);
-    core.add_components(pipeline.build()?).await?;
+    let query = ContinuousQuery::new(
+        r#"
+        MATCH (sp:stock_prices)
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previous_close,
+               sp.volume AS volume
+        "#,
+    )
+    .input("stock-prices")
+    .edit(|entry| {
+        entry.bootstrap = Some(BootstrapEntry::Provider(BootstrapProvider {
+            provider: "stock-prices-bootstrap".into(),
+            pipe: None,
+        }))
+    });
+    core.add_continuous_model("all-prices", query).await?;
     println!("Added query: all-prices");
 
     // =========================================================================
-    // Step 6: Create Log Reaction using Config Struct
+    // Step 5: Add the Log Reaction
     // =========================================================================
-    // `outputs` names each incoming query output; templates use Handlebars.
+    // The log reaction's settings struct; templates use Handlebars.
 
-    let log_config = LogReactionConfig {
-        outputs: OutputAliases::new(BTreeMap::from([(
-            "all-prices".to_string(),
-            OutputAlias {
-                component: query_id.clone(),
-                port: Some(PortId::try_new("out")?),
-            },
-        )])),
-        default_template: Some(OperationTemplates {
-            added: Some(LogTemplate::new("[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})")),
-            updated: Some(LogTemplate::new("[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})")),
-            deleted: Some(LogTemplate::new("[-] {{before.symbol}} removed")),
-        }),
-        output: LogOutput::Stdout,
+    let logger = LogReaction {
+        default_template: Some(json!({
+            "added": {"template": "[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})"},
+            "updated": {"template": "[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})"},
+            "deleted": {"template": "[-] {{before.symbol}} removed"}
+        })),
+        output: LogReactionOutput::Stdout,
         ..Default::default()
-    };
-
-    // =========================================================================
-    // Step 7: Add Log Reaction to DrasiLib Dynamically
-    // =========================================================================
-
-    let logger_id = ComponentId::try_new(LOGGER_ID)?;
-    let log_factory = factories.get_by_name(LOG_KIND, Some("1"))?.clone();
-    let logger = log_factory
-        .specification_from_config(logger_id.clone(), serde_json::to_value(&log_config)?.into())?;
-    core.add_components(
-        ComponentBatch::builder()
-            .component(
-                ComponentName::try_new("console-logger")?,
-                logger,
-                log_factory,
-            )
-            .connect(
-                EdgeDefinition::new(
-                    Endpoint::new(query_id, PortId::try_new("out")?),
-                    Endpoint::new(logger_id, PortId::try_new("in")?),
-                ),
-                Box::new(BoundedPipeConfig { capacity: 64 }),
-            )
-            .build()?,
-    )
-    .await?;
+    }
+    .input("all-prices");
+    core.add_reaction("console-logger", logger).await?;
     println!("Added log reaction: console-logger\n");
 
     // =========================================================================
-    // Step 8: Start Processing
+    // Step 6: Start Processing
     // =========================================================================
     // Starting the core starts the source, bootstraps the query from the
     // application provider and then delivers live changes to the log reaction.

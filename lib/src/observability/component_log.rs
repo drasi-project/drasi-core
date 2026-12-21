@@ -50,10 +50,11 @@
 //! Subscribers can stream logs from a component:
 //!
 //! ```no_run
-//! # use drasi_lib::DrasiLib;
+//! # use drasi_lib::{status::LogSelector, DrasiLib};
+//! # use futures::StreamExt;
 //! # async fn example(core: &DrasiLib) -> anyhow::Result<()> {
-//! let (history, mut receiver) = core.subscribe_source_logs_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-//! while let Ok(log) = receiver.recv().await {
+//! let mut logs = Box::pin(core.logs(LogSelector::Component("my-source".into())).await?);
+//! while let Some(log) = logs.next().await {
 //!     println!("[{}] {}: {}", log.level, log.component_id, log.message);
 //! }
 //! # Ok(())

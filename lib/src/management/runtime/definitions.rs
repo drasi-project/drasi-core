@@ -154,7 +154,6 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
     graph
         .boundary_relationships
         .sort_by(|left, right| left.definition.cmp(&right.definition));
-    graph.control_connections.sort();
     graph.subscriptions.sort();
     graph
         .recovery_requirements
@@ -385,17 +384,15 @@ pub(crate) fn compose_definition(
         .boundary_relationships
         .extend(desired.boundary_relationships.iter().cloned());
     current
-        .control_connections
-        .retain(|edge| !previous.control_connections.contains(edge));
-    current
-        .control_connections
-        .extend(desired.control_connections.iter().cloned());
-    current
         .subscriptions
         .retain(|edge| !previous.subscriptions.contains(edge));
     current
         .subscriptions
         .extend(desired.subscriptions.iter().cloned());
+    // What a component waits for comes with the configuration that names
+    // it (`graph_topology.qnt`, T2).
+    current.awaiting.retain(|id, _| !old_nodes.contains(id));
+    current.awaiting.extend(desired.awaiting.clone());
     current
         .readiness_required
         .retain(|id| !old_nodes.contains(id));

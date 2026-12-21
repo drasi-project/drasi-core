@@ -284,7 +284,7 @@ async fn bootstrapped(configuration: Value) -> anyhow::Result<Arc<Seen>> {
         })
     }
     .await;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     started?;
     Ok(seen)
 }

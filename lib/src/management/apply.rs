@@ -52,7 +52,8 @@ pub struct ApplyOptions {
     pub directives: Vec<Directive>,
 }
 
-/// What an apply accepted: its receipt and the change it made.
+/// What an apply accepted: its receipt, the change it made and what then
+/// waits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApplyOutcome {
     /// The request's receipt.
@@ -61,15 +62,45 @@ pub struct ApplyOutcome {
     /// carried no directive kept its revision: its change has no operation
     /// and no directive, and is from and to that revision.
     pub change: ConfigurationChange,
+    /// What waits in the graph as the request leaves it, and which waits
+    /// the request makes and clears (`lib/spec/graph_topology.qnt`, V1): the
+    /// same answer [`crate::DrasiLib::preview`] gives for it. A request sent
+    /// again with its ID (a replay) answers with the waits of the stored
+    /// configuration as it is now, and makes and clears nothing.
+    pub findings: super::Findings,
 }
 
 impl ApplyOutcome {
-    pub(crate) fn new(receipt: AcceptanceReceipt) -> Self {
+    /// The revision the request was accepted as; for a request that changed
+    /// nothing, the revision it kept.
+    pub fn revision(&self) -> u64 {
+        self.receipt.revision
+    }
+
+    /// The request's ID: the one the request carried, or the one DrasiLib
+    /// obtained from the configuration store for a request sent without one.
+    /// [`crate::DrasiLib::receipt`] answers with this ID.
+    pub fn request_id(&self) -> &str {
+        &self.receipt.request_id
+    }
+
+    /// Whether the request changed nothing and kept the revision.
+    pub fn unchanged(&self) -> bool {
+        self.change.operations.is_empty()
+            && self.change.directives.is_empty()
+            && self.change.from_revision == self.change.revision
+    }
+
+    pub(crate) fn new(receipt: AcceptanceReceipt, findings: super::Findings) -> Self {
         let change = receipt
             .change
             .clone()
             .unwrap_or_else(|| empty_change(receipt.revision, &receipt.request_id));
-        Self { receipt, change }
+        Self {
+            receipt,
+            change,
+            findings,
+        }
     }
 }
 
@@ -115,11 +146,13 @@ impl PermanentValues {
 /// What a definition request asks the configuration owner for.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) enum DefinitionRequest {
-    /// Apply `definition` in `mode`.
+    /// Apply `definition` in `mode`; a merge also removes the author's
+    /// components `removals` names.
     Apply {
         definition: Box<GraphDefinition>,
         mode: ApplyMode,
         directives: Vec<Directive>,
+        removals: Vec<String>,
     },
     /// Make the `selection` of references permanent.
     Permanent {
@@ -167,7 +200,7 @@ pub(crate) fn component_location(desired: &DesiredInstance, id: &ComponentId) ->
 
 /// The declared component of `desired` named `name`: not one DrasiLib
 /// generated.
-fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&'d ComponentId> {
+pub(crate) fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&'d ComponentId> {
     desired
         .topology
         .components
@@ -206,9 +239,6 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     topology
         .boundary_relationships
         .extend(added.boundary_relationships);
-    topology
-        .control_connections
-        .extend(added.control_connections);
     topology.subscriptions.extend(added.subscriptions);
     topology
         .recovery_requirements
@@ -257,6 +287,51 @@ pub(crate) fn without(
     desired
 }
 
+/// The components of `desired` that stay when `removed` go and read one of
+/// them: through a connection (an input or a bootstrap provider), or
+/// through an input that waits only for its pipe's store and names its
+/// producer by its ID. A component generated for another counts as the one
+/// it was generated for. Each is compiled again from its export, so that
+/// what it reads from a removed component waits for that name
+/// (`lib/spec/graph_topology.qnt`, T2, T3).
+pub(crate) fn readers_of(
+    desired: &DesiredInstance,
+    removed: &BTreeSet<ComponentId>,
+) -> BTreeSet<ComponentId> {
+    let origin = |id: &ComponentId| -> ComponentId {
+        desired
+            .configuration
+            .origin(id)
+            .map_or_else(|| id.clone(), |origin| origin.component.clone())
+    };
+    let gone = |id: &ComponentId| removed.contains(id) || removed.contains(&origin(id));
+    let mut readers: BTreeSet<ComponentId> = desired
+        .topology
+        .relationships
+        .iter()
+        .map(|relationship| &relationship.definition)
+        .filter(|edge| gone(&edge.from.component) && !gone(&edge.to.component))
+        .map(|edge| origin(&edge.to.component))
+        .collect();
+    readers.extend(
+        desired
+            .configuration
+            .components
+            .iter()
+            .filter(|(id, record)| {
+                !gone(id)
+                    && record.awaiting.inputs.iter().any(|input| {
+                        input
+                            .producer
+                            .as_ref()
+                            .is_some_and(|producer| removed.contains(producer))
+                    })
+            })
+            .map(|(id, _)| origin(id)),
+    );
+    readers
+}
+
 /// Takes `components` out of `desired`, with what was generated for them,
 /// their input connections and the resources generated for their slots and
 /// input pipes. For a component `removed` for good its output connections
@@ -303,9 +378,6 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
     let linked = |producer: &ComponentId, subscriber: &ComponentId| {
         replaced.contains(subscriber) || removed && replaced.contains(producer)
     };
-    topology
-        .control_connections
-        .retain(|(producer, subscriber)| !linked(producer, subscriber));
     topology
         .subscriptions
         .retain(|(producer, subscriber)| !linked(producer, subscriber));
@@ -930,40 +1002,6 @@ fn request_error(error: anyhow::Error) -> crate::DrasiError {
 }
 
 impl crate::DrasiLib {
-    /// The change applying `definition` with `options` would make, without
-    /// committing anything (8.2).
-    ///
-    /// The definition is compiled against the current configuration
-    /// (7.2), with this run's parameter values and environment, its
-    /// directives are resolved and checked, and the change is computed with
-    /// the plan each updated component's factory gives, as
-    /// [`apply_definition`](Self::apply_definition) would. A merge is
-    /// previewed with [`ApplyMode::Merge`]. A preview that changes nothing
-    /// returns a change with no operation, from and to the current revision.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_definition`](Self::apply_definition).
-    pub async fn preview_definition(
-        &self,
-        definition: &GraphDefinition,
-        options: &ApplyOptions,
-    ) -> crate::Result<ConfigurationChange> {
-        let request = DefinitionRequest::Apply {
-            definition: Box::new(definition.clone()),
-            mode: options.mode,
-            directives: options.directives.clone(),
-        };
-        self.management()?
-            .preview_definition(
-                request,
-                options.expected_revision,
-                options.request_id.clone(),
-            )
-            .await
-            .map_err(request_error)
-    }
-
     /// Applies `definition` to this instance (8.2).
     ///
     /// With [`ApplyMode::Replace`] the definition is the instance's whole
@@ -995,7 +1033,7 @@ impl crate::DrasiLib {
     /// cannot apply to. Returns an error carrying [`super::ManagementError`] for a
     /// revision or request conflict, and the transition's error when a
     /// recovery domain cannot change.
-    pub async fn apply_definition(
+    pub(crate) async fn apply_definition(
         &self,
         definition: &GraphDefinition,
         options: ApplyOptions,
@@ -1004,85 +1042,13 @@ impl crate::DrasiLib {
             definition: Box::new(definition.clone()),
             mode: options.mode,
             directives: options.directives,
+            removals: Vec::new(),
         };
-        let receipt = self
+        let (receipt, findings) = self
             .management()?
             .apply_definition(request, options.expected_revision, options.request_id)
             .await
             .map_err(request_error)?;
-        Ok(ApplyOutcome::new(receipt))
-    }
-
-    /// Applies a host's change of its own components (4.7): the components
-    /// `change.put` adds or replaces as a whole and `change.remove` removes,
-    /// each named with the owner's prefix. It is one configuration change
-    /// like an apply, merged into the current configuration (7.8), recorded
-    /// with the owner, journaled and published. The author's definition
-    /// never names these components, and an export leaves them out. Until
-    /// inputs can be rebound in place (CW-94), a change of the inputs of a
-    /// built component whose factory binds its own inputs recreates it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::DrasiError::InvalidConfig`] carrying the
-    /// [`DefinitionError`] when the owner is not declared
-    /// ([`crate::DrasiLibBuilder::with_host_owner`]), a removed name is not
-    /// one of the owner's components or is still read, a name does not
-    /// begin with the owner's prefix or belongs to another, an entry gives
-    /// `isolation`, or an entry does not compile; and as for
-    /// [`apply_definition`](Self::apply_definition) otherwise.
-    pub async fn apply_host_change(
-        &self,
-        change: super::HostChange,
-        request_id: Option<String>,
-        expected_revision: Option<u64>,
-    ) -> crate::Result<ApplyOutcome> {
-        let receipt = self
-            .management()?
-            .apply_definition(
-                DefinitionRequest::Host(change),
-                expected_revision,
-                request_id,
-            )
-            .await
-            .map_err(request_error)?;
-        Ok(ApplyOutcome::new(receipt))
-    }
-
-    /// Makes the `selection` of environment and parameter references
-    /// permanent (8.2, 3.10, 3.11): each is resolved with this run's values
-    /// and stored as a literal, its reference is gone, and a parameter
-    /// declaration nothing uses any more is removed. It is a configuration
-    /// change like an apply, computed, journaled and replayable the same
-    /// way. A secret reference is never selected.
-    ///
-    /// `options.mode` must be [`ApplyMode::Replace`]: removing a parameter
-    /// declaration is not a merge.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_definition`](Self::apply_definition); also when a
-    /// selected parameter is not declared or a selected environment variable
-    /// fills no reference outside a secret setting.
-    pub async fn make_values_permanent(
-        &self,
-        selection: PermanentValues,
-        options: ApplyOptions,
-    ) -> crate::Result<ApplyOutcome> {
-        if options.mode == ApplyMode::Merge {
-            return Err(crate::DrasiError::invalid_config(
-                "making values permanent removes parameter declarations nothing uses any more, which a merge never does; use ApplyMode::Replace",
-            ));
-        }
-        let request = DefinitionRequest::Permanent {
-            selection,
-            directives: options.directives,
-        };
-        let receipt = self
-            .management()?
-            .apply_definition(request, options.expected_revision, options.request_id)
-            .await
-            .map_err(request_error)?;
-        Ok(ApplyOutcome::new(receipt))
+        Ok(ApplyOutcome::new(receipt, findings))
     }
 }

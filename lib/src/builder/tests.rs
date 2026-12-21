@@ -22,7 +22,7 @@ use crate::DrasiLib;
 
 #[test]
 fn test_query_builder_cypher() {
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -49,7 +49,7 @@ fn test_query_builder_cypher() {
 
 #[test]
 fn test_query_builder_gql() {
-    let config = Query::gql(
+    let config = QueryConfigBuilder::gql(
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name")
@@ -63,7 +63,7 @@ fn test_query_builder_gql() {
 
 #[test]
 fn test_query_builder_multiple_sources() {
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -81,24 +81,24 @@ fn test_query_builder_multiple_sources() {
 #[tokio::test]
 async fn test_drasi_lib_builder_empty() {
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .build()
         .await
         .unwrap();
 
-    assert!(!core.is_running().await);
+    assert!(!core.status().await.is_ok_and(|status| status.running));
 }
 
 #[tokio::test]
 async fn test_drasi_lib_builder_with_id() {
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("test-server")
         .build()
         .await
         .unwrap();
 
-    assert_eq!(core.config().id, "test-server");
+    assert_eq!(core.settings().id, "test-server");
 }
 
 #[tokio::test]
@@ -106,13 +106,13 @@ async fn test_drasi_lib_builder_with_query_no_source() {
     // Test builder with query configuration that has no source subscriptions
     // In the instance-based approach, sources are added after build()
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("test-server")
         .build()
         .await
         .unwrap();
-    core.add_continuous_model(
-        Query::cypher(
+    core.declare_query(
+        QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
@@ -123,7 +123,12 @@ async fn test_drasi_lib_builder_with_query_no_source() {
     .await
     .unwrap();
 
-    let queries = core.list_continuous_models().await.unwrap();
+    let queries = core
+        .components(crate::status::ComponentFilter::role(
+            crate::ComponentRole::ContinuousModel,
+        ))
+        .await
+        .unwrap();
     assert_eq!(queries.len(), 1);
 }
 
@@ -134,7 +139,7 @@ async fn test_drasi_lib_builder_with_query_no_source() {
 #[tokio::test]
 async fn test_builder_creates_initialized_server() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("builder-test")
         .build()
         .await;
@@ -153,7 +158,7 @@ async fn test_builder_then_add_query() {
     // after the builder creates the core. Here we just test query config addition.
     // Source must be registered before a query can reference it
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("complex-server")
         .with_graph_source("source1")
         .build()
@@ -162,8 +167,8 @@ async fn test_builder_then_add_query() {
     assert!(core.is_ok(), "Builder with a query factory should succeed");
     let core = core.unwrap();
     assert!(core.state_guard.is_initialized());
-    core.add_continuous_model(
-        Query::cypher(
+    core.declare_query(
+        QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
@@ -174,7 +179,15 @@ async fn test_builder_then_add_query() {
     )
     .await
     .unwrap();
-    assert_eq!(core.list_continuous_models().await.unwrap().len(), 1);
+    assert_eq!(
+        core.components(crate::status::ComponentFilter::role(
+            crate::ComponentRole::ContinuousModel
+        ))
+        .await
+        .unwrap()
+        .len(),
+        1
+    );
 }
 
 // ==========================================================================
@@ -184,7 +197,7 @@ async fn test_builder_then_add_query() {
 #[test]
 fn test_builder_with_id_sets_id() {
     let builder = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("my-server");
     assert_eq!(builder.server_id, Some("my-server".to_string()));
 }
@@ -192,7 +205,7 @@ fn test_builder_with_id_sets_id() {
 #[test]
 fn test_builder_with_id_accepts_string() {
     let builder = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id(String::from("owned-id"));
     assert_eq!(builder.server_id, Some("owned-id".to_string()));
 }
@@ -200,14 +213,14 @@ fn test_builder_with_id_accepts_string() {
 #[test]
 fn test_builder_with_priority_queue_capacity() {
     let builder = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_priority_queue_capacity(50000);
     assert_eq!(builder.priority_queue_capacity, Some(50000));
 }
 
 #[test]
 fn test_builder_default_values() {
-    let builder = DrasiLibBuilder::new().with_query_factory(crate::graph::test_query_factory());
+    let builder = DrasiLibBuilder::new().with_test_query_factory();
     assert_eq!(builder.server_id, None);
     assert_eq!(builder.priority_queue_capacity, None);
     assert!(builder.state_stores.is_empty());
@@ -217,7 +230,7 @@ fn test_builder_default_values() {
 #[test]
 fn test_builder_fluent_chaining() {
     let builder = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("chained")
         .with_priority_queue_capacity(20000)
         .with_state_store("mem", Arc::new(drasi_core::graph::InMemoryStateStore));
@@ -230,29 +243,29 @@ fn test_builder_fluent_chaining() {
 #[tokio::test]
 async fn test_builder_default_id_when_none_set() {
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .build()
         .await
         .unwrap();
-    assert_eq!(core.config().id, "drasi-lib");
+    assert_eq!(core.settings().id, "drasi-lib");
 }
 
 #[tokio::test]
 async fn test_builder_query_named_unknown_provider_errors() {
     use crate::state_stores::config::StateStoreRef;
 
-    let query = Query::cypher(
+    let query = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
     .with_state_store(StateStoreRef::Named("nope".to_string()))
     .build();
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .build()
         .await
         .unwrap();
-    core.add_continuous_model(query.clone())
+    core.declare_query(query.clone())
         .await
         .expect("the instance should admit the query node");
     {
@@ -260,7 +273,9 @@ async fn test_builder_query_named_unknown_provider_errors() {
         use crate::state_stores::UnknownStateStore;
 
         let handle = core
-            .component_by_name(
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
             )
             .expect("declared query");
@@ -304,7 +319,7 @@ async fn test_builder_query_named_unknown_provider_errors() {
             .nodes
             .iter()
             .any(|node| node.descriptor.id() == handle.id()));
-        core.shutdown().await.unwrap();
+        core.shutdown().await.result.unwrap();
     }
 }
 
@@ -312,23 +327,25 @@ async fn test_builder_query_named_unknown_provider_errors() {
 async fn test_builder_query_named_provider_creates_query() {
     use crate::state_stores::config::StateStoreRef;
 
-    let query = Query::cypher(
+    let query = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
     .with_state_store(StateStoreRef::Named("mem".to_string()))
     .build();
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_state_store("mem", Arc::new(drasi_core::graph::InMemoryStateStore))
         .build()
         .await
         .unwrap();
-    core.add_continuous_model(query)
+    core.declare_query(query)
         .await
         .expect("named state store should resolve");
     let handle = core
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
         )
         .expect("declared query");
@@ -336,7 +353,7 @@ async fn test_builder_query_named_provider_creates_query() {
         .await
         .expect("query creation should settle")
         .expect("query over a named state store should be created");
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -344,13 +361,13 @@ async fn test_with_default_state_store_sets_default_backend() {
     // A query with no explicit state_store resolves to the default
     // provider injected via with_default_state_store.
     let core = DrasiLibBuilder::new()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_default_state_store("rocks", Arc::new(drasi_core::graph::InMemoryStateStore))
         .build()
         .await
         .expect("build with default state store should succeed");
-    core.add_continuous_model(
-        Query::cypher(
+    core.declare_query(
+        QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
@@ -363,7 +380,7 @@ async fn test_with_default_state_store_sets_default_backend() {
         Some(crate::state_stores::StateStoreRef::Named(name)) => assert_eq!(name, "rocks"),
         other => panic!("expected default Named(\"rocks\"), got {other:?}"),
     }
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -393,7 +410,7 @@ async fn refused_query_factory_keeps_its_graph_error() {
 
 #[test]
 fn test_query_cypher_sets_name_and_language_without_adopting_an_id() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("cypher-q").expect("fixture component name"),
     );
     assert!(q.id.is_none());
@@ -406,7 +423,7 @@ fn test_query_cypher_sets_name_and_language_without_adopting_an_id() {
 
 #[test]
 fn test_query_gql_sets_name_and_language_without_adopting_an_id() {
-    let q = Query::gql(
+    let q = QueryConfigBuilder::gql(
         drasi_core_types::ComponentName::try_new("gql-q").expect("fixture component name"),
     );
     assert!(q.id.is_none());
@@ -419,7 +436,7 @@ fn test_query_gql_sets_name_and_language_without_adopting_an_id() {
 
 #[test]
 fn test_query_from_source_adds_source() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .with_input_by_name(
@@ -431,7 +448,7 @@ fn test_query_from_source_adds_source() {
 
 #[test]
 fn test_query_from_source_chaining() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .with_input_by_name(
@@ -451,7 +468,7 @@ fn test_query_from_source_chaining() {
 
 #[test]
 fn test_query_auto_start_default_true() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     );
     assert!(q.auto_start);
@@ -459,7 +476,7 @@ fn test_query_auto_start_default_true() {
 
 #[test]
 fn test_query_auto_start_false() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .auto_start(false);
@@ -468,7 +485,7 @@ fn test_query_auto_start_false() {
 
 #[test]
 fn test_query_enable_bootstrap_default_true() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     );
     assert!(q.enable_bootstrap);
@@ -476,7 +493,7 @@ fn test_query_enable_bootstrap_default_true() {
 
 #[test]
 fn test_query_enable_bootstrap_false() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .enable_bootstrap(false);
@@ -485,7 +502,7 @@ fn test_query_enable_bootstrap_false() {
 
 #[test]
 fn test_query_with_priority_queue_capacity() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
     .with_priority_queue_capacity(50000);
@@ -494,7 +511,7 @@ fn test_query_with_priority_queue_capacity() {
 
 #[test]
 fn test_query_priority_queue_capacity_default_none() {
-    let q = Query::cypher(
+    let q = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     );
     assert_eq!(q.priority_queue_capacity, None);
@@ -502,7 +519,7 @@ fn test_query_priority_queue_capacity_default_none() {
 
 #[test]
 fn test_query_build_propagates_all_fields() {
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("full-query").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name")
@@ -543,7 +560,7 @@ fn test_query_build_propagates_all_fields() {
 
 #[test]
 fn test_query_build_gql_propagates_language() {
-    let config = Query::gql(
+    let config = QueryConfigBuilder::gql(
         drasi_core_types::ComponentName::try_new("gql-full").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -567,7 +584,7 @@ fn test_query_build_gql_propagates_language() {
 
 #[test]
 fn test_query_build_defaults() {
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("defaults-only").expect("fixture component name"),
     )
     .build();

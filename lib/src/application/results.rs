@@ -1,0 +1,430 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! A results view: an application reaction that holds the current rows of
+//! its inputs, for a program that reads what a Continuous Query holds.
+//!
+//! Results leave a graph only through a reaction. A [`ResultsView`] is the
+//! state of an application reaction whose input is a snapshot input
+//! ([`crate::application::snapshot_input`]): at every start it replaces what
+//! it holds for each input stream with that stream's starting state, then
+//! applies each change. It keeps each row by namespace and ID, its
+//! properties as one JSON object.
+//!
+//! [`crate::DrasiLib::add_results_view`] adds one to an instance; its
+//! [`rows`](ResultsView::rows) wait for the starting state and its
+//! [`changes`](ResultsView::changes) follow each change after it.
+//! [`ResultsView::constructor`] is the reaction's constructor, for a
+//! definition that declares it (`kind: drasi.reaction/application`,
+//! `completion: handled`).
+
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+use drasi_contracts::sync::MutexExt as _;
+use drasi_core::models::{ElementMetadata, SourceChange};
+use serde_json::Value;
+use tokio::sync::{mpsc, watch};
+
+use crate::application::{ApplicationConstructor, ApplicationContext, ApplicationReaction};
+use crate::graph::{ConstructedComponent, GraphChangeCodec, InputEnvelope};
+
+/// The elements of one input, by namespace and ID.
+pub type Elements = BTreeMap<(String, String), Value>;
+
+/// One change a [`ResultsView`] applied, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewEvent {
+    /// The input's results were replaced by its starting state.
+    Replaced {
+        /// The input stream.
+        input: String,
+        /// Its results now.
+        results: Elements,
+    },
+    /// One element of the input changed.
+    Changed {
+        /// The input stream.
+        input: String,
+        /// The element's namespace and ID.
+        element: (String, String),
+        /// The element's properties before the change.
+        before: Option<Value>,
+        /// Its properties after the change; none when it was removed.
+        after: Option<Value>,
+    },
+}
+
+#[derive(Default)]
+struct State {
+    results: BTreeMap<String, Elements>,
+    events: Vec<ViewEvent>,
+    subscribers: Vec<mpsc::UnboundedSender<ViewEvent>>,
+    /// The streams whose starting state the view has received.
+    started: std::collections::BTreeSet<String>,
+    /// How many input streams the view reads, when it is known: its rows
+    /// are ready once each has given its starting state.
+    inputs: Option<usize>,
+    /// The ID of each producer the view reads, by name.
+    producers: BTreeMap<String, String>,
+}
+
+struct Shared {
+    state: std::sync::Mutex<State>,
+    version: watch::Sender<u64>,
+}
+
+/// The current rows an application results view holds. Clones share
+/// them.
+///
+/// ```no_run
+/// # use drasi_lib::DrasiLib;
+/// # use futures::StreamExt;
+/// # async fn example(lib: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
+/// #[derive(serde::Deserialize, Debug)]
+/// struct BigOrder { id: String, total: f64 }
+///
+/// let view = lib.add_results_view("big-orders-view", ["big-orders"]).await?;
+/// let orders: Vec<BigOrder> = view.rows().await?;
+/// let mut changes = view.changes::<BigOrder>();
+/// while let Some(change) = changes.next().await {
+///     println!("{change:?}");
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone)]
+pub struct ResultsView(Arc<Shared>);
+
+impl Default for ResultsView {
+    fn default() -> Self {
+        Self(Arc::new(Shared {
+            state: std::sync::Mutex::default(),
+            version: watch::Sender::new(0),
+        }))
+    }
+}
+
+impl std::fmt::Debug for ResultsView {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = self.0.state.lock_recover();
+        formatter
+            .debug_struct("ResultsView")
+            .field("streams", &state.results.len())
+            .field("started", &state.started)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ResultsView {
+    /// A view that holds nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The constructor of the application reaction that keeps this view,
+    /// with a snapshot input. Every object it builds updates this view.
+    pub fn constructor(&self) -> impl ApplicationConstructor {
+        let view = self.clone();
+        crate::application::snapshot_input(move |context: ApplicationContext| {
+            let view = view.clone();
+            let reaction = ApplicationReaction::callback_for(&context, move |input| {
+                let view = view.clone();
+                async move { view.apply(input) }
+            })?;
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        })
+    }
+
+    /// The current results of every input stream.
+    pub fn results(&self) -> BTreeMap<String, Elements> {
+        self.0.state.lock_recover().results.clone()
+    }
+
+    /// The current rows of the inputs whose stream is a stream of an output
+    /// of the component `producer`, by name (for a view that
+    /// [`crate::DrasiLib::add_results_view`] added) or by ID, in element
+    /// order. It does not wait for the starting state.
+    pub fn rows_of(&self, producer: &str) -> Vec<Value> {
+        let state = self.0.state.lock_recover();
+        let producer = state
+            .producers
+            .get(producer)
+            .map_or(producer, String::as_str);
+        let prefix = format!("{producer}/");
+        state
+            .results
+            .iter()
+            .filter(|(input, _)| input.starts_with(&prefix))
+            .flat_map(|(_, elements)| elements.values().cloned())
+            .collect()
+    }
+
+    /// How many events the view has applied.
+    pub fn version(&self) -> u64 {
+        *self.0.version.borrow()
+    }
+
+    /// Every event the view has applied, in order.
+    pub fn events(&self) -> Vec<ViewEvent> {
+        self.0.state.lock_recover().events.clone()
+    }
+
+    /// Every later event, in order, from now on.
+    pub fn subscribe(&self) -> mpsc::UnboundedReceiver<ViewEvent> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.0.state.lock_recover().subscribers.push(sender);
+        receiver
+    }
+
+    /// Waits until `condition` holds for the rows of `producer` (by name or
+    /// by ID, as [`Self::rows_of`]) and returns them.
+    ///
+    /// # Errors
+    ///
+    /// When it does not within `timeout`, naming the rows the view holds.
+    pub async fn wait_rows(
+        &self,
+        producer: &str,
+        mut condition: impl FnMut(&[Value]) -> bool,
+        timeout: Duration,
+    ) -> anyhow::Result<Vec<Value>> {
+        let mut version = self.0.version.subscribe();
+        let reached = tokio::time::timeout(timeout, async {
+            loop {
+                let rows = self.rows_of(producer);
+                if condition(&rows) {
+                    return Ok::<_, anyhow::Error>(rows);
+                }
+                version
+                    .changed()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("the results view closed"))?;
+            }
+        })
+        .await;
+        match reached {
+            Ok(rows) => rows,
+            Err(_) => anyhow::bail!(
+                "the results view did not reach the expected rows of {producer}; it holds {:?}",
+                self.rows_of(producer)
+            ),
+        }
+    }
+
+    /// Waits until the view holds the starting state of each input, then
+    /// returns every row it holds, each read as a `T` (for example a struct
+    /// that derives `serde::Deserialize`, or `serde_json::Value`).
+    ///
+    /// The view gets its starting state when its reaction starts, so on an
+    /// instance that is not started this waits until it is.
+    ///
+    /// # Errors
+    ///
+    /// When a row does not read as a `T`, or the view is dropped by
+    /// DrasiLib while it waits.
+    pub async fn rows<T: serde::de::DeserializeOwned>(&self) -> crate::Result<Vec<T>> {
+        let mut version = self.0.version.subscribe();
+        loop {
+            {
+                let state = self.0.state.lock_recover();
+                let ready = match state.inputs {
+                    Some(inputs) => state.started.len() >= inputs,
+                    None => !state.started.is_empty(),
+                };
+                if ready {
+                    return state
+                        .results
+                        .values()
+                        .flat_map(Elements::values)
+                        .map(|row| read_row(row.clone()))
+                        .collect();
+                }
+            }
+            version.changed().await.map_err(|_| {
+                crate::DrasiError::invalid_state(
+                    "the results view closed before its starting state",
+                )
+            })?;
+        }
+    }
+
+    /// Every change of a row after now, in order, each read as a `T`. The
+    /// starting states the view receives at a start of its reaction are not
+    /// changes: read them with [`Self::rows`].
+    pub fn changes<T: serde::de::DeserializeOwned + Send + 'static>(
+        &self,
+    ) -> futures::stream::BoxStream<'static, crate::Result<RowChange<T>>> {
+        use futures::StreamExt as _;
+        tokio_stream::wrappers::UnboundedReceiverStream::new(self.subscribe())
+            .filter_map(|event| async move {
+                match event {
+                    ViewEvent::Changed { before, after, .. } => RowChange::from_rows(before, after),
+                    ViewEvent::Replaced { .. } => None,
+                }
+            })
+            .boxed()
+    }
+
+    /// Records what the view reads: the number of its input streams and the
+    /// ID of each producer by name.
+    pub(crate) fn reads(&self, producers: BTreeMap<String, String>) {
+        let mut state = self.0.state.lock_recover();
+        state.inputs = Some(producers.len());
+        state.producers = producers;
+    }
+
+    /// Applies one input: a starting state (on the bootstrap input port)
+    /// replaces what the view holds for its stream; a change updates it.
+    fn apply(&self, input: InputEnvelope) -> anyhow::Result<()> {
+        let stream = input.envelope.system().stream().to_string();
+        let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
+        let starting = input.port.as_str() != "in";
+        let mut state = self.0.state.lock_checked("results view")?;
+        if starting {
+            state.started.insert(stream.clone());
+        }
+        let held = state.results.entry(stream.clone()).or_default();
+        let mut events = Vec::new();
+        if starting {
+            held.clear();
+        }
+        for change in changes {
+            let (element, after) = applied(change, held)?;
+            let before = match &after {
+                Some(after) => held.insert(element.clone(), after.clone()),
+                None => held.remove(&element),
+            };
+            if !starting {
+                events.push(ViewEvent::Changed {
+                    input: stream.clone(),
+                    element,
+                    before,
+                    after,
+                });
+            }
+        }
+        if starting {
+            events.push(ViewEvent::Replaced {
+                input: stream,
+                results: held.clone(),
+            });
+        }
+        for event in &events {
+            state
+                .subscribers
+                .retain(|subscriber| subscriber.send(event.clone()).is_ok());
+        }
+        let applied = events.len() as u64;
+        state.events.extend(events);
+        drop(state);
+        self.0.version.send_modify(|version| *version += applied);
+        Ok(())
+    }
+}
+
+/// The element `change` is about and its properties after it (none when it
+/// is removed), given the elements `held`.
+fn applied(
+    change: SourceChange,
+    held: &Elements,
+) -> anyhow::Result<((String, String), Option<Value>)> {
+    let key = |metadata: &ElementMetadata| {
+        (
+            metadata.reference.namespace.to_string(),
+            metadata.reference.element_id.to_string(),
+        )
+    };
+    let properties = |element: &drasi_core::models::Element| {
+        Value::Object(serde_json::Map::from(element.properties()))
+    };
+    Ok(match change {
+        SourceChange::Insert { element } | SourceChange::Replace { element } => {
+            (key(element.metadata()), Some(properties(&element)))
+        }
+        SourceChange::Update {
+            element,
+            removed_properties,
+        } => {
+            let element_key = key(element.metadata());
+            let mut after = held
+                .get(&element_key)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            after.retain(|name, _| !removed_properties.contains(name));
+            if let Value::Object(changed) = properties(&element) {
+                after.extend(changed);
+            }
+            (element_key, Some(Value::Object(after)))
+        }
+        SourceChange::Delete { metadata } => (key(&metadata), None),
+        SourceChange::Future { .. } => {
+            anyhow::bail!("a results view takes no scheduled re-evaluations")
+        }
+    })
+}
+
+/// One change of a row of a Continuous Query, read as a `T`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowChange<T> {
+    /// A row was added.
+    Added(T),
+    /// A row changed.
+    Updated {
+        /// The row before the change.
+        before: T,
+        /// The row after it.
+        after: T,
+    },
+    /// A row was removed.
+    Removed(T),
+}
+
+impl<T: serde::de::DeserializeOwned> RowChange<T> {
+    /// The change from the row `before` to the row `after`; none when
+    /// neither is there.
+    fn from_rows(before: Option<Value>, after: Option<Value>) -> Option<crate::Result<Self>> {
+        Some(match (before, after) {
+            (None, Some(after)) => read_row(after).map(Self::Added),
+            (Some(before), Some(after)) => read_row(before)
+                .and_then(|before| read_row(after).map(|after| Self::Updated { before, after })),
+            (Some(before), None) => read_row(before).map(Self::Removed),
+            (None, None) => return None,
+        })
+    }
+
+    /// The changes of one result of a Continuous Query, in order.
+    pub(crate) fn from_result(
+        result: drasi_contracts::graph::exchange::QueryResult,
+    ) -> crate::Result<Vec<Self>> {
+        use drasi_contracts::graph::exchange::ResultDiff;
+        let mut changes = Vec::new();
+        for diff in result.results {
+            let change = match diff {
+                ResultDiff::Add { data, .. } => Self::from_rows(None, Some(data)),
+                ResultDiff::Delete { data, .. } => Self::from_rows(Some(data), None),
+                ResultDiff::Update { before, after, .. } => {
+                    Self::from_rows(Some(before), Some(after))
+                }
+                ResultDiff::Aggregation { before, after, .. } => {
+                    Self::from_rows(before, Some(after))
+                }
+                ResultDiff::Noop => None,
+            };
+            if let Some(change) = change {
+                changes.push(change?);
+            }
+        }
+        Ok(changes)
+    }
+}
+
+/// One row read as a `T`.
+fn read_row<T: serde::de::DeserializeOwned>(row: Value) -> crate::Result<T> {
+    serde_json::from_value(row.clone()).map_err(|error| {
+        crate::DrasiError::invalid_config(format!(
+            "the row {row} does not read as the type asked for: {error}"
+        ))
+        .with_cause(error)
+    })
+}

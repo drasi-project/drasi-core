@@ -30,10 +30,10 @@
 //!   plugin ABI, or with a malformed or failed plugin definition, is refused.
 //! - [`PluginRegistry`] holds the registered plugins and derives what a
 //!   DrasiLib instance needs: [`PluginRegistry::factory_registry`] for
-//!   [`drasi_lib::DrasiLibBuilder::with_component_factories`],
-//!   [`PluginRegistry::query_factory`] for
-//!   [`drasi_lib::DrasiLibBuilder::with_query_factory`], and the bootstrap
-//!   and provider registries.
+//!   [`drasi_lib::DrasiLibBuilder::with_component_factories`] (the query
+//!   plugin's factory among them), and the bootstrap and provider
+//!   registries; [`drasi_lib::DrasiLibBuilder::with_plugins`] takes all of
+//!   them at once.
 //! - [`management::HostManagementResources`] constructs the named provider
 //!   instances (secret stores, identity providers, state stores) and
 //!   resolves the resource recipes of managed definitions
@@ -54,13 +54,11 @@
 //! for loaded in batch.loaded {
 //!     registry.register_plugin(loaded.plugin)?;
 //! }
-//! let mut builder = drasi_lib::DrasiLib::builder()
-//!     .with_component_factories(registry.factory_registry()?);
-//! if let Some(query_factory) = registry.query_factory()? {
-//!     builder = builder.with_query_factory(query_factory);
-//! }
-//! let core = builder.build().await?;
-//! # core.shutdown().await?;
+//! let core = drasi_lib::DrasiLib::builder()
+//!     .with_component_factories(registry.factory_registry()?)
+//!     .build()
+//!     .await?;
+//! # core.shutdown().await.result?;
 //! # Ok(())
 //! # }
 //! ```

@@ -76,7 +76,8 @@ reactions:
         for name in ["clock", "collector"] {
             tokio::time::timeout(
                 TIMEOUT,
-                core.component_by_name(&ComponentName::try_new(name)?)?
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -111,11 +112,15 @@ async fn generic_clock() -> Result<()> {
     let mut instance =
         ClockInstance::start(clock_model::KIND, &[("clock", control.clone())]).await?;
     let name = ComponentName::try_new("clock")?;
-    tokio::time::timeout(TIMEOUT, instance.core.stop_continuous_model_by_name(&name)).await??;
-    tokio::time::timeout(TIMEOUT, instance.core.start_continuous_model_by_name(&name)).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.stop_component(name.as_str())).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.start_component(name.as_str())).await??;
     tokio::time::timeout(
         TIMEOUT,
-        instance.core.component_by_name(&name)?.wait_started(),
+        instance
+            .core
+            .graph_control()?
+            .component_handle_by_name(&name)?
+            .wait_started(),
     )
     .await??;
     assert_eq!(instance.constructions.load(Ordering::SeqCst), 1);
@@ -141,7 +146,9 @@ async fn generic_clock() -> Result<()> {
         instance.receiver.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
     ));
-    tokio::time::timeout(TIMEOUT, instance.core.shutdown()).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -167,25 +174,23 @@ async fn generic_model_clock_follows_a_controlled_rename() -> Result<()> {
     first.wake(TIMEOUT).await?;
     let original = instance
         .core
-        .component_by_name(&ComponentName::try_new("clock")?)?;
-    tokio::time::timeout(
-        TIMEOUT,
-        instance.core.stop_continuous_model_by_id(original.id()),
-    )
-    .await??;
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("clock")?)?;
+    tokio::time::timeout(TIMEOUT, instance.core.stop_component("clock")).await??;
     let renamed = ComponentName::try_new("renamed")?;
     instance
         .core
-        .rename_component_by_id(original.id(), renamed.clone())
+        .graph_control()?
+        .rename_component(original.id(), renamed.clone())
         .await?;
+    tokio::time::timeout(TIMEOUT, instance.core.start_component(renamed.as_str())).await??;
     tokio::time::timeout(
         TIMEOUT,
-        instance.core.start_continuous_model_by_id(original.id()),
-    )
-    .await??;
-    tokio::time::timeout(
-        TIMEOUT,
-        instance.core.component_by_name(&renamed)?.wait_started(),
+        instance
+            .core
+            .graph_control()?
+            .component_handle_by_name(&renamed)?
+            .wait_started(),
     )
     .await??;
     let after = second.wake(TIMEOUT).await?;
@@ -196,11 +201,17 @@ async fn generic_model_clock_follows_a_controlled_rename() -> Result<()> {
         "old control is disconnected"
     );
     assert_eq!(
-        instance.core.component_by_name(&renamed)?.id(),
+        instance
+            .core
+            .graph_control()?
+            .component_handle_by_name(&renamed)?
+            .id(),
         original.id()
     );
     assert_eq!(instance.constructions.load(Ordering::SeqCst), 1);
-    tokio::time::timeout(TIMEOUT, instance.core.shutdown()).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -212,26 +223,24 @@ async fn generic_model_clock_detaches_after_an_uncontrolled_rename() -> Result<(
     control.wake(TIMEOUT).await?;
     let original = instance
         .core
-        .component_by_name(&ComponentName::try_new("clock")?)?;
-    tokio::time::timeout(
-        TIMEOUT,
-        instance.core.stop_continuous_model_by_id(original.id()),
-    )
-    .await??;
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("clock")?)?;
+    tokio::time::timeout(TIMEOUT, instance.core.stop_component("clock")).await??;
     let renamed = ComponentName::try_new("uncontrolled")?;
     instance
         .core
-        .rename_component_by_id(original.id(), renamed.clone())
+        .graph_control()?
+        .rename_component(original.id(), renamed.clone())
         .await?;
     let production_time = u64::try_from(chrono::Utc::now().timestamp_millis())?;
+    tokio::time::timeout(TIMEOUT, instance.core.start_component(renamed.as_str())).await??;
     tokio::time::timeout(
         TIMEOUT,
-        instance.core.start_continuous_model_by_id(original.id()),
-    )
-    .await??;
-    tokio::time::timeout(
-        TIMEOUT,
-        instance.core.component_by_name(&renamed)?.wait_started(),
+        instance
+            .core
+            .graph_control()?
+            .component_handle_by_name(&renamed)?
+            .wait_started(),
     )
     .await??;
     assert!(instance.tick().await? >= production_time);
@@ -240,11 +249,17 @@ async fn generic_model_clock_detaches_after_an_uncontrolled_rename() -> Result<(
         "old control is disconnected"
     );
     assert_eq!(
-        instance.core.component_by_name(&renamed)?.id(),
+        instance
+            .core
+            .graph_control()?
+            .component_handle_by_name(&renamed)?
+            .id(),
         original.id()
     );
     assert_eq!(instance.constructions.load(Ordering::SeqCst), 1);
-    tokio::time::timeout(TIMEOUT, instance.core.shutdown()).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -262,11 +277,14 @@ async fn unsupported_control(kind: &str, reason: &str) -> Result<()> {
         TIMEOUT,
         instance
             .core
-            .component_by_name(&ComponentName::try_new("clock")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("clock")?)?
             .wait_started(),
     )
     .await??;
-    tokio::time::timeout(TIMEOUT, instance.core.shutdown()).await??;
+    tokio::time::timeout(TIMEOUT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -328,7 +346,8 @@ async fn a_test_control_refuses_a_continuous_model_it_cannot_drain() -> Result<(
     tokio::time::timeout(TIMEOUT, core.start()).await??;
     tokio::time::timeout(
         TIMEOUT,
-        core.component_by_name(&ComponentName::try_new(COMPONENT)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(COMPONENT)?)?
             .wait_started(),
     )
     .await??;
@@ -340,6 +359,8 @@ async fn a_test_control_refuses_a_continuous_model_it_cannot_drain() -> Result<(
         format!("{error:#}").contains("a test clock requires"),
         "{error:#}"
     );
-    tokio::time::timeout(TIMEOUT, core.shutdown()).await??;
+    tokio::time::timeout(TIMEOUT, core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }

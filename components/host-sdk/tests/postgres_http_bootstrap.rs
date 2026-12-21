@@ -5,6 +5,9 @@
 //! libraries. Podman creates a fresh database; no installed/demo database or
 //! slot is used.
 
+#[path = "common/management.rs"]
+mod management_support;
+
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
@@ -342,7 +345,10 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         let observed = tokio::time::timeout(TIMEOUT, async {
             core.start().await?;
             for name in ["stocks", "snapshot"] {
-                core.component_by_id(&id(name))?.wait_started().await?;
+                core.graph_control()?
+                    .component_handle_by_id(&id(name))?
+                    .wait_started()
+                    .await?;
             }
             let handle = core
                 .output_catalogue()?
@@ -376,7 +382,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
             Ok::<_, anyhow::Error>(())
         })
         .await;
-        let stopped = core.shutdown().await;
+        let stopped = core.shutdown().await.result;
         observed??;
         stopped?;
     }
@@ -711,7 +717,7 @@ async fn composition(dynamic: bool) -> Result<()> {
         let core = DrasiLib::builder()
             .with_id(INSTANCE)
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_factory()?)
+        .with_component_factories(crate::management_support::query_factories(query_factory()?)?)
             .with_components(builder.build()?)
             .build()
             .await?;
@@ -724,7 +730,7 @@ async fn composition(dynamic: bool) -> Result<()> {
         let proof = async {
             let start = async {
                 core.start().await?;
-                core.component_by_name(&ComponentName::try_new("joined")?)?
+                core.graph_control()?.component_handle_by_name(&ComponentName::try_new("joined")?)?
                     .wait_started()
                     .await?;
                 Result::<()>::Ok(())
@@ -774,7 +780,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             anyhow::ensure!(!pid.is_empty() && !pid.contains(','), "one streaming main slot: {pid}");
 
             // Restart only the memory query: it takes both snapshots again.
-            let handle = core.component_by_name(&ComponentName::try_new("joined")?)?;
+            let handle = core.graph_control()?.component_handle_by_name(&ComponentName::try_new("joined")?)?;
             handle.stop().await?;
             database.sql("UPDATE stocks SET name='offline' WHERE id=1")?;
             gate.add_permits(1);
@@ -793,7 +799,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             Result::<()>::Ok(())
         }
         .await;
-        let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
+        let cleanup = core.shutdown().await.result.map_err(anyhow::Error::from);
         match (proof, cleanup) {
             (Err(primary), Err(cleanup)) => Err(drasi_lib::error::OperationFailures::new(
                 "composition proof and cleanup failed",

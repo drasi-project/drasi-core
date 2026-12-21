@@ -141,32 +141,31 @@ async fn branches(
         .await?;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let reaction = graph
-            .core
-            .add_component(
-                ComponentAddition::new(
-                    ComponentName::try_new(name.clone())?,
-                    ConstructedComponent::reaction(Box::new(TestReaction {
-                        descriptor: ComponentDescriptor::try_new(
-                            id.clone(),
-                            vec![port_descriptor("in", PortDirection::Input)?],
-                        )?,
-                        received: seen.clone(),
-                        notification: changed.clone(),
-                    })),
-                )
-                .with_resource(
-                    ResourceSpecification {
-                        id: resource.clone(),
-                        purpose: ResourcePurpose::State,
-                        ownership: ResourceOwnership::Graph,
-                        binding: name.into(),
-                    },
-                    channel.resource(),
-                )
-                .auto_start(false),
+        let reaction = crate::management_support::add_component(
+            &graph.core,
+            ComponentAddition::new(
+                ComponentName::try_new(name.clone())?,
+                ConstructedComponent::reaction(Box::new(TestReaction {
+                    descriptor: ComponentDescriptor::try_new(
+                        id.clone(),
+                        vec![port_descriptor("in", PortDirection::Input)?],
+                    )?,
+                    received: seen.clone(),
+                    notification: changed.clone(),
+                })),
             )
-            .await?;
+            .with_resource(
+                ResourceSpecification {
+                    id: resource.clone(),
+                    purpose: ResourcePurpose::State,
+                    ownership: ResourceOwnership::Graph,
+                    binding: name.into(),
+                },
+                channel.resource(),
+            )
+            .auto_start(false),
+        )
+        .await?;
         edges.push(DesiredRelationship {
             definition: EdgeDefinition::new(
                 Endpoint::new(middle.handle.id().clone(), PortId::try_new("out")?),
@@ -401,7 +400,7 @@ async fn recovery(phase: &str, middle_kind: Middle) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     run?;
     stopped?;
     Ok(())

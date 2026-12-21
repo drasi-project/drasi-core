@@ -477,12 +477,6 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
             "stateStores:\n  main: {kind: test.state-store/indexes, config: {path: /data}}\nsources:",
         );
     assert!(refused(&qos, "continuousModels.heavy.inputs[0].pipe.kind").contains("volatile bridge"));
-    let control = ISOLATED.replace(
-        "inputs: [orders]}",
-        "inputs: [orders], controlInputs: [orders]}",
-    );
-    assert!(refused(&control, "continuousModels.heavy.controlInputs[0]")
-        .contains("does not cross an isolation boundary"));
     let application = r#"
 version: 1
 reactions:

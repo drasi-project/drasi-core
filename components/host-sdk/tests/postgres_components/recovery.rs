@@ -562,7 +562,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
                 "{node:?}"
             );
         }
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     database.shutdown().await
 }

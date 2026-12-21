@@ -647,7 +647,7 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
         .build()?;
     let core = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(batch)
         .build()
         .await?;
@@ -663,7 +663,7 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
         .await?;
     // The source must dispatch before requesting a reaction-only stop.
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let reaction = core.component_by_name(
+    let reaction = core.graph_control().unwrap().component_handle_by_name(
         &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
     )?;
     {
@@ -694,7 +694,7 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
     gate.release.notify_one();
     core.stop().await?;
     assert_eq!(*gate.calls.lock().unwrap(), [vec![1], vec![2, 3, 4]]);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

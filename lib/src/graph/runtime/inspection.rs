@@ -13,11 +13,9 @@
 // limitations under the License.
 
 use super::*;
-use crate::{
-    component_events::ComponentEvent,
-    config::{ContinuousModelRuntime, ReactionRuntime, SourceRuntime},
-    observability::{ComponentLogKey, LogMessage},
-};
+#[cfg(test)]
+use crate::config::ContinuousModelRuntime;
+use crate::{component_events::ComponentEvent, observability::ComponentLogKey};
 
 #[cfg(test)]
 pub(super) struct SourceSchemaCaptureTest {
@@ -109,6 +107,7 @@ impl Runtime {
     /// The sources and continuous models that feed `id` directly through
     /// graph data edges; a Continuous Query's own helpers are part of it, not
     /// inputs.
+    #[cfg(test)]
     fn public_inputs_at(
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
@@ -197,6 +196,7 @@ impl Runtime {
             .ok_or_else(|| anyhow::anyhow!("{kind} '{id}' has no graph observation"))
     }
 
+    #[cfg(test)]
     fn graph_component_properties(
         &self,
         publication: &GraphRegistrySnapshot,
@@ -345,34 +345,6 @@ impl Runtime {
         Ok(inventory)
     }
 
-    pub(crate) async fn list_components(
-        &self,
-        kind: &str,
-    ) -> anyhow::Result<Vec<crate::config::ComponentListEntry>> {
-        let publication = self.control()?.registry_snapshot();
-        let mut components: Vec<_> = publication
-            .desired
-            .nodes
-            .iter()
-            .filter(|node| Self::public_component_kind(&publication.desired, node) == Some(kind))
-            .map(|node| {
-                let id = node.descriptor.id();
-                let state = publication
-                    .observed
-                    .components
-                    .get(node.descriptor.id())
-                    .ok_or_else(|| anyhow::anyhow!("{kind} '{id}' has no graph observation"))?;
-                Ok(crate::config::ComponentListEntry {
-                    id: id.clone(),
-                    name: node.name.clone(),
-                    status: events::observed_status(state, ComponentStatus::Added),
-                })
-            })
-            .collect::<anyhow::Result<_>>()?;
-        components.sort_by(|left, right| left.id.cmp(&right.id));
-        Ok(components)
-    }
-
     pub(crate) async fn component_status(
         &self,
         id: &ComponentId,
@@ -385,16 +357,12 @@ impl Runtime {
         ))
     }
 
-    pub(crate) async fn source_info(&self, id: &ComponentId) -> anyhow::Result<SourceRuntime> {
-        let publication = self.control()?.registry_snapshot();
-        self.source_info_at(&publication, id)
-    }
-
     /// Whether `id` is a Continuous Query.
     pub(crate) fn is_query(&self, id: &ComponentId) -> anyhow::Result<bool> {
         Ok(Self::is_query_at(&self.control()?.registry_snapshot(), id))
     }
 
+    #[cfg(test)]
     pub(crate) async fn continuous_model_info(
         &self,
         id: &ComponentId,
@@ -403,6 +371,7 @@ impl Runtime {
         self.continuous_model_info_at(&publication, id)
     }
 
+    #[cfg(test)]
     fn continuous_model_info_at(
         &self,
         publication: &GraphRegistrySnapshot,
@@ -431,92 +400,6 @@ impl Runtime {
                 .or_else(|| state.waiting_reason()),
             inputs,
             properties,
-        })
-    }
-
-    /// The snapshot of the continuous model `id`, with a Continuous Query's
-    /// configuration in DrasiLib's query form.
-    fn continuous_model_snapshot_at(
-        &self,
-        publication: &GraphRegistrySnapshot,
-        id: &ComponentId,
-    ) -> anyhow::Result<crate::config::ContinuousModelSnapshot> {
-        let info = self.continuous_model_info_at(publication, id)?;
-        let query = if Self::is_query_at(publication, id) {
-            Some(self.graph_query_configuration_at(publication, id)?)
-        } else {
-            None
-        };
-        Ok(crate::config::ContinuousModelSnapshot {
-            id: id.clone(),
-            name: info.name,
-            kind: info.kind,
-            status: info.status,
-            auto_start: publication.desired.lifecycle_policies[id].auto_start,
-            query,
-            properties: info.properties,
-        })
-    }
-
-    pub(crate) async fn reaction_info(&self, id: &ComponentId) -> anyhow::Result<ReactionRuntime> {
-        let publication = self.control()?.registry_snapshot();
-        self.reaction_info_at(&publication, id)
-    }
-
-    fn source_info_at(
-        &self,
-        publication: &GraphRegistrySnapshot,
-        id: &ComponentId,
-    ) -> anyhow::Result<SourceRuntime> {
-        let state = self.component_observation_at(publication, id, "source")?;
-        let (kind, properties) = self.graph_component_properties(publication, id, "source")?;
-        Ok(SourceRuntime {
-            id: id.clone(),
-            name: publication
-                .desired
-                .component_by_id(&id.clone())
-                .ok_or(GraphError::StaleGeneration)?
-                .name
-                .clone(),
-            kind,
-            properties,
-            status: events::observed_status(state, ComponentStatus::Added),
-            error_message: state
-                .failure
-                .as_ref()
-                .map(|failure| format!("{:#}", failure.cause))
-                .or_else(|| state.waiting_reason()),
-        })
-    }
-
-    fn reaction_info_at(
-        &self,
-        publication: &GraphRegistrySnapshot,
-        id: &ComponentId,
-    ) -> anyhow::Result<ReactionRuntime> {
-        let state = self.component_observation_at(publication, id, "reaction")?;
-        let (kind, properties) = self.graph_component_properties(publication, id, "reaction")?;
-        let inputs = Self::public_inputs_at(publication, id)
-            .into_iter()
-            .map(crate::config::ComponentReference::by_id)
-            .collect();
-        Ok(ReactionRuntime {
-            id: id.clone(),
-            name: publication
-                .desired
-                .component_by_id(&id.clone())
-                .ok_or(GraphError::StaleGeneration)?
-                .name
-                .clone(),
-            kind,
-            properties,
-            inputs,
-            status: events::observed_status(state, ComponentStatus::Added),
-            error_message: state
-                .failure
-                .as_ref()
-                .map(|failure| format!("{:#}", failure.cause))
-                .or_else(|| state.waiting_reason()),
         })
     }
 
@@ -748,11 +631,6 @@ impl Runtime {
         Ok(None)
     }
 
-    pub(crate) async fn query_configurations(&self) -> anyhow::Result<Vec<QueryConfig>> {
-        let publication = self.control()?.registry_snapshot();
-        self.query_configurations_at(&publication)
-    }
-
     pub(super) fn query_configurations_at(
         &self,
         publication: &GraphRegistrySnapshot,
@@ -775,6 +653,7 @@ impl Runtime {
         Ok(configs)
     }
 
+    #[cfg(test)]
     pub(crate) async fn query_configuration(
         &self,
         id: &ComponentId,
@@ -795,247 +674,5 @@ impl Runtime {
             .find(|node| node.descriptor.id() == id)
             .ok_or_else(|| crate::error::ComponentNotFoundError::new("component", id.clone()))?;
         Ok(ComponentLogKey::new(&self.config.id, node.role, id.clone()))
-    }
-
-    pub(crate) async fn subscribe_logs(
-        &self,
-        id: &ComponentId,
-        kind: &str,
-    ) -> anyhow::Result<(
-        Vec<LogMessage>,
-        tokio::sync::broadcast::Receiver<LogMessage>,
-    )> {
-        self.component_status(
-            id,
-            match kind {
-                "continuousModel" => "continuousModel",
-                "source" => "source",
-                "reaction" => "reaction",
-                _ => anyhow::bail!("unsupported component kind {kind}"),
-            },
-        )
-        .await?;
-        let publication = self.control()?.registry_snapshot();
-        let key = self.component_log_key(&publication, id)?;
-        Ok(self.logs.subscribe_by_key(&key).await)
-    }
-
-    pub(crate) async fn subscribe_events(
-        &self,
-        id: &ComponentId,
-        kind: &str,
-    ) -> anyhow::Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        self.component_status(
-            id,
-            match kind {
-                "continuousModel" => "continuousModel",
-                "source" => "source",
-                "reaction" => "reaction",
-                _ => anyhow::bail!("unsupported component kind {kind}"),
-            },
-        )
-        .await?;
-        Ok(self.events.subscribe(id))
-    }
-
-    /// The snapshot edges of `queries`' graph inputs: a query's inputs feed it
-    /// through data edges, not subscriptions, so each producer that is not
-    /// one of the query's own helpers feeds it and the query subscribes to it.
-    /// Subscribed pairs are reported with the subscriptions.
-    fn query_input_edges<'a>(
-        publication: &GraphRegistrySnapshot,
-        queries: impl IntoIterator<Item = &'a ComponentId>,
-    ) -> Vec<crate::component_graph::GraphEdge> {
-        use crate::component_graph::{GraphEdge, RelationshipKind};
-        let mut inputs = BTreeSet::new();
-        for query in queries {
-            let helpers = super::graph_query::query_members(publication, query);
-            for edge in publication.desired.edges.iter() {
-                let producer = &edge.definition.from.component;
-                if &edge.definition.to.component == query
-                    && !helpers.contains_key(producer)
-                    && publication.desired.component_by_id(producer).is_some()
-                {
-                    inputs.insert((producer.clone(), query.clone()));
-                }
-            }
-        }
-        let mut edges = Vec::new();
-        for (from, to) in inputs {
-            if publication
-                .desired
-                .subscriptions
-                .iter()
-                .any(|subscription| subscription == &(from.clone(), to.clone()))
-            {
-                continue;
-            }
-            edges.push(GraphEdge {
-                from: GraphEntityId::Component(from.clone()),
-                to: GraphEntityId::Component(to.clone()),
-                relationship: RelationshipKind::Feeds,
-            });
-            edges.push(GraphEdge {
-                from: GraphEntityId::Component(to),
-                to: GraphEntityId::Component(from),
-                relationship: RelationshipKind::SubscribesTo,
-            });
-        }
-        edges
-    }
-
-    pub(crate) async fn configuration_snapshot(
-        &self,
-    ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
-        use crate::component_graph::{GraphEdge, RelationshipKind};
-        let publication = self.control()?.registry_snapshot();
-        let mut snapshot = self.configuration_snapshot_at(&publication).await?;
-        for node in publication.desired.nodes.iter() {
-            let id = node.descriptor.id();
-            match Self::public_component_kind(&publication.desired, node) {
-                Some("source") if !snapshot.sources.iter().any(|source| &source.id == id) => {
-                    let info = self.source_info_at(&publication, id)?;
-                    snapshot.sources.push(crate::config::SourceSnapshot {
-                        id: id.clone(),
-                        name: node.name.clone(),
-                        kind: info.kind,
-                        status: info.status,
-                        auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
-                            .auto_start,
-                        properties: info.properties,
-                    });
-                    snapshot.edges.extend(super::snapshot::ownership_edges(
-                        &self.config.id,
-                        &GraphEntityId::Component(id.clone()),
-                    ));
-                }
-                Some("reaction")
-                    if !snapshot.reactions.iter().any(|reaction| &reaction.id == id) =>
-                {
-                    let info = self.reaction_info_at(&publication, id)?;
-                    snapshot.reactions.push(crate::config::ReactionSnapshot {
-                        id: id.clone(),
-                        name: node.name.clone(),
-                        kind: info.kind,
-                        status: info.status,
-                        auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
-                            .auto_start,
-                        properties: info.properties,
-                        inputs: info.inputs,
-                    });
-                    snapshot.edges.extend(super::snapshot::ownership_edges(
-                        &self.config.id,
-                        &GraphEntityId::Component(id.clone()),
-                    ));
-                    // A graph reaction reads its inputs through data edges; a
-                    // subscription between the same pair already has its Feeds edge.
-                    for input in Self::public_inputs_at(&publication, id) {
-                        if !publication
-                            .desired
-                            .subscriptions
-                            .iter()
-                            .any(|(from, to)| from == &input && to == id)
-                        {
-                            snapshot.edges.push(GraphEdge {
-                                from: GraphEntityId::Component(input.clone()),
-                                to: GraphEntityId::Component(id.clone()),
-                                relationship: RelationshipKind::Feeds,
-                            });
-                        }
-                        snapshot.edges.push(GraphEdge {
-                            from: GraphEntityId::Component(id.clone()),
-                            to: GraphEntityId::Component(input),
-                            relationship: RelationshipKind::SubscribesTo,
-                        });
-                    }
-                }
-                _ => {}
-            }
-        }
-        // Continuous models other than declared queries, such as queries
-        // assembled by `pipeline()`, are reported with their inputs too.
-        let mut assembled = BTreeSet::new();
-        for node in publication.desired.nodes.iter().filter(|node| {
-            Self::public_component_kind(&publication.desired, node) == Some("continuousModel")
-        }) {
-            let id = node.descriptor.id();
-            if !snapshot
-                .continuous_models
-                .iter()
-                .any(|model| &model.id == id)
-            {
-                assembled.insert(id.clone());
-                snapshot
-                    .continuous_models
-                    .push(self.continuous_model_snapshot_at(&publication, id)?);
-                snapshot.edges.extend(super::snapshot::ownership_edges(
-                    &self.config.id,
-                    &GraphEntityId::Component(id.clone()),
-                ));
-            }
-        }
-        snapshot
-            .edges
-            .extend(Self::query_input_edges(&publication, &assembled));
-        for (from, to) in publication.desired.subscriptions.iter() {
-            if assembled.contains(to) {
-                snapshot.edges.push(GraphEdge {
-                    from: GraphEntityId::Component(to.clone()),
-                    to: GraphEntityId::Component(from.clone()),
-                    relationship: RelationshipKind::SubscribesTo,
-                });
-            }
-        }
-        Ok(snapshot)
-    }
-
-    pub(crate) async fn configuration_snapshot_at(
-        &self,
-        publication: &GraphRegistrySnapshot,
-    ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
-        use crate::{
-            component_graph::{GraphEdge, RelationshipKind},
-            config::snapshot::ConfigurationSnapshot,
-        };
-        let mut snapshot = ConfigurationSnapshot {
-            instance_id: self.config.id.clone(),
-            timestamp: chrono::Utc::now().to_rfc3339(),
-            sources: Vec::new(),
-            continuous_models: Vec::new(),
-            reactions: Vec::new(),
-            edges: Vec::new(),
-        };
-        let declared_queries = self.query_declarations_at(publication)?;
-        for id in declared_queries.keys() {
-            snapshot
-                .continuous_models
-                .push(self.continuous_model_snapshot_at(publication, id)?);
-            snapshot.edges.extend(super::snapshot::ownership_edges(
-                &self.config.id,
-                &GraphEntityId::Component(id.clone()),
-            ));
-        }
-        snapshot.edges.extend(Self::query_input_edges(
-            publication,
-            declared_queries.keys(),
-        ));
-        for (from, to) in publication.desired.subscriptions.iter() {
-            snapshot.edges.push(GraphEdge {
-                from: GraphEntityId::Component(from.clone()),
-                to: GraphEntityId::Component(to.clone()),
-                relationship: RelationshipKind::Feeds,
-            });
-            if declared_queries.contains_key(to) {
-                snapshot.edges.push(GraphEdge {
-                    from: GraphEntityId::Component(to.clone()),
-                    to: GraphEntityId::Component(from.clone()),
-                    relationship: RelationshipKind::SubscribesTo,
-                });
-            }
-        }
-        Ok(snapshot)
     }
 }

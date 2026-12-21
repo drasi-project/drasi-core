@@ -180,7 +180,7 @@ impl Shared {
         };
         observation.configuration_persistent = core.configuration_is_persistent();
         let mut isolated: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let required = match core.desired_configuration() {
+        let required = match core.configuration() {
             Ok(configuration) => {
                 observation.configuration_revision = Some(configuration.revision);
                 for component in &configuration.desired.topology.components {
@@ -447,7 +447,7 @@ impl Shared {
                 observation: Box::new(self.status()),
             }),
             ControlCommand::Configuration => Ok(ControlReply::Configuration {
-                configuration: self.core()?.desired_configuration()?,
+                configuration: self.core()?.configuration()?,
             }),
             ControlCommand::Operation { operation_id } => {
                 let operation = self
@@ -877,8 +877,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     // A stored configuration moves to the manifest's definition as its
     // desired state (8.2); a seeded one already is.
     if shared.environment.is_none() && matches!(core.seed_outcome(), SeedOutcome::Stored { .. }) {
-        core.apply_definition(&shared.config.definition, ApplyOptions::default())
-            .await?;
+        core.apply(shared.config.definition.clone()).await?;
     }
     core.reconcile_desired_state().await?;
     shared.phase(HostPhase::Starting, None);
@@ -911,15 +910,13 @@ async fn execute(
             candidate.definition = *definition;
             candidate.validate()?;
             let outcome = core
-                .apply_definition(
-                    &candidate.definition,
-                    ApplyOptions {
-                        mode,
-                        request_id: Some(id.to_string()),
-                        expected_revision,
-                        directives,
-                    },
-                )
+                .apply(candidate.definition)
+                .options(ApplyOptions {
+                    mode,
+                    request_id: Some(id.to_string()),
+                    expected_revision,
+                    directives,
+                })
                 .await?;
             Ok(serde_json::json!({
                 "receipt": outcome.receipt,
@@ -1137,7 +1134,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     let core = shared.core().ok();
     if shared.state.lock_recover().prepared_shutdown {
         if let Some(core) = core {
-            core.shutdown().await?;
+            core.shutdown().await.result?;
         }
         shared.phase(HostPhase::Stopped, None);
         return Ok(());
@@ -1151,7 +1148,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     // The generated bridge reactions that send into children.
     let mut into_children = Vec::new();
     if let Some(core) = &core {
-        let desired: DesiredInstance = core.desired_configuration()?.desired;
+        let desired: DesiredInstance = core.configuration()?.desired;
         stages = shared.config.stop_plan(&desired)?;
         let resources = shared
             .resources
@@ -1207,9 +1204,8 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             }
         }
         if !ingress.is_empty() || !egress.is_empty() {
-            let management = core.management_status().await?;
             ensure!(
-                !management.reconciling && management.applied,
+                core.status().await?.applied_revision.is_some(),
                 "finish current configuration reconciliation before composition shutdown"
             );
         }
@@ -1315,8 +1311,15 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     if let Some(core) = &core {
         // One that does not stop here is stopped by the shutdown below,
         // which reports why.
-        for id in &into_children {
-            let _ = core.stop_reaction_by_id(id).await;
+        let components = core
+            .components(drasi_lib::status::ComponentFilter::all())
+            .await
+            .unwrap_or_default();
+        for component in components
+            .iter()
+            .filter(|component| into_children.contains(&component.id))
+        {
+            let _ = core.stop_component(&component.name).await;
         }
     }
     shared.supervisor.stop_all().await?;
@@ -1341,7 +1344,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     }
     shared.state.lock_recover().prepared_shutdown = true;
     if let Some(core) = core {
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     shared.phase(HostPhase::Stopped, None);
     Ok(())

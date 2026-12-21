@@ -384,6 +384,7 @@ pub(in crate::graph::engine::controller) fn resume(
                 ComponentLifecycle::Running | ComponentLifecycle::Quiesced
             )
             && binding_dependencies(graph, id).is_empty()
+            && !awaits(graph, id)
             && !operations.invalidated_bindings.iter().any(|edge| {
                 graph.edges.get(edge).is_some_and(|edge| {
                     &edge.definition.from.component == id || &edge.definition.to.component == id

@@ -29,6 +29,7 @@ mod refusals;
 mod run_values;
 mod slots;
 mod temporary;
+mod waits;
 
 pub(crate) const INSTANCE: &str = "test-instance";
 
@@ -357,13 +358,6 @@ pub(crate) fn factories() -> FactoryRegistry {
                 "type": "object",
                 "properties": {"component": {"type": "string", "x-drasi-ref": "component"}},
             }})),
-        ),
-    )
-    .field(
-        "namespace",
-        field(
-            T::String,
-            Some(json!({"type": "string", "x-drasi-ref": "namespace"})),
         ),
     );
     let reaction = Fixture::new(

@@ -93,16 +93,6 @@ impl Events {
         self.history.lock_recover().all_events()
     }
 
-    pub(super) fn subscribe(
-        &self,
-        id: &ComponentId,
-    ) -> (
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    ) {
-        self.history.lock_recover().subscribe(id)
-    }
-
     fn record(&self, event: ComponentEvent) {
         self.history.lock_recover().record_event(event.clone());
         let _ = self.broadcast.send(event);

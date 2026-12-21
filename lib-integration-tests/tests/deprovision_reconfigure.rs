@@ -16,17 +16,15 @@
 //!
 //! These tests exercise the DrasiLib public API on factory-managed graph
 //! sources and reactions:
-//! - `remove_source_by_id(id)` / `remove_reaction_by_id(id)`: removal always
+//! - `remove_component(name)`: removal always
 //!   disposes the component with `Erase`
 //! - definition updates through the configuration owner, which the factory
 //!   plans as a reconstruction
-//! - lifecycle event streaming during deprovision and reconfigure operations
 //! - log history preservation across reconfigure cycles
 
 use async_trait::async_trait;
-use drasi_lib::{
-    graph::*, management::ComponentDefinition, ComponentEvent, ComponentStatus, DrasiLib,
-};
+use drasi_lib::{graph::*, DrasiLib};
+use futures::StreamExt as _;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -302,7 +300,7 @@ async fn settle_managed_configuration(drasi: &DrasiLib) {
                 .expect("managed lifecycle reconciliation");
             assert!(status.error.is_none(), "{status:?}");
             if drasi
-                .desired_configuration()
+                .configuration()
                 .expect("managed lifecycle configuration")
                 .pending_updates
                 .is_empty()
@@ -337,28 +335,29 @@ async fn create_managed(
             BTreeMap::new(),
         )
     };
-    let receipt = drasi
-        .create_managed_component(
-            drasi
-                .desired_configuration()
-                .expect("managed configuration")
-                .revision,
-            format!("create-{name}"),
-            ComponentDefinition {
-                section,
-                name: component_name(name),
-                entry: drasi_lib::definition::ComponentEntry {
-                    kind: kind.to_owned(),
-                    version: Some("1".to_owned()),
-                    config: json!({"probe": probe_key}).as_object().cloned(),
-                    auto_start: Some(true),
-                    streams,
-                    ..Default::default()
-                },
-            },
-        )
+    let entry = drasi_lib::Entry::from(drasi_lib::definition::ComponentEntry {
+        kind: kind.to_owned(),
+        version: Some("1".to_owned()),
+        config: json!({"probe": probe_key}).as_object().cloned(),
+        auto_start: Some(true),
+        streams,
+        ..Default::default()
+    });
+    let revision = drasi
+        .configuration()
+        .expect("managed configuration")
+        .revision;
+    let request = if section == drasi_lib::definition::RoleSection::Sources {
+        drasi.add_source(name, entry)
+    } else {
+        drasi.add_reaction(name, entry)
+    };
+    let receipt = request
+        .expected_revision(revision)
+        .request_id(format!("create-{name}"))
         .await
-        .expect("managed component acceptance");
+        .expect("managed component acceptance")
+        .receipt;
     let id = receipt.creation.expect("creation receipt").components[0]
         .id
         .clone();
@@ -366,7 +365,9 @@ async fn create_managed(
     timeout(
         Duration::from_secs(5),
         drasi
-            .component_by_id(&id)
+            .graph_control()
+            .expect("graph control")
+            .component_handle_by_id(&id)
             .expect("managed component handle")
             .wait_created(),
     )
@@ -378,9 +379,7 @@ async fn create_managed(
 
 /// Accept a definition update that names a different probe.
 async fn update_probe(drasi: &DrasiLib, name: &str, probe_key: &str) {
-    let saved = drasi
-        .desired_configuration()
-        .expect("managed configuration");
+    let saved = drasi.configuration().expect("managed configuration");
     let mut desired = saved.desired;
     let component = desired
         .topology
@@ -395,42 +394,40 @@ async fn update_probe(drasi: &DrasiLib, name: &str, probe_key: &str) {
         Arc::from("probe"),
         ConfigurationValue::Literal(json!(probe_key)),
     );
-    drasi
-        .apply_desired_state(
-            saved.revision,
-            format!("update-{name}-{probe_key}"),
-            desired,
-        )
-        .await
-        .expect("update acceptance");
+    lib_integration_tests::apply_desired(
+        drasi,
+        saved.revision,
+        &format!("update-{name}-{probe_key}"),
+        desired,
+    )
+    .await
+    .expect("update acceptance");
     settle_managed_configuration(drasi).await;
 }
 
-async fn collect_events(
-    rx: &mut tokio::sync::broadcast::Receiver<ComponentEvent>,
-    target_status: ComponentStatus,
-    timeout_secs: u64,
-) -> Vec<ComponentEvent> {
-    let mut events = Vec::new();
-    let _ = timeout(Duration::from_secs(timeout_secs), async {
-        loop {
-            match rx.recv().await {
-                Ok(event) => {
-                    let done = event.status == target_status;
-                    events.push(event);
-                    if done {
-                        break;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    eprintln!("Lagged {n} events");
-                }
-                Err(_) => break,
-            }
-        }
-    })
-    .await;
-    events
+/// The log stream of the component `name`: its kept lines, then each new
+/// one.
+async fn source_logs(
+    drasi: &DrasiLib,
+    name: &ComponentName,
+) -> std::pin::Pin<Box<dyn futures::Stream<Item = drasi_lib::LogMessage> + Send>> {
+    Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(name.to_string()))
+            .await
+            .expect("the component's logs"),
+    )
+}
+
+/// The number of log lines kept for the component `name`: those its log
+/// stream yields before it falls quiet.
+async fn kept_lines(drasi: &DrasiLib, name: &ComponentName) -> usize {
+    let mut lines = source_logs(drasi, name).await;
+    let mut count = 0;
+    while let Ok(Some(_)) = timeout(Duration::from_millis(200), lines.next()).await {
+        count += 1;
+    }
+    count
 }
 
 // ============================================================================
@@ -453,33 +450,43 @@ async fn removal(kind: &str, stop_first: bool) -> bool {
     let name = component_name(&name);
     drasi.start().await.expect("lifecycle fixture operation");
     if kind == LIFECYCLE_SOURCE_KIND {
-        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+        wait_for_status(&drasi, &name, LifecycleState::Running).await;
         if stop_first {
             drasi
-                .stop_source_by_name(&name)
+                .stop_component(name.as_str())
                 .await
                 .expect("lifecycle fixture operation");
-            wait_for_status(&drasi, &name, ComponentStatus::Stopped).await;
+            wait_for_status(&drasi, &name, LifecycleState::Stopped).await;
         }
-        drasi
-            .remove_source_by_name(&name)
+        let removed = drasi
+            .remove_component(name.as_str())
             .await
             .expect("lifecycle fixture operation");
+        drasi
+            .settled(removed.revision())
+            .await
+            .expect("the removal settles");
         assert!(
             !drasi
-                .list_sources()
+                .components(drasi_lib::status::ComponentFilter::role(
+                    drasi_lib::ComponentRole::Source
+                ))
                 .await
                 .expect("lifecycle fixture operation")
                 .iter()
-                .any(|source| source.name == name),
+                .any(|source| source.name == name.as_str()),
             "Source should be removed"
         );
     } else {
-        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
-        drasi
-            .remove_reaction_by_name(&name)
+        wait_for_status(&drasi, &name, LifecycleState::Running).await;
+        let removed = drasi
+            .remove_component(name.as_str())
             .await
             .expect("lifecycle fixture operation");
+        drasi
+            .settled(removed.revision())
+            .await
+            .expect("the removal settles");
     }
     let _ = drasi.stop().await;
     probe.delete_owned_resources_called.load(Ordering::SeqCst)
@@ -521,15 +528,10 @@ async fn test_reaction_remove_calls_deprovision() {
 // ============================================================================
 
 /// Wait for component `name` to reach `expected`.
-async fn wait_for_status(drasi: &DrasiLib, name: &ComponentName, expected: ComponentStatus) {
-    drasi_lib::wait_for_status_by_name(
-        &drasi.component_graph(),
-        name,
-        &[expected],
-        Duration::from_secs(5),
-    )
-    .await
-    .unwrap_or_else(|error| panic!("'{name}' did not reach {expected:?}: {error}"));
+async fn wait_for_status(drasi: &DrasiLib, name: &ComponentName, expected: LifecycleState) {
+    lib_integration_tests::wait_state(drasi, name.as_str(), &[expected], Duration::from_secs(5))
+        .await
+        .unwrap_or_else(|error| panic!("'{name}' did not reach {expected:?}: {error}"));
 }
 
 /// Updating a running component stops it, replaces the instance, and restarts it.
@@ -539,12 +541,12 @@ async fn update_running(kind: &str, name: &str) {
     let (_, initial_probe) = create_managed(&drasi, &probes, kind, name, "initial").await;
     let name = component_name(name);
     drasi.start().await.expect("lifecycle fixture operation");
-    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, LifecycleState::Running).await;
     assert_eq!(initial_probe.start_count.load(Ordering::SeqCst), 1);
 
     let replacement_probe = probes.register("replacement");
     update_probe(&drasi, name.as_str(), "replacement").await;
-    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, LifecycleState::Running).await;
     timeout(Duration::from_secs(5), async {
         while replacement_probe.start_count.load(Ordering::SeqCst) == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -568,10 +570,11 @@ async fn update_running(kind: &str, name: &str) {
     if kind == LIFECYCLE_SOURCE_KIND {
         assert_eq!(
             drasi
-                .get_source_status_by_name(&name)
+                .component(name.as_str())
                 .await
-                .expect("lifecycle fixture operation"),
-            ComponentStatus::Running
+                .expect("lifecycle fixture operation")
+                .state,
+            LifecycleState::Running
         );
     }
     let _ = drasi.stop().await;
@@ -597,11 +600,11 @@ async fn test_source_update_stopped_replaces_without_restart() {
     .await;
     let name = component_name("reconfig-src-2");
     drasi.start().await.unwrap();
-    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, LifecycleState::Running).await;
 
     // Stop the source
-    drasi.stop_source_by_name(&name).await.unwrap();
-    wait_for_status(&drasi, &name, ComponentStatus::Stopped).await;
+    drasi.stop_component(name.as_str()).await.unwrap();
+    wait_for_status(&drasi, &name, LifecycleState::Stopped).await;
 
     let replacement_probe = probes.register("replacement");
     update_probe(&drasi, "reconfig-src-2", "replacement").await;
@@ -626,66 +629,6 @@ async fn test_reaction_update_running_stops_and_restarts() {
 }
 
 // ============================================================================
-// Lifecycle Event Streaming Tests
-// ============================================================================
-
-/// An update of a running component emits Reconfiguring, then Running.
-async fn update_events(kind: &str, name: &str) {
-    let probes = Arc::new(Probes::default());
-    let drasi = instance(&probes).await;
-    create_managed(&drasi, &probes, kind, name, "initial").await;
-    let name = component_name(name);
-    drasi.start().await.expect("lifecycle fixture operation");
-    let (_history, mut event_rx) = if kind == LIFECYCLE_SOURCE_KIND {
-        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
-        drasi
-            .subscribe_source_events_by_name(&name)
-            .await
-            .expect("lifecycle fixture operation")
-    } else {
-        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
-        drasi
-            .subscribe_reaction_events_by_name(&name)
-            .await
-            .expect("lifecycle fixture operation")
-    };
-    // Drain any pending events from initial startup that may not have
-    // been dispatched yet
-    tokio::task::yield_now().await;
-    while event_rx.try_recv().is_ok() {}
-
-    probes.register("replacement");
-    update_probe(&drasi, name.as_str(), "replacement").await;
-
-    // Collect events — expect Reconfiguring and Running
-    let events = collect_events(&mut event_rx, ComponentStatus::Running, 3).await;
-    let statuses: Vec<_> = events.iter().map(|e| &e.status).collect();
-    assert!(
-        events
-            .iter()
-            .any(|e| e.status == ComponentStatus::Reconfiguring),
-        "Expected Reconfiguring event, got: {statuses:?}"
-    );
-    assert!(
-        events.iter().any(|e| e.status == ComponentStatus::Running),
-        "Expected Running event after reconfigure, got: {statuses:?}"
-    );
-    let _ = drasi.stop().await;
-}
-
-/// Verify that Reconfiguring event is emitted during source update.
-#[tokio::test]
-async fn test_source_update_emits_reconfiguring_event() {
-    update_events(LIFECYCLE_SOURCE_KIND, "reconfig-evt-src").await;
-}
-
-/// Verify that Reconfiguring event is emitted during reaction update.
-#[tokio::test]
-async fn test_reaction_update_emits_reconfiguring_event() {
-    update_events(LIFECYCLE_REACTION_KIND, "reconfig-evt-rxn").await;
-}
-
-// ============================================================================
 // Log Preservation Tests
 // ============================================================================
 
@@ -705,31 +648,29 @@ async fn test_source_update_preserves_log_history() {
     let name = component_name("reconfig-log-src");
 
     // Subscribe to logs before starting to detect log arrival
-    let (_, mut log_rx) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
+    let mut log_rx = source_logs(&drasi, &name).await;
     drasi.start().await.unwrap();
-    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, LifecycleState::Running).await;
 
     // Wait for at least one log to arrive (event-based instead of sleep)
-    let _ = timeout(Duration::from_secs(5), log_rx.recv())
+    let _ = timeout(Duration::from_secs(5), log_rx.next())
         .await
         .expect("Timed out waiting for source logs to arrive");
 
     // Capture pre-update log count
-    let (pre_logs, _) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
-    let pre_count = pre_logs.len();
+    let pre_count = kept_lines(&drasi, &name).await;
     assert!(pre_count > 0, "Expected logs before update");
 
     // Now update
     probes.register("replacement");
     update_probe(&drasi, "reconfig-log-src", "replacement").await;
-    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, LifecycleState::Running).await;
 
     // Post-update logs should include pre-update logs plus new ones
-    let (post_logs, _) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
+    let post_count = kept_lines(&drasi, &name).await;
     assert!(
-        post_logs.len() >= pre_count,
-        "Log history should be preserved: pre={pre_count}, post={}",
-        post_logs.len()
+        post_count >= pre_count,
+        "Log history should be preserved: pre={pre_count}, post={post_count}"
     );
     let _ = drasi.stop().await;
 }
@@ -750,13 +691,13 @@ async fn test_source_update_active_log_stream_continues() {
     let name = component_name("reconfig-stream-src");
 
     // Subscribe to logs before start
-    let (_initial, mut log_rx) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
+    let mut log_rx = source_logs(&drasi, &name).await;
     drasi.start().await.unwrap();
 
     // Collect initial startup logs
     let mut pre_logs = Vec::new();
     let _ = timeout(Duration::from_secs(1), async {
-        while let Ok(log) = log_rx.recv().await {
+        while let Some(log) = log_rx.next().await {
             pre_logs.push(log);
             if pre_logs.len() >= 2 {
                 break;
@@ -773,7 +714,7 @@ async fn test_source_update_active_log_stream_continues() {
     // The same subscriber should receive new logs from the restart
     let mut post_logs = Vec::new();
     let _ = timeout(Duration::from_secs(2), async {
-        while let Ok(log) = log_rx.recv().await {
+        while let Some(log) = log_rx.next().await {
             post_logs.push(log);
             if post_logs.len() >= 2 {
                 break;
@@ -800,9 +741,7 @@ async fn test_remove_nonexistent_source_fails() {
         .await
         .unwrap();
     drasi.start().await.unwrap();
-    let result = drasi
-        .remove_source_by_name(&component_name("does-not-exist"))
-        .await;
+    let result = drasi.remove_component("does-not-exist").await;
     assert!(result.is_err());
     let _ = drasi.stop().await;
 }
@@ -815,9 +754,7 @@ async fn test_remove_nonexistent_reaction_fails() {
         .await
         .unwrap();
     drasi.start().await.unwrap();
-    let result = drasi
-        .remove_reaction_by_name(&component_name("does-not-exist"))
-        .await;
+    let result = drasi.remove_component("does-not-exist").await;
     assert!(result.is_err());
     let _ = drasi.stop().await;
 }

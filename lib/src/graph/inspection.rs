@@ -225,8 +225,7 @@ fn state_name(value: impl serde::Serialize) -> serde_json::Value {
 /// paths. Unbound pipes retain their endpoints even when a component is absent;
 /// endpoint links are emitted only for present components. Unbound
 /// `Relationship` nodes remain available as summaries.
-/// `CONTROL_CONNECTION` links describe control-only host wiring and never create
-/// pipe nodes. `USES_RESOURCE` includes factory and attached-provider dependencies.
+/// `USES_RESOURCE` includes factory and attached-provider dependencies.
 /// `DEPENDS_ON_DATA` normalizes subscriber -> pipe -> producer dependencies; these
 /// links describe the existing path, not another delivery or activation policy.
 pub struct TopologySource {
@@ -508,18 +507,6 @@ impl TopologySource {
                     "VERSION_OF",
                     serde_json::json!({}),
                 ),
-                GraphEntityLinkKind::ControlConnection => {
-                    if !topology.nodes.contains_key(&link.from)
-                        || !topology.nodes.contains_key(&link.to)
-                    {
-                        continue;
-                    }
-                    (
-                        format!("v1:control-connection:{from}:{to}"),
-                        "CONTROL_CONNECTION",
-                        serde_json::json!({ "representation": "subscriptionAdjacency" }),
-                    )
-                }
                 GraphEntityLinkKind::PipeInput { port } => {
                     if !topology.nodes.contains_key(&link.from) {
                         continue;

@@ -14,8 +14,10 @@
 
 //! Regressions for #680 through bootstrap, live diffs, and DrasiLib snapshots.
 
+use crate::support::query::BuildWithModels as _;
 use crate::support::{query as query_support, results};
-use drasi_lib::test_support::BuildWithQueries as _;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -27,8 +29,11 @@ use drasi_lib::{
     application::ApplicationBootstrapProvider,
     channels::ResultDiff,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
-    DrasiLib, Query,
+    DrasiLib,
 };
+// The query form: these queries take an application bootstrap provider,
+// which only a graph built directly with the pipeline can have.
+use drasi_lib::builder::QueryConfigBuilder;
 use serde_json::{json, Value};
 use tokio::{sync::RwLock, time::timeout};
 
@@ -96,7 +101,9 @@ async fn add_bootstrapped_query(
 ) -> Result<()> {
     use drasi_lib::graph::{ComponentId, Endpoint, PortId};
     let id = ComponentId::generate();
-    let mut pipeline = core.pipeline()?;
+    let mut pipeline = core
+        .pipeline()?
+        .query_factory(query_support::query_factory());
     for source in sources {
         pipeline = pipeline.graph_source(Endpoint::new(
             ComponentId::try_new(*source)?,
@@ -109,8 +116,16 @@ async fn add_bootstrapped_query(
             Arc::new(ApplicationBootstrapProvider::with_shared_data(rows)),
         )?
         .query(config.with_assigned_id(id.clone()));
-    core.add_components(pipeline.build()?).await?;
-    timeout(TIMEOUT, core.component_by_id(&id)?.wait_started()).await??;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(pipeline.build()?)
+        .await?;
+    timeout(
+        TIMEOUT,
+        core.graph_control()?
+            .component_handle_by_id(&id)?
+            .wait_started(),
+    )
+    .await??;
     Ok(())
 }
 
@@ -189,7 +204,7 @@ fn join(id: &str, keys: &[(&str, &str)]) -> QueryJoinConfig {
 }
 
 fn portfolio_config() -> QueryConfig {
-    Query::cypher(
+    QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("portfolio-summary-query")
             .expect("fixture component name"),
     )
@@ -333,7 +348,6 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
     let (price_source, price_feed) = application_source("price-feed", PRICES_ID);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-trading")
         .with_components(postgres)
         .with_components(price_source)
@@ -421,11 +435,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
 
     // Explicitly recreate the in-memory query, first from an empty portfolio,
     // then from a complete snapshot. Stop/start alone is not a reset contract.
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-            .expect("fixture component name"),
-    )
-    .await?;
+    crate::support::remove(&core, "portfolio-summary-query").await?;
     // Only the two stocks and the prices: no portfolio position.
     *rows.write().await = inserts(
         portfolio_rows()
@@ -449,11 +459,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         .to_vec()
         .is_empty());
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-            .expect("fixture component name"),
-    )
-    .await?;
+    crate::support::remove(&core, "portfolio-summary-query").await?;
     *rows.write().await = inserts(portfolio_rows().into_iter().chain(prices).collect());
     add_bootstrapped_query(
         &core,
@@ -466,7 +472,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         assert_summary_snapshot(&core, summary(2000.0, 1800.0, 2)).await?,
         signature
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -502,7 +508,6 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
     let (source, handle) = application_source("building", BUILDING_ID);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-floor-comfort")
         .with_components(source)
         .build()
@@ -511,7 +516,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
     add_bootstrapped_query(
         &core,
         &[BUILDING_ID],
-        Query::cypher(
+        QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("comfort").expect("fixture component name"),
         )
         .query(query_text)
@@ -571,21 +576,24 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
             ]
         );
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
     let (source, handle) = application_source("numeric", "00000000-0000-0000-0000-000000000381");
-    let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(query_support::query_factory())
+    let core = query_support::builder()
+        .with_allow_external_component_ids(true)
         .with_id("numeric-identity")
         .with_components(source)
-        .build_with_queries([Query::cypher(drasi_core_types::ComponentName::try_new("numeric-summary").expect("fixture component name"))
-            .query("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
-            .with_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
-            .enable_bootstrap(false)
-            .build()]).await?;
+        .build_with_models([(
+            "numeric-summary",
+            drasi_lib::Query::cypher("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
+                .input("numeric")
+                .bootstrap(false),
+        )])
+        .await?;
     core.start().await?;
     let mut subscription = results::subscribe(&core, "numeric-summary").await?;
     handle
@@ -648,28 +656,23 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
         results::snapshot(&core, "numeric-summary").await?.to_vec(),
         vec![json!({"groupKey": 1, "totalValue": 30.0})]
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result<()> {
     let (source, handle) = application_source("terminal", "00000000-0000-0000-0000-000000000382");
-    let core = DrasiLib::builder()
+    let core = query_support::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_id("terminal-identity")
         .with_components(source)
-        .build_with_queries([Query::cypher(
-            drasi_core_types::ComponentName::try_new("terminal-summary")
-                .expect("fixture component name"),
-        )
-        .query("MATCH (p:Position) RETURN sum(p.value) AS totalValue")
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("terminal").expect("fixture component name"),
-        )
-        .enable_bootstrap(false)
-        .build()])
+        .build_with_models([(
+            "terminal-summary",
+            drasi_lib::Query::cypher("MATCH (p:Position) RETURN sum(p.value) AS totalValue")
+                .input("terminal")
+                .bootstrap(false),
+        )])
         .await?;
     core.start().await?;
     let mut subscription = results::subscribe(&core, "terminal-summary").await?;
@@ -732,6 +735,6 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
         results::snapshot(&core, "terminal-summary").await?.to_vec(),
         vec![json!({"totalValue": 0.0})]
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

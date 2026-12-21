@@ -18,16 +18,10 @@
 
 use anyhow::Result;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
-use drasi_lib::{graph::*, DrasiLib, Query};
+use drasi_lib::{DrasiLib, Entry, Query};
 use drasi_reaction_log::LOG_KIND;
 use drasi_source_otel::OTEL_KIND;
 use serde_json::json;
-
-/// Fixed component identities of this example.
-const SOURCE_ID: &str = "07e10000-0000-4000-8000-000000000001";
-const QUERY_ID: &str = "07e10000-0000-4000-8000-000000000002";
-const LOGGER_ID: &str = "07e10000-0000-4000-8000-000000000003";
-const SOURCE_STREAM: &str = "otel/out";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -39,7 +33,7 @@ async fn main() -> Result<()> {
         Err(_) => 14317,
     };
 
-    // The query plugin also supplies the factory for continuous queries.
+    // The plugins provide the kinds of the source, the query and the reaction.
     let mut plugins = PluginRegistry::new();
     for plugin in [
         drasi_source_otel::plugin()?,
@@ -48,94 +42,49 @@ async fn main() -> Result<()> {
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let factories = plugins.factory_registry()?;
 
     // The Collector container reaches the source through the host's address,
     // so the listener is not loopback-only. This local demo accepts exports
     // without a token; set `authToken` in any shared environment.
-    let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let otel_factory = factories.get_by_name(OTEL_KIND, Some("1"))?.clone();
-    let source = otel_factory.specification_from_config(
-        source_id.clone(),
-        json!({
-            "stream": SOURCE_STREAM,
-            "host": host,
-            "grpcPort": port,
-            "allowUnauthenticated": true,
-            "metricAllowlist": ["latency_p99_ms"],
-            "heartbeatMetric": "health.heartbeat",
-            "dependencyTtlMs": 60000
-        })
-        .into(),
-    )?;
-    let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
-
     let drasi = DrasiLib::builder()
         .with_id("otel-getting-started")
-        .with_allow_external_component_ids(true)
         .with_plugins(&plugins)
-        .with_components(
-            ComponentBatch::builder()
-                .component(ComponentName::try_new("otel")?, source, otel_factory)
-                .bind_stream(source_output.clone(), StreamId::try_new(SOURCE_STREAM)?)
-                .build()?,
+        .with_source(
+            "otel",
+            Entry::kind(OTEL_KIND).config(json!({
+                "host": host,
+                "grpcPort": port,
+                "allowUnauthenticated": true,
+                "metricAllowlist": ["latency_p99_ms"],
+                "heartbeatMetric": "health.heartbeat",
+                "dependencyTtlMs": 60000
+            })),
         )
-        .build()
-        .await?;
-
-    let result = async {
-        let query_id = ComponentId::try_new(QUERY_ID)?;
-        let query = Query::cypher(ComponentName::try_new("checkout-latency")?)
-            .query(
+        .with_continuous_model(
+            "checkout-latency",
+            Query::cypher(
                 "MATCH (s:Service)-[:REPORTS]->(m:Metric) \
                  RETURN s.name AS service, m.value AS latencyMs",
             )
-            .with_input_by_id(source_id)
-            .auto_start(true)
+            .input("otel")
             // The OTel source projects live telemetry; it has no snapshot.
-            .enable_bootstrap(false)
-            .build()
-            .with_assigned_id(query_id.clone());
-        drasi
-            .add_components(
-                drasi
-                    .pipeline()?
-                    .graph_source(source_output)?
-                    .query(query)
-                    .build()?,
-            )
-            .await?;
-
-        let logger_id = ComponentId::try_new(LOGGER_ID)?;
-        let log_factory = factories.get_by_name(LOG_KIND, Some("1"))?.clone();
-        let logger = log_factory.specification_from_config(
-            logger_id.clone(),
-            json!({
-                "outputs": {"checkout-latency": {"component": QUERY_ID, "port": "out"}},
+            .bootstrap(false),
+        )
+        .with_reaction(
+            "log",
+            Entry::kind(LOG_KIND).input("checkout-latency").config(json!({
                 "output": "stdout",
                 "defaultTemplate": {
                     "added": {"template": "Added {{after.service}}: {{after.latencyMs}} ms"},
                     "updated": {"template": "Updated {{after.service}}: {{before.latencyMs}} -> {{after.latencyMs}} ms"},
                     "deleted": {"template": "Deleted {{before.service}}"}
                 }
-            })
-            .into(),
-        )?;
-        drasi
-            .add_components(
-                ComponentBatch::builder()
-                    .component(ComponentName::try_new("log")?, logger, log_factory)
-                    .connect(
-                        EdgeDefinition::new(
-                            Endpoint::new(query_id, PortId::try_new("out")?),
-                            Endpoint::new(logger_id, PortId::try_new("in")?),
-                        ),
-                        Box::new(BoundedPipeConfig { capacity: 64 }),
-                    )
-                    .build()?,
-            )
-            .await?;
+            })),
+        )
+        .build()
+        .await?;
 
+    let result = async {
         drasi.start().await?;
         log::info!(
             "Listening for OTLP on {host}:{port}. Send telemetry to the Collector at http://127.0.0.1:4317 (./test-updates.sh)"
@@ -144,7 +93,7 @@ async fn main() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = drasi.shutdown().await;
+    let shutdown = drasi.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())

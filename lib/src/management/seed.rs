@@ -94,7 +94,8 @@ async fn seeded(
                     .with_provider_registry(seed.providers)
                     .with_parameters(seed.parameters)
                     .with_host_facts(seed.host)
-                    .with_host_owners(seed.host_owners);
+                    .with_host_owners(seed.host_owners)
+                    .with_external_ids(seed.allow_external_ids);
                 let mut ids = ComponentIds::for_request(seed.allow_external_ids, None);
                 let desired = crate::definition::compile_with_ids(definition, &context, &mut ids)?;
                 // Check point 1: seeding adds every component (5.5).

@@ -124,8 +124,9 @@ enum Delivery {
 ///
 /// ```no_run
 /// use std::num::NonZeroUsize;
-/// use drasi_lib::{ComponentName, DrasiLib, graph::*};
+/// use drasi_lib::{ComponentName, DrasiLib, definition::GraphDefinition, graph::*};
 /// use drasi_lib::application::ApplicationReaction;
+/// use drasi_lib::management::Request;
 ///
 /// async fn connect(
 ///     drasi: &DrasiLib,
@@ -136,16 +137,20 @@ enum Delivery {
 ///         NonZeroUsize::new(64).unwrap(),
 ///     )?;
 ///     let input = reaction.input();
-///     let component = drasi.add_component(ComponentAddition::new(
-///         ComponentName::try_new("application")?,
-///         ConstructedComponent::reaction(Box::new(reaction)),
-///     )).await?;
-///     let report = drasi.graph_control()?.connect(
-///         EdgeDefinition::new(query_output, input),
-///         Box::new(BoundedPipeConfig { capacity: 64 }),
-///         RelationshipPolicy::default(),
-///     ).await?;
-///     anyhow::ensure!(report.summary == OperationSummary::Completed, "{report:?}");
+///     let name = ComponentName::try_new("application")?;
+///     let batch = ComponentBatch::builder()
+///         .reaction(name.clone(), Box::new(reaction))
+///         .connect(
+///             EdgeDefinition::new(query_output, input),
+///             Box::new(BoundedPipeConfig { capacity: 64 }),
+///         )
+///         .build()?;
+///     let outcome = drasi
+///         .apply(Request::merge(GraphDefinition::new()))
+///         .provide(batch)
+///         .await?;
+///     drasi.settled(outcome.revision()).await?;
+///     let component = drasi.graph_control()?.component_handle_by_name(&name)?;
 ///     component.wait_created().await?;
 ///     // Start a stopped instance, or await this handle on a running instance,
 ///     // before publishing input. Apply a caller-chosen readiness deadline.

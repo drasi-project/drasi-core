@@ -186,22 +186,3 @@ fn an_authored_id_equal_to_a_predictable_one_is_refused() {
         "{error}"
     );
 }
-
-/// A control connection is left out of the derivation, as a feedback
-/// connection is (the graph refuses a data cycle; a cycle through the
-/// components a component generates is a strongly connected component whose
-/// inner connections are left out).
-#[test]
-fn a_control_connection_does_not_enter_a_predictable_id() {
-    let base = format!(
-        "{BASE}reactions:\n  notify:\n    kind: test.reaction/reaction\n    inputs: [lower]\n"
-    );
-    let controlled = base.replace(
-        "    inputs: [lower]\n",
-        "    inputs: [lower]\n    controlInputs: [other]\n",
-    );
-    assert_eq!(
-        ids(&compiled(&controlled, &host(true)))["notify"],
-        ids(&compiled(&base, &host(true)))["notify"]
-    );
-}

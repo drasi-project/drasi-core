@@ -539,7 +539,11 @@ impl Graph {
     /// The source's construction generation and reader epoch: unchanged
     /// while it was neither restarted nor rebound.
     fn source_activation(&self) -> Result<(ComponentGeneration, OperationEpoch)> {
-        let observed = self.core.component_by_id(&label_id("source"))?.observed()?;
+        let observed = self
+            .core
+            .graph_control()?
+            .component_handle_by_id(&label_id("source"))?
+            .observed()?;
         Ok((observed.generation, observed.read_epoch))
     }
 
@@ -557,7 +561,10 @@ impl Graph {
     }
 
     async fn started(&self, label: &str) -> Result<()> {
-        let handle = self.core.component_by_id(&label_id(label))?;
+        let handle = self
+            .core
+            .graph_control()?
+            .component_handle_by_id(&label_id(label))?;
         tokio::time::timeout(SUBSCRIBERS_DEADLINE, handle.wait_started())
             .await
             .with_context(|| format!("{label} did not start: {:?}", handle.observed()))??;
@@ -577,7 +584,7 @@ impl Graph {
             .definition
             .relationships
             .append(&mut batch.definition.boundary_relationships);
-        self.core.add_components(batch).await?;
+        crate::management_support::provide(&self.core, batch).await?;
         self.owners.insert(subscriber.label.clone(), owner);
         let mut observed = self.core.graph_control()?.subscribe_observed();
         let query = label_id(&subscriber.label);
@@ -745,7 +752,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()
@@ -758,7 +765,12 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
 }
 
 async fn finish(graph: Graph, proof: Result<()>) -> Result<()> {
-    let stopped = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let stopped = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(graph);
     proof?;
     stopped
@@ -833,10 +845,7 @@ async fn independent(dynamic: bool) -> Result<()> {
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
 
         // A stopped subscriber holds back nothing.
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.stop_component("left").await?;
         let left_stopped = work.count();
         for round in 0..3 {
             work.commit(&layout, &format!("c{round}")).await?;
@@ -852,10 +861,7 @@ async fn independent(dynamic: bool) -> Result<()> {
             std::slice::from_ref(&(0..left_stopped)),
         )
         .await?;
-        graph
-            .core
-            .start_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.start_component("left").await?;
         graph.started("left").await?;
         graph.converge(&["left"], &work).await?;
         work.commit(&layout, "d0").await?;
@@ -865,14 +871,9 @@ async fn independent(dynamic: bool) -> Result<()> {
 
         // Unsubscribing releases the late subscriber: its recorder, then
         // its query.
-        graph
-            .core
-            .remove_reaction_by_name(&name("late-capture"))
-            .await?;
-        graph
-            .core
-            .remove_continuous_model_by_name(&name("late"))
-            .await?;
+        graph.core.remove_component("late-capture").await?;
+        let removed = graph.core.remove_component("late").await?;
+        graph.core.settled(removed.revision()).await?;
         let late_ended = work.count();
         work.commit(&layout, "e0").await?;
         graph
@@ -880,16 +881,10 @@ async fn independent(dynamic: bool) -> Result<()> {
             .await?;
 
         // A restarted memory subscriber takes a new snapshot.
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("right"))
-            .await?;
+        graph.core.stop_component("right").await?;
         let right_stopped = work.count();
         work.commit(&layout, "f0").await?;
-        graph
-            .core
-            .start_continuous_model_by_name(&name("right"))
-            .await?;
+        graph.core.start_component("right").await?;
         graph.started("right").await?;
         graph.converge(&["right"], &work).await?;
         work.commit(&layout, "f1").await?;
@@ -935,14 +930,8 @@ async fn catch_up(dynamic: bool) -> Result<()> {
         let source = graph.source_activation()?;
         work.commit(&layout, "g0").await?;
         graph.converge(&["left", "right"], &work).await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("right"))
-            .await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.stop_component("right").await?;
+        graph.core.stop_component("left").await?;
         let stopped = work.count();
         for round in 1..5 {
             work.commit(&layout, &format!("g{round}")).await?;
@@ -1016,24 +1005,15 @@ async fn history_gone(dynamic: bool) -> Result<()> {
         graph
             .converge(&["control", "auto", "strict", "memory"], &work)
             .await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("auto"))
-            .await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("strict"))
-            .await?;
+        graph.core.stop_component("auto").await?;
+        graph.core.stop_component("strict").await?;
         // More transactions than the journal holds: the source accepts them
         // only because the stopped subscribers hold nothing.
         for round in 1..=JOURNAL + 2 {
             work.commit(&layout, &format!("k{round}")).await?;
             graph.converge(&["control"], &work).await?;
         }
-        graph
-            .core
-            .start_continuous_model_by_name(&name("auto"))
-            .await?;
+        graph.core.start_component("auto").await?;
         graph.started("auto").await?;
         graph.converge(&["auto"], &work).await?;
         anyhow::ensure!(
@@ -1041,18 +1021,14 @@ async fn history_gone(dynamic: bool) -> Result<()> {
             "auto did not reset once"
         );
 
-        let _ = graph
-            .core
-            .start_continuous_model_by_name(&name("strict"))
-            .await;
+        let _ = graph.core.start_component("strict").await;
         let failed = tokio::time::timeout(SUBSCRIBERS_DEADLINE, async {
             loop {
-                if graph
-                    .core
-                    .get_continuous_model_status_by_name(&name("strict"))
-                    .await?
-                    == drasi_lib::ComponentStatus::Error
-                {
+                if matches!(
+                    graph.core.component("strict").await?.state,
+                    drasi_lib::graph::LifecycleState::Failed
+                        | drasi_lib::graph::LifecycleState::CreationFailed
+                ) {
                     return Result::<()>::Ok(());
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1100,18 +1076,12 @@ async fn crash_child(layout: Layout) -> Result<()> {
     let mut work = Workload::new();
     work.commit(&layout, "m0").await?;
     graph.converge(&["control", "left", "right"], &work).await?;
-    graph
-        .core
-        .stop_continuous_model_by_name(&name("right"))
-        .await?;
+    graph.core.stop_component("right").await?;
     for round in 1..3 {
         work.commit(&layout, &format!("m{round}")).await?;
     }
     graph.converge(&["control", "left"], &work).await?;
-    graph
-        .core
-        .stop_continuous_model_by_name(&name("left"))
-        .await?;
+    graph.core.stop_component("left").await?;
     for round in 3..5 {
         work.commit(&layout, &format!("m{round}")).await?;
     }

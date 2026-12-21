@@ -648,7 +648,8 @@ async fn open_instance(
     instance: &str,
     reaction_available: bool,
 ) -> Result<DrasiLib> {
-    let mut factories = FactoryRegistry::standard();
+    // The registry the builder uses holds the query plugin's factories too.
+    let mut factories = lib_integration_tests::query_registry();
     factories.register(Arc::new(ItemLogSourceFactory::new()?))?;
     if reaction_available {
         factories.register(Arc::new(ReactionFactory::new()?))?;
@@ -725,7 +726,8 @@ async fn wait_delivery(
 async fn stage(core: &DrasiLib, name: &str, start: bool) -> Result<()> {
     let control = core.graph_control()?;
     let id = core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .id()
         .clone();
     let selected = GraphSelection::Exact(vec![id]);
@@ -762,7 +764,8 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     let (core, resources) = open(directory.path(), false).await?;
     let right = open_instance(resources.clone(), "right", false).await?;
     for (instance, core) in [("left", &core), ("right", &right)] {
-        core.apply_desired_state(
+        lib_integration_tests::apply_desired(
+            core,
             0,
             "configure",
             desired(directory.path(), instance, durable_input)?,
@@ -792,11 +795,11 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
             "{realized:?}; left={:?}",
             core.graph_control()?.observed()
         );
-        core.snapshot_desired_configuration("configured").await?;
+        core.save_snapshot("configured").await?;
         core.start().await?;
     }
-    let configuration = core.desired_configuration()?;
-    let right_configuration = right.desired_configuration()?;
+    let configuration = core.configuration()?;
+    let right_configuration = right.configuration()?;
     for (instance, core) in [("left", &core), ("right", &right)] {
         resources.append(instance, 1).await?;
         wait_delivery(&resources, core, instance, 1).await?;
@@ -849,23 +852,17 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     // The stopped reaction keeps this journal full: interrupt, rather than request
     // a drain, to recover the producer's retained output in the next instance.
     core.graph_control()?.cancel();
-    core.shutdown().await?;
-    right.shutdown().await?;
+    core.shutdown().await.result?;
+    right.shutdown().await.result?;
     drop((core, right, resources));
 
     let (restored, resources) = open(directory.path(), true).await?;
     let right = open_instance(resources.clone(), "right", true).await?;
-    assert_eq!(restored.desired_configuration()?, configuration);
-    assert_eq!(
-        restored.load_configuration_snapshot("configured").await?,
-        Some(configuration)
-    );
+    assert_eq!(restored.configuration()?, configuration);
+    assert_eq!(restored.snapshot("configured").await?, configuration);
     restored.start().await?;
-    assert_eq!(right.desired_configuration()?, right_configuration);
-    assert_eq!(
-        right.load_configuration_snapshot("configured").await?,
-        Some(right_configuration)
-    );
+    assert_eq!(right.configuration()?, right_configuration);
+    assert_eq!(right.snapshot("configured").await?, right_configuration);
     right.start().await?;
     let left = restored.graph_control()?;
     wait_delivery(&resources, &restored, "left", 6)
@@ -878,8 +875,8 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         .await
         .with_context(|| format!("resume fresh left input: {:?}", left.observed()))?;
     wait_delivery(&resources, &right, "right", 3).await?;
-    restored.shutdown().await?;
-    right.shutdown().await?;
+    restored.shutdown().await.result?;
+    right.shutdown().await.result?;
     for (instance, count) in [("left", 7), ("right", 3)] {
         assert_eq!(
             effect_sequences(directory.path(), instance)?,
@@ -894,8 +891,13 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
 async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (core, resources) = open(directory.path(), true).await?;
-    core.apply_desired_state(0, "initial", desired(directory.path(), "left", true)?)
-        .await?;
+    lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "initial",
+        desired(directory.path(), "left", true)?,
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     resources.append("left", 1).await?;
@@ -913,7 +915,7 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
         }
     })
     .await??;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
@@ -925,7 +927,7 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
     wait_delivery(&resources, &core, "left", 3)
         .await
         .with_context(|| format!("fresh input after recovery: {:?}", left.observed()))?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(effect_sequences(directory.path(), "left")?, [1, 2, 3]);
     Ok(())
 }
@@ -934,55 +936,58 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
 async fn factory_query_apis_restore_committed_results_without_a_second_evaluator() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (core, resources) = open(directory.path(), true).await?;
-    core.apply_desired_state(0, "configuration", desired(directory.path(), "left", true)?)
-        .await?;
+    lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "configuration",
+        desired(directory.path(), "left", true)?,
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let queries = core.list_continuous_models().await?;
+    let queries = core
+        .components(drasi_lib::status::ComponentFilter::role(
+            drasi_lib::ComponentRole::ContinuousModel,
+        ))
+        .await?;
     assert_eq!(queries.len(), 1);
+    assert_eq!(queries[0].name, "query");
+    assert_eq!(queries[0].state, drasi_lib::graph::LifecycleState::Stopped);
+    let (section, entry) = core.component_entry("query")?;
     assert_eq!(
-        queries[0].name,
-        drasi_core::ComponentName::try_new("query")?
+        section,
+        drasi_lib::definition::RoleSection::ContinuousModels
     );
-    assert_eq!(queries[0].status, drasi_lib::ComponentStatus::Added);
     assert_eq!(
-        core.get_continuous_model_config_by_name(
-            &drasi_core::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await?
-        .into_query()
-        .expect("query form")
-        .query,
-        "MATCH (n:Item) RETURN sum(n.value) AS total"
+        entry.config.as_ref().and_then(|config| config.get("query")),
+        Some(&serde_json::json!(
+            "MATCH (n:Item) RETURN sum(n.value) AS total"
+        ))
     );
     core.start().await?;
     resources.append("left", 1).await?;
     wait_delivery(&resources, &core, "left", 1).await?;
     assert_eq!(rows(&core).await?, vec![json!({"total":1.0})]);
     let query = drasi_core::ComponentName::try_new("query").expect("fixture component name");
-    let first = core
-        .get_continuous_model_output_metrics_by_name(&query)
-        .await?;
+    let first = core.component_metrics(query.as_str()).await?;
     assert_eq!(first.outbox_latest_seq, 1);
     let first_rows = rows(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
-    let restored = core
-        .get_continuous_model_output_metrics_by_name(&query)
-        .await?;
+    let restored = core.component_metrics(query.as_str()).await?;
     assert_eq!(restored.outbox_latest_seq, first.outbox_latest_seq);
     assert_eq!(rows(&core).await?, first_rows);
     resources.append("left", 2).await?;
     wait_delivery(&resources, &core, "left", 2).await?;
     assert_eq!(rows(&core).await?, vec![json!({"total":2.0})]);
     assert_eq!(
-        core.get_continuous_model_output_metrics_by_name(&query)
+        core.component_metrics(query.as_str())
             .await?
             .outbox_latest_seq,
         2
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(effect_sequences(directory.path(), "left")?, [1, 2]);
     Ok(())
 }
@@ -992,8 +997,13 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (core, resources) = open(directory.path(), true).await?;
-    core.apply_desired_state(0, "initial", desired(directory.path(), "left", true)?)
-        .await?;
+    lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "initial",
+        desired(directory.path(), "left", true)?,
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     resources.append("left", 1).await?;
@@ -1034,7 +1044,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
         Ok::<_, anyhow::Error>(())
     })
     .await??;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
@@ -1043,7 +1053,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     wait_delivery(&resources, &core, "left", 6)
         .await
         .with_context(|| format!("transport identity after replay: {:?}", instance.observed()))?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(
         effect_sequences(directory.path(), "left")?,
         [1, 2, 3, 4, 5, 6]
@@ -1058,7 +1068,7 @@ async fn factory_lifecycle_crash_worker() -> Result<()> {
     let (core, resources) = open(&root, true).await?;
     let right = open_instance(resources.clone(), "right", true).await?;
     for (instance, core) in [("left", &core), ("right", &right)] {
-        core.apply_desired_state(0, "initial", desired(&root, instance, true)?)
+        lib_integration_tests::apply_desired(core, 0, "initial", desired(&root, instance, true)?)
             .await?;
         assert!(core.reconcile_desired_state().await?.converged());
         core.start().await?;
@@ -1127,17 +1137,10 @@ async fn process_restart_restores_bulk_factories_and_pending_input_without_resub
     let (core, resources) = open(directory.path(), false).await?;
     let right = open_instance(resources.clone(), "right", false).await?;
     for core in [&core, &right] {
-        assert_eq!(core.desired_configuration()?.revision, 1);
-        assert_eq!(
-            core.desired_configuration()?
-                .desired
-                .topology
-                .components
-                .len(),
-            3
-        );
+        assert_eq!(core.configuration()?.revision, 1);
+        assert_eq!(core.configuration()?.desired.topology.components.len(), 3);
         assert!(
-            !core.management_status().await?.converged(),
+            !lib_integration_tests::converged(core).await?,
             "missing factory must remain visible"
         );
         core.register_component_factory(Arc::new(ReactionFactory::new()?))
@@ -1151,8 +1154,8 @@ async fn process_restart_restores_bulk_factories_and_pending_input_without_resub
     resources.append("right", 2).await?;
     wait_delivery(&resources, &core, "left", 3).await?;
     wait_delivery(&resources, &right, "right", 2).await?;
-    core.shutdown().await?;
-    right.shutdown().await?;
+    core.shutdown().await.result?;
+    right.shutdown().await.result?;
     for (instance, expected) in [("left", vec![1, 2, 3]), ("right", vec![1, 2])] {
         assert_eq!(effect_sequences(directory.path(), instance)?, expected);
     }

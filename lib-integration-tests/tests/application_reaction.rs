@@ -41,36 +41,29 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
     .expect("application source");
     let output = source.output();
     let input = reaction.input();
-    core.add_components(
+    lib_integration_tests::provide(
+        &core,
         ComponentBatch::builder()
             .source(
                 drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),
                 Box::new(source),
             )
-            .bind_stream(output.clone(), stream)
+            .bind_stream(output, stream)
             .build()
             .expect("source batch"),
     )
     .await
     .expect("source addition");
-    let pipeline = core
-        .pipeline()
-        .expect("pipeline builder")
-        .graph_source(output)
-        .expect("source binding")
-        .query({
-            let config = Query::cypher(
-                drasi_lib::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (p:Person) RETURN p.name AS name")
-            .with_input_by_id(source_id)
-            .enable_bootstrap(false)
-            .build();
-            config.with_assigned_id(query_output().component)
-        })
-        .build()
-        .expect("query batch");
-    core.add_components(pipeline).await.expect("query addition");
+    lib_integration_tests::add_continuous_model(
+        &core,
+        "q1",
+        Query::cypher("MATCH (p:Person) RETURN p.name AS name")
+            .id(query_output().component)
+            .input("source")
+            .bootstrap(false),
+    )
+    .await
+    .expect("query addition");
     let addition = ComponentBatch::builder()
         .reaction(
             drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
@@ -83,7 +76,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
         )
         .build()
         .expect("managed reaction batch");
-    core.add_components(addition)
+    lib_integration_tests::provide(&core, addition)
         .await
         .expect("reaction addition");
     let status = core
@@ -92,7 +85,9 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
         .expect("managed reaction reconciliation");
     assert!(status.converged(), "{status:?}");
     let component = core
-        .component_by_name(
+        .graph_control()
+        .expect("graph control")
+        .component_handle_by_name(
             &drasi_lib::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
         )
@@ -147,7 +142,9 @@ async fn query_plugin_delivers_envelopes_without_a_reaction_adapter() {
     .unwrap();
     let (core, source) = instance(reaction).await;
     let component = core
-        .component_by_name(
+        .graph_control()
+        .expect("graph control")
+        .component_handle_by_name(
             &drasi_lib::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
         )
@@ -169,7 +166,7 @@ async fn query_plugin_delivers_envelopes_without_a_reaction_adapter() {
             .unwrap()
             .unwrap();
     }
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     receiver.close();
     assert!(receiver.recv().await.is_none());
 }
@@ -213,7 +210,7 @@ async fn query_awaits_application_callback_completion() {
     })
     .await
     .unwrap();
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     let received = results.lock().await;
     assert_eq!(received.len(), 1);
     assert_result(&received[0], "Alice");
@@ -224,7 +221,8 @@ async fn query_awaits_application_callback_completion() {
 /// every row once and receives no change twice.
 #[tokio::test(flavor = "current_thread")]
 async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> anyhow::Result<()> {
-    use drasi_lib::test_support::results::{self, ViewEvent};
+    use drasi_lib::application::ViewEvent;
+    use drasi_lib::test_support::results;
     let core = lib_integration_tests::query_builder()
         .with_id("application-snapshot-input")
         .build()
@@ -239,19 +237,20 @@ async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> an
         NonZeroUsize::new(16).expect("capacity"),
     )?;
     let output = source.output();
-    core.add_components(
+    lib_integration_tests::provide(
+        &core,
         ComponentBatch::builder()
             .source(ComponentName::try_new("source")?, Box::new(source))
             .bind_stream(output, stream)
             .build()?,
     )
     .await?;
-    core.add_continuous_model(
-        Query::cypher(ComponentName::try_new("people")?)
-            .query("MATCH (p:Person) RETURN p.name AS name")
-            .with_input_by_name(ComponentName::try_new("source")?)
-            .enable_bootstrap(false)
-            .build(),
+    lib_integration_tests::add_continuous_model(
+        &core,
+        "people",
+        drasi_lib::Query::cypher("MATCH (p:Person) RETURN p.name AS name")
+            .input("source")
+            .bootstrap(false),
     )
     .await?;
     core.start().await?;
@@ -272,8 +271,8 @@ async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> an
 
         // A restart starts from the three rows again; the next change arrives once.
         let name = ComponentName::try_new("view")?;
-        core.stop_reaction_by_name(&name).await?;
-        core.start_reaction_by_name(&name).await?;
+        core.stop_component(name.as_str()).await?;
+        core.start_component(name.as_str()).await?;
         insert_person(&people, "d", "Dan", 60).await?;
         view.wait_rows(query.as_str(), rows(4), Duration::from_secs(10))
             .await?;
@@ -294,7 +293,7 @@ async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> an
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     work
 }
 
@@ -444,7 +443,9 @@ reactions:
             for name in ["items", "matching", "writer"] {
                 tokio::time::timeout(
                     WAIT,
-                    core.component_by_name(&ComponentName::try_new(name)?)?
+                    core.graph_control()
+                        .expect("graph control")
+                        .component_handle_by_name(&ComponentName::try_new(name)?)?
                         .wait_started(),
                 )
                 .await??;
@@ -567,7 +568,9 @@ reactions:
         writer
             .wait(&["bootstrap +", &covered("-"), &covered("+"), "in +"])
             .await?;
-        tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+        tokio::time::timeout(WAIT, second.core.shutdown())
+            .await?
+            .result?;
         Ok(())
     }
 }

@@ -241,9 +241,6 @@ pub struct ComponentEntry {
     /// What the component reads, in rank order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<InputEntry>,
-    /// Components that may send this one control notifications.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub control_inputs: Vec<String>,
     /// Where the component's starting state comes from. Default `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<BootstrapEntry>,
@@ -539,15 +536,12 @@ pub struct Delivery {
     pub receipts_per_stream: Setting<u64>,
 }
 
-/// Readers of current output.
+/// The limits on reading the current content of the component's own
+/// inputs, the only outputs it may read.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SnapshotsEntry {
-    /// The outputs the component may read, as `name` or `name.port`.
-    /// Default the component's inputs.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outputs: Vec<String>,
     /// The most concurrent readers. Default `defaults.snapshots.maxReaders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_readers: Option<Setting<u64>>,

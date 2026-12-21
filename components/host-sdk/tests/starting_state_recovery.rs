@@ -87,7 +87,8 @@ fn builder_of(
 
 fn id(core: &DrasiLib, name: &str) -> anyhow::Result<String> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .id()
         .to_string())
 }
@@ -104,7 +105,8 @@ fn expected(source: &str) -> anyhow::Result<BTreeSet<(String, i64)>> {
 
 fn observed(core: &DrasiLib, name: &str) -> anyhow::Result<drasi_lib::graph::ObservedComponent> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .observed()?)
 }
 
@@ -146,7 +148,8 @@ async fn a_fresh_reader_does_not_hold_back_an_auto_reset_on_reopen() -> anyhow::
     control::source(&source)?.refuse_snapshots(1);
     let _ = core.start().await;
     let failed = core
-        .component_by_name(&ComponentName::try_new("current")?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("current")?)?
         .observed()?;
     anyhow::ensure!(
         failed.failure.is_some(),
@@ -156,13 +159,14 @@ async fn a_fresh_reader_does_not_hold_back_an_auto_reset_on_reopen() -> anyhow::
         .emit(3, WAIT)
         .await
         .context("steps while the query is down")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // The same configuration and state, the provider available again.
     let core = builder(directory.path())?.build().await?;
     core.start().await.context("the reopened instance starts")?;
     let started = core
-        .component_by_name(&ComponentName::try_new("current")?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("current")?)?
         .observed()?;
     assert_eq!(
         started.lifecycle,
@@ -181,7 +185,7 @@ async fn a_fresh_reader_does_not_hold_back_an_auto_reset_on_reopen() -> anyhow::
         .wait_rows(&query, |rows| held(rows) == changed, WAIT)
         .await
         .context("then the query's changes")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -250,7 +254,7 @@ async fn a_refused_starting_state_is_retried_until_the_provider_answers() -> any
         (generation, ComponentLifecycle::Running),
         "no generation churn"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -279,29 +283,27 @@ async fn a_terminal_starting_state_failure_is_not_retried() -> anyhow::Result<()
         (failed.generation, Some(FailureDisposition::Terminal)),
         "reconciliation does not retry a terminal failure"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 /// Applies the unchanged definition with a `restart` of the query, then
 /// reconciles, as a host's explicit operation does.
 async fn restart_query(core: &DrasiLib) -> anyhow::Result<()> {
-    let revision = core.desired_configuration()?.revision;
-    core.apply_definition(
-        &GraphDefinition::from_yaml(GRAPH)?,
-        drasi_lib::management::ApplyOptions {
+    let revision = core.configuration()?.revision;
+    core.apply(GraphDefinition::from_yaml(GRAPH)?)
+        .options(drasi_lib::management::ApplyOptions {
             mode: drasi_lib::management::ApplyMode::Replace,
             expected_revision: Some(revision),
             directives: vec![drasi_contracts::configuration_change::Directive::Restart(
                 vec!["current".into()],
             )],
             ..Default::default()
-        },
-    )
-    .await?;
+        })
+        .await?;
     core.reconcile_desired_state().await?;
     anyhow::ensure!(
-        core.desired_configuration()?.pending_directives.is_empty(),
+        core.configuration()?.pending_directives.is_empty(),
         "the restart completed"
     );
     Ok(())
@@ -331,15 +333,14 @@ async fn restart_brings_up_a_failed_or_stopped_component() -> anyhow::Result<()>
         .wait_rows(&query, |rows| held(rows) == snapshot, WAIT)
         .await?;
     // An explicitly stopped component starts again.
-    core.stop_continuous_model_by_name(&ComponentName::try_new("current")?)
-        .await?;
+    core.stop_component("current").await?;
     assert_eq!(
         observed(&core, "current")?.lifecycle,
         ComponentLifecycle::Stopped
     );
     restart_query(&core).await?;
     wait_running(&core, "current").await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -358,16 +359,14 @@ async fn changing_only_the_recovery_policy_of_a_running_query_keeps_its_state() 
     control::results_view(&view)?
         .wait_rows(&query, |rows| held(rows) == before, WAIT)
         .await?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let applied = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(GRAPH)?,
-            drasi_lib::management::ApplyOptions {
-                mode: drasi_lib::management::ApplyMode::Replace,
-                expected_revision: Some(revision),
-                ..Default::default()
-            },
-        )
+        .apply(GraphDefinition::from_yaml(GRAPH)?)
+        .options(drasi_lib::management::ApplyOptions {
+            mode: drasi_lib::management::ApplyMode::Replace,
+            expected_revision: Some(revision),
+            ..Default::default()
+        })
         .await
         .context("a runtime-only change of a running query is accepted")?;
     assert!(applied.receipt.revision > revision);
@@ -379,7 +378,7 @@ async fn changing_only_the_recovery_policy_of_a_running_query_keeps_its_state() 
         .wait_rows(&query, |rows| held(rows) == after, WAIT)
         .await
         .context("the query keeps its state and goes on")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -389,16 +388,14 @@ async fn changing_the_store_of_a_running_query_names_what_it_needs() -> anyhow::
     let core = builder(directory.path())?.build().await?;
     core.start().await?;
     let moved = GRAPH.replace("config: {path: main}", "config: {path: elsewhere}");
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let error = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&moved)?,
-            drasi_lib::management::ApplyOptions {
-                mode: drasi_lib::management::ApplyMode::Replace,
-                expected_revision: Some(revision),
-                ..Default::default()
-            },
-        )
+        .apply(GraphDefinition::from_yaml(&moved)?)
+        .options(drasi_lib::management::ApplyOptions {
+            mode: drasi_lib::management::ApplyMode::Replace,
+            expected_revision: Some(revision),
+            ..Default::default()
+        })
         .await
         .expect_err("changing a store that holds retained state needs a verified drain");
     let message = format!("{error:#}");
@@ -408,8 +405,8 @@ async fn changing_the_store_of_a_running_query_names_what_it_needs() -> anyhow::
             && message.contains("`retire`"),
         "the refusal names the failed precondition: {message}"
     );
-    assert_eq!(core.desired_configuration()?.revision, revision);
-    core.shutdown().await?;
+    assert_eq!(core.configuration()?.revision, revision);
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -424,17 +421,15 @@ async fn drain_and_apply(core: &DrasiLib, definition: &str) -> anyhow::Result<()
         )
         .await?;
     core.stop().await?;
-    let revision = core.desired_configuration()?.revision;
-    core.apply_definition(
-        &GraphDefinition::from_yaml(definition)?,
-        drasi_lib::management::ApplyOptions {
+    let revision = core.configuration()?.revision;
+    core.apply(GraphDefinition::from_yaml(definition)?)
+        .options(drasi_lib::management::ApplyOptions {
             mode: drasi_lib::management::ApplyMode::Replace,
             expected_revision: Some(revision),
             ..Default::default()
-        },
-    )
-    .await?;
-    assert!(core.desired_configuration()?.revision > revision);
+        })
+        .await?;
+    assert!(core.configuration()?.revision > revision);
     core.start().await?;
     Ok(())
 }
@@ -477,7 +472,7 @@ async fn changes_flow_after_moving(graph: &str, from: &str, to: &str) -> anyhow:
                 observed(&core, "current")
             )
         })?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -577,9 +572,9 @@ fn volatile_graph() -> String {
 /// lost what it missed, so it resets and takes a new starting state.
 async fn restart_after_lost_input(core: &DrasiLib, source: &str) -> anyhow::Result<()> {
     let name = ComponentName::try_new("current")?;
-    core.stop_continuous_model_by_name(&name).await?;
+    core.stop_component(name.as_str()).await?;
     control::source(source)?.emit(3, WAIT).await?;
-    let _ = core.start_continuous_model_by_name(&name).await;
+    let _ = core.start_component(name.as_str()).await;
     Ok(())
 }
 
@@ -630,7 +625,7 @@ async fn a_reset_held_back_by_its_reader_rebuilds_the_reader() -> anyhow::Result
         .wait_rows(&query, |rows| held(rows) == after, WAIT)
         .await
         .context("the rebuilt reader holds the reset query's full state")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -681,6 +676,6 @@ async fn a_reset_held_back_by_a_subscribers_state_is_a_typed_refusal() -> anyhow
         (held_back.generation, Some(FailureDisposition::Terminal)),
         "a refusal reconciliation cannot resolve is not retried"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

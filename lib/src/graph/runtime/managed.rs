@@ -125,10 +125,6 @@ pub(crate) fn merge(target: &mut ComponentBatch, addition: ComponentBatch) -> an
         .definition
         .subscriptions
         .extend(addition.definition.subscriptions);
-    target
-        .definition
-        .control_connections
-        .extend(addition.definition.control_connections);
     merge_map(
         &mut target.definition.resource_configurations,
         addition.definition.resource_configurations,

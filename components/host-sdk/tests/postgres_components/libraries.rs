@@ -354,7 +354,9 @@ async fn open(
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(plugin_query_factory()?)
+        .with_component_factories(crate::management_support::query_factories(
+            plugin_query_factory()?,
+        )?)
         .with_id(INSTANCE)
         .with_components(batch)
         .build()
@@ -364,10 +366,11 @@ async fn open(
         for name in ["query", "source", "reaction"] {
             tokio::time::timeout(
                 TIMEOUT,
-                core.component_by_name(
-                    &ComponentName::try_new(name).expect("fixture component name"),
-                )?
-                .wait_started(),
+                core.graph_control()?
+                    .component_handle_by_name(
+                        &ComponentName::try_new(name).expect("fixture component name"),
+                    )?
+                    .wait_started(),
             )
             .await??;
         }
@@ -377,6 +380,7 @@ async fn open(
     if let Err(error) = started {
         core.shutdown()
             .await
+            .result
             .context("cleanup after rejected PostgreSQL graph")?;
         return Err(error);
     }
@@ -468,7 +472,7 @@ async fn end_to_end() -> Result<()> {
             .execute("UPDATE person SET name=$1 WHERE id=1", &[&hostile])
             .await?;
         wait_mirrored(&database, &[(1, hostile)], 2).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop((core, results, progress));
         tls::retired(&database).await?;
         database
@@ -487,7 +491,7 @@ async fn end_to_end() -> Result<()> {
             .batch_execute("DELETE FROM person WHERE id=1")
             .await?;
         wait_mirrored(&database, &[(3, "offline")], 4).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop((core, results, progress));
         tls::retired(&database).await?;
         database.shutdown().await?;

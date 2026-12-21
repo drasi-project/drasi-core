@@ -264,6 +264,14 @@ impl BootstrapPorts {
         self.table().read.contains(producer)
     }
 
+    /// The producers this constructed component has begun reading a
+    /// starting state from.
+    pub(in crate::graph) fn read_producers(
+        &self,
+    ) -> std::collections::BTreeSet<crate::graph::ComponentId> {
+        self.table().read.clone()
+    }
+
     fn table(&self) -> std::sync::MutexGuard<'_, Table> {
         self.table.lock_recover()
     }

@@ -9,8 +9,8 @@
 //! IDs while the subscriber keeps the input, and an export never writes them.
 //!
 //! A bridge is volatile: a `qos` or `retained` pipe, or a source's admission
-//! journal, does not cross an isolation boundary, and neither do control
-//! inputs, a bootstrap provider or a snapshot reader. Starting state does:
+//! journal, does not cross an isolation boundary, and neither does a
+//! bootstrap provider. Starting state does:
 //! the bridge reaction's input asks for the producer's current contents as
 //! the subscriber's input does, and the bridge source serves them to the subscriber
 //! as its starting state.
@@ -153,8 +153,8 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// Refuses a control input, bootstrap provider or snapshot reader of
-    /// the member at `index` that runs in another instance.
+    /// Refuses a bootstrap provider of the member at `index` that runs in
+    /// another instance.
     fn isolated_references(&mut self, index: usize) {
         let member = &self.members[index];
         let group = member.isolation.clone();
@@ -166,14 +166,6 @@ impl Compiler<'_, '_> {
                 .is_some_and(|&other| this.members[other].isolation != group)
         };
         let mut issues = Vec::new();
-        for (position, name) in entry.control_inputs.iter().enumerate() {
-            if elsewhere(self, name) {
-                issues.push((
-                    location.key("controlInputs").index(position),
-                    format!("`{name}` runs in another instance, and a control input does not cross an isolation boundary"),
-                ));
-            }
-        }
         if let Some(BootstrapEntry::Provider(provider)) = &entry.bootstrap {
             if elsewhere(self, &provider.provider) {
                 issues.push((
@@ -183,19 +175,6 @@ impl Compiler<'_, '_> {
                         provider.provider
                     ),
                 ));
-            }
-        }
-        if let Some(snapshots) = &entry.snapshots {
-            for (position, output) in snapshots.outputs.iter().enumerate() {
-                let name = self
-                    .producer_name(output)
-                    .map_or(output.as_str(), |(name, _)| name);
-                if elsewhere(self, name) {
-                    issues.push((
-                        location.key("snapshots").key("outputs").index(position),
-                        format!("`{name}` runs in another instance, and current output is not read across an isolation boundary"),
-                    ));
-                }
             }
         }
         for (at, message) in issues {

@@ -111,7 +111,7 @@ async fn the_host_builds_its_instance() -> Result<()> {
     let core = builder(&plugins()?, GraphDefinition::from_yaml(DEFINITION)?)?
         .build()
         .await?;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     std::fs::remove_dir_all(state_directory())?;
     Ok(shutdown?)
 }
@@ -532,7 +532,7 @@ async fn the_graph_plans_and_confirms_a_fleet() -> Result<()> {
         "{} proposals for three plans",
         lab.posts()
     );
-    lab.core.shutdown().await?;
+    lab.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -565,19 +565,17 @@ async fn the_graph_starts_from_rows_the_relay_already_holds() -> Result<()> {
     lab.rows("committed-stamps", |rows| rows.len() == 1).await?;
 
     lab.core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&serde_json::to_string(&full)?)?,
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..Default::default()
-            },
-        )
+        .apply(GraphDefinition::from_yaml(&serde_json::to_string(&full)?)?)
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..Default::default()
+        })
         .await?;
     assert_eq!(lab.ready(&state).await?, Ready::Confirmed);
     lab.verdict(&fixture, &state, &fixture.assignments, |verdict| {
         *verdict == Verdict::Current
     })
     .await?;
-    lab.core.shutdown().await?;
+    lab.core.shutdown().await.result?;
     Ok(())
 }

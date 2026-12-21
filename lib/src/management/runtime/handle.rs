@@ -183,33 +183,6 @@ impl Management {
             .context("management operation interrupted; resolve request ID before retrying")?
     }
 
-    pub(crate) async fn apply(
-        &self,
-        expected: u64,
-        request: String,
-        desired: DesiredInstance,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest {
-                desired: Some(desired),
-                additions: Vec::new(),
-            },
-        )
-        .await
-    }
-
-    pub(crate) async fn apply_configuration(
-        &self,
-        expected: u64,
-        request: String,
-        input: ConfigurationRequest,
-    ) -> Result<AcceptanceReceipt> {
-        self.accept(expected, request, AuthoringOperation::Definitions(input))
-            .await
-    }
-
     pub(crate) fn accept(
         &self,
         expected: u64,
@@ -262,6 +235,21 @@ impl Management {
         operation: AuthoringOperation,
     ) -> BoxFuture<'_, Result<AcceptanceReceipt>> {
         Box::pin(async move {
+            self.accept_found(expected, request, operation)
+                .await
+                .map(|(receipt, _)| receipt)
+        })
+    }
+
+    /// As [`Self::accept_with`], with what waits before and after the
+    /// request (`lib/spec/graph_topology.qnt`, V1).
+    pub(crate) fn accept_found(
+        &self,
+        expected: Option<u64>,
+        request: Option<String>,
+        operation: AuthoringOperation,
+    ) -> BoxFuture<'_, Result<(AcceptanceReceipt, super::super::Findings)>> {
+        Box::pin(async move {
             if let Some(request) = &request {
                 anyhow::ensure!(
                     !request.is_empty() && request.len() <= 1024,
@@ -269,7 +257,7 @@ impl Management {
                 );
             }
             let refresh = refreshes_query_inputs(&operation);
-            let receipt = self
+            let (receipt, findings) = self
                 .request(|reply| Command::AcceptAuto {
                     expected,
                     request,
@@ -287,7 +275,7 @@ impl Management {
                     );
                 }
             }
-            Ok(receipt)
+            Ok((receipt, findings))
         })
     }
 
@@ -349,6 +337,19 @@ impl Management {
                 changed = status.changed() => { changed?; },
             }
         }
+    }
+
+    /// Follows the management status as the driver publishes it. Read the
+    /// status itself through [`Self::status`], which also counts a revision
+    /// accepted after the last publication.
+    pub(crate) fn status_updates(&self) -> watch::Receiver<ManagementStatus> {
+        self.status.clone()
+    }
+
+    /// Follows the committed configuration, with the accepted updates that
+    /// are still pending, as the driver confirms it.
+    pub(crate) fn committed_updates(&self) -> watch::Receiver<CommittedConfiguration> {
+        self.desired.clone()
     }
 
     pub(crate) async fn wait_applied(&self, revision: u64) -> Result<ManagementStatus> {
@@ -422,8 +423,8 @@ impl Management {
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-    ) -> Result<AcceptanceReceipt> {
-        self.accept_with(
+    ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
+        self.accept_found(
             expected,
             request_id,
             AuthoringOperation::Definition(request),
@@ -437,7 +438,7 @@ impl Management {
         request: super::super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-    ) -> Result<ConfigurationChange> {
+    ) -> Result<super::Previewed> {
         self.request(|reply| Command::Preview {
             request,
             expected,
@@ -452,27 +453,13 @@ impl Management {
         name: String,
         expected: u64,
         request: String,
-    ) -> Result<AcceptanceReceipt> {
+    ) -> Result<(AcceptanceReceipt, super::super::Findings)> {
         self.request(|reply| Command::RestoreSnapshot {
             name,
             expected,
             request,
             reply,
         })
-        .await
-    }
-
-    pub(crate) async fn create_component(
-        &self,
-        expected: u64,
-        request: String,
-        definition: ComponentDefinition,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest::adding([NewComponentDefinition::Component(definition)]),
-        )
         .await
     }
 

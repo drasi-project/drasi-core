@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { architectureEdges as edges, architectureNodes as nodes, databaseTables } from './architectureData';
 import { queryIds } from './rows';
-import { runtimePath } from './runtime';
+import { graphPath } from './labGraph';
 
 // The lab's graph definition is the only file the page is checked against. Each component is a
 // two-space-indented entry of its section.
@@ -217,8 +217,8 @@ describe('architecture inventory and contracts', () => {
     expect(node('proposals').output).toContain('${env:PLAN_ENDPOINT}');
     expect(entry('gpu-demo-ui')).toContain('ssePath: /events');
     expect(node('delivery').output).toContain('/events');
-    expect(node('control').output).toContain(runtimePath);
-    expect(edges.find(e => e.id === 'updates')?.schema).toContain(runtimePath);
+    expect(node('control').output).toContain(graphPath);
+    expect(edges.find(e => e.id === 'updates')?.schema).toContain(graphPath);
   });
 
   it('shows query text exactly as the definition has it', () => {

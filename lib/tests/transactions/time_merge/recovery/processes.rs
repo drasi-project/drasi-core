@@ -224,7 +224,7 @@ impl Fixture {
             .expect("build actual merger pipeline");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(crate::support::query::query_factory())
+            .with_component_factories(crate::support::query::registry())
             .with_id(INSTANCE)
             .with_components(batch)
             .build()
@@ -279,6 +279,7 @@ impl Fixture {
         self.core
             .shutdown()
             .await
+            .result
             .expect("shutdown merger DrasiLib");
         self.input.shutdown().await.expect("close input storage");
         self.output.shutdown().await.expect("close output storage");

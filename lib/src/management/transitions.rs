@@ -547,9 +547,9 @@ fn without(
                 && !members.contains(&edge.definition.to.component)
         });
     }
-    for links in [&mut remaining.control_connections, &mut remaining.subscriptions] {
-        links.retain(|(from, to)| !members.contains(from) && !members.contains(to));
-    }
+    remaining
+        .subscriptions
+        .retain(|(from, to)| !members.contains(from) && !members.contains(to));
     remaining
         .recovery_requirements
         .retain(|requirement| !members.contains(&requirement.subscriber));
@@ -637,10 +637,7 @@ fn domain_unchanged(
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        (
-            select(&topology.control_connections),
-            select(&topology.subscriptions),
-        )
+        select(&topology.subscriptions)
     };
     let recovery = |topology: &DesiredTopology| {
         topology
@@ -683,11 +680,7 @@ fn expand_domain(
             resources.extend(required.into_keys());
         }
     }
-    for (from, to) in topology
-        .control_connections
-        .iter()
-        .chain(&topology.subscriptions)
-    {
+    for (from, to) in &topology.subscriptions {
         if components.contains(from) || components.contains(to) {
             components.insert(from.clone());
             components.insert(to.clone());
@@ -778,9 +771,7 @@ mod tests {
                 }),
             });
         }
-        topology
-            .control_connections
-            .push((component(1), component(2)));
+        topology.subscriptions.push((component(1), component(2)));
         topology.validate_structure().unwrap();
         topology
     }
@@ -902,10 +893,10 @@ mod tests {
         let mut next = previous.clone();
         next.components
             .retain(|node| node.descriptor.id() != &component(2));
-        next.control_connections.clear();
+        next.subscriptions.clear();
         assert!(validate(&previous, &next).is_err());
         let mut next = previous.clone();
-        next.subscriptions = std::mem::take(&mut next.control_connections);
+        next.subscriptions = vec![(component(2), component(1))];
         assert!(validate(&previous, &next).is_err());
         let mut next = previous.clone();
         next.components[0].lifecycle.auto_start = !next.components[0].lifecycle.auto_start;
@@ -953,14 +944,14 @@ mod tests {
         );
         assert!(validate(&previous, &next).is_err());
         let mut next = previous.clone();
-        next.control_connections.push((component(1), component(3)));
+        next.subscriptions.push((component(1), component(3)));
         assert!(validate(&previous, &next).is_err());
         let mut next = previous.clone();
         next.resources.clear();
         next.resource_configurations.clear();
         next.resource_dependencies.clear();
         next.components.clear();
-        next.control_connections.clear();
+        next.subscriptions.clear();
         assert!(validate(&previous, &next).is_err());
     }
 
@@ -989,7 +980,7 @@ mod tests {
         without_owner
             .components
             .retain(|node| node.descriptor.id() != &component(1));
-        without_owner.control_connections.clear();
+        without_owner.subscriptions.clear();
         without_owner
             .resources
             .retain(|resource| resource.id != own);

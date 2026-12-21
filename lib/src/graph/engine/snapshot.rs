@@ -100,13 +100,14 @@ pub struct GraphSnapshot {
     pub resource_configurations: BTreeMap<ResourceId, crate::graph::ResourceEntry>,
     pub resource_dependencies: BTreeMap<ResourceId, BTreeMap<ResourceId, ResourcePurpose>>,
     pub unbound_relationships: Arc<[DesiredRelationship]>,
-    /// Host-declared control-only adjacency.
-    pub control_connections: Arc<[(ComponentId, ComponentId)]>,
     /// Data subscriptions implemented by ordinary source/query/reaction hosts.
     pub subscriptions: Arc<[(ComponentId, ComponentId)]>,
     pub readiness_required: BTreeSet<ComponentId>,
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
+    /// What each component's entry names that the graph does not have yet:
+    /// the component does not start until a request resolves it.
+    pub awaiting: BTreeMap<ComponentId, BTreeSet<super::topology::AwaitedPart>>,
 }
 
 impl GraphSnapshot {

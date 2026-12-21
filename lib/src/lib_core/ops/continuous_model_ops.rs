@@ -12,20 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Continuous model operations of [`DrasiLib`]: declaring, updating,
-//! removing, starting, stopping and inspecting continuous models of every
-//! kind, Continuous Queries included.
+//! Continuous model operations of [`DrasiLib`] in DrasiLib's query form:
+//! declaring, updating and reading the configuration of continuous models
+//! of every kind, Continuous Queries included.
 //! `ComponentName` selectors are exact current names, including UUID-shaped names.
 //! Use the paired `_by_id` methods for explicit [`crate::config::ComponentId`]
 //! selection.
 
-use futures::stream::Stream;
-
-use crate::component_events::{ComponentEvent, ComponentStatus};
-use crate::config::{
-    AssignedContinuousModelConfig, ComponentId, ContinuousModelConfig, ContinuousModelEntry,
-    ContinuousModelRuntime,
-};
+#[cfg(test)]
+use crate::config::AssignedContinuousModelConfig;
+use crate::config::{ComponentId, ContinuousModelConfig, ContinuousModelEntry};
 use crate::error::Result;
 use crate::lib_core::component_ops::map_component_error;
 use crate::lib_core::DrasiLib;
@@ -52,10 +48,10 @@ impl DrasiLib {
     ///
     /// # Example
     /// ```no_run
-    /// # use drasi_lib::{DrasiLib, Query};
+    /// # use drasi_lib::{builder::QueryConfigBuilder, DrasiLib};
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.add_continuous_model(
-    ///     Query::cypher(drasi_lib::ComponentName::try_new("new-query")?)
+    /// core.add_continuous_model_config(
+    ///     QueryConfigBuilder::cypher(drasi_lib::ComponentName::try_new("new-query")?)
     ///         .query("MATCH (n) RETURN n")
     ///         .with_input_by_name(drasi_lib::ComponentName::try_new("source1")?)
     ///         .auto_start(true)
@@ -64,7 +60,8 @@ impl DrasiLib {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn add_continuous_model(
+    #[doc(hidden)]
+    pub async fn add_continuous_model_config(
         &self,
         config: impl Into<ContinuousModelConfig>,
     ) -> Result<()> {
@@ -72,6 +69,33 @@ impl DrasiLib {
         self.add_continuous_model_with_handle(config)
             .await
             .map(|_| ())
+    }
+
+    /// Declares a Continuous Query of the query form and returns its handle:
+    /// the route the query form's tests take, which admits an input whose
+    /// producer is not there yet and binds it when one appears.
+    pub(crate) async fn declare_query(
+        &self,
+        query: crate::config::QueryConfig,
+    ) -> Result<crate::graph::ComponentHandle> {
+        self.state_guard.require_initialized()?;
+        query.validate_declarations().map_err(|error| {
+            crate::error::DrasiError::validation(error.to_string()).with_cause(error)
+        })?;
+        let name = query.name.clone();
+        self.graph_runtime
+            .add_declared_query(query)
+            .await
+            .and_then(|handle| self.graph_runtime.public_handle(handle))
+            .map_err(|error| {
+                crate::DrasiError::operation_failed(
+                    CONTINUOUS_MODEL,
+                    crate::error::OperationSubject::Name(name),
+                    "add",
+                    drasi_contracts::ErrorChain(&error).to_string(),
+                )
+                .with_cause(error)
+            })
     }
 
     /// Declares a continuous model and returns its generation-bound
@@ -84,7 +108,7 @@ impl DrasiLib {
     /// `wait_started()` for activation. Auto-start is requested only when the
     /// instance is running. For a Continuous Query, `wait_started()` includes
     /// its bootstrap and actual `Running` readiness, while
-    /// [`start_continuous_model_by_id`](Self::start_continuous_model_by_id)
+    /// [`start_component`](Self::start_component)
     /// completes when it is ready for subscribers.
     /// The handle also exposes restricted `control()` notifications and
     /// `set_control_handler()` for receiving them independently of its data.
@@ -107,25 +131,7 @@ impl DrasiLib {
     ) -> Result<crate::graph::ComponentHandle> {
         self.state_guard.require_initialized()?;
         match config.into() {
-            ContinuousModelConfig::Query(query) => {
-                query.validate_declarations().map_err(|error| {
-                    crate::error::DrasiError::validation(error.to_string()).with_cause(error)
-                })?;
-                let name = query.name.clone();
-                self.graph_runtime
-                    .add_declared_query(query)
-                    .await
-                    .and_then(|handle| self.graph_runtime.public_handle(handle))
-                    .map_err(|error| {
-                        crate::DrasiError::operation_failed(
-                            CONTINUOUS_MODEL,
-                            crate::error::OperationSubject::Name(name),
-                            "add",
-                            drasi_contracts::ErrorChain(&error).to_string(),
-                        )
-                        .with_cause(error)
-                    })
-            }
+            ContinuousModelConfig::Query(query) => self.declare_query(query).await,
             ContinuousModelConfig::Entry(ContinuousModelEntry { name, entry }) => self
                 .create_component(crate::management::ComponentDefinition {
                     section: drasi_contracts::definition::RoleSection::ContinuousModels,
@@ -144,153 +150,6 @@ impl DrasiLib {
                     .with_cause(error)
                 }),
         }
-    }
-
-    /// Removes the continuous model with this name, stopping it first if it
-    /// runs.
-    ///
-    /// Its stored state is always erased. A continuous model that reactions
-    /// or other components depend on is refused.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`remove_continuous_model_by_id`](Self::remove_continuous_model_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.remove_continuous_model_by_name(&drasi_lib::ComponentName::try_new("old-query")?).await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn remove_continuous_model_by_name(&self, name: &ComponentName) -> Result<()> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.remove_continuous_model_by_id(&id).await
-    }
-
-    /// Removes the continuous model with this UUID, stopping it first if it
-    /// runs.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized,
-    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this UUID, or an
-    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if other components depend on it or the removal fails.
-    pub async fn remove_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.state_guard.require_initialized()?;
-        map_component_error(
-            self.graph_runtime
-                .remove_component(id, CONTINUOUS_MODEL)
-                .await,
-            CONTINUOUS_MODEL,
-            id,
-            "remove",
-        )
-    }
-
-    /// Starts the stopped or failed continuous model with this name.
-    ///
-    /// Starting connects it to its inputs and bootstraps it when needed.
-    /// See [`start_continuous_model_by_id`](Self::start_continuous_model_by_id).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`start_continuous_model_by_id`](Self::start_continuous_model_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.start_continuous_model_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn start_continuous_model_by_name(&self, name: &ComponentName) -> Result<()> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.start_continuous_model_by_id(&id).await
-    }
-
-    /// Starts the stopped or failed continuous model with this UUID. A
-    /// Continuous Query starts together with its own helpers.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized,
-    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this UUID, or an
-    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if it fails to start.
-    pub async fn start_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.state_guard.require_initialized()?;
-        map_component_error(
-            self.graph_runtime
-                .start_component(id, CONTINUOUS_MODEL)
-                .await,
-            CONTINUOUS_MODEL,
-            id,
-            "start",
-        )
-    }
-
-    /// Stops the running, starting or failed continuous model with this name.
-    ///
-    /// A continuous model in `Error` may still own subscriptions and
-    /// processing tasks. This performs their normal cleanup and acknowledges
-    /// the failure before reporting `Stopped`; it does not remove the
-    /// continuous model or discard its persisted state. A terminal
-    /// construction failure stays in `Error` until the continuous model is
-    /// updated or removed. Stopping an already stopped continuous model
-    /// returns an error, unlike [`crate::queries::Query::stop`], which is
-    /// idempotent.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`stop_continuous_model_by_id`](Self::stop_continuous_model_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.stop_continuous_model_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn stop_continuous_model_by_name(&self, name: &ComponentName) -> Result<()> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.stop_continuous_model_by_id(&id).await
-    }
-
-    /// Stops the running, starting or failed continuous model with this UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized,
-    /// [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this UUID, or an
-    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if it is already stopped or it fails to stop.
-    pub async fn stop_continuous_model_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.state_guard.require_initialized()?;
-        map_component_error(
-            self.graph_runtime
-                .stop_component(id, CONTINUOUS_MODEL)
-                .await,
-            CONTINUOUS_MODEL,
-            id,
-            "stop",
-        )
     }
 
     /// Changes the configuration of the continuous model with this name.
@@ -332,7 +191,7 @@ impl DrasiLib {
     ///   if no continuous model has this UUID.
     /// * An [`OperationFailed`](crate::DrasiError::OperationFailed) error with
     ///   the cause for any other failure.
-    pub async fn update_continuous_model_by_id(
+    pub(crate) async fn update_continuous_model_by_id(
         &self,
         id: &ComponentId,
         config: impl Into<ContinuousModelConfig>,
@@ -408,107 +267,6 @@ impl DrasiLib {
         }
     }
 
-    /// Lists every continuous model, Continuous Queries included, with its
-    /// current status.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an error if the graph state cannot
-    /// be read.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// for component in core.list_continuous_models().await? {
-    ///     println!("Continuous model {}: {:?}", component.id, component.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn list_continuous_models(&self) -> Result<Vec<crate::config::ComponentListEntry>> {
-        self.inspection.list_continuous_models().await
-    }
-
-    /// Returns the runtime information of the continuous model with this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`get_continuous_model_info_by_id`](Self::get_continuous_model_info_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let info = core.get_continuous_model_info_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Kind: {}", info.kind.as_deref().unwrap_or("none"));
-    /// println!("Status: {:?}", info.status);
-    /// println!("Inputs: {:?}", info.inputs);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_continuous_model_info_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<ContinuousModelRuntime> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.get_continuous_model_info_by_id(&id).await
-    }
-
-    /// Returns the runtime information of the continuous model with this UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or no continuous
-    /// model has this UUID.
-    pub async fn get_continuous_model_info_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<ContinuousModelRuntime> {
-        self.inspection.get_continuous_model_info_by_id(id).await
-    }
-
-    /// Returns the current status of the continuous model with this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`get_continuous_model_status_by_id`](Self::get_continuous_model_status_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let status = core.get_continuous_model_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Status: {:?}", status);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_continuous_model_status_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<ComponentStatus> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.get_continuous_model_status_by_id(&id).await
-    }
-
-    /// Returns the current status of the continuous model with this UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or no continuous
-    /// model has this UUID.
-    pub async fn get_continuous_model_status_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<ComponentStatus> {
-        self.inspection.get_continuous_model_status_by_id(id).await
-    }
-
     /// Returns the accepted configuration of the continuous model with this
     /// name.
     ///
@@ -533,7 +291,8 @@ impl DrasiLib {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_continuous_model_config_by_name(
+    #[cfg(test)]
+    pub(crate) async fn get_continuous_model_config_by_name(
         &self,
         name: &ComponentName,
     ) -> Result<AssignedContinuousModelConfig> {
@@ -551,14 +310,19 @@ impl DrasiLib {
     /// [`DrasiError::InvalidConfig`](crate::DrasiError::InvalidConfig) when a
     /// continuous model other than a query-form Continuous Query has no
     /// definition entry, such as an object the program supplied.
-    pub async fn get_continuous_model_config_by_id(
+    #[cfg(test)]
+    pub(crate) async fn get_continuous_model_config_by_id(
         &self,
         id: &ComponentId,
     ) -> Result<AssignedContinuousModelConfig> {
         if let Some(query) = self.inspection.query_config_by_id(id).await? {
             return Ok(AssignedContinuousModelConfig::Query(query));
         }
-        let name = self.get_continuous_model_info_by_id(id).await?.name;
+        let name = self
+            .inspection
+            .get_continuous_model_info_by_id(id)
+            .await?
+            .name;
         let entry = match self.export_component(id)? {
             crate::definition::ComponentExport::Entry(entry) => entry,
             crate::definition::ComponentExport::NoEntry(reason) => {
@@ -570,175 +334,6 @@ impl DrasiLib {
             name,
             entry,
         })
-    }
-
-    /// Returns the retained lifecycle events of the continuous model with
-    /// this name.
-    ///
-    /// The stream yields the retained history in chronological order (oldest
-    /// first) and then ends; it does not follow new events. Up to
-    /// [`DEFAULT_MAX_EVENTS_PER_COMPONENT`](crate::observability::DEFAULT_MAX_EVENTS_PER_COMPONENT)
-    /// recent events are retained per component.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`get_continuous_model_events_by_id`](Self::get_continuous_model_events_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_continuous_model_events_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("Event: {:?} - {:?}", event.status, event.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_continuous_model_events_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<impl Stream<Item = ComponentEvent>> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.get_continuous_model_events_by_id(&id).await
-    }
-
-    /// Returns the retained lifecycle events of the continuous model with
-    /// this UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or no continuous
-    /// model has this UUID.
-    pub async fn get_continuous_model_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.get_continuous_model_events_by_id(id).await
-    }
-
-    /// Returns the retained lifecycle events of every continuous model.
-    ///
-    /// The stream yields them sorted by timestamp (oldest first) and then ends.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.all_continuous_model_events().await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("{}: {:?}", event.component_id, event.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn all_continuous_model_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.all_continuous_model_events().await
-    }
-
-    /// Subscribes to the captured logs of the continuous model with this name.
-    ///
-    /// Returns the retained log history (oldest first) and a broadcast receiver
-    /// for log messages emitted afterwards. A receiver that falls behind gets
-    /// `RecvError::Lagged` and misses the overwritten messages.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`subscribe_continuous_model_logs_by_id`](Self::subscribe_continuous_model_logs_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let (history, mut receiver) = core.subscribe_continuous_model_logs_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    ///
-    /// // Print historical logs
-    /// for log in history {
-    ///     println!("[{:?}] {}", log.level, log.message);
-    /// }
-    ///
-    /// // Listen for new logs
-    /// while let Ok(log) = receiver.recv().await {
-    ///     println!("[{:?}] {}", log.level, log.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn subscribe_continuous_model_logs_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.subscribe_continuous_model_logs_by_id(&id).await
-    }
-
-    /// Subscribes to the captured logs of the continuous model with this UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or no continuous
-    /// model has this UUID.
-    pub async fn subscribe_continuous_model_logs_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        self.inspection
-            .subscribe_continuous_model_logs_by_id(id)
-            .await
-    }
-
-    /// Subscribes to the lifecycle events of the continuous model with this
-    /// name.
-    ///
-    /// Returns the retained event history (oldest first) and a broadcast
-    /// receiver for events published afterwards, such as status changes to
-    /// `Starting`, `Running`, `Error` or `Stopped`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`subscribe_continuous_model_events_by_id`](Self::subscribe_continuous_model_events_by_id).
-    pub async fn subscribe_continuous_model_events_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        let id = self.resolve_component_name(name, CONTINUOUS_MODEL)?;
-        self.subscribe_continuous_model_events_by_id(&id).await
-    }
-
-    /// Subscribes to the lifecycle events of the continuous model with this
-    /// UUID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or no continuous
-    /// model has this UUID.
-    pub async fn subscribe_continuous_model_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        self.inspection
-            .subscribe_continuous_model_events_by_id(id)
-            .await
     }
 }
 

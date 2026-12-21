@@ -50,7 +50,6 @@ fn named_component(name: &str) -> ComponentId {
         "public-source" => 735,
         "public-query" => 736,
         "public-reaction" => 737,
-        "control-only" => 1018,
         "external-source" => 2_005,
         "external-query" => 2_006,
         "external-reaction" => 2_007,
@@ -825,10 +824,6 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         control.deployment_report().await.expect("deployment");
-        control
-            .set_control_connections(vec![(component(735), component(1018))])
-            .await
-            .expect("control-only wiring");
         let subscriptions =
             vec![(component(735), component(736)), (component(736), component(737))];
         control
@@ -847,9 +842,6 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             topology.nodes[&provider_pipe_id],
             GraphEntity::Pipe(_)
         ));
-        assert!(!topology
-            .nodes
-            .contains_key(&subscription("public-source", "control-only")));
         for (id, continuous_query) in
             [("public-source", false), ("public-query", true), ("public-reaction", false)]
         {
@@ -1006,7 +998,6 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             1,
             "FLOWS_TO summarizes pipes only"
         );
-        assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 1);
         for marker in [
             "runtime-definition-marker",
             "not-descriptor-provenance",
@@ -1027,12 +1018,6 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             "subscription identity does not depend on declaration order"
         );
         apply(&mut elements, &changes);
-        control
-            .set_control_connections(vec![])
-            .await
-            .expect("remove control-only wiring");
-        apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 0);
         assert_eq!(label_count(&elements, "Pipe"), 3);
         control
             .set_subscriptions(vec![subscriptions[0].clone()])
@@ -1738,164 +1723,6 @@ fn output_progress_must_be_valid_for_the_component_role() {
 }
 
 #[tokio::test]
-async fn internal_subscription_adjacency_is_not_a_pipe() {
-    let mut graph = pipeline()
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003fd")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a8")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c9")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .fixture_service(service(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003fe")
-                .expect("fixture UUID"),
-            None,
-        ))
-        .build()
-        .expect("graph");
-    let inspector = graph.inspector();
-    let run = graph.run().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.expect("deployment");
-        let connections =
-            vec![(component(1021), component(424)), (component(457), component(1022))];
-        control
-            .set_control_connections(connections.clone())
-            .await
-            .expect("host subscription adjacency");
-        let topology = inspector.topology();
-        assert_eq!(
-            topology
-                .links
-                .iter()
-                .filter(|link| link.kind == GraphEntityLinkKind::ControlConnection)
-                .count(),
-            2
-        );
-        for (from, to) in &connections {
-            let from = GraphEntityId::Component(from.clone());
-            assert!(topology.links.contains(&GraphEntityLink {
-                from: from.clone(),
-                to: GraphEntityId::Component(to.clone()),
-                kind: GraphEntityLinkKind::ControlConnection,
-            }));
-            assert_eq!(
-                topology.dependencies(&from).count(),
-                0,
-                "subscription adjacency does not imply a construction dependency"
-            );
-        }
-        assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 1);
-        let provider_pipe = GraphEntityId::Pipe(edge(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                .expect("fixture UUID"),
-        ));
-        assert!(topology.nodes.contains_key(&provider_pipe));
-        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
-        source
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start topology source");
-        let mut elements = BTreeMap::new();
-        apply(&mut elements, &drain(&mut source).await);
-        let keys: BTreeSet<_> = elements
-            .iter()
-            .filter_map(|(key, element)| {
-                has_label(element, "CONTROL_CONNECTION").then_some(key.clone())
-            })
-            .collect();
-        assert_eq!(keys.len(), 2, "endpoint delimiters must not collide");
-        for element in elements
-            .values()
-            .filter(|element| has_label(element, "CONTROL_CONNECTION"))
-        {
-            assert_eq!(
-                element.get_property("representation"),
-                &ElementValue::String(Arc::from("subscriptionAdjacency"))
-            );
-            assert_eq!(element.get_property("pipeId"), &ElementValue::Null);
-            assert_eq!(element.get_property("binding"), &ElementValue::Null);
-            assert_eq!(element.get_property("capabilities"), &ElementValue::Null);
-            let Element::Relation {
-                in_node, out_node, ..
-            } = element
-            else {
-                panic!("subscription adjacency");
-            };
-            assert!(connections.iter().any(|(from, to)| {
-                in_node.element_id.as_ref() == GraphEntityId::Component(from.clone()).key()
-                    && out_node.element_id.as_ref() == GraphEntityId::Component(to.clone()).key()
-            }));
-        }
-        assert_eq!(label_count(&elements, "Pipe"), 1);
-        assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
-        assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 1);
-        assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 1);
-
-        control
-            .set_control_connections(connections.into_iter().rev().collect())
-            .await
-            .expect("reorder adjacency");
-        let changes = drain(&mut source).await;
-        assert!(
-            !changes
-                .iter()
-                .any(|change| keys.contains(change.reference().element_id.as_ref())),
-            "adjacency keys and properties are independent of declaration order"
-        );
-        apply(&mut elements, &changes);
-        assert!(keys.iter().all(|key| elements.contains_key(key)));
-
-        control
-            .set_control_connections(vec![])
-            .await
-            .expect("remove adjacency");
-        let changes = drain(&mut source).await;
-        let deleted: BTreeSet<_> = changes
-            .iter()
-            .filter_map(|change| match change {
-                SourceChange::Delete { metadata }
-                    if keys.contains(metadata.reference.element_id.as_ref()) =>
-                {
-                    Some(metadata.reference.element_id.to_string())
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(deleted, keys);
-        apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 0);
-        assert_eq!(label_count(&elements, "Pipe"), 1);
-        assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
-        assert!(elements.contains_key(&provider_pipe.key()));
-        assert!(!inspector
-            .topology()
-            .links
-            .iter()
-            .any(|link| link.kind == GraphEntityLinkKind::ControlConnection));
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop topology source");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.expect("dispose");
-}
-
-#[tokio::test]
 async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
     let identity = plugin("service-plugin", "1");
     let mut spec = specification(
@@ -2269,7 +2096,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         .expect("right graph");
     let instance = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(left.auto_start(false))
         .with_components(right.auto_start(false))
         .build()
@@ -2308,18 +2135,18 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
     );
     let family_id = GraphEntityId::PluginFamily(Arc::from("postgres"));
     assert_eq!(inventory.dependents(&root.entity(family_id)).count(), 2);
-    let mut desired = instance.desired_configuration().unwrap();
+    let mut desired = instance.configuration().unwrap();
     desired.desired.topology.components.retain(|node| {
         node.descriptor.id() != &component(1023) && node.descriptor.id() != &component(1024)
     });
-    instance
-        .apply_desired_state(
-            desired.revision,
-            "remove-left-plugin-version",
-            desired.desired,
-        )
-        .await
-        .unwrap();
+    crate::support::apply_desired(
+        &instance,
+        desired.revision,
+        "remove-left-plugin-version",
+        desired.desired,
+    )
+    .await
+    .unwrap();
     let status = instance.reconcile_desired_state().await.unwrap();
     assert!(status.applied && status.error.is_none(), "{status:?}");
     let current = instance
@@ -2336,7 +2163,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         3,
         "previous view is immutable"
     );
-    instance.shutdown().await.expect("shutdown");
+    instance.shutdown().await.result.expect("shutdown");
 }
 
 #[test]

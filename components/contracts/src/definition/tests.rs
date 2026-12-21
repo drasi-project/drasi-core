@@ -289,7 +289,7 @@ fn every_derived_setting_has_its_marker_value() {
 }
 
 #[test]
-fn component_and_namespace_positions_carry_their_markers() {
+fn component_positions_carry_their_markers() {
     let aliases = crate::ConfigurationConstraint::output_aliases();
     assert_eq!(aliases.schema()[DERIVED_KEYWORD], json!("inputLabels"));
     assert_eq!(
@@ -301,11 +301,6 @@ fn component_and_namespace_positions_carry_their_markers() {
         inputs.schema()["items"]["properties"]["component"][REFERENCE_KEYWORD],
         json!("component")
     );
-    let reference = crate::ConfigurationConstraint::component_reference();
-    assert_eq!(reference.schema()[REFERENCE_KEYWORD], json!("component"));
-    let namespace = crate::ConfigurationConstraint::namespace_reference();
-    assert_eq!(namespace.schema()[REFERENCE_KEYWORD], json!("namespace"));
-    assert!(namespace.accepts(&json!("orders.out")));
     let steps = crate::ConfigurationConstraint::nested_steps();
     assert_eq!(steps.schema()[NESTED_KEYWORD], json!("steps"));
     assert!(steps.accepts(&json!([{"name": "clean", "kind": "drasi.continuous-model/arithmetic"}])));

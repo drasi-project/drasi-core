@@ -286,7 +286,6 @@ pub(in crate::graph::engine::controller) fn check_protected(
     };
     if protected_edges(&old) != protected_edges(target)
         || protected_links(&old.subscriptions) != protected_links(&target.subscriptions)
-        || protected_links(&old.control_connections) != protected_links(&target.control_connections)
         || protected_recovery(&old) != protected_recovery(target)
         || (!graph.protected_components.is_empty() && old.requirements != target.requirements)
     {
@@ -402,9 +401,6 @@ pub(super) fn remove_components(
     desired
         .component_resources
         .retain(|id, _| !selected.contains(id));
-    desired
-        .control_connections
-        .retain(|(from, to)| !selected.contains(from) && !selected.contains(to));
     desired.subscriptions.retain(|(from, to)| {
         !selected.contains(to) && (policy == RemovalPolicy::Orphan || !selected.contains(from))
     });

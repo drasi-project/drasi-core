@@ -3,7 +3,9 @@
 
 use crate::{
     config::{ComponentId, ComponentName, ComponentReference},
+    definition::GraphDefinition,
     graph::ComponentHandle,
+    management::Request,
     DrasiLib, DrasiLibBuilder,
 };
 use std::collections::HashMap;
@@ -107,7 +109,7 @@ impl BuilderFixtures for DrasiLibBuilder {
     ) -> crate::Result<DrasiLib> {
         let core = self.build().await?;
         for query in queries {
-            core.add_continuous_model(query).await?;
+            core.declare_query(query).await?;
         }
         Ok(core)
     }
@@ -160,6 +162,12 @@ pub(crate) trait CoreFixtures {
         &self,
         fixture: impl ComponentFixture,
     ) -> crate::Result<ComponentHandle>;
+    /// Supply `addition` with a request that provides it, and return its
+    /// handle once the graph declares it.
+    async fn add_addition(
+        &self,
+        addition: crate::graph::ComponentAddition,
+    ) -> crate::Result<ComponentHandle>;
     /// Add a built-in application reaction named `name` reading the outputs of
     /// `queries`; the instance must permit external IDs.
     async fn add_application_reaction(
@@ -180,6 +188,12 @@ pub(crate) trait CoreFixtures {
         reaction: Box<dyn crate::graph::Reaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle>;
+    /// Remove the component `name` and wait until the graph no longer has
+    /// it: `remove_component` answers when the removal is accepted.
+    async fn remove_settled(&self, name: &str) -> crate::Result<crate::management::ApplyOutcome>;
+    /// Remove the component `name` and wait until the graph no longer has
+    /// that component, whatever else is still settling.
+    async fn remove_gone(&self, name: &str) -> crate::Result<crate::management::ApplyOutcome>;
     /// Remove the referenced source, erasing what it holds, and add
     /// `fixture` in its place.
     async fn replace_component_fixture(
@@ -190,6 +204,41 @@ pub(crate) trait CoreFixtures {
 }
 
 impl CoreFixtures for DrasiLib {
+    async fn remove_settled(&self, name: &str) -> crate::Result<crate::management::ApplyOutcome> {
+        let removed = self.remove_component(name).await?;
+        self.settled(removed.revision()).await?;
+        Ok(removed)
+    }
+
+    async fn remove_gone(&self, name: &str) -> crate::Result<crate::management::ApplyOutcome> {
+        let id = self
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name).map_err(anyhow::Error::from)?)
+            .map_err(anyhow::Error::from)?
+            .id()
+            .clone();
+        let removed = self.remove_component(name).await?;
+        let control = self.graph_runtime.control()?;
+        let mut publications = control.subscribe_registry();
+        loop {
+            let publication = publications.borrow_and_update().clone();
+            if !publication.observed.components.contains_key(&id)
+                && !publication
+                    .desired
+                    .nodes
+                    .iter()
+                    .any(|node| node.descriptor.id() == &id)
+            {
+                break;
+            }
+            publications
+                .changed()
+                .await
+                .map_err(|_| crate::DrasiError::ShutDown)?;
+        }
+        Ok(removed)
+    }
+
     async fn query_output(&self, query: &str) -> anyhow::Result<QueryOutput> {
         let (handle, receiver) = self
             .add_application_reaction(&format!("{query}-output"), &[query], true)
@@ -203,20 +252,46 @@ impl CoreFixtures for DrasiLib {
         name: &str,
     ) -> crate::Result<crate::application::ApplicationSourceHandle> {
         let (batch, _, handle) = application_source(name);
-        self.add_components(batch).await?;
+        self.apply(Request::merge(GraphDefinition::new()))
+            .provide(batch)
+            .await?;
         Ok(handle)
     }
 
     async fn add_graph_source(&self, name: &str) -> crate::Result<ComponentHandle> {
         let handle = self.add_application_source(name).await?;
-        self.component_by_id(handle.source_id())
+        Ok(self
+            .graph_control()?
+            .component_handle_by_id(handle.source_id())
+            .map_err(anyhow::Error::from)?)
     }
 
     async fn add_component_fixture(
         &self,
         fixture: impl ComponentFixture,
     ) -> crate::Result<ComponentHandle> {
-        self.add_component(fixture.addition()).await
+        self.add_addition(fixture.addition()).await
+    }
+
+    async fn add_addition(
+        &self,
+        addition: crate::graph::ComponentAddition,
+    ) -> crate::Result<ComponentHandle> {
+        let id = addition.definition.descriptor.id().clone();
+        let mut definition = crate::management::DesiredInstance::default().topology;
+        definition.components.push(addition.definition);
+        definition.resources = addition.resources;
+        self.apply(Request::merge(GraphDefinition::new()))
+            .provide(crate::graph::ComponentBatch {
+                definition,
+                bindings: addition.bindings,
+            })
+            .await?;
+        self.management()?.wait_declared(&id).await?;
+        Ok(self
+            .graph_control()?
+            .component_handle_by_id(&id)
+            .map_err(anyhow::Error::from)?)
     }
 
     async fn add_application_reaction(
@@ -262,8 +337,10 @@ impl CoreFixtures for DrasiLib {
                 reaction,
             );
         for query in queries {
-            let query =
-                self.component_by_name(&ComponentName::try_new(*query).expect("query name"))?;
+            let query = self
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new(*query).expect("query name"))
+                .map_err(anyhow::Error::from)?;
             batch = batch.connect(
                 EdgeDefinition::new(
                     Endpoint::new(query.id().clone(), PortId::try_new("out").expect("port")),
@@ -272,10 +349,16 @@ impl CoreFixtures for DrasiLib {
                 Box::new(BoundedPipeConfig { capacity: 64 }),
             );
         }
-        self.add_components(batch.build().expect("reaction batch"))
+        self.apply(Request::merge(GraphDefinition::new()))
+            .provide(batch.build().expect("reaction batch"))
             .await?;
         self.reconcile_desired_state().await?;
-        self.component_by_name(&ComponentName::try_new(name).expect("fixture component name"))
+        Ok(self
+            .graph_control()?
+            .component_handle_by_name(
+                &ComponentName::try_new(name).expect("fixture component name"),
+            )
+            .map_err(anyhow::Error::from)?)
     }
 
     async fn replace_component_fixture(
@@ -284,7 +367,8 @@ impl CoreFixtures for DrasiLib {
         fixture: impl ComponentFixture,
     ) -> crate::Result<ComponentHandle> {
         let id = fixture_identity(self, reference)?;
-        self.remove_source_by_id(&id).await?;
+        self.remove_settled(&super::name_of(self, &id).await)
+            .await?;
         self.add_component_fixture(fixture).await
     }
 }
@@ -294,5 +378,10 @@ fn fixture_identity(core: &DrasiLib, reference: ComponentReference) -> crate::Re
         return Ok(id.clone());
     }
     let name = reference.as_name().expect("explicit name reference");
-    Ok(core.component_by_name(name)?.id().clone())
+    Ok(core
+        .graph_control()?
+        .component_handle_by_name(name)
+        .map_err(anyhow::Error::from)?
+        .id()
+        .clone())
 }

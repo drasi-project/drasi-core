@@ -113,6 +113,13 @@ impl Entry {
         self
     }
 
+    /// Edits the entry's fields directly, for what has no setter here (a
+    /// bootstrap provider, an input written as a map, the component's `id`).
+    pub fn edit(mut self, edit: impl FnOnce(&mut ComponentEntry)) -> Self {
+        edit(&mut self.entry);
+        self
+    }
+
     /// Returns the entry, or the first problem found while it was written,
     /// such as a setting that does not serialize. DrasiLib's builder reports
     /// the problem at the entry's location when it builds.

@@ -12,16 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Metrics operations of [`DrasiLib`]: continuous model progress and output
-//! metric snapshots.
-//! Per-component `ComponentName` selectors are exact current names; use the paired
-//! `_by_id` methods for explicit [`crate::config::ComponentId`] selection.
+//! Metrics reads of [`DrasiLib`] that the change API uses: continuous model
+//! progress and output metric snapshots.
 
 use crate::config::ComponentId;
 use crate::error::Result;
 use crate::lib_core::DrasiLib;
 use crate::metrics::ContinuousModelOutputMetricsSnapshot;
-use crate::ComponentName;
 
 impl DrasiLib {
     /// Returns the committed input and produced-output progress of every
@@ -41,7 +38,7 @@ impl DrasiLib {
     /// the instance is not initialized, or an
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error if the
     /// graph state cannot be read.
-    pub fn continuous_model_progress_metrics(
+    pub(crate) fn continuous_model_progress_metrics(
         &self,
     ) -> Result<Vec<crate::metrics::ContinuousModelProgressMetricsSnapshot>> {
         self.state_guard.require_initialized()?;
@@ -58,32 +55,6 @@ impl DrasiLib {
             })
     }
 
-    /// Returns the output metrics of the continuous model with this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no continuous model has this name, and otherwise the errors of
-    /// [`get_continuous_model_output_metrics_by_id`](Self::get_continuous_model_output_metrics_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let metrics = core.get_continuous_model_output_metrics_by_name(&drasi_lib::ComponentName::try_new("my_query")?).await?;
-    /// println!("Outbox size: {}", metrics.outbox_size);
-    /// println!("Sequence advances: {}", metrics.result_seq_advances);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_continuous_model_output_metrics_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<ContinuousModelOutputMetricsSnapshot> {
-        let id = self.resolve_component_name(name, "continuousModel")?;
-        self.get_continuous_model_output_metrics_by_id(&id).await
-    }
-
     /// Returns the output metrics of the continuous model with this UUID.
     ///
     /// # Errors
@@ -92,7 +63,7 @@ impl DrasiLib {
     /// model has this UUID, and
     /// [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if it
     /// reports no output metrics (today only Continuous Queries do).
-    pub async fn get_continuous_model_output_metrics_by_id(
+    pub(crate) async fn get_continuous_model_output_metrics_by_id(
         &self,
         id: &ComponentId,
     ) -> Result<ContinuousModelOutputMetricsSnapshot> {

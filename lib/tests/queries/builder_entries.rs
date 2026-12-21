@@ -86,7 +86,8 @@ async fn run_entries(hot: impl Into<Entry>) -> anyhow::Result<()> {
     let run = async {
         core.start().await?;
         for name in ["sensors", "hot", "alerts"] {
-            core.component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+            core.graph_control()?
+                .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
                 .wait_started()
                 .await?;
         }
@@ -119,7 +120,7 @@ async fn run_entries(hot: impl Into<Entry>) -> anyhow::Result<()> {
         Ok(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     run?;
     stopped?;
     Ok(())
@@ -188,14 +189,14 @@ sources:
             .await
             .with_context(|| format!("the definition given {order} the entries"))?;
         let mut names: Vec<_> = core
-            .desired_configuration()?
+            .configuration()?
             .desired
             .topology
             .components
             .iter()
             .map(|component| component.name.to_string())
             .collect();
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         names.sort();
         anyhow::ensure!(
             names == ["alerts", "hot", "sensors"],
@@ -250,10 +251,13 @@ async fn a_kind_of_another_role_is_refused_in_its_section() {
     assert!(message.contains("sources.hot"), "{message}");
 }
 
+/// An input naming no component is a wait, not a fault
+/// (`lib/spec/graph_topology.qnt`, T2): the build succeeds, and what needs
+/// fixing names `missing`, holding back `alerts`.
 #[tokio::test]
-async fn an_input_naming_no_component_is_refused() {
+async fn an_input_naming_no_component_waits() {
     let plugins = query_plugins().expect("the query plugin registers");
-    let message = refusal(with_application(
+    let core = with_application(
         &Application::default(),
         DrasiLib::builder()
             .with_plugins(&plugins)
@@ -266,12 +270,25 @@ async fn an_input_naming_no_component_is_refused() {
                     ..alerts()
                 },
             ),
-    ))
-    .await;
+    )
+    .build()
+    .await
+    .expect("an absent producer is not a fault");
+    core.start().await.expect("a wait is not a start error");
+    let revision = core.configuration().expect("configuration").revision;
+    tokio::time::timeout(Duration::from_secs(30), core.settled(revision))
+        .await
+        .expect("the change settles")
+        .expect("settled");
+    let causes = core.needs_fixing().await.expect("what needs fixing");
     assert!(
-        message.contains("reactions.alerts") && message.contains("missing"),
-        "{message}"
+        causes
+            .iter()
+            .any(|cause| cause.component == "missing"
+                && cause.holds_back.contains(&"alerts".to_owned())),
+        "{causes:?}"
     );
+    core.shutdown().await.result.expect("shutdown");
 }
 
 #[tokio::test]

@@ -130,7 +130,7 @@ async fn recover_after_exit(phase: &str) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     recovered?;
     stopped?;
     Ok(())

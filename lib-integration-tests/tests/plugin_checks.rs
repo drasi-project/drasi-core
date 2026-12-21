@@ -40,9 +40,12 @@ fn builder() -> drasi_lib::DrasiLibBuilder {
 
 /// The refusal's problems, each at its location with its message.
 fn problems(error: &drasi_lib::DrasiError) -> Vec<(String, String)> {
-    let cause = std::error::Error::source(error)
-        .and_then(|source| source.downcast_ref::<DefinitionError>())
-        .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}"));
+    let cause = match error {
+        drasi_lib::DrasiError::Refused(cause) => Some(cause),
+        _ => std::error::Error::source(error)
+            .and_then(|source| source.downcast_ref::<DefinitionError>()),
+    }
+    .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}"));
     cause
         .issues
         .iter()
@@ -72,34 +75,44 @@ async fn a_plugin_rule_refuses_an_apply_and_a_preview_at_its_setting() -> anyhow
     let core = builder().build().await?;
     let options = ApplyOptions::default();
     let literal = GraphDefinition::from_yaml(&rows("3"))?;
-    let preview = core.preview_definition(&literal, &options).await;
+    let preview = core.preview(literal.clone()).options(options.clone()).await;
     refused_at_groups(&preview.err().context("the preview is refused")?, None);
-    let apply = core.apply_definition(&literal, options.clone()).await;
+    let apply = core.apply(literal.clone()).options(options.clone()).await;
     refused_at_groups(&apply.err().context("the apply is refused")?, None);
 
     // A reference is checked with the value it resolves to now.
     let variable = "DRASI_PLUGIN_CHECKS_APPLY_GROUPS";
     let referenced = GraphDefinition::from_yaml(&rows(&format!("\"${{env:{variable}}}\"")))?;
     std::env::set_var(variable, "3");
-    let preview = core.preview_definition(&referenced, &options).await;
+    let preview = core
+        .preview(referenced.clone())
+        .options(options.clone())
+        .await;
     refused_at_groups(
         &preview.err().context("the preview is refused")?,
         Some(&format!("${{env:{variable}}}")),
     );
-    let apply = core.apply_definition(&referenced, options.clone()).await;
+    let apply = core
+        .apply(referenced.clone())
+        .options(options.clone())
+        .await;
     refused_at_groups(
         &apply.err().context("the apply is refused")?,
         Some(&format!("${{env:{variable}}}")),
     );
     std::env::set_var(variable, "2");
-    core.preview_definition(&referenced, &options).await?;
-    core.apply_definition(&referenced, options.clone()).await?;
+    core.preview(referenced.clone())
+        .options(options.clone())
+        .await?;
+    core.apply(referenced.clone())
+        .options(options.clone())
+        .await?;
 
     // An unchanged component is not asked again; a change to it is.
     let changed = GraphDefinition::from_yaml(&rows("3").replace("seed: 2", "seed: 3"))?;
-    let apply = core.apply_definition(&changed, options).await;
+    let apply = core.apply(changed.clone()).options(options).await;
     refused_at_groups(&apply.err().context("the update is refused")?, None);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // Seeding adds every component.
     let seeding = builder().with_definition_yaml(rows("3")).build().await;
@@ -129,20 +142,24 @@ async fn stored_start() -> anyhow::Result<()> {
     let core = open(&path, &yaml).await?;
     core.start().await?;
     for name in ["rows", "other"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
-    let stored = core.desired_configuration()?.desired;
-    core.shutdown().await?;
+    let stored = core.configuration()?.desired;
+    core.shutdown().await.result?;
 
     std::env::set_var(variable, "3");
     let core = open(&path, &yaml).await?;
     let _ = core.start().await;
-    core.component_by_name(&ComponentName::try_new("other")?)?
+    core.graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("other")?)?
         .wait_started()
         .await?;
-    let rows = core.component_by_name(&ComponentName::try_new("rows")?)?;
+    let rows = core
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("rows")?)?;
     let observed = rows.observed()?;
     assert_ne!(observed.lifecycle, ComponentLifecycle::Running);
     assert_ne!(observed.realization, RealizationState::Created);
@@ -162,8 +179,8 @@ async fn stored_start() -> anyhow::Result<()> {
             && failure.contains("cannot exceed keys"),
         "{failure}"
     );
-    assert_eq!(core.desired_configuration()?.desired, stored);
-    core.shutdown().await?;
+    assert_eq!(core.configuration()?.desired, stored);
+    core.shutdown().await.result?;
     Ok(())
 }
 

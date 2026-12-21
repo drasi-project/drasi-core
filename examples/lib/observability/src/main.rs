@@ -562,7 +562,7 @@ async fn run(
         Ok(())
     }.await;
     lab.close();
-    let shutdown = core.shutdown().await.map_err(Into::into);
+    let shutdown = core.shutdown().await.result.map_err(Into::into);
     let dashboard_shutdown = dashboard.shutdown(dashboard_joined).await;
     finish([result, shutdown, dashboard_shutdown])
 }

@@ -30,7 +30,7 @@
 //! let mut event_rx = graph.subscribe().unwrap();
 //!
 //! let name = ComponentName::try_new("my-source").unwrap();
-//! manager.start_source_by_name(&name).await.unwrap();
+//! core.start_component(name.as_str()).await.unwrap();
 //!
 //! // Wait for the event (no sleep!)
 //! wait_for_component_status_by_name(
@@ -52,6 +52,18 @@ pub(crate) use crate::test_support::lifecycle_contexts;
 pub(crate) mod instance;
 pub(crate) mod replayable_source;
 mod runtime_behavior;
+
+/// The name of the component with this UUID, through DrasiLib's
+/// operations: the operations on one component take its name.
+pub(crate) async fn name_of(core: &crate::DrasiLib, id: &crate::ComponentId) -> String {
+    core.components(crate::status::ComponentFilter::all())
+        .await
+        .expect("components")
+        .into_iter()
+        .find(|component| &component.id == id)
+        .map(|component| component.name)
+        .unwrap_or_else(|| panic!("no component has the UUID {id}"))
+}
 
 /// Waits until `condition` holds, polling every 5 ms; panics naming `what`
 /// after 10 s.
@@ -233,6 +245,28 @@ pub(crate) async fn wait_for_all_statuses(
             "Timed out ({timeout:?}) waiting for component statuses. Remaining: {remaining:?}",
         ),
     }
+}
+
+/// Applies a whole desired instance through the management layer, as the
+/// management tests do when they build the desired state directly.
+pub(crate) async fn apply_desired(
+    management: &crate::management::Management,
+    expected: u64,
+    request: String,
+    desired: crate::management::DesiredInstance,
+) -> anyhow::Result<crate::management::AcceptanceReceipt> {
+    management
+        .accept(
+            expected,
+            request,
+            crate::management::AuthoringOperation::Definitions(
+                crate::management::ConfigurationRequest {
+                    desired: Some(desired),
+                    additions: Vec::new(),
+                },
+            ),
+        )
+        .await
 }
 
 #[cfg(test)]

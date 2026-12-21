@@ -283,7 +283,7 @@ fn authored_defaults() -> Vec<(&'static str, &'static str, &'static str, Value)>
             "continuousModels",
             "late",
             "snapshots",
-            json!({"outputs": ["orders"], "timeoutMs": 300000}),
+            json!({"timeoutMs": 300000}),
         ),
         ("continuousModels", "late", "bootstrap", json!("inputs")),
         (
@@ -851,7 +851,7 @@ continuousModels:
 }
 
 #[test]
-fn rule_11_references_names_and_namespaces_are_spelled_as_authored() {
+fn rule_11_references_and_names_are_spelled_as_authored() {
     let host = Host::new();
     let one_store = host.round(
         r#"
@@ -868,7 +868,6 @@ continuousModels:
     inputs: [orders]
     config:
       target: orders
-      namespace: orders.out
       readers: [{component: orders}]
       query: "MATCH (o) WHERE o.note = '$${env:NOT_A_REFERENCE}' RETURN o"
 "#,
@@ -886,7 +885,6 @@ continuousModels:
         written["continuousModels"]["late"]["config"],
         json!({
             "target": "orders",
-            "namespace": "orders",
             "readers": [{"component": "orders"}],
             "query": "MATCH (o) WHERE o.note = '$${env:NOT_A_REFERENCE}' RETURN o",
         })
@@ -1165,7 +1163,6 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     }
     assert_eq!(config["target"]["type"], "string");
     assert_eq!(config["target"]["x-drasi-ref"], "component");
-    assert_eq!(config["namespace"]["x-drasi-ref"], "namespace");
     assert_eq!(
         config["readers"]["else"]["items"]["else"]["properties"]["component"]["x-drasi-ref"],
         "component"
@@ -1219,7 +1216,6 @@ continuousModels:
       query: "MATCH (n) WHERE n.v > ${param:P} RETURN n"
       token: "${env-json:TOKEN}"
       target: s
-      namespace: s.out
       readers: ["${env-json:READER}", {component: s}]
 "#,
     )

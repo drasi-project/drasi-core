@@ -164,14 +164,12 @@ async fn migration_crash_worker() -> Result<()> {
     run.check().await?;
     run.lab
         .core
-        .apply_definition(
-            &changed(&spec).definition(),
-            ApplyOptions {
-                mode: ApplyMode::Replace,
-                request_id: Some(REQUEST.into()),
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(changed(&spec).definition())
+        .options(ApplyOptions {
+            mode: ApplyMode::Replace,
+            request_id: Some(REQUEST.into()),
+            ..ApplyOptions::default()
+        })
         .await?;
     harness::settle(&run.lab.core).await?;
     anyhow::bail!("the worker was not interrupted at its commit")
@@ -202,9 +200,9 @@ fn migration_crash_recovers_without_loss_or_duplication() -> Result<()> {
             let seeded = spec(directory.path());
             let changed = changed(&seeded);
             let lab = Lab::open(directory.path(), Configuration::Redb, &seeded).await?;
-            let committed = lab.core.desired_configuration()?;
+            let committed = lab.core.configuration()?;
             anyhow::ensure!(
-                lab.core.configuration_receipt(REQUEST).await?.is_some(),
+                lab.core.receipt(REQUEST).await?.is_some(),
                 "the change was not committed"
             );
             lab.start().await?;
@@ -215,7 +213,7 @@ fn migration_crash_recovers_without_loss_or_duplication() -> Result<()> {
             run.model.spec = changed;
             run.emit("rows", 20).await?;
             run.check().await?;
-            run.lab.core.shutdown().await?;
+            run.lab.core.shutdown().await.result?;
             Ok(())
         });
     crate::findings::judge(

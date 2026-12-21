@@ -946,9 +946,8 @@ pub trait ComponentFactory: Send + Sync {
         PortPrimaries::default()
     }
     /// The namespace the records of `port` carry, for a component described
-    /// by `specification`. A definition can name the port at a position
-    /// marked `x-drasi-ref: namespace` only when this declares one; the
-    /// default declares none.
+    /// by `specification`: the bridge of an input that crosses an isolation
+    /// boundary carries it. The default declares none.
     fn record_namespace(
         &self,
         _specification: &ComponentSpecification,

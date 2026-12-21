@@ -30,13 +30,12 @@ use drasi_contracts::QueryInputOrigin;
 use drasi_core::interface::{CheckpointKey, CheckpointStore, SourceCheckpoint};
 use drasi_core::models::ElementReference;
 use drasi_lib::application::PropertyMapBuilder;
+use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{
     GraphChangeCodec, QueryChangeCodec, Record, RecordImage, ResultNodeProjector,
 };
 use drasi_lib::test_support::results;
-use drasi_lib::{channels::ResultDiff, ComponentStatus};
-use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StateStoreRef};
-use lib_integration_tests::BuildWithQueries as _;
+use drasi_lib::{DrasiLib, RecoveryPolicy};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -302,19 +301,28 @@ async fn build_feed_core(
                 drasi_core::ComponentId::try_new(QUERY_UUID)?,
             )),
         )
-        .build_with_queries(
-            [Query::cypher(drasi_core::ComponentName::try_new(QUERY_ID)?)
-                .with_id(drasi_core::ComponentId::try_new(QUERY_UUID)?)
-                .query(QUERY_TEXT)
-                .with_input_by_name(drasi_core::ComponentName::try_new(SOURCE_ID)?)
-                .auto_start(true)
-                .enable_bootstrap(false)
-                .with_outbox_capacity(32)
-                .with_state_store(StateStoreRef::Named("rocks".to_string()))
-                .with_recovery_policy(RecoveryPolicy::Strict)
-                .build()],
+        // The definition declares the store `rocks`, which `with_state_store`
+        // supplies.
+        .with_definition_yaml(
+            "version: 1\nstateStores:\n  rocks: {kind: drasi.state-store/application}\n",
         )
+        .build()
         .await?;
+    // A seeded entry cannot read a component given with `with_components`,
+    // so the query is added once the instance is built.
+    lib_integration_tests::add_continuous_model(
+        &core,
+        QUERY_ID,
+        drasi_lib::Query::cypher(QUERY_TEXT)
+            .id(drasi_core::ComponentId::try_new(QUERY_UUID)?)
+            .input(SOURCE_ID)
+            .auto_start(true)
+            .bootstrap(false)
+            .outbox_capacity(32)
+            .state_store("rocks")
+            .recovery(RecoveryPolicy::Strict),
+    )
+    .await?;
     Ok((core, sender))
 }
 
@@ -339,12 +347,11 @@ async fn wait_for_snapshot_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn start_running(core: &DrasiLib) -> Result<()> {
     core.start().await?;
-    let graph = core.component_graph();
     for name in [SOURCE_ID, QUERY_ID] {
-        drasi_lib::wait_for_status_by_name(
-            &graph,
-            &drasi_core::ComponentName::try_new(name)?,
-            &[ComponentStatus::Running],
+        lib_integration_tests::wait_state(
+            core,
+            name,
+            &[drasi_lib::graph::LifecycleState::Running],
             Duration::from_secs(10),
         )
         .await?;
@@ -385,9 +392,7 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             drasi_core::ComponentName::try_new("people-query").expect("fixture component name");
         let snapshot =
             results::query_results_by_name(&core, "people-query", Duration::from_secs(10)).await?;
-        let outbox = core
-            .get_continuous_model_output_metrics_by_name(&people)
-            .await?;
+        let outbox = core.component_metrics(people.as_str()).await?;
         assert_eq!(snapshot.as_of_sequence, 1);
         assert_eq!(snapshot.to_vec().len(), 1);
         assert!(
@@ -419,7 +424,7 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             "post-commit query timings must be overlaid on the staged result: {profiling:?}"
         );
         drop(results);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         vec![delivered.sequence]
     };
 

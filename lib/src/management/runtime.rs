@@ -72,6 +72,16 @@ pub(crate) enum AuthoringOperation {
     },
 }
 
+/// What a preview answers: the change, what then waits, and what waits in
+/// the author's part of the proposed configuration alone, which is what
+/// `validate` answers for a whole definition (`lib/spec/graph_topology.qnt`,
+/// V1).
+pub(crate) struct Previewed {
+    pub(crate) change: ConfigurationChange,
+    pub(crate) findings: super::Findings,
+    pub(crate) authored: Vec<crate::status::Cause>,
+}
+
 enum Command {
     NewRequestId(oneshot::Sender<Result<String>>),
     Accept {
@@ -81,25 +91,26 @@ enum Command {
         activation: crate::graph::instance::StartupCancellation,
         reply: oneshot::Sender<Result<AcceptanceReceipt>>,
     },
+    /// An accepted request answers with its receipt and what then waits.
     AcceptAuto {
         expected: Option<u64>,
         request: Option<String>,
         operation: AuthoringOperation,
         activation: crate::graph::instance::StartupCancellation,
-        reply: oneshot::Sender<Result<AcceptanceReceipt>>,
+        reply: oneshot::Sender<Result<(AcceptanceReceipt, super::Findings)>>,
     },
     RestoreSnapshot {
         name: String,
         expected: u64,
         request: String,
-        reply: oneshot::Sender<Result<AcceptanceReceipt>>,
+        reply: oneshot::Sender<Result<(AcceptanceReceipt, super::Findings)>>,
     },
     /// The change a definition request would make, without committing it.
     Preview {
         request: super::DefinitionRequest,
         expected: Option<u64>,
         request_id: Option<String>,
-        reply: oneshot::Sender<Result<ConfigurationChange>>,
+        reply: oneshot::Sender<Result<Previewed>>,
     },
     Reconcile(
         crate::graph::instance::StartupCancellation,

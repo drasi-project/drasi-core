@@ -13,7 +13,6 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use anyhow::Context;
 use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
-use drasi_lib::management::ApplyOptions;
 use drasi_lib::test_support::reconciliation::harness::converged;
 use drasi_lib::test_support::results::{query_results_by_name, QueryResults};
 use drasi_lib::DrasiLib;
@@ -142,19 +141,25 @@ async fn a_runtime_change_of_a_store_keeps_its_users_state_and_a_state_change_ne
         .context("the query reads the source")?;
     let before = results_at(&core, 3).await?;
     let query = drasi_lib::graph::ComponentId::try_new(CURRENT)?;
-    let built = core.component_by_id(&query)?.observed()?.generation;
+    let built = core
+        .graph_control()?
+        .component_handle_by_id(&query)?
+        .observed()?
+        .generation;
 
     // A runtime setting: the store and the query are built again over the
     // same data.
-    core.apply_definition(
-        &GraphDefinition::from_yaml(&graph("{path: main, memoryBudgetBytes: 16777216}"))?,
-        ApplyOptions::default(),
-    )
+    core.apply(GraphDefinition::from_yaml(&graph(
+        "{path: main, memoryBudgetBytes: 16777216}",
+    ))?)
     .await
     .context("a runtime change of the store is accepted")?;
     settled(&core).await?;
     assert_ne!(
-        core.component_by_id(&query)?.observed()?.generation,
+        core.graph_control()?
+            .component_handle_by_id(&query)?
+            .observed()?
+            .generation,
         built,
         "the query was built again over the rebuilt store"
     );
@@ -180,16 +185,15 @@ async fn a_runtime_change_of_a_store_keeps_its_users_state_and_a_state_change_ne
 
     // A state setting: the data in the store no longer applies.
     let error = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&graph("{path: elsewhere, memoryBudgetBytes: 16777216}"))?,
-            ApplyOptions::default(),
-        )
+        .apply(GraphDefinition::from_yaml(&graph(
+            "{path: elsewhere, memoryBudgetBytes: 16777216}",
+        ))?)
         .await
         .expect_err("a state change of a store in use needs `retire`");
     assert!(
         format!("{error:#}").contains("recovery"),
         "the refusal names the recovery domain: {error:#}"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

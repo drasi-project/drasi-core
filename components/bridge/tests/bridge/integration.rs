@@ -314,8 +314,12 @@ async fn exchange_each_portable_schema() -> Result<()> {
             .expect("producer progress")
             .identity()
             .persistent());
-        tokio::time::timeout(DEADLINE, left.shutdown()).await??;
-        tokio::time::timeout(DEADLINE, right.shutdown()).await??;
+        tokio::time::timeout(DEADLINE, left.shutdown())
+            .await?
+            .result?;
+        tokio::time::timeout(DEADLINE, right.shutdown())
+            .await?
+            .result?;
     }
     Ok(())
 }
@@ -418,8 +422,8 @@ async fn durable_link_preserves_complete_transactions() -> Result<()> {
         1,
         "one atomic envelope, not two row admissions"
     );
-    left.shutdown().await?;
-    right.shutdown().await?;
+    left.shutdown().await.result?;
+    right.shutdown().await.result?;
     upstream.shutdown().await?;
     receiver_journal.shutdown().await?;
     Ok(())
@@ -510,7 +514,7 @@ async fn durable_sender_refuses_a_volatile_producer() -> Result<()> {
             .any(|edge| edge.binding == BindingState::Failed),
         "{observed:?}"
     );
-    left.shutdown().await?;
+    left.shutdown().await.result?;
     upstream.shutdown().await?;
     Ok(())
 }
@@ -1082,7 +1086,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping() -> Result<()> {
     );
     wait_ack(&receiver_journal, "capture", 1).await?;
     reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    right.shutdown().await?;
+    right.shutdown().await.result?;
     receiver_journal.shutdown().await?;
     drop(reaction);
     drop(receiver_journal);
@@ -1129,7 +1133,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping() -> Result<()> {
         ErrorCode::Conflict
     );
     reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    right.shutdown().await?;
+    right.shutdown().await.result?;
     reopened.shutdown().await?;
     Ok(())
 }
@@ -1181,7 +1185,7 @@ async fn state_loss_never_creates_fresh_input() -> Result<()> {
         ErrorCode::StateLost
     );
     empty_sender.stop(&contexts::stop(StopMode::Drain)).await?;
-    right.shutdown().await?;
+    right.shutdown().await.result?;
     journal.shutdown().await?;
     drop(right);
     drop(journal);
@@ -1200,7 +1204,7 @@ async fn state_loss_never_creates_fresh_input() -> Result<()> {
     );
     assert_eq!(empty.progress().await?.accepted, 0);
     reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    right.shutdown().await?;
+    right.shutdown().await.result?;
     empty.shutdown().await?;
     Ok(())
 }
@@ -1544,7 +1548,7 @@ async fn durable_cut_drains_through_journal_progress() -> Result<()> {
     release.notify_one();
     wait_ack(&journal, "capture", cut.position).await?;
     reaction.stop(&contexts::stop(StopMode::Drain)).await?;
-    right.shutdown().await?;
+    right.shutdown().await.result?;
     journal.shutdown().await?;
     assert!(observer.sealed_cut().await.is_err());
     Ok(())

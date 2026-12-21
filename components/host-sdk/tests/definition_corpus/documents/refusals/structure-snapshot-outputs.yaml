@@ -1,6 +1,6 @@
-# An output to read the current state of that the definition does not
-# declare.
-# expect: reactions.dashboard.snapshots.outputs[0] :: nobody
+# `snapshots.outputs` is not a setting: a component reads the current
+# content of its own inputs only.
+# expect: reactions.dashboard.snapshots.outputs :: unknown key
 version: 1
 sources:
   orders: {kind: drasi.source/application}
@@ -13,4 +13,4 @@ reactions:
   dashboard:
     kind: drasi.reaction/sse
     inputs: [late]
-    snapshots: {outputs: [nobody]}
+    snapshots: {outputs: [late]}

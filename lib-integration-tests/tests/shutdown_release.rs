@@ -246,7 +246,9 @@ async fn assert_released(path: &Path, database: &Weak<IndexDb>) -> Result<()> {
 async fn wait_running(core: &DrasiLib) -> Result<()> {
     timeout(
         Duration::from_secs(10),
-        core.component_by_name(&reaction_name())?.wait_started(),
+        core.graph_control()?
+            .component_handle_by_name(&reaction_name())?
+            .wait_started(),
     )
     .await??;
     Ok(())
@@ -259,8 +261,10 @@ async fn instance_shutdown_releases_graph_owned_journal_storage() -> Result<()> 
     let controls = Arc::new(Controls::default());
     let (core, database) = build(dir.path(), controls.clone()).await?;
     core.start().await?;
-    timeout(Duration::from_secs(10), core.shutdown()).await??;
-    core.shutdown().await?;
+    timeout(Duration::from_secs(10), core.shutdown())
+        .await?
+        .result?;
+    core.shutdown().await.result?;
     assert!(core.start().await.is_err());
     drop(core);
     assert_eq!(Arc::strong_count(&controls), 1);
@@ -269,7 +273,7 @@ async fn instance_shutdown_releases_graph_owned_journal_storage() -> Result<()> 
     // The reopened storage serves a new instance, which releases it again.
     let (core, database) = build(dir.path(), Arc::new(Controls::default())).await?;
     core.start().await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(core);
     assert_released(dir.path(), &database).await
 }
@@ -283,8 +287,10 @@ async fn shutdown_after_partial_start_releases_journal_storage() -> Result<()> {
     let (core, database) = build(dir.path(), controls.clone()).await?;
     assert!(core.start().await.is_err());
     assert_eq!(controls.starts.load(Ordering::SeqCst), 1);
-    timeout(Duration::from_secs(10), core.shutdown()).await??;
-    assert!(!core.is_running().await);
+    timeout(Duration::from_secs(10), core.shutdown())
+        .await?
+        .result?;
+    assert!(!core.status().await.is_ok_and(|status| status.running));
     assert!(core.start().await.is_err());
     drop(core);
     assert_eq!(
@@ -307,14 +313,17 @@ async fn shutdown_reports_stop_failure_and_still_releases_journal_storage() -> R
     let (core, database) = build(dir.path(), controls.clone()).await?;
     core.start().await?;
     wait_running(&core).await?;
-    let result = timeout(Duration::from_secs(10), core.shutdown()).await?;
+    let result = timeout(Duration::from_secs(10), core.shutdown())
+        .await?
+        .result;
     assert!(result.is_err(), "shutdown must report the stop failure");
     assert!(controls.stops.load(Ordering::SeqCst) >= 1);
-    assert!(!core.is_running().await);
+    assert!(!core.status().await.is_ok_and(|status| status.running));
     assert!(core.start().await.is_err());
     assert!(
         timeout(Duration::from_secs(10), core.shutdown())
             .await?
+            .result
             .is_err(),
         "a terminal cleanup failure must not be reported as success on retry"
     );
@@ -338,13 +347,16 @@ async fn shutdown_retries_failed_stop_before_releasing_journal_storage() -> Resu
     wait_running(&core).await?;
     assert!(timeout(Duration::from_secs(10), core.shutdown())
         .await?
+        .result
         .is_err());
     assert!(core.start().await.is_err());
-    timeout(Duration::from_secs(10), core.shutdown()).await??;
+    timeout(Duration::from_secs(10), core.shutdown())
+        .await?
+        .result?;
     let attempts = controls.stops.load(Ordering::SeqCst);
     assert!(attempts >= 2, "the failed cleanup must be run again");
     assert_eq!(Arc::strong_count(&controls), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(controls.stops.load(Ordering::SeqCst), attempts);
     drop(core);
     assert_released(dir.path(), &database).await
@@ -358,11 +370,16 @@ async fn shutdown_cleans_unstarted_and_individually_started_instances() -> Resul
         let controls = Arc::new(Controls::default());
         let (core, database) = build(dir.path(), controls.clone()).await?;
         if start_reaction {
-            core.component_by_name(&reaction_name())?.start().await?;
+            core.graph_control()?
+                .component_handle_by_name(&reaction_name())?
+                .start()
+                .await?;
             wait_running(&core).await?;
         }
-        assert!(!core.is_running().await);
-        timeout(Duration::from_secs(10), core.shutdown()).await??;
+        assert!(!core.status().await.is_ok_and(|status| status.running));
+        timeout(Duration::from_secs(10), core.shutdown())
+            .await?
+            .result?;
         assert_eq!(
             controls.stops.load(Ordering::SeqCst),
             usize::from(start_reaction)
@@ -403,8 +420,8 @@ async fn concurrent_shutdown_waits_for_teardown() -> Result<()> {
         tokio::join!(first, second)
     })
     .await?;
-    first?;
-    second?;
+    first.result?;
+    second.result?;
     assert_eq!(controls.stops.load(Ordering::SeqCst), 1);
     drop(core);
     assert_released(dir.path(), &database).await
@@ -427,7 +444,9 @@ async fn cancelled_shutdown_can_finish_on_retry() -> Result<()> {
     drop(shutdown);
     assert!(core.start().await.is_err());
     controls.stop_release.notify_one();
-    timeout(Duration::from_secs(10), core.shutdown()).await??;
+    timeout(Duration::from_secs(10), core.shutdown())
+        .await?
+        .result?;
     // The retry joins the accepted teardown instead of stopping again.
     assert_eq!(controls.stops.load(Ordering::SeqCst), 1);
     drop(core);
@@ -448,12 +467,12 @@ async fn stop_preserves_restartable_components_and_their_journal() -> Result<()>
         "stop() must keep the journal for a restart"
     );
     core.start().await?;
-    assert!(core.is_running().await);
+    assert!(core.status().await.expect("status").running);
     wait_running(&core).await?;
     // One component object started twice: stop kept the same object.
     assert_eq!(controls.starts.load(Ordering::SeqCst), 2);
     assert!(Arc::strong_count(&controls) > 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(
         Arc::strong_count(&controls),
         1,
@@ -471,7 +490,7 @@ mod unread_reaction {
     use anyhow::{Context, Result};
     use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
     use drasi_lib::graph::{ComponentBatch, ConstructedComponent, StreamId};
-    use drasi_lib::{ComponentName, Query};
+    use drasi_lib::ComponentName;
     use std::time::Duration;
     use tokio::time::timeout;
 
@@ -516,12 +535,12 @@ mod unread_reaction {
             )
             .build()
             .await?;
-        core.add_continuous_model(
-            Query::cypher(query.clone())
-                .query("MATCH (n:Item) RETURN n.value AS value")
-                .with_input_by_name(ComponentName::try_new("input")?)
-                .enable_bootstrap(false)
-                .build(),
+        lib_integration_tests::add_continuous_model(
+            &core,
+            query.as_str(),
+            drasi_lib::Query::cypher("MATCH (n:Item) RETURN n.value AS value")
+                .input("input")
+                .bootstrap(false),
         )
         .await?;
         core.start().await?;
@@ -560,16 +579,14 @@ mod unread_reaction {
         // Let the query's output back up behind the unread reaction.
         tokio::time::sleep(Duration::from_millis(300)).await;
         if !terminal {
-            timeout(
-                Duration::from_secs(10),
-                core.stop_continuous_model_by_name(&query),
-            )
-            .await
-            .context("the unread reaction held back the query's stop")??;
+            timeout(Duration::from_secs(10), core.stop_component(query.as_str()))
+                .await
+                .context("the unread reaction held back the query's stop")??;
         }
         timeout(Duration::from_secs(10), core.shutdown())
             .await
-            .context("the unread reaction held back shutdown")??;
+            .context("the unread reaction held back shutdown")?
+            .result?;
         producer.abort();
         let _ = producer.await;
         drop(unread);

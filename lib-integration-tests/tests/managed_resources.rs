@@ -181,23 +181,19 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (core, resolver) = open(directory.path()).await?;
-    core.apply_desired_state(0, "initial", desired(2)?).await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let configuration = core.snapshot_graph_configuration().await?;
-    let plugin = configuration
-        .graph_components
-        .as_ref()
-        .context("resource-only configuration")?;
-    assert!(plugin.topology.components.is_empty());
-    assert_eq!(plugin.topology.resources.len(), 1);
-    assert!(plugin
-        .topology
+    let snapshot = core.graph_control()?.configuration_snapshot()?;
+    let topology = &snapshot.topology;
+    assert!(topology.components.is_empty());
+    assert_eq!(topology.resources.len(), 1);
+    assert!(topology
         .resource_configurations
         .contains_key(&ResourceId::try_new("journal")?));
     let old = resolver.channel()?;
     old.publish(&event(1)?).await?;
     old.publish(&event(2)?).await?;
-    let receipt = core.apply_desired_state(1, "resize", desired(4)?).await?;
+    let receipt = lib_integration_tests::apply_desired(&core, 1, "resize", desired(4)?).await?;
     assert!(receipt.durable);
     let status = core.reconcile_desired_state().await?;
     assert!(status.converged(), "{status:?}");
@@ -228,7 +224,7 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
             .await?;
     }
     assert_eq!(new.progress().await?.processed["subscriber"], 3);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -237,22 +233,14 @@ async fn failed_resource_replacement_leaves_an_explicit_retryable_target_and_kee
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (core, resolver) = open(directory.path()).await?;
-    core.apply_desired_state(0, "initial", desired(2)?).await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     resolver.channel()?.publish(&event(1)?).await?;
     resolver.fail.store(true, Ordering::Release);
-    core.apply_desired_state(1, "resize", desired(4)?).await?;
+    lib_integration_tests::apply_desired(&core, 1, "resize", desired(4)?).await?;
     // A queued receipt request observes the automatically attempted reconciliation.
-    assert_eq!(
-        core.configuration_receipt("resize")
-            .await?
-            .unwrap()
-            .revision,
-        2
-    );
-    let failed = core.management_status().await?;
-    assert!(!failed.converged());
-    assert!(failed.error.is_some() || !failed.resource_errors.is_empty());
+    assert_eq!(core.receipt("resize").await?.unwrap().revision, 2);
+    assert!(!lib_integration_tests::converged(&core).await?);
     let recovered = core.reconcile_desired_state().await?;
     assert!(recovered.converged(), "{recovered:?}");
     assert_eq!(resolver.channel()?.progress().await?.accepted, 1);
@@ -260,7 +248,7 @@ async fn failed_resource_replacement_leaves_an_explicit_retryable_target_and_kee
         resolver.channel()?.progress().await?.processed["subscriber"],
         0
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -270,14 +258,14 @@ async fn managed_resource_crash_worker() -> Result<()> {
     let root = std::path::PathBuf::from(std::env::var("DRASI_MANAGED_RESOURCE_WORKER_ROOT")?);
     let crash: usize = std::env::var("DRASI_MANAGED_RESOURCE_WORKER_PHASE")?.parse()?;
     let (core, resolver) = open(&root).await?;
-    core.apply_desired_state(0, "initial", desired(2)?).await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired(2)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     let channel = resolver.channel()?;
     channel.publish(&event(1)?).await?;
     channel.publish(&event(2)?).await?;
     resolver.crash.store(crash, Ordering::Release);
-    core.apply_desired_state(1, "resize", desired(4)?).await?;
-    core.configuration_receipt("resize").await?;
+    lib_integration_tests::apply_desired(&core, 1, "resize", desired(4)?).await?;
+    core.receipt("resize").await?;
     anyhow::bail!("resource handover did not reach the requested crash boundary")
 }
 
@@ -307,14 +295,8 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
             String::from_utf8_lossy(&output.stderr)
         );
         let (core, resolver) = open(directory.path()).await?;
-        assert_eq!(core.desired_configuration()?.revision, 2);
-        assert_eq!(
-            core.configuration_receipt("resize")
-                .await?
-                .unwrap()
-                .revision,
-            2
-        );
+        assert_eq!(core.configuration()?.revision, 2);
+        assert_eq!(core.receipt("resize").await?.unwrap().revision, 2);
         assert!(core.reconcile_desired_state().await?.converged());
         let channel = resolver.channel()?;
         assert_eq!(channel.progress().await?.accepted, 2);
@@ -335,7 +317,7 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
                 .await?;
         }
         assert_eq!(channel.progress().await?.processed["subscriber"], 2);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     Ok(())
 }
@@ -651,8 +633,7 @@ fn listener_desired() -> Result<DesiredInstance> {
 async fn listeners() -> Result<(DrasiLib, Arc<Listeners>, DesiredInstance)> {
     let (core, resolver) = open_listeners(None).await?;
     let desired = listener_desired()?;
-    core.apply_desired_state(0, "initial", desired.clone())
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     Ok((core, resolver, desired))
@@ -664,10 +645,17 @@ async fn assert_listener_converged(core: &DrasiLib) -> Result<()> {
 }
 
 async fn assert_listener_ready(core: &DrasiLib) -> Result<()> {
-    let status = core.management_status().await?;
-    if !status.converged() {
+    let status = core.status().await?;
+    if !lib_integration_tests::converged(core).await? {
         assert!(
-            status.applied && status.error.is_none() && status.resource_errors.is_empty(),
+            status.applied_revision == Some(status.accepted_revision)
+                && status.error.is_none()
+                && core
+                    .graph_control()?
+                    .observed()
+                    .resources
+                    .values()
+                    .all(|resource| resource.failure.is_none()),
             "{status:?}"
         );
         let graph = core.graph_control()?;
@@ -690,9 +678,9 @@ async fn assert_listener_ready(core: &DrasiLib) -> Result<()> {
         )
         .await??;
     }
-    let status = core.management_status().await?;
+    let status = core.status().await?;
     assert!(
-        status.converged(),
+        lib_integration_tests::converged(core).await?,
         "{status:?}; {:?}",
         core.graph_control()?.observed()
     );
@@ -703,14 +691,13 @@ async fn assert_listener_ready(core: &DrasiLib) -> Result<()> {
 async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() -> Result<()> {
     let (core, resolver, mut desired) = listeners().await?;
     let old = resolver.listener("changed")?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     desired.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     resolver.reject_update.store(true, Ordering::Release);
-    let error = core
-        .apply_desired_state(1, "refused", desired.clone())
+    let error = lib_integration_tests::apply_desired(&core, 1, "refused", desired.clone())
         .await
         .unwrap_err();
     assert!(
@@ -737,12 +724,11 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
         ),
     ] {
         *resolver.update_plan.lock().unwrap() = Some(plan);
-        let error = core
-            .apply_desired_state(1, request, desired.clone())
+        let error = lib_integration_tests::apply_desired(&core, 1, request, desired.clone())
             .await
             .unwrap_err();
         assert!(error.to_string().contains(refusal), "{error:#}");
-        assert!(core.configuration_receipt(request).await?.is_none());
+        assert!(core.receipt(request).await?.is_none());
     }
     *resolver.update_plan.lock().unwrap() = None;
     let ComponentConstruction::Factory(subscriber) =
@@ -756,8 +742,7 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
     );
     // The subscriber's fingerprints (DrasiLib's fallback) make its change a
     // state change, which resets its data: a provider update cannot carry it.
-    let error = core
-        .apply_desired_state(1, "subscriber-change", desired)
+    let error = lib_integration_tests::apply_desired(&core, 1, "subscriber-change", desired)
         .await
         .unwrap_err();
     assert!(
@@ -765,25 +750,22 @@ async fn resource_owner_assessment_rejects_unsupported_plans_before_effects() ->
             .contains("combined component/provider updates require Recreate with Preserve"),
         "{error:#}"
     );
-    assert!(core
-        .configuration_receipt("subscriber-change")
-        .await?
-        .is_none());
-    assert_eq!(core.desired_configuration()?, before);
-    assert!(core.configuration_receipt("refused").await?.is_none());
+    assert!(core.receipt("subscriber-change").await?.is_none());
+    assert_eq!(core.configuration()?, before);
+    assert!(core.receipt("refused").await?.is_none());
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 0);
     assert_eq!(old.stops.load(Ordering::Acquire), 0);
     assert_eq!(resolver.created.load(Ordering::Acquire), 2);
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 2);
     old.connect().await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn resource_owner_update_rejects_borrowed_takeover_before_effects() -> Result<()> {
     let (core, resolver, mut desired) = listeners().await?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     let old = resolver.listener("changed")?;
     desired
         .topology
@@ -792,8 +774,7 @@ async fn resource_owner_update_rejects_borrowed_takeover_before_effects() -> Res
         .find(|resource| resource.id.as_str() == "changed")
         .context("changed provider")?
         .ownership = ResourceOwnership::Borrowed;
-    let error = core
-        .apply_desired_state(1, "borrowed", desired)
+    let error = lib_integration_tests::apply_desired(&core, 1, "borrowed", desired)
         .await
         .unwrap_err();
     assert!(
@@ -802,12 +783,12 @@ async fn resource_owner_update_rejects_borrowed_takeover_before_effects() -> Res
             .contains("provider ownership changes require explicit removal and addition"),
         "{error:#}"
     );
-    assert_eq!(core.desired_configuration()?, before);
-    assert!(core.configuration_receipt("borrowed").await?.is_none());
+    assert_eq!(core.configuration()?, before);
+    assert!(core.receipt("borrowed").await?.is_none());
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 0);
     assert_eq!(old.stops.load(Ordering::Acquire), 0);
     old.connect().await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -836,8 +817,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
         dependent.clone(),
         BTreeMap::from([(changed.clone(), ResourcePurpose::State)]),
     );
-    core.apply_desired_state(0, "initial", desired.clone())
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
     assert_listener_converged(&core).await?;
     core.start().await?;
     let old = resolver.listener("changed")?;
@@ -847,7 +827,7 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
         changed,
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
-    core.apply_desired_state(1, "transitive", desired).await?;
+    lib_integration_tests::apply_desired(&core, 1, "transitive", desired).await?;
     assert_listener_converged(&core).await?;
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 1);
     assert_eq!(old_dependent.cleanup_attempts.load(Ordering::Acquire), 1);
@@ -858,14 +838,16 @@ async fn resource_owner_update_reconstructs_dependents_but_retains_prerequisites
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 3);
     resolver.listener("changed")?.connect().await?;
     resolver.listener("dependent")?.connect().await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<()> {
     let (core, resolver, mut desired) = listeners().await?;
-    let changed = core.component_by_name(&ComponentName::try_new("changed-user")?)?;
+    let changed = core
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("changed-user")?)?;
     changed.stop().await?;
     let old = resolver.listener("changed")?;
     let unrelated = resolver.listener("unrelated")?;
@@ -873,9 +855,8 @@ async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<(
         ResourceId::try_new("changed")?,
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
-    let receipt = core
-        .apply_desired_state(1, "stopped-owner-update", desired)
-        .await?;
+    let receipt =
+        lib_integration_tests::apply_desired(&core, 1, "stopped-owner-update", desired).await?;
     assert!(
         receipt.updates()?.is_empty(),
         "unchanged subscribers are not configuration updates"
@@ -883,7 +864,8 @@ async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<(
     let status = core.reconcile_desired_state().await?;
     assert!(status.converged(), "{status:?}");
     assert_eq!(
-        core.component_by_name(&ComponentName::try_new("changed-user")?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("changed-user")?)?
             .observed()?
             .realization,
         RealizationState::Created
@@ -891,7 +873,8 @@ async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<(
     let replacement = resolver.listener("changed")?;
     assert_eq!(replacement.starts.load(Ordering::Acquire), 0);
     assert_eq!(
-        core.component_by_name(&ComponentName::try_new("changed-user")?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("changed-user")?)?
             .observed()?
             .lifecycle,
         ComponentLifecycle::Stopped
@@ -899,7 +882,7 @@ async fn resource_owner_update_preserves_stopped_subscriber_intent() -> Result<(
     assert!(Arc::ptr_eq(&unrelated, &resolver.listener("unrelated")?));
     assert_eq!(unrelated.stops.load(Ordering::Acquire), 0);
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 3);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -908,13 +891,13 @@ async fn resource_owner_retry_preserves_manual_start_with_auto_start_disabled() 
     let (core, resolver) = open_listeners(None).await?;
     let mut desired = listener_desired()?;
     desired.topology.components[0].lifecycle.auto_start = false;
-    core.apply_desired_state(0, "initial", desired.clone())
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
     assert_listener_converged(&core).await?;
     core.start().await?;
     let old = resolver.listener("changed")?;
     assert_eq!(old.starts.load(Ordering::Acquire), 0);
-    core.component_by_name(&ComponentName::try_new("changed-user")?)?
+    core.graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("changed-user")?)?
         .start()
         .await?;
     assert_eq!(old.starts.load(Ordering::Acquire), 1);
@@ -923,9 +906,9 @@ async fn resource_owner_retry_preserves_manual_start_with_auto_start_disabled() 
         ResourceId::try_new("changed")?,
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
-    core.apply_desired_state(1, "manual", desired).await?;
-    core.configuration_receipt("manual").await?;
-    assert!(!core.management_status().await?.converged());
+    lib_integration_tests::apply_desired(&core, 1, "manual", desired).await?;
+    core.receipt("manual").await?;
+    assert!(!lib_integration_tests::converged(&core).await?);
     assert_listener_converged(&core).await?;
     assert_eq!(
         resolver.listener("changed")?.starts.load(Ordering::Acquire),
@@ -939,7 +922,7 @@ async fn resource_owner_retry_preserves_manual_start_with_auto_start_disabled() 
         0
     );
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 3);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -956,8 +939,7 @@ async fn listener_resolution_timeout_releases_partial_acquisition_and_preserves_
     );
     let gate = Arc::new(Gate::default());
     *resolver.after_bind.lock().unwrap() = Some(gate.clone());
-    core.apply_desired_state(1, "timeout", desired.clone())
-        .await?;
+    lib_integration_tests::apply_desired(&core, 1, "timeout", desired.clone()).await?;
     tokio::time::timeout(std::time::Duration::from_secs(3), gate.entered.notified()).await?;
     assert!(old.socket.lock().await.is_none());
     assert!(std::net::TcpListener::bind(old.address).is_err());
@@ -965,11 +947,17 @@ async fn listener_resolution_timeout_releases_partial_acquisition_and_preserves_
     tokio::time::pause();
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
     tokio::time::resume();
-    core.configuration_receipt("timeout").await?;
-    let status = core.management_status().await?;
-    assert!(!status.converged(), "{status:?}");
-    assert!(status.resource_errors.contains_key(&id), "{status:?}");
-    assert_eq!(core.desired_configuration()?.desired, desired.normalized()?);
+    core.receipt("timeout").await?;
+    let status = core.status().await?;
+    assert!(
+        !lib_integration_tests::converged(&core).await?,
+        "{status:?}"
+    );
+    assert!(
+        lib_integration_tests::resource_error(&core, &id)?.is_some(),
+        "{status:?}"
+    );
+    assert_eq!(core.configuration()?.desired, desired.normalized()?);
     assert_eq!(resolver.created.load(Ordering::Acquire), 2);
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 2);
     // The timed-out constructor owned a real bound socket, not just a pending future.
@@ -978,7 +966,7 @@ async fn listener_resolution_timeout_releases_partial_acquisition_and_preserves_
     resolver.listener("changed")?.connect().await?;
     assert!(Arc::ptr_eq(&unrelated, &resolver.listener("unrelated")?));
     assert_eq!(unrelated.stops.load(Ordering::Acquire), 0);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -995,15 +983,18 @@ async fn external_listener_contention_does_not_lose_accepted_target_or_restart_u
     );
     let gate = Arc::new(Gate::default());
     *resolver.gate.lock().unwrap() = Some(gate.clone());
-    core.apply_desired_state(1, "contended", desired).await?;
+    lib_integration_tests::apply_desired(&core, 1, "contended", desired).await?;
     tokio::time::timeout(std::time::Duration::from_secs(3), gate.entered.notified()).await?;
     let competitor = std::net::TcpListener::bind(old.address)?;
     gate.release.notify_one();
-    core.configuration_receipt("contended").await?;
-    let failed = core.management_status().await?;
-    assert!(!failed.converged());
-    assert!(failed.resource_errors.contains_key(&id), "{failed:?}");
-    assert_eq!(core.desired_configuration()?.revision, 2);
+    core.receipt("contended").await?;
+    let failed = core.status().await?;
+    assert!(!lib_integration_tests::converged(&core).await?);
+    assert!(
+        lib_integration_tests::resource_error(&core, &id)?.is_some(),
+        "{failed:?}"
+    );
+    assert_eq!(core.configuration()?.revision, 2);
     assert_eq!(resolver.created.load(Ordering::Acquire), 2);
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 2);
     unrelated.connect().await?;
@@ -1012,7 +1003,7 @@ async fn external_listener_contention_does_not_lose_accepted_target_or_restart_u
     resolver.listener("changed")?.connect().await?;
     assert!(Arc::ptr_eq(&unrelated, &resolver.listener("unrelated")?));
     assert_eq!(unrelated.stops.load(Ordering::Acquire), 0);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1024,8 +1015,7 @@ async fn listener_replacement_crash_worker() -> Result<()> {
     let (core, resolver) =
         open_listeners(Some(Arc::new(RedbConfigurationStore::new(path, [29; 32])?))).await?;
     let mut desired = listener_desired()?;
-    core.apply_desired_state(0, "initial", desired.clone())
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", desired.clone()).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     desired.topology.resource_configurations.insert(
@@ -1035,8 +1025,8 @@ async fn listener_replacement_crash_worker() -> Result<()> {
         ),
     );
     resolver.crash.store(phase, Ordering::Release);
-    core.apply_desired_state(1, "replace", desired).await?;
-    core.configuration_receipt("replace").await?;
+    lib_integration_tests::apply_desired(&core, 1, "replace", desired).await?;
+    core.receipt("replace").await?;
     anyhow::bail!("listener replacement did not reach the requested process-exit boundary")
 }
 
@@ -1066,15 +1056,9 @@ async fn process_death_before_and_after_listener_bind_restores_committed_replace
             &path, [29; 32],
         )?)))
         .await?;
-        let committed = core.desired_configuration()?;
+        let committed = core.configuration()?;
         assert_eq!(committed.revision, 2);
-        assert_eq!(
-            core.configuration_receipt("replace")
-                .await?
-                .unwrap()
-                .revision,
-            2
-        );
+        assert_eq!(core.receipt("replace").await?.unwrap().revision, 2);
         assert!(core.reconcile_desired_state().await?.converged());
         core.start().await?;
         let changed = resolver.listener("changed")?;
@@ -1087,7 +1071,7 @@ async fn process_death_before_and_after_listener_bind_restores_committed_replace
         );
         changed.connect().await?;
         resolver.listener("unrelated")?.connect().await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(std::net::TcpListener::bind(changed.address)?);
     }
     Ok(())
@@ -1102,13 +1086,12 @@ async fn failed_shutdown_retains_configuration_lease_and_stale_owner_cannot_clos
         [46; 32],
     )?);
     let (old, resolver) = open_listeners(Some(store.clone())).await?;
-    old.apply_desired_state(0, "initial", listener_desired()?)
-        .await?;
+    lib_integration_tests::apply_desired(&old, 0, "initial", listener_desired()?).await?;
     assert!(old.reconcile_desired_state().await?.converged());
     old.start().await?;
     let listener = resolver.listener("changed")?;
     listener.hold_cleanup.store(true, Ordering::Release);
-    assert!(old.shutdown().await.is_err());
+    assert!(old.shutdown().await.result.is_err());
     assert!(matches!(
         store
             .open("listener-handover")
@@ -1122,15 +1105,15 @@ async fn failed_shutdown_retains_configuration_lease_and_stale_owner_cannot_clos
     unrelated.close().await?;
     assert!(listener.socket.lock().await.is_some());
     listener.hold_cleanup.store(false, Ordering::Release);
-    old.shutdown().await?;
+    old.shutdown().await.result?;
     assert!(listener.socket.lock().await.is_none());
     let (replacement, resources) = open_listeners(Some(store.clone())).await?;
     replacement.start().await?;
-    old.shutdown().await?;
+    old.shutdown().await.result?;
     drop((old, resolver));
     assert!(store.open("listener-handover").await.is_err());
     resources.listener("changed")?.connect().await?;
-    replacement.shutdown().await?;
+    replacement.shutdown().await.result?;
     Ok(())
 }
 
@@ -1149,21 +1132,20 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
         ResourceId::try_new("changed")?,
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
-    core.apply_desired_state(1, "replace", desired).await?;
-    core.configuration_receipt("replace").await?;
-    assert!(!core.management_status().await?.converged());
+    lib_integration_tests::apply_desired(&core, 1, "replace", desired).await?;
+    core.receipt("replace").await?;
+    assert!(!lib_integration_tests::converged(&core).await?);
     assert_eq!(resolver.created.load(Ordering::Acquire), 2);
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 1);
     old.connect().await?;
 
-    let accepted = core.desired_configuration()?;
+    let accepted = core.configuration()?;
     let mut conflicting = accepted.desired.clone();
     conflicting.topology.resource_configurations.insert(
         ResourceId::try_new("changed")?,
         fixture_entry(serde_json::json!({"listen":"127.0.0.1:0"})),
     );
-    let error = core
-        .apply_desired_state(2, "overlapping", conflicting)
+    let error = lib_integration_tests::apply_desired(&core, 2, "overlapping", conflicting)
         .await
         .unwrap_err();
     assert!(
@@ -1172,8 +1154,8 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
             .contains("overlaps unfinished provider cleanup"),
         "{error:#}"
     );
-    assert_eq!(core.desired_configuration()?, accepted);
-    assert!(core.configuration_receipt("overlapping").await?.is_none());
+    assert_eq!(core.configuration()?, accepted);
+    assert!(core.receipt("overlapping").await?.is_none());
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 1);
 
     let gate = Arc::new(Gate::default());
@@ -1188,11 +1170,11 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
     unrelated.connect().await?;
     assert_eq!(unrelated.cleanup_attempts.load(Ordering::Acquire), 0);
     assert_eq!(unrelated.stops.load(Ordering::Acquire), 0);
-    assert!(!core.management_status().await?.converged());
+    assert!(!lib_integration_tests::converged(&core).await?);
     waiter.abort();
     assert!(waiter.await.unwrap_err().is_cancelled());
     gate.release.notify_one();
-    core.configuration_receipt("replace").await?;
+    core.receipt("replace").await?;
 
     assert_listener_ready(&core).await?;
     let replacement = resolver.listener("changed")?;
@@ -1203,7 +1185,7 @@ async fn listener_handover_retries_cleanup_and_survives_cancelled_wait_without_r
     assert_eq!(resolver.user_creations.load(Ordering::Acquire), 3);
     assert_eq!(unrelated.starts.load(Ordering::Acquire), 1);
     assert_eq!(replacement.starts.load(Ordering::Acquire), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert!(replacement.socket.lock().await.is_none());
     assert!(unrelated.socket.lock().await.is_none());
     assert_eq!(old.cleanup_attempts.load(Ordering::Acquire), 2);
@@ -1223,11 +1205,11 @@ async fn wrong_role_resource_is_not_injected_and_retains_cleanup_ownership_until
         fixture_entry(serde_json::json!({"listen":old.address.to_string()})),
     );
     resolver.wrong_role.store(true, Ordering::Release);
-    core.apply_desired_state(1, "replace", desired).await?;
-    core.configuration_receipt("replace").await?;
-    let status = core.management_status().await?;
-    assert!(!status.converged());
-    assert!(status.resource_errors[&id].contains("role differs"));
+    lib_integration_tests::apply_desired(&core, 1, "replace", desired).await?;
+    core.receipt("replace").await?;
+    assert!(!lib_integration_tests::converged(&core).await?);
+    assert!(lib_integration_tests::resource_error(&core, &id)?
+        .is_some_and(|error| error.contains("role differs")));
     let graph = core.graph_control()?;
     assert_eq!(
         graph.observed().resources[&id].realization,
@@ -1249,7 +1231,7 @@ async fn wrong_role_resource_is_not_injected_and_retains_cleanup_ownership_until
     assert_eq!(replacement.address, old.address);
     replacement.connect().await?;
     assert_eq!(resolver.created.load(Ordering::Acquire), 4);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert!(replacement.socket.lock().await.is_none());
     Ok(())
 }
@@ -1639,8 +1621,7 @@ async fn live_traffic_transition(
         resolver,
         probes,
     } = open_traffic(directory.path()).await?;
-    core.apply_desired_state(0, "initial", traffic_desired(2, 0)?)
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", traffic_desired(2, 0)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     let graph = core.graph_control()?;
@@ -1680,13 +1661,13 @@ async fn live_traffic_transition(
             capacity
         };
         resolver.fail.store(fail_construction, Ordering::Release);
-        let receipt = core
-            .apply_desired_state(
-                iteration + 1,
-                format!("replace-{iteration}"),
-                traffic_desired(new_capacity, iteration + 1)?,
-            )
-            .await?;
+        let receipt = lib_integration_tests::apply_desired(
+            &core,
+            iteration + 1,
+            &format!("replace-{iteration}"),
+            traffic_desired(new_capacity, iteration + 1)?,
+        )
+        .await?;
         assert!(receipt.durable);
         let paused = topology_component_id(if replace_journal {
             "producer"
@@ -1700,7 +1681,7 @@ async fn live_traffic_transition(
             }),
         )
         .await??;
-        assert!(!core.management_status().await?.converged());
+        assert!(!lib_integration_tests::converged(&core).await?);
         assert_eq!(
             probes["subscriber"].stops.load(Ordering::Acquire),
             iteration as usize
@@ -1736,14 +1717,18 @@ async fn live_traffic_transition(
             GraphChangeCodec::decode_changes(&heartbeat)?
         );
         gate.release.notify_one();
-        core.configuration_receipt(format!("replace-{iteration}"))
-            .await?;
+        core.receipt(&format!("replace-{iteration}")).await?;
         if fail_construction {
-            let failed = core.management_status().await?;
-            assert!(!failed.converged(), "failed replacement cannot look ready");
+            let failed = core.status().await?;
             assert!(
-                failed.resource_errors[&ResourceId::try_new("journal")?]
-                    .contains("injected replacement construction failure"),
+                !lib_integration_tests::converged(&core).await?,
+                "failed replacement cannot look ready"
+            );
+            assert!(
+                lib_integration_tests::resource_error(&core, &ResourceId::try_new("journal")?)?
+                    .is_some_and(
+                        |error| error.contains("injected replacement construction failure")
+                    ),
                 "{failed:?}"
             );
             assert!(
@@ -1758,15 +1743,16 @@ async fn live_traffic_transition(
         core.reconcile_desired_state().await?;
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             for name in probes.keys() {
-                core.component_by_id(&topology_component_id(name))?
+                core.graph_control()?
+                    .component_handle_by_id(&topology_component_id(name))?
                     .wait_started()
                     .await?;
             }
             Ok::<_, anyhow::Error>(())
         })
         .await??;
-        let status = core.management_status().await?;
-        assert!(status.converged(), "{status:?}");
+        let status = core.status().await?;
+        assert!(lib_integration_tests::converged(&core).await?, "{status:?}");
         let current = resolver.channel()?;
         if replace_journal {
             assert!(!Arc::ptr_eq(&old, &current));
@@ -1839,7 +1825,7 @@ async fn live_traffic_transition(
             }
         }
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     for probe in probes.values() {
         assert_eq!(
             probe.created.load(Ordering::Acquire),
@@ -1911,8 +1897,7 @@ async fn active_handover_crash_worker() -> Result<()> {
         resolver,
         probes,
     } = open_traffic(&directory).await?;
-    core.apply_desired_state(0, "initial", traffic_desired(2, 0)?)
-        .await?;
+    lib_integration_tests::apply_desired(&core, 0, "initial", traffic_desired(2, 0)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     let gate = Arc::new(Gate::default());
@@ -1934,9 +1919,9 @@ async fn active_handover_crash_worker() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await??;
-    let receipt = core
-        .apply_desired_state(1, "replace-active", traffic_desired(3, 1)?)
-        .await?;
+    let receipt =
+        lib_integration_tests::apply_desired(&core, 1, "replace-active", traffic_desired(3, 1)?)
+            .await?;
     assert!(receipt.durable);
     assert_eq!(receipt.revision, 2);
     let graph = core.graph_control()?;
@@ -1980,9 +1965,9 @@ async fn crash_during_full_queue_handover_preserves_each_subscribers_exact_oblig
         resolver,
         probes,
     } = open_traffic(directory.path()).await?;
-    assert_eq!(core.desired_configuration()?.revision, 2);
+    assert_eq!(core.configuration()?.revision, 2);
     assert_eq!(
-        core.configuration_receipt("replace-active")
+        core.receipt("replace-active")
             .await?
             .context("committed receipt")?
             .revision,
@@ -2000,7 +1985,7 @@ async fn crash_during_full_queue_handover_preserves_each_subscribers_exact_oblig
     // Input 3 was offered, but never durably accepted before the crash.
     probes["producer"].send.send(event(3)?).await?;
     wait_journal(&channel, 3, 3).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     let subscriber = probes["subscriber"].handled.borrow();
     assert_eq!(subscriber.len(), 3);
     for (index, (version, envelope)) in subscriber.iter().enumerate() {

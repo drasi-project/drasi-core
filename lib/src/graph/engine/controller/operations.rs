@@ -126,10 +126,9 @@ impl ReconciliationReservation {
                 !self.components.contains(component)
             }
             Command::HandleStop { component, .. } => stoppable(component),
-            Command::ControlConnections {
+            Command::Subscriptions {
                 subscriber: Some((component, generation)),
                 connections,
-                subscriptions: true,
                 ..
             } => {
                 observed.components.get(component).is_some_and(|node| {

@@ -1,7 +1,7 @@
 # Coverage: every form of an input (named ports, a label, a connection policy
-# with every key, the subscriber's own settings for it), a control input,
-# every pipe kind and pipe setting, a bootstrap provider with its own pipe,
-# and a state transfer through a temporary file.
+# with every key, the subscriber's own settings for it), every pipe kind
+# and pipe setting, a bootstrap provider with its own pipe, and a state
+# transfer through a temporary file.
 
 version: 1
 stateStores:
@@ -51,11 +51,9 @@ continuousModels:
     config:
       query: MATCH (o:Order) RETURN o.customer AS customer, sum(o.total) AS total
   # An input's `config` holds the subscriber's own settings for it: here the
-  # query's middleware pipeline for what `shipments` sends. `controlInputs`
-  # names the components whose control notifications the query receives.
+  # query's middleware pipeline for what `shipments` sends.
   shipped:
     kind: drasi.continuous-model/query
-    controlInputs: [ordered]
     inputs:
     - from: shipments
       config: {pipeline: [as-shipment]}

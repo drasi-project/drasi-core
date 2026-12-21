@@ -661,7 +661,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
     let mut registry = MiddlewareTypeRegistry::new();
     registry.register(Arc::new(WaitFactory(gate.clone())));
     let registry = Arc::new(registry);
-    let config = drasi_lib::Query::cypher(
+    let config = drasi_lib::builder::QueryConfigBuilder::cypher(
         drasi_lib::config::ComponentName::try_new("query").expect("query name"),
     )
     .query(definition().query)

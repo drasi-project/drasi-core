@@ -10,7 +10,6 @@ description = "DrasiLib example demonstrating config structs and dynamic compone
 
 [dependencies]
 drasi-core = { path = "../../../core" }
-drasi-contracts = { path = "../../../components/contracts" }
 drasi-host-sdk = { path = "../../../components/host-sdk" }
 drasi-continuous-model-query = { path = "../../../components/continuous-models/query" }
 drasi-source-http = { path = "../../../components/sources/http" }

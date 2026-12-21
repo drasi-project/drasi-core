@@ -39,7 +39,6 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         input_merge: InputMerge::Arrival,
         recovery: Vec::new(),
         wait_for_subscribers: false,
-        control_inputs: Vec::new(),
         subscriptions: Vec::new(),
         resources: BTreeSet::new(),
         host_plugin: None,
@@ -69,6 +68,14 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
             &serde_json::json!({"query": "late"}),
             &serde_json::json!({"query": "late", "pool": 2}),
         )),
+        awaiting: Awaiting {
+            inputs: vec![AwaitedInput {
+                position: 1,
+                entry: crate::definition::InputEntry::Name("returns".into()),
+                producer: None,
+            }],
+            bootstrap: None,
+        },
     })
 }
 

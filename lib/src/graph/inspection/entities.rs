@@ -376,8 +376,6 @@ pub enum GraphEntityLinkKind {
     /// Subscriber -> pipe -> producer. Descriptive data dependency only; this
     /// does not imply required creation, activation or failure coupling.
     DependsOnData,
-    /// Host-declared control-only adjacency, not a data subscription or pipe.
-    ControlConnection,
     /// Producer component -> pipe, naming the component's output port.
     PipeInput {
         /// The producer's output port.
@@ -515,13 +513,6 @@ impl GraphTopology {
             topology
                 .nodes
                 .insert(entity_id, GraphEntity::Component(entity));
-        }
-        for (from, to) in desired.control_connections.iter() {
-            topology.links.insert(GraphEntityLink {
-                from: GraphEntityId::Component(from.clone()),
-                to: GraphEntityId::Component(to.clone()),
-                kind: GraphEntityLinkKind::ControlConnection,
-            });
         }
         for (from, to) in desired.subscriptions.iter() {
             let id = GraphEntityId::Subscription {

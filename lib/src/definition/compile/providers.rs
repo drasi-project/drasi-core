@@ -433,7 +433,6 @@ impl Compiler<'_, '_> {
             components: &components,
             secret_stores: &self.secret_stores,
             own_secret_store: (provider.role == ResourceRole::SecretStore).then_some(provider.name),
-            namespaces: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
             sites: &sites,
@@ -579,8 +578,13 @@ impl Compiler<'_, '_> {
 impl Compiler<'_, '_> {
     /// The resource of store `name`, generating its entry on first use: an
     /// entry exists only for a store some component, pipe or journal uses.
+    /// A store no entry declares has no entry: its resource is bound by
+    /// the ID its declaration will have, and what is bound to it waits for
+    /// it (`graph_topology.qnt`, T2).
     pub(super) fn use_store(&mut self, name: &str) -> Option<g::ResourceId> {
-        let store = self.stores.get(name)?;
+        let Some(store) = self.stores.get(name) else {
+            return resource_id(ResourceRole::StateStore, name);
+        };
         let (resource, entry) = (store.resource.clone(), store.entry.clone());
         self.resource(
             resource.clone(),

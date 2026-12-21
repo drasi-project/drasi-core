@@ -109,7 +109,7 @@ pub enum ControlCommand {
         operation_id: Uuid,
     },
     /// Applies a definition as the instance's desired state
-    /// (`DrasiLib::apply_definition`). The control request ID is the apply's
+    /// (`DrasiLib::apply`). The control request ID is the apply's
     /// request ID, so a replayed request returns the original outcome.
     Apply {
         definition: Box<GraphDefinition>,

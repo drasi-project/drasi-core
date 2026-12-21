@@ -11,11 +11,12 @@ import { scenarios, snapshot } from './scenarios';
 import type { RuntimeView } from '../runtime';
 
 let root: Root;
-// A runtime listing as LiveApp passes it to Lab: one component per given lifecycle state.
-function listing(states: (string | null)[], options: { error?: string | null; failure?: string; converged?: boolean } = {}): RuntimeView {
-  return { loading: false, error: options.error ?? null, refresh: () => {}, data: { running: true, converged: options.converged ?? true,
-    components: states.map((status, index) => ({ name: index ? `component-${index}` : 'solver', role: 'continuousModel', status,
-      error: index === 0 ? options.failure ?? null : null })) } };
+// A /graph listing as LiveApp passes it to Lab: one component per given lifecycle state.
+function listing(states: string[], options: { error?: string | null; failure?: string; problems?: Record<number, string>; settled?: boolean } = {}): RuntimeView {
+  return { loading: false, error: options.error ?? null, refresh: () => {}, data: { running: true, settled: options.settled ?? true,
+    components: states.map((state, index) => ({ name: index ? `component-${index}` : 'solver', role: 'continuousModel',
+      kind: 'drasi.continuous-model/query', state,
+      problem: (index === 0 ? options.failure : options.problems?.[index]) ?? null })) } };
 }
 function element<T extends Element>(selector: string): T {
   const node = document.querySelector<T>(selector);
@@ -237,20 +238,25 @@ describe('mock controls and evidence interactions', () => {
     expect(document.querySelector('.assessment .badge.danger')).toBeNull();
     expect(element('.analysis-content > .panel .badge.warning').textContent).toBe('Saved; waiting to apply');
   });
-  it('colors failed and stopped components red and starting or unknown component states amber', async () => {
+  it('colors failed and stopped components red, running green and starting, changing or unknown component states amber', async () => {
     loadStyles();
     await act(async () => root.render(<Lab views={mockViews(snapshot('healthy'), 'healthy', () => {})}
-      runtime={listing(['Running', 'Error', 'Stopped', 'Starting', 'Reconfiguring', 'FutureState', null], { failure: 'Example failure' })}
+      runtime={listing(['Failed', 'Stopped', 'CreationFailed', 'Running', 'Starting', 'Blocked', 'Quiesced', 'FutureState'],
+        { failure: 'Example failure', problems: { 5: 'Waits for its producer' } })}
       command={{ send: vi.fn(), pending: false, notice: null, error: null }}
       connection={{ initialized: true, error: null, retry: vi.fn() }}/>));
     await click('System status');
     const states = [...document.querySelectorAll('.component b')];
-    expect(states.map(node => node.textContent)).toEqual(['Running', 'Failed', 'Stopped', 'Starting', 'Reconfiguring', 'FutureState', 'Not reported']);
+    expect(states.map(node => node.textContent)).toEqual(['Failed', 'Stopped', 'Creation failed', 'Running', 'Starting', 'Blocked',
+      'Paused for a change', 'FutureState']);
     expect(states.slice(0, 3).every(node => node.classList.contains('danger'))).toBe(true);
-    expect(states.slice(3).every(node => node.classList.contains('warning'))).toBe(true);
-    expect(visualStyle(states[0], 'color')).not.toBe(visualStyle(states[3], 'color'));
+    expect(states[3].classList.contains('good')).toBe(true);
+    expect(states.slice(4).every(node => node.classList.contains('warning'))).toBe(true);
+    expect(visualStyle(states[0], 'color')).not.toBe(visualStyle(states[4], 'color'));
     expect(element('.component').textContent).toContain('Placement optimizer · solver');
     expect(element('.component p.danger').textContent).toBe('Example failure');
+    // What a component waits for is not a failure.
+    expect([...document.querySelectorAll('.component p.warning')].map(node => node.textContent)).toEqual(['Waits for its producer']);
   });
   it('uses amber for an explicit reconnection attempt and red after that connection fails', async () => {
     loadStyles();
@@ -836,17 +842,18 @@ describe('mock controls and evidence interactions', () => {
     expect(send).not.toHaveBeenCalled();
   });
   it.each([
-    ['Running', ''], ['Error', 'Issue'], ['Stopped', 'Issue'], ['Starting', 'Starting'], ['Added', 'Starting'],
-    ['Reconfiguring', 'Working'], ['Stopping', 'Working'], ['not-converged', 'Working'],
-    ['FutureState', 'Unknown'], ['unreported', 'Unknown'], ['empty', 'Unknown'], ['unavailable', 'Unknown'], ['failed-request', 'Unknown'],
+    ['Running', ''], ['Failed', 'Issue'], ['CreationFailed', 'Issue'], ['Stopped', 'Issue'],
+    ['Pending', 'Starting'], ['Creating', 'Starting'], ['Blocked', 'Starting'], ['Starting', 'Starting'],
+    ['Quiescing', 'Working'], ['Quiesced', 'Working'], ['Stopping', 'Working'], ['Disposing', 'Working'], ['not-settled', 'Working'],
+    ['FutureState', 'Unknown'], ['empty', 'Unknown'], ['unavailable', 'Unknown'], ['failed-request', 'Unknown'],
     ['query-error', ''], ['disconnected', ''],
   ])('shows %s runtime status honestly in the header and read-only details', async (state, note) => {
     const send = vi.fn(async () => {}), retry = vi.fn();
-    const lifecycle = ['Running', 'Error', 'Stopped', 'Starting', 'Added', 'Reconfiguring', 'Stopping', 'FutureState'].includes(state) ? state : 'Running';
+    const lifecycle = /^[A-Z]/.test(state) ? state : 'Running';
     const runtime = state === 'unavailable' ? undefined
       : state === 'empty' ? listing([])
-        : listing(['Running', state === 'unreported' ? null : lifecycle], {
-          failure: state === 'Error' ? 'Worker failed' : undefined, converged: state !== 'not-converged',
+        : listing(['Running', lifecycle], {
+          problems: state === 'Failed' ? { 1: 'Worker failed' } : undefined, settled: state !== 'not-settled',
           error: state === 'failed-request' ? 'Component status is unavailable (503)' : null });
     const views = mockViews(snapshot('healthy'), 'healthy', retry);
     if (state === 'query-error') views['ui-status'].error = new Error('Status unavailable');
@@ -858,7 +865,7 @@ describe('mock controls and evidence interactions', () => {
     const dialog = element('dialog');
     expect(dialog.getAttribute('aria-label')).toBe('System status');
     expect(dialog.textContent).toContain('Saved planv1');
-    if (state === 'Error') expect(dialog.textContent).toContain('Worker failed');
+    if (state === 'Failed') expect(dialog.textContent).toContain('Worker failed');
     if (state === 'empty') expect(dialog.textContent).toContain('The runtime lists no components');
     if (state === 'unavailable') expect(dialog.querySelector('.runtime-components [role="status"]')?.textContent).toContain('Component states are unavailable');
     if (state === 'query-error') {
@@ -877,7 +884,7 @@ describe('mock controls and evidence interactions', () => {
   });
   it('does not hide an unknown runtime state behind another component doing work', async () => {
     await act(async () => root.render(<Lab views={mockViews(snapshot('healthy'), 'healthy', () => {})}
-      runtime={listing(['Reconfiguring', 'FutureState'])}
+      runtime={listing(['Quiescing', 'FutureState'])}
       command={{ send: vi.fn(async () => {}), pending: false, notice: null, error: null }}
       connection={{ initialized: true, error: null, retry: () => {} }}/>));
     expect(button('System status').textContent).toBe('System status · Unknown');

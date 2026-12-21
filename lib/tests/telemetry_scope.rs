@@ -6,6 +6,8 @@
 // program in one process.
 #[path = "support/graph_fixtures.rs"]
 mod graph_support;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use graph_support::component;
 
 use async_trait::async_trait;
@@ -228,7 +230,8 @@ async fn assembly_additions_and_replacement_use_the_owning_graph_policy() {
     .await
     .unwrap()
     .unwrap();
-    core.add_components(factory.batch("second", SECOND))
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(factory.batch("second", SECOND))
         .await
         .unwrap();
     tokio::time::timeout(
@@ -239,7 +242,7 @@ async fn assembly_additions_and_replacement_use_the_owning_graph_policy() {
     .unwrap()
     .unwrap();
     let registrations_before_replacement = metrics.registrations().counts().unwrap();
-    let saved = core.desired_configuration().unwrap();
+    let saved = core.configuration().unwrap();
     let mut desired = saved.desired;
     let first = desired
         .topology
@@ -253,7 +256,9 @@ async fn assembly_additions_and_replacement_use_the_owning_graph_policy() {
     specification
         .configuration
         .insert(Arc::from("revision"), ConfigurationValue::Literal(1.into()));
-    core.apply_desired_state(saved.revision, "replace-probe", desired)
+    let operations =
+        drasi_lib::management::diff(&core.configuration().unwrap().desired, &desired).unwrap();
+    core.apply_operations(saved.revision, "replace-probe", &operations, Vec::new())
         .await
         .unwrap();
     core.reconcile_desired_state().await.unwrap();
@@ -281,6 +286,6 @@ async fn assembly_additions_and_replacement_use_the_owning_graph_policy() {
         metrics.registrations().counts().unwrap(),
         registrations_before_replacement
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     logging.shutdown(Duration::from_secs(2)).await.unwrap();
 }

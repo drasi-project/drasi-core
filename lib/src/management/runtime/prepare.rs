@@ -788,6 +788,9 @@ impl Driver {
     }
 
     fn graph_projection(&self, mut target: DesiredTopology) -> Result<DesiredTopology> {
+        // What a component waits for is kept in its configuration record,
+        // never in the stored topology.
+        target.awaiting.clear();
         let previous = &self.current.desired.topology;
         let generated: BTreeSet<_> =
             self.applied
@@ -820,9 +823,6 @@ impl Driver {
         }
         target
             .subscriptions
-            .retain(|(_, subscriber)| graph_topology.contains(subscriber));
-        target
-            .control_connections
             .retain(|(_, subscriber)| graph_topology.contains(subscriber));
         target
             .component_resources

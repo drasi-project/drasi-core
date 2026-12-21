@@ -712,7 +712,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .await?;
         let cut = endpoint.seal(Duration::from_secs(5)).await?;
         assert_eq!(cut.client_sequence, 12);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         journal.shutdown().await?;
         let after = peer.status()?;
         assert_eq!(

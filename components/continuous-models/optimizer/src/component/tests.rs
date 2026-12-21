@@ -786,6 +786,9 @@ fn configuration_is_validated() {
         json!({"stream": "s", "sets": [], "variables": [{"name": "x", "type": "binary", "upper": 3}]}),
         json!({"stream": "s", "sets": [], "variables": [{"name": "status", "type": "continuous"}]}),
         json!({"stream": "s", "sets": [{"name": "a", "label": "A"}, {"name": "a", "label": "B"}], "variables": []}),
+        // A set selects records by label; `namespace` is not a setting.
+        json!({"stream": "s", "sets": [{"name": "a"}], "variables": []}),
+        json!({"stream": "s", "sets": [{"name": "a", "label": "A", "namespace": "orders"}], "variables": []}),
         json!({"stream": "s", "sets": [{"name": "a", "label": "A", "where": [{"inSet": "b", "match": {"k": "k"}}]}, {"name": "b", "label": "B"}], "variables": []}),
         json!({"stream": "s", "sets": [], "variables": [{"name": "x", "type": "continuous"}],
                "constraints": [{"name": "c", "terms": [{"variable": "y"}], "op": "<=", "rhs": 1}]}),

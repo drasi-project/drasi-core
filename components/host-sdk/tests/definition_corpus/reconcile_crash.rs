@@ -255,7 +255,7 @@ async fn reconcile_crash_worker() -> Result<()> {
     core.start().await?;
     harness::settle(&core).await?;
     let (definition, options) = request(crash)?;
-    core.apply_definition(&definition, options).await?;
+    core.apply(definition.clone()).options(options).await?;
     harness::settle(&core).await?;
     anyhow::bail!("the crash worker was not interrupted")
 }
@@ -294,9 +294,9 @@ fn crash_and_recover(crash: Crash) -> Result<()> {
         .block_on(async {
             let recording = record("crash");
             let core = open(directory.path(), None).await?;
-            let committed = core.desired_configuration()?;
+            let committed = core.configuration()?;
             let receipt = core
-                .configuration_receipt(REQUEST)
+                .receipt(REQUEST)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("the request was not committed"))?;
             anyhow::ensure!(receipt.revision == committed.revision && committed.revision == 2);
@@ -347,11 +347,11 @@ fn crash_and_recover(crash: Crash) -> Result<()> {
                     "{name} was not {wanted:?} in the new process: {steps:#?}"
                 );
             }
-            let committed = core.desired_configuration()?;
+            let committed = core.configuration()?;
             anyhow::ensure!(
                 committed.pending_directives.is_empty() && committed.pending_updates.is_empty()
             );
-            core.shutdown().await?;
+            core.shutdown().await.result?;
             anyhow::Ok(())
         })
 }
@@ -460,7 +460,7 @@ reactions:
         Some(&seeded),
     )
     .await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -497,7 +497,8 @@ async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
     .await?;
     anyhow::ensure!(checked.violations.is_empty(), "{:#?}", checked.violations);
     let logger = core
-        .component_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
         .id()
         .clone();
     for wanted in [ComponentOperation::Create, ComponentOperation::Start] {
@@ -510,6 +511,6 @@ async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
             checked.steps
         );
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

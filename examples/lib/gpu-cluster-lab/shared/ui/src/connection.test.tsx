@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveApp } from './App';
 import { fixture, type MockRows } from './mock/fixtures';
 import type { QueryId } from './rows';
-import { parseRuntime, runtimePath, runtimePollMs } from './runtime';
+import { graphPath, parseGraph } from './labGraph';
+import { runtimePollMs } from './runtime';
 
 const sdk = vi.hoisted(() => ({
   initialized: true, connected: true, transportError: null as Error | null, retry: vi.fn(),
@@ -16,18 +17,19 @@ vi.mock('@drasi/react/react', async importOriginal => ({
   ...await importOriginal<typeof import('@drasi/react/react')>(),
   useDrasiClient: () => ({ ...sdk, error: null }),
   useDrasiConnectionStatus: () => ({ connected: sdk.connected, error: sdk.transportError ?? undefined }),
-  useDrasiOutput: (id: QueryId) => ({
+  useDrasiQuery: (id: QueryId) => ({
     data: sdk.initialized ? rows[id] : null, loading: !sdk.initialized,
     stale: false, error: null, status: sdk.initialized ? 'live' : 'initial-loading', retry: vi.fn(),
   }),
 }));
-// The runtime listing as the Drasi API answers it and the control service proxies it.
-const listed = (states: Record<string, string>, errors: Record<string, string> = {}) => ({ success: true, error: null, data: {
-  instanceId: 'gpu-demo', runtime: 'computationGraph', running: true, revision: 3, converged: true,
-  components: Object.entries(states).map(([name, status]) => ({
-    name, id: '00000000-0000-4000-8000-000000000001', role: name === 'postgres' ? 'source' : 'continuousModel', status,
-    ...(errors[name] ? { errorMessage: errors[name] } : {}) })),
-} });
+// The lab's /graph listing as the control service serves it.
+const listed = (states: Record<string, string>, problems: Record<string, string> = {}) => ({
+  running: true, settled: true,
+  components: Object.entries(states).map(([name, state]) => ({
+    name, role: name === 'postgres' ? 'source' : 'continuousModel',
+    kind: name === 'postgres' ? 'drasi.source/postgres' : 'drasi.continuous-model/query', state,
+    problem: problems[name] ?? null })),
+});
 const answer = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body }) as Response;
 let runtime: () => Promise<Response>;
 function systemButton(): HTMLButtonElement {
@@ -115,15 +117,15 @@ it('removes browser connectivity listeners on unmount', async () => {
   window.dispatchEvent(new Event('online'));
   expect(sdk.retry).not.toHaveBeenCalled();
 });
-it('reads component health from the runtime listing, same origin and uncached, and shows what it lists', async () => {
+it('reads component health from the lab graph listing, same origin and uncached, and shows what it lists', async () => {
   vi.useFakeTimers();
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true; } });
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false; } });
-  runtime = async () => answer(listed({ postgres: 'Running', tables: 'Running', solver: 'Error' }, { solver: 'Solver thread stopped' }));
+  runtime = async () => answer(listed({ postgres: 'Running', tables: 'Running', solver: 'Failed' }, { solver: 'Solver thread stopped' }));
   await act(async () => root.render(<LiveApp/>));
   await settle();
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(runtimePath, expect.objectContaining({ cache: 'no-store', credentials: 'same-origin' }));
-  expect(runtimePath).toBe('/api/v1/instances/gpu-demo/runtime');
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(graphPath, expect.objectContaining({ cache: 'no-store', credentials: 'same-origin' }));
+  expect(graphPath).toBe('/graph');
   expect(systemButton().textContent).toBe('System status · Issue');
   await act(async () => systemButton().click());
   await settle();
@@ -134,14 +136,14 @@ it('reads component health from the runtime listing, same origin and uncached, a
   expect([...dialog.querySelectorAll('.component b')].map(node => node.textContent)).toEqual(['Running', 'Running', 'Failed']);
   expect(dialog.querySelector('.component p.danger')?.textContent).toBe('Solver thread stopped');
 });
-it('polls the runtime listing modestly, keeps the last listing when a request fails and recovers', async () => {
+it('polls the lab graph listing modestly, keeps the last listing when a request fails and recovers', async () => {
   vi.useFakeTimers();
   await act(async () => root.render(<LiveApp/>));
   await settle();
   expect(systemButton().textContent).toBe('System status');
   await act(async () => { await vi.advanceTimersByTimeAsync(runtimePollMs - 1); });
   expect(fetch).toHaveBeenCalledTimes(1);
-  runtime = async () => answer({ success: false, data: null, error: 'reset in progress' }, 503);
+  runtime = async () => answer({ error: 'reset in progress' }, 503);
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(systemButton().textContent).toBe('System status · Unknown');
@@ -154,7 +156,7 @@ it('polls the runtime listing modestly, keeps the last listing when a request fa
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(systemButton().textContent).toBe('System status · Starting');
 });
-it('does not poll the runtime listing while the page is hidden or after unmount', async () => {
+it('does not poll the lab graph listing while the page is hidden or after unmount', async () => {
   vi.useFakeTimers();
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   await act(async () => root.render(<LiveApp/>));
@@ -170,14 +172,21 @@ it('does not poll the runtime listing while the page is hidden or after unmount'
   expect(fetch).toHaveBeenCalledTimes(1);
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
-it('reads the runtime listing strictly and tolerates what the server leaves out', () => {
-  expect(parseRuntime(listed({ postgres: 'Running' }, { postgres: 'lost its slot' }))).toEqual({ running: true, converged: true,
-    components: [{ name: 'postgres', role: 'source', status: 'Running', error: 'lost its slot' }] });
-  expect(parseRuntime({ success: true, data: { running: false, converged: false, components: [{ name: 'tables' }] } }).components)
-    .toEqual([{ name: 'tables', role: null, status: null, error: null }]);
-  for (const body of [null, { success: false, data: null, error: 'no such instance' }, { success: true, data: {} },
-    { success: true, data: { running: true, converged: true, components: [{ status: 'Running' }] } },
-    { success: true, data: { running: true, converged: true, components: [{ name: 'tables', status: 7 }] } }]) {
-    expect(() => parseRuntime(body)).toThrow();
+it('reads the lab graph listing strictly and tolerates a missing kind or problem', () => {
+  expect(parseGraph(listed({ postgres: 'Blocked' }, { postgres: 'waits for its replication slot' }))).toEqual({ running: true, settled: true,
+    components: [{ name: 'postgres', role: 'source', kind: 'drasi.source/postgres', state: 'Blocked', problem: 'waits for its replication slot' }] });
+  expect(parseGraph({ running: false, settled: false, components: [{ name: 'tables', role: 'continuousModel', state: 'Pending' }] }).components)
+    .toEqual([{ name: 'tables', role: 'continuousModel', kind: null, state: 'Pending', problem: null }]);
+  // A role or state this page does not know is kept as it is.
+  expect(parseGraph({ running: true, settled: true, components: [{ name: 'x', role: 'service', kind: null, state: 'FutureState', problem: null }] })
+    .components[0]).toMatchObject({ role: 'service', state: 'FutureState' });
+  for (const body of [null, [], { success: true, data: listed({ postgres: 'Running' }) }, {},
+    { running: true, components: [] }, { running: 'yes', settled: true, components: [] },
+    { running: true, settled: true, components: [{ role: 'source', state: 'Running' }] },
+    { running: true, settled: true, components: [{ name: 'tables', state: 'Running' }] },
+    { running: true, settled: true, components: [{ name: 'tables', role: 'continuousModel' }] },
+    { running: true, settled: true, components: [{ name: 'tables', role: 'continuousModel', state: 7 }] },
+    { running: true, settled: true, components: [{ name: 'tables', role: 'continuousModel', state: 'Running', problem: 3 }] }]) {
+    expect(() => parseGraph(body)).toThrow();
   }
 });

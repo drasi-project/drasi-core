@@ -73,8 +73,9 @@ pub use specification::{
     ResourceSpecification, PORT_FORMATS_KEY,
 };
 pub use topology::{
-    BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,
-    DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
+    AwaitedPart, BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe,
+    DesiredRelationship, DesiredTopology, FactoryRegistry, TopologyBindings,
+    DESIRED_TOPOLOGY_VERSION,
 };
 pub use update_plan::{
     change_class, plan_for_change, resource_update_plan, specification_fallback,

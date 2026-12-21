@@ -16,7 +16,7 @@ use drasi_lib::application::{
     ApplicationReaction, ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder,
 };
 use drasi_lib::{
-    definition::{compile_with_ids, CompileContext, GraphDefinition, GraphDefinitionExt},
+    definition::{compile, CompileContext, GraphDefinition, GraphDefinitionExt},
     graph::*,
     DrasiLib,
 };
@@ -205,6 +205,7 @@ async fn definition_flows() -> anyhow::Result<()> {
     let core = DrasiLib::builder()
         .with_id(INSTANCE)
         .with_component_factories(factories.clone())
+        .with_allow_external_component_ids(true)
         .build()
         .await?;
     core.start().await?;
@@ -220,31 +221,17 @@ reactions:
     inputs: [{from: orders, as: placed}]
 "#,
     )?;
-    // An instance accepts a new component only with an ID it allocated, so
-    // the definition is compiled inside the request that allocates them.
-    let compiled = Arc::new(Mutex::new(None));
-    let revision = core.desired_configuration()?.revision;
-    core.create_managed_components(revision, "seed", {
-        let compiled = compiled.clone();
-        let factories = factories.clone();
-        move |ids| {
-            let desired =
-                compile_with_ids(&definition, &CompileContext::new(&factories, INSTANCE), ids)
-                    .map_err(|error| GraphError::Component {
-                        component: ComponentId::generate(),
-                        operation: "compile the definition",
-                        source: error.into(),
-                    })?;
-            *compiled.lock().expect("definition fixture") = Some(desired.clone());
-            Ok(desired.topology)
-        }
-    })
-    .await?;
-    let desired = compiled
-        .lock()
-        .expect("definition fixture")
-        .take()
-        .context("the definition was compiled")?;
+    // The definition is compiled here, with IDs it chooses, and its
+    // components are provided to an instance that accepts them.
+    let revision = core.configuration()?.revision;
+    let desired = compile(&definition, &CompileContext::new(&factories, INSTANCE))?;
+    let mut batch = ComponentBatch::builder().build()?;
+    batch.definition = desired.topology.clone();
+    core.apply(drasi_lib::management::Request::merge(GraphDefinition::new()))
+        .provide(batch)
+        .expected_revision(revision)
+        .request_id("seed")
+        .await?;
     let orders = desired
         .topology
         .components
@@ -256,11 +243,12 @@ reactions:
         .clone();
     let status = core.reconcile_desired_state().await?;
     anyhow::ensure!(status.applied && status.error.is_none(), "{status:?}");
-    let stored = core.desired_configuration()?.desired.topology;
+    let stored = core.configuration()?.desired.topology;
     assert_eq!(stored.components.len(), 2);
     assert_eq!(stored.relationships, desired.topology.relationships);
     for name in ["orders", "watch"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -292,7 +280,7 @@ reactions:
         received.envelope.system().stream().as_str(),
         format!("{orders}/out")
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -332,6 +320,7 @@ async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
         .with_id(INSTANCE)
         .with_component_factories(factories.clone())
         .with_management_resources(Arc::new(resources))
+        .with_allow_external_component_ids(true)
         .build()
         .await?;
     core.start().await?;
@@ -354,29 +343,15 @@ reactions:
   watch: {kind: test.reaction/definition-results, inputs: [big]}
 "#,
     )?;
-    let compiled = Arc::new(Mutex::new(None));
-    let revision = core.desired_configuration()?.revision;
-    core.create_managed_components(revision, "seed", {
-        let compiled = compiled.clone();
-        let factories = factories.clone();
-        move |ids| {
-            let desired =
-                compile_with_ids(&definition, &CompileContext::new(&factories, INSTANCE), ids)
-                    .map_err(|error| GraphError::Component {
-                        component: ComponentId::generate(),
-                        operation: "compile the definition",
-                        source: error.into(),
-                    })?;
-            *compiled.lock().expect("definition fixture") = Some(desired.clone());
-            Ok(desired.topology)
-        }
-    })
-    .await?;
-    let desired = compiled
-        .lock()
-        .expect("definition fixture")
-        .take()
-        .context("the definition was compiled")?;
+    let revision = core.configuration()?.revision;
+    let desired = compile(&definition, &CompileContext::new(&factories, INSTANCE))?;
+    let mut batch = ComponentBatch::builder().build()?;
+    batch.definition = desired.topology.clone();
+    core.apply(drasi_lib::management::Request::merge(GraphDefinition::new()))
+        .provide(batch)
+        .expected_revision(revision)
+        .request_id("seed")
+        .await?;
     let big = desired
         .topology
         .components
@@ -402,11 +377,12 @@ reactions:
     anyhow::ensure!(status.applied && status.error.is_none(), "{status:?}");
     // The query's processing resource resolves on the store and it starts.
     for name in ["orders", "big", "watch"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -458,7 +434,7 @@ reactions:
         )
         .build()
         .await?;
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     let big = desired
         .topology
         .components
@@ -507,7 +483,8 @@ reactions:
     );
     core.start().await?;
     for name in ["orders", "big", "watch"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -528,7 +505,7 @@ reactions:
         received.envelope.system().stream().as_str(),
         format!("{}/out", big.descriptor.id())
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -592,12 +569,13 @@ continuousModels:
         .build()
         .await?;
     core.start().await?;
-    core.component_by_name(&ComponentName::try_new("big")?)?
+    core.graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("big")?)?
         .wait_started()
         .await?;
     assert!(std::fs::read_dir(builders.path())?.next().is_some());
     assert!(std::fs::read_dir(hosts.path())?.next().is_none());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

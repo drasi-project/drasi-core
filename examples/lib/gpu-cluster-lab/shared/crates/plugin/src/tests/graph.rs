@@ -339,7 +339,7 @@ async fn a_graph_feeds_the_simulator_and_reads_its_records() -> Result<()> {
     graph.decisions.send_batch(replaces([allow])).await?;
     graph.running("2").await?;
 
-    graph.core.shutdown().await?;
+    graph.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -358,13 +358,11 @@ async fn a_simulator_added_to_a_graph_starts_from_the_rows_its_inputs_hold() -> 
 
     graph
         .core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&format!("{INPUTS}{SIMULATOR}"))?,
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..Default::default()
-            },
-        )
+        .apply(GraphDefinition::from_yaml(&format!("{INPUTS}{SIMULATOR}"))?)
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..Default::default()
+        })
         .await?;
 
     // It runs from that state: no row is sent again.
@@ -384,7 +382,8 @@ async fn a_simulator_added_to_a_graph_starts_from_the_rows_its_inputs_hold() -> 
     // Stopped, it misses a plan; started again, it has it from its inputs.
     let simulator = graph
         .core
-        .component_by_name(&ComponentName::try_new("simulator")?)?;
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("simulator")?)?;
     simulator.stop().await?;
     let mut third = lab.clone();
     third.plan_version = 3;
@@ -411,6 +410,6 @@ async fn a_simulator_added_to_a_graph_starts_from_the_rows_its_inputs_hold() -> 
         .iter()
         .all(|row| row["component"] == json!("simulator") || row["event_id"] == json!("db/1")));
 
-    graph.core.shutdown().await?;
+    graph.core.shutdown().await.result?;
     Ok(())
 }

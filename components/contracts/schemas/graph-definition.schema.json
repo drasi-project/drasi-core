@@ -307,13 +307,6 @@
             "null"
           ]
         },
-        "controlInputs": {
-          "description": "Components that may send this one control notifications.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "delivery": {
           "description": "Delivery tracking of a reaction.",
           "else": {
@@ -1756,7 +1749,7 @@
     },
     "SnapshotsEntry": {
       "additionalProperties": false,
-      "description": "Readers of current output.",
+      "description": "The limits on reading the current content of the component's own\ninputs, the only outputs it may read.",
       "properties": {
         "maxReaders": {
           "description": "The most concurrent readers. Default `defaults.snapshots.maxReaders`.",
@@ -1778,13 +1771,6 @@
             "type": "null"
           },
           "then": true
-        },
-        "outputs": {
-          "description": "The outputs the component may read, as `name` or `name.port`.\nDefault the component's inputs.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         },
         "timeoutMs": {
           "description": "How long a read may take. Default `defaults.snapshots.timeoutMs`.",

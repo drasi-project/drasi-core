@@ -827,9 +827,9 @@ async fn all_declaration_paths_reject_invalid_streams_and_subscription_cycles() 
     desired.subscriptions.push((id(2), id(1)));
     assert!(desired.validate_structure().is_err());
     assert!(preview(&graph, vec![DesiredMutation::SetTopology(desired)]).is_err());
-    for pair in [(id(1), id(1)), (id(6), id(2))] {
+    for pair in [(id(1), id(1)), (id(1), id(6))] {
         let mut desired = graph.snapshot.select(GraphSelection::All).unwrap();
-        desired.control_connections.push(pair);
+        desired.subscriptions.push(pair);
         assert!(preview(&graph, vec![DesiredMutation::SetTopology(desired)]).is_err());
     }
 }
@@ -848,9 +848,8 @@ async fn rejected_control_refresh_preserves_the_live_configuration() {
         &mut operations,
         &mut controls,
         &mut cancel,
-        Command::ControlConnections {
-            connections: vec![(id(2), id(1))],
-            subscriptions: false,
+        Command::Subscriptions {
+            connections: vec![(id(1), id(2))],
             subscriber: None,
             management_access: false,
             reply,
@@ -860,7 +859,7 @@ async fn rejected_control_refresh_preserves_the_live_configuration() {
     .await
     .unwrap();
     assert!(result.await.unwrap().is_err());
-    assert!(graph.snapshot.control_connections.is_empty());
+    assert!(graph.snapshot.subscriptions.is_empty());
     assert_eq!(graph.snapshot.revision, revision);
     assert!(Arc::ptr_eq(&previous, &graph.desired.borrow()));
 }

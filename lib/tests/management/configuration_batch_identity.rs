@@ -4,7 +4,8 @@
 use crate::support::query as query_support;
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_lib::{graph::*, management::*, DrasiLib, Query};
+use drasi_lib::builder::QueryConfigBuilder;
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -57,11 +58,11 @@ impl Factory {
         })
     }
 
-    fn definition(&self, name: &str) -> ComponentDefinition {
-        ComponentDefinition {
-            section: drasi_lib::definition::RoleSection::Services,
-            name: ComponentName::try_new(name).expect("configuration batch identity fixture"),
-            entry: drasi_lib::definition::ComponentEntry {
+    fn definition(&self, name: &str) -> drasi_lib::definition::GraphDefinition {
+        crate::support::one_entry(
+            drasi_lib::definition::RoleSection::Services,
+            name,
+            drasi_lib::definition::ComponentEntry {
                 kind: self.descriptor.implementation.name.to_string(),
                 version: Some(self.descriptor.implementation.version.to_string()),
                 config: serde_json::json!({"business_key":"00000000-0000-4000-8000-000000000001"})
@@ -70,7 +71,7 @@ impl Factory {
                 auto_start: Some(false),
                 ..Default::default()
             },
-        }
+        )
     }
 }
 
@@ -127,7 +128,7 @@ impl ComponentFactory for Factory {
             .upgrade()
         {
             let saved = core
-                .desired_configuration()
+                .configuration()
                 .expect("configuration batch identity fixture");
             assert!(saved
                 .desired
@@ -307,15 +308,13 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn graph_batch(
-    ids: &mut ComponentIds,
-    factory: &Factory,
-    label: &str,
-) -> GraphResult<DesiredTopology> {
-    let root = ids.allocate()?;
-    let other = ids.allocate()?;
-    let helper = ids.derive_owned(&root, "fixed-helper")?;
-    let control_connection = (root.clone(), other.clone());
+/// Three components with IDs the caller chose, and a subscription of the
+/// second to the first.
+fn graph_topology(factory: &Factory, label: &str) -> GraphResult<DesiredTopology> {
+    let root = ComponentId::generate();
+    let other = ComponentId::generate();
+    let helper = ComponentId::generate();
+    let subscription = (root.clone(), other.clone());
     let mut topology = DesiredInstance::default().topology;
     for (id, name) in [(root, label), (other, "other"), (helper, "helper")] {
         let specification = factory
@@ -335,7 +334,7 @@ fn graph_batch(
             construction: ComponentConstruction::Factory(specification),
         });
     }
-    topology.control_connections.push(control_connection);
+    topology.subscriptions.push(subscription);
     Ok(topology)
 }
 
@@ -357,7 +356,7 @@ impl ManagementResourceResolver for Resources {
             .expect("configuration batch identity fixture")
             .upgrade()
             .expect("configuration batch identity fixture");
-        let committed = core.desired_configuration()?;
+        let committed = core.configuration()?;
         assert_eq!(committed.desired.topology.components.len(), 3);
         assert_eq!(committed.desired.topology.resources.len(), 2);
         self.1.fetch_add(1, Ordering::SeqCst);
@@ -390,6 +389,7 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
         DrasiLib::builder()
             .with_component_factories(factories)
             .with_management_resources(resources.clone())
+            .with_allow_external_component_ids(true)
             .build()
             .await?,
     );
@@ -397,162 +397,71 @@ async fn resources_and_connections_are_accepted_with_the_complete_group() -> any
         .core
         .lock()
         .expect("configuration batch identity fixture") = Arc::downgrade(&core);
-    let builder = factory.clone();
-    core.create_managed_components(0, "complete-group", move |ids| {
-        let mut topology = graph_batch(ids, &builder, "root")?;
-        for name in ["first", "second"] {
-            let id = ResourceId::try_new(name)?;
-            topology.resources.push(ResourceSpecification {
-                id: id.clone(),
-                purpose: ResourcePurpose::Component,
-                ownership: ResourceOwnership::Borrowed,
-                binding: name.into(),
-            });
-            topology.resource_configurations.insert(
-                id,
-                ResourceEntry::custom("test.lib/fixture", serde_json::json!({}))
-                    .expect("qualified fixture kind"),
-            );
-        }
-        topology.resource_dependencies.insert(
-            ResourceId::try_new("second")?,
-            BTreeMap::from([(ResourceId::try_new("first")?, ResourcePurpose::Component)]),
+    let mut topology = graph_topology(&factory, "root")?;
+    for name in ["first", "second"] {
+        let id = ResourceId::try_new(name)?;
+        topology.resources.push(ResourceSpecification {
+            id: id.clone(),
+            purpose: ResourcePurpose::Component,
+            ownership: ResourceOwnership::Borrowed,
+            binding: name.into(),
+        });
+        topology.resource_configurations.insert(
+            id,
+            ResourceEntry::custom("test.lib/fixture", serde_json::json!({}))
+                .expect("qualified fixture kind"),
         );
-        Ok(topology)
-    })
-    .await?;
+    }
+    topology.resource_dependencies.insert(
+        ResourceId::try_new("second")?,
+        BTreeMap::from([(ResourceId::try_new("first")?, ResourcePurpose::Component)]),
+    );
+    let mut batch = ComponentBatch::builder().build()?;
+    batch.definition = topology;
+    core.apply(Request::merge(drasi_lib::definition::GraphDefinition::new()))
+        .provide(batch)
+        .expected_revision(0)
+        .request_id("complete-group")
+        .await?;
     settle(&core).await?;
     assert_eq!(resources.1.load(Ordering::SeqCst), 2);
     assert_eq!(
-        core.desired_configuration()?
-            .desired
-            .topology
-            .control_connections
-            .len(),
+        core.configuration()?.desired.topology.subscriptions.len(),
         1
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
-async fn scoped_batches_keep_all_assignments_after_deletion_in_both_stores() -> anyhow::Result<()> {
-    for durable in [false, true] {
-        let factory = Factory::new();
-        let core = core(&factory, durable, false).await?;
-        assert!(core.has_managed_configuration());
-        assert_eq!(core.configuration_is_persistent(), durable);
-        let builder = factory.clone();
-        let receipt = core
-            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "root"))
-            .await?;
-        assert_eq!(receipt.durable, durable);
-        assert_eq!(
-            receipt
-                .creation
-                .as_ref()
-                .expect("configuration batch identity fixture")
-                .components
-                .len(),
-            3
-        );
-        assert_eq!(
-            receipt
-                .creation
-                .as_ref()
-                .expect("configuration batch identity fixture")
-                .allocations
-                .len(),
-            2
-        );
-        settle(&core).await?;
-        assert_eq!(factory.created.load(Ordering::SeqCst), 3);
-        let saved = core.snapshot_desired_configuration("before-delete").await?;
-        let removed = core
-            .apply_desired_state(receipt.revision, "delete", DesiredInstance::default())
-            .await?;
-        settle(&core).await?;
-        let builder = factory.clone();
-        let retry = core
-            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "root"))
-            .await?;
-        assert_eq!(retry, receipt);
-        assert!(core
-            .desired_configuration()?
-            .desired
-            .topology
-            .components
-            .is_empty());
-        assert_eq!(factory.created.load(Ordering::SeqCst), 3);
-        let builder = factory.clone();
-        assert!(core
-            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "changed"))
-            .await
-            .is_err());
-        assert!(core
-            .apply_desired_state(removed.revision, "copied", saved.desired)
-            .await
-            .is_err());
-        core.restore_configuration_snapshot("before-delete", removed.revision, "restore")
-            .await?;
-        settle(&core).await?;
-        for assignment in &receipt
-            .creation
-            .as_ref()
-            .expect("configuration batch identity fixture")
-            .components
-        {
-            assert_eq!(
-                core.component_by_name(&assignment.name)?.id(),
-                &assignment.id
-            );
-        }
-        core.shutdown().await?;
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn general_authoring_validates_all_new_members_and_single_creation_is_a_batch(
-) -> anyhow::Result<()> {
+async fn single_creation_is_replayable_by_request_id() -> anyhow::Result<()> {
     let factory = Factory::new();
     let core = core(&factory, false, false).await?;
-    let request = ConfigurationRequest::adding([
-        NewComponentDefinition::Component(factory.definition("same")),
-        NewComponentDefinition::Component(factory.definition("same")),
-    ]);
-    assert!(core
-        .apply_configuration(0, "conflict", request)
-        .await
-        .is_err());
-    assert_eq!(factory.created.load(Ordering::SeqCst), 0);
-    assert_eq!(core.desired_configuration()?.revision, 0);
     let single = factory.definition("one");
     let receipt = core
-        .create_managed_component(0, "single", single.clone())
-        .await?;
+        .apply(Request::merge(single.clone()))
+        .expected_revision(0)
+        .request_id("single")
+        .await?
+        .receipt;
     settle(&core).await?;
     let retry = core
-        .apply_configuration(
-            0,
-            "single",
-            ConfigurationRequest::adding([NewComponentDefinition::Component(single)]),
-        )
-        .await?;
+        .apply(Request::merge(single))
+        .expected_revision(0)
+        .request_id("single")
+        .await?
+        .receipt;
     assert_eq!(retry, receipt);
-    let assigned = &receipt
-        .creation
-        .as_ref()
-        .expect("configuration batch identity fixture")
-        .components[0];
     assert_eq!(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("one").expect("fixture component name")
-        )?
-        .id(),
-        &assigned.id
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(
+                &drasi_core_types::ComponentName::try_new("one").expect("fixture component name")
+            )?
+            .id(),
+        &crate::support::declared_id(&core, "one")?
     );
-    let spec = &core.desired_configuration()?.desired.topology.components[0].construction;
+    let spec = &core.configuration()?.desired.topology.components[0].construction;
     let ComponentConstruction::Factory(spec) = spec else {
         unreachable!()
     };
@@ -560,7 +469,7 @@ async fn general_authoring_validates_all_new_members_and_single_creation_is_a_ba
         spec.configuration["business_key"],
         ConfigurationValue::Literal("00000000-0000-4000-8000-000000000001".into())
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -572,35 +481,44 @@ async fn explicit_ids_reject_by_default_and_are_preserved_exactly_when_opted_in(
         let core = core(&factory, false, external).await?;
         let chosen = ComponentId::generate();
         let mut definition = factory.definition("chosen");
-        definition.entry.id = Some(chosen.clone());
+        definition
+            .services
+            .get_mut("chosen")
+            .expect("configuration batch identity fixture")
+            .id = Some(chosen.clone());
         let result = core
-            .create_managed_component(0, "explicit", definition)
+            .apply(Request::merge(definition))
+            .expected_revision(0)
+            .request_id("explicit")
             .await;
         if external {
-            let receipt = result?;
-            assert_eq!(
-                receipt
-                    .creation
-                    .expect("configuration batch identity fixture")
-                    .components[0]
-                    .id,
-                chosen
-            );
+            result?;
+            assert_eq!(crate::support::declared_id(&core, "chosen")?, chosen);
             settle(&core).await?;
             assert_eq!(
-                core.component_by_name(
-                    &drasi_core_types::ComponentName::try_new("chosen")
-                        .expect("fixture component name")
-                )?
-                .id(),
+                core.graph_control()
+                    .unwrap()
+                    .component_handle_by_name(
+                        &drasi_core_types::ComponentName::try_new("chosen")
+                            .expect("fixture component name")
+                    )?
+                    .id(),
                 &chosen
             );
         } else {
-            assert!(matches!(result.unwrap_err().downcast_ref::<GraphError>(),
-                Some(GraphError::ExternalComponentId { component }) if component == &chosen));
+            let error = result.unwrap_err();
+            let drasi_lib::DrasiError::Refused(refused) = &error else {
+                panic!("a refused definition: {error:#}");
+            };
+            assert!(refused
+                .issues
+                .iter()
+                .any(|issue| issue.location == "services.chosen.id"
+                    && issue.message.contains(&chosen.to_string())
+                    && issue.message.contains("allowExternalComponentIds")));
             assert_eq!(factory.created.load(Ordering::SeqCst), 0);
         }
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     Ok(())
 }
@@ -624,66 +542,82 @@ async fn conflicting_batch_bindings_are_rejected_before_construction() -> anyhow
 
 #[tokio::test]
 async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::Result<()> {
-    let core = DrasiLib::builder()
-        .with_query_factory(query_support::query_factory())
+    // Two queries of one pipeline: a graph built directly, so the query
+    // form, with the pipeline's own query factory.
+    let core = query_support::builder()
+        .with_allow_external_component_ids(true)
         .build()
         .await?;
-    let pipeline = core.pipeline()?;
-    let left = Query::cypher(
+    let pipeline = core
+        .pipeline()?
+        .query_factory(query_support::query_factory());
+    let left = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
     .auto_start(false)
     .build();
-    let right = Query::cypher(
+    let right = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
     .auto_start(false)
     .build();
-    let receipt = core
-        .create_components(move |ids| {
-            let left_id = ids.allocate()?;
-            let right_id = ids.allocate()?;
-            pipeline
-                .query(left.with_assigned_id(left_id))
-                .query(right.with_assigned_id(right_id))
-                .build_owned(ids)
-        })
-        .await
-        .context("creating peer queries")?;
+    let (left_id, right_id) = (ComponentId::generate(), ComponentId::generate());
+    let batch = pipeline
+        .query(left.with_assigned_id(left_id.clone()))
+        .query(right.with_assigned_id(right_id.clone()))
+        .build()?;
+    core.apply(drasi_lib::management::Request::merge(
+        drasi_lib::definition::GraphDefinition::new(),
+    ))
+    .provide(batch)
+    .await
+    .context("creating peer queries")?;
     settle(&core).await.context("realizing peer queries")?;
-    let left = core.component_by_name(
+    let left = core.graph_control().unwrap().component_handle_by_name(
         &drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     )?;
-    let right = core.component_by_name(
+    let right = core.graph_control().unwrap().component_handle_by_name(
         &drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
     )?;
     left.wait_created().await?;
     right.wait_created().await?;
-    let assigned = receipt
-        .creation
-        .expect("configuration batch identity fixture")
-        .components;
-    assert!(assigned.iter().any(|entry| &entry.id == left.id()));
-    core.remove_continuous_model_by_id(left.id())
+    assert_eq!(left.id(), &left_id);
+    assert_eq!(right.id(), &right_id);
+    crate::support::remove(&core, "left")
         .await
         .context("removing left query")?;
     assert!(left.observed().is_err());
-    core.component_by_id(right.id())?.wait_created().await?;
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_id(right.id())?
+        .wait_created()
+        .await?;
     assert_eq!(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("right").expect("fixture component name")
-        )?
-        .id(),
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(
+                &drasi_core_types::ComponentName::try_new("right").expect("fixture component name")
+            )?
+            .id(),
         right.id()
     );
-    core.remove_continuous_model_by_id(right.id())
+    crate::support::remove(&core, "right")
         .await
         .context("removing right query")?;
-    assert!(core.graph_control()?.desired_snapshot().nodes.is_empty());
-    core.shutdown().await?;
+    let left_over = core.graph_control()?.desired_snapshot();
+    assert!(
+        left_over.nodes.is_empty(),
+        "{:?}",
+        left_over
+            .nodes
+            .iter()
+            .map(|node| (node.name.to_string(), node.role))
+            .collect::<Vec<_>>()
+    );
+    core.shutdown().await.result?;
     Ok(())
 }

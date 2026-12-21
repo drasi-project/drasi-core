@@ -122,7 +122,7 @@ continuousModels:
     inputs: [{from: orders, port: out}]
 sources:
   stock: {kind: test.source/feed, config: {}}
-  orders: {kind: test.source/feed, controlInputs: []}
+  orders: {kind: test.source/feed}
 "#;
     assert_change(&base, &apply(&base, longhand), vec![]);
 }
@@ -240,8 +240,8 @@ fn a_rename_with_id_updates_only_the_name() {
 }
 
 /// A component that every other kind of stored fact names: inputs in
-/// derived settings and in the input order, a `snapshots` output, a control
-/// input, a component position in a plugin's `config`, and references
+/// derived settings and in the input order, an output whose current
+/// content a component reads, a component position in a plugin's `config`, and references
 /// written in its own entry and in a subscriber's input.
 const NAMED: &str = r#"
 version: 1
@@ -256,9 +256,9 @@ continuousModels:
     kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}]
     config: {target: orders}
-  totals: {kind: test.continuous-model/stateful, inputs: [orders], snapshots: {outputs: [orders, stock.out]}}
+  totals: {kind: test.continuous-model/stateful, inputs: [orders, stock], snapshots: {maxReaders: 2}}
 reactions:
-  audit: {kind: test.reaction/plain, inputs: [orders, totals], controlInputs: [orders]}
+  audit: {kind: test.reaction/plain, inputs: [orders, totals]}
 "#;
 
 #[test]
@@ -272,10 +272,9 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
         )
         .replace("from: orders", "from: purchases")
         .replace("target: orders", "target: purchases")
-        .replace("[orders, stock.out]", "[purchases, stock.out]")
+        .replace("[orders, stock]", "[purchases, stock]")
         .replace("inputs: [orders]", "inputs: [purchases]")
-        .replace("[orders, totals]", "[purchases, totals]")
-        .replace("controlInputs: [orders]", "controlInputs: [purchases]");
+        .replace("[orders, totals]", "[purchases, totals]");
     let next = apply(&base, &renamed);
     assert_eq!(id(&next, "purchases"), orders);
     // Every fact that names the component names it by ID, so nothing that
@@ -287,17 +286,23 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
             .field("/name", json!("orders"), json!("purchases"))
             .field("/authoredIds", json!(null), json!([orders.to_string()]))],
     );
-    // The snapshots binding keeps the outputs by ID, with the port only
-    // where one was written.
-    let totals = &next.configuration.components[&id(&next, "totals")];
-    let outputs = &totals.bindings.snapshots.as_ref().unwrap().outputs;
-    assert_eq!(
-        serde_json::to_value(outputs).unwrap(),
-        json!([
-            {"component": orders.to_string(), "port": null},
-            {"component": id(&next, "stock").to_string(), "port": "out"}
-        ])
-    );
+    // The outputs `totals` may read are its inputs, named by ID.
+    let outputs: Vec<Vec<_>> = next
+        .topology
+        .resource_configurations
+        .values()
+        .filter_map(|entry| match entry {
+            crate::graph::ResourceEntry::OutputSnapshots(snapshots) => Some(
+                snapshots
+                    .outputs
+                    .iter()
+                    .map(|output| output.component.clone())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(outputs, vec![vec![orders.clone(), id(&next, "stock")]]);
     // A reference written in an entry is kept relative to that component.
     let sites: Vec<_> = next
         .configuration
@@ -506,14 +511,17 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
     let base = seed(BASE);
     let stock = component(&base, "stock");
     let late = component(&base, "late");
-    let cases: Vec<(&str, &str, Expected)> =
-        vec![
+    let cases: Vec<(&str, &str, Expected)> = vec![
         (
             "stock: {kind: test.source/feed}",
             "stock: {kind: test.source/feed, streams: {out: stock-stream}}",
             updated(stock.clone())
                 .field("/streams/out", out(&base, "stock"), json!("stock-stream"))
-                .field("/config/stream/Literal", out(&base, "stock"), json!("stock-stream"))
+                .field(
+                    "/config/stream/Literal",
+                    out(&base, "stock"),
+                    json!("stock-stream"),
+                )
                 .field(
                     "/authoredFields",
                     Value::Null,
@@ -552,18 +560,11 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
             "stock: {kind: test.source/feed, waitForSubscribers: true}",
             updated(stock.clone())
                 .field("/waitForSubscribers", Value::Null, json!(true))
-                .field("/authoredFields", Value::Null, json!(["waitForSubscribers"])),
-        ),
-        (
-            "alerts: {kind: test.reaction/plain, inputs: [late]}",
-            "alerts: {kind: test.reaction/plain, inputs: [late], controlInputs: [orders, stock]}",
-            // Control connections are stored as a set, in the order of
-            // their IDs.
-            updated(component(&base, "alerts")).field("/controlInputs", Value::Null, {
-                let mut producers = [id(&base, "orders"), id(&base, "stock")];
-                producers.sort();
-                json!(producers.map(|id| id.to_string()))
-            }),
+                .field(
+                    "/authoredFields",
+                    Value::Null,
+                    json!(["waitForSubscribers"]),
+                ),
         ),
     ];
     for (from, to, expected) in cases {
@@ -597,39 +598,6 @@ fn streams_auto_start_input_merge_recovery_and_wait_for_subscribers_update_the_c
                 json!("MemoryLifetime"),
                 json!({"Failure": "processRestart"}),
             )],
-    );
-}
-
-#[test]
-fn control_inputs_change_with_their_producers() {
-    let text = edit(
-        BASE,
-        "alerts: {kind: test.reaction/plain, inputs: [late]}",
-        "alerts: {kind: test.reaction/plain, inputs: [late], controlInputs: [orders]}",
-    );
-    let base = seed(&text);
-    let next = apply(
-        &base,
-        &edit(&text, "controlInputs: [orders]", "controlInputs: [stock]"),
-    );
-    assert_change(
-        &base,
-        &next,
-        vec![updated(component(&base, "alerts")).field(
-            "/controlInputs/0",
-            json!(id(&base, "orders").to_string()),
-            json!(id(&base, "stock").to_string()),
-        )],
-    );
-    let removed = apply(&next, BASE);
-    assert_change(
-        &next,
-        &removed,
-        vec![updated(component(&base, "alerts")).field(
-            "/controlInputs",
-            json!([id(&base, "stock").to_string()]),
-            Value::Null,
-        )],
     );
 }
 

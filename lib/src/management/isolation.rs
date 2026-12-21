@@ -157,9 +157,6 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
         .boundary_relationships
         .retain(|relationship| members.contains(&relationship.definition.to.component));
     topology
-        .control_connections
-        .retain(|(from, to)| members.contains(from) && members.contains(to));
-    topology
         .subscriptions
         .retain(|(_, subscriber)| members.contains(subscriber));
     topology

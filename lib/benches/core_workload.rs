@@ -21,8 +21,10 @@ use drasi_core::{
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::{
-    config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
+    config::{QueryJoinConfig, QueryJoinKeyConfig},
+    definition::GraphDefinition,
     graph::*,
+    management::Request,
     DrasiLib, Query,
 };
 use serde_json::{json, Value};
@@ -144,18 +146,15 @@ impl Options {
         matches!(self.workload.as_str(), "aggregate" | "persistent-aggregate")
     }
 
-    fn query_config(&self, index: usize) -> Result<QueryConfig> {
-        let mut query = Query::cypher(query_name(index))
-            .with_id(query_component_id(index))
-            .query(self.query())
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-            )
-            .enable_bootstrap(false);
+    fn query_entry(&self, index: usize) -> Query {
+        let mut query = Query::cypher(self.query())
+            .id(query_component_id(index))
+            .input("input")
+            .bootstrap(false);
         if self.workload == "join" {
-            query = query.with_joins(self.joins());
+            query = query.joins(self.joins());
         }
-        Ok(query.build())
+        query
     }
 
     fn joins(&self) -> Vec<QueryJoinConfig> {
@@ -362,6 +361,13 @@ async fn exercise(
 }
 
 /// The continuous query plugin, loaded statically.
+/// The standard kinds plus the query plugin's kinds.
+fn query_factories() -> Result<FactoryRegistry> {
+    let mut factories = FactoryRegistry::standard();
+    query_plugin()?.register_factories(&mut factories)?;
+    Ok(factories)
+}
+
 fn query_plugin() -> Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)
         .map_err(anyhow::Error::from)
@@ -385,7 +391,13 @@ async fn run_application(options: &Options) -> Result<Value> {
     )?;
     let reaction_input = reaction.input();
     let core = DrasiLib::builder()
-        .with_query_factory(query_plugin()?.query_factory()?)
+        .with_component_factories(query_factories()?)
+        .with_management_resources(Arc::new(
+            drasi_host_sdk::management::HostManagementResources::new(
+                &drasi_host_sdk::PluginRegistry::new(),
+                Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+            )?,
+        ))
         .with_allow_external_component_ids(true)
         .with_id("core-workload")
         .build()
@@ -400,21 +412,22 @@ async fn run_application(options: &Options) -> Result<Value> {
         NonZeroUsize::new(options.window).context("window")?,
     )?;
     let source_output = source.output();
-    core.add_components(
-        ComponentBatch::builder()
-            .source(ComponentName::try_new("input")?, Box::new(source))
-            .bind_stream(source_output, stream)
-            .build()?,
-    )
-    .await?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(
+            ComponentBatch::builder()
+                .source(ComponentName::try_new("input")?, Box::new(source))
+                .bind_stream(source_output, stream)
+                .build()?,
+        )
+        .await?;
     for index in 0..options.queries {
-        core.add_continuous_model(options.query_config(index)?)
+        core.add_continuous_model(query_name(index).as_str(), options.query_entry(index))
             .await?;
     }
     let mut reaction_batch =
         ComponentBatch::builder().reaction(ComponentName::try_new("output")?, Box::new(reaction));
     for name in &ids {
-        let query_id = core.component_by_name(name)?.id().clone();
+        let query_id = query_component_id(ids.iter().position(|id| id == name).context("query")?);
         reaction_batch = reaction_batch.connect(
             EdgeDefinition::new(
                 Endpoint::new(query_id, PortId::try_new("out")?),
@@ -425,11 +438,13 @@ async fn run_application(options: &Options) -> Result<Value> {
             }),
         );
     }
-    core.add_components(reaction_batch.build()?).await?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(reaction_batch.build()?)
+        .await?;
     core.start().await?;
     let measured = exercise(options, Input::Application(input), receiver).await;
     let stop = Instant::now();
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     let mut measured = measured?;
     measured["shutdown_ns"] = json!(stop.elapsed().as_nanos() as u64);
     Ok(measured)

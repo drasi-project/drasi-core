@@ -9,8 +9,7 @@ use std::future::Future;
 
 use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
 use drasi_lib::definition::RoleSection;
-use drasi_lib::graph::ComponentId;
-use drasi_lib::management::{ApplyMode, ComponentDefinition, ComponentRemoval};
+use drasi_lib::management::ApplyMode;
 use drasi_lib::test_support::reconciliation::harness;
 
 use crate::findings::judge;
@@ -68,7 +67,7 @@ pub fn ensure_plan(change: &ConfigurationChange, name: &str, expected: &str) -> 
 pub async fn finish(mut run: Run) -> anyhow::Result<()> {
     run.emit("rows", 20).await?;
     run.check().await?;
-    run.lab.core.shutdown().await?;
+    run.lab.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -360,18 +359,12 @@ async fn partial_edit_adds_a_reader(store: Store) -> anyhow::Result<()> {
         .get("watch")
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("no entry"))?;
-    let revision = run.lab.core.desired_configuration()?.revision;
+    let revision = run.lab.core.configuration()?.revision;
     run.lab
         .core
-        .create_managed_component(
-            revision,
-            "add-watch",
-            ComponentDefinition {
-                section: RoleSection::Reactions,
-                name: drasi_lib::graph::ComponentName::try_new("watch")?,
-                entry,
-            },
-        )
+        .add_reaction("watch", drasi_lib::Entry::from(entry))
+        .expected_revision(revision)
+        .request_id("add-watch")
         .await?;
     harness::settle(&run.lab.core).await?;
     run.model.start_recorder("watch");
@@ -382,17 +375,7 @@ async fn partial_edit_adds_a_reader(store: Store) -> anyhow::Result<()> {
 /// `remove_component` removes a recorder; the rest continue.
 async fn remove_component_case(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
-    let id = ComponentId::try_new(run.lab.id("kept")?)?;
-    run.lab
-        .core
-        .remove_component(
-            &id,
-            ComponentRemoval {
-                request_id: None,
-                expected_revision: None,
-            },
-        )
-        .await?;
+    run.lab.core.remove_component("kept").await?;
     harness::settle(&run.lab.core).await?;
     run.model.spec.remove("kept");
     run.model.remove("kept");
@@ -636,7 +619,7 @@ async fn reopened() -> anyhow::Result<()> {
     run.lab.reopen(&spec).await?;
     run.emit("rows", 20).await?;
     run.check().await?;
-    run.lab.core.shutdown().await?;
+    run.lab.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -743,7 +726,7 @@ async fn a_store_change_on_a_stopped_durable_graph() -> anyhow::Result<()> {
     run.lab
         .apply(&definition, ApplyMode::Replace, Vec::new())
         .await?;
-    run.lab.core.shutdown().await?;
+    run.lab.core.shutdown().await.result?;
     Ok(())
 }
 

@@ -429,7 +429,9 @@ async fn graph_with_options(
     let core = Arc::new(
         DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(super::query_factory())
+            .with_component_factories(crate::management_support::query_factories(
+                super::query_factory(),
+            )?)
             // Parallel tests run graphs with identical instance, graph and
             // component IDs in one process; each source coordinator is found
             // only from its own running graph.
@@ -500,7 +502,8 @@ async fn snapshot_live_restart() -> Result<()> {
                 DEADLINE,
                 opened
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -566,7 +569,7 @@ async fn snapshot_live_restart() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = opened.core.shutdown().await;
+        let cleanup = opened.core.shutdown().await.result;
         result?;
         cleanup?;
         drop(opened);
@@ -584,7 +587,8 @@ async fn snapshot_live_restart() -> Result<()> {
                 DEADLINE,
                 restarted
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -611,7 +615,7 @@ async fn snapshot_live_restart() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = restarted.core.shutdown().await;
+        let cleanup = restarted.core.shutdown().await.result;
         result?;
         cleanup?;
         drop(restarted);
@@ -992,7 +996,8 @@ async fn retained_provider_replacement() -> Result<()> {
                 DEADLINE,
                 graph
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -1021,7 +1026,7 @@ async fn retained_provider_replacement() -> Result<()> {
         for gate in &gates {
             gate.permits.add_permits(8);
         }
-        let cleanup = graph.core.shutdown().await;
+        let cleanup = graph.core.shutdown().await.result;
         result?;
         cleanup?;
     }
@@ -1043,7 +1048,7 @@ async fn paired_retained_provider_multi_thread_static_and_dynamic() -> Result<()
 async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<()> {
     // Only the query at `partial` refuses; with two subscribers, the other
     // one may have committed nothing and start normally.
-    let refusing = graph.core.component_by_name(
+    let refusing = graph.core.graph_control()?.component_handle_by_name(
         &drasi_core_types::ComponentName::try_new(graph.names[partial])
             .expect("fixture component name"),
     )?;
@@ -1126,7 +1131,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
             }
         }
         .await;
-        let cleanup = opened.core.shutdown().await;
+        let cleanup = opened.core.shutdown().await.result;
         result?;
         cleanup?;
         drop(opened);
@@ -1146,7 +1151,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
                         .map(|control| control.observed())
                 )
             });
-        let cleanup = strict.core.shutdown().await;
+        let cleanup = strict.core.shutdown().await.result;
         result??;
         cleanup?;
         drop(strict);
@@ -1159,7 +1164,8 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
                 DEADLINE,
                 recovered
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -1189,7 +1195,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = recovered.core.shutdown().await;
+        let cleanup = recovered.core.shutdown().await.result;
         result?;
         cleanup?;
     }

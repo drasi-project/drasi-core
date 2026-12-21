@@ -29,8 +29,8 @@ use super::{ComponentNode, GraphSnapshot, RelationshipKind};
 /// holds only weak references: once the instance is dropped, its methods
 /// return [`crate::DrasiError::InvalidState`]. Component state is derived from
 /// one coherent registry publication; the instance root reflects DrasiLib's
-/// running flag, not aggregate readiness. Obtain it from
-/// [`crate::DrasiLib::component_graph`]; change the graph through DrasiLib
+/// running flag, not aggregate readiness. A host reads the same snapshot
+/// through [`crate::DrasiLib::graph`]; change the graph through DrasiLib
 /// operations or [`crate::DrasiLib::graph_control`] instead.
 #[derive(Clone)]
 pub struct ComponentGraphView {
@@ -97,8 +97,6 @@ impl ComponentGraphView {
     }
 
     /// Subscribes to every component event published from now on.
-    ///
-    /// Same as [`crate::DrasiLib::subscribe_all_component_events`].
     ///
     /// # Errors
     ///

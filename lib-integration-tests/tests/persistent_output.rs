@@ -18,15 +18,13 @@ use anyhow::{Context, Result};
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_lib::{
     application::PropertyMapBuilder,
-    config::QueryConfig,
     graph::{
         ComponentBatch, ComponentDescriptor, ComponentId, Endpoint, GraphChangeCodec,
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
     test_support::results::{self, QueryResults},
-    DrasiLib, Query, RecoveryPolicy, StateStoreRef,
+    DrasiLib, Query, RecoveryPolicy,
 };
-use lib_integration_tests::BuildWithQueries as _;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -145,35 +143,30 @@ fn component_id(instance: &str, name: &str) -> ComponentId {
     ComponentId::derive_owned(&instance, name).expect("persistent-output component ID")
 }
 
-fn config(text: &str, capacity: usize) -> QueryConfig {
-    config_named(
-        drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-        text,
-        capacity,
-    )
-}
-
-fn config_named(name: drasi_core::ComponentName, text: &str, capacity: usize) -> QueryConfig {
-    Query::cypher(name)
-        .query(text)
-        .with_input_by_name(
-            drasi_core::ComponentName::try_new("people").expect("fixture component name"),
-        )
-        .enable_bootstrap(false)
+/// The query: `text` over `people`, kept in the store `rocks`.
+fn config(text: &str, capacity: u64) -> Query {
+    Query::cypher(text)
+        .input(SOURCE)
+        .bootstrap(false)
         .auto_start(true)
-        .with_outbox_capacity(capacity)
-        .with_state_store(StateStoreRef::Named("rocks".into()))
-        .with_recovery_policy(RecoveryPolicy::Strict)
-        .build()
+        .outbox_capacity(capacity)
+        .state_store("rocks")
+        .recovery(RecoveryPolicy::Strict)
 }
 
+/// The definition that declares the store `rocks`, which `with_state_store`
+/// supplies.
+const STORE: &str = "version: 1\nstateStores:\n  rocks: {kind: drasi.state-store/application}\n";
+
+/// An instance with the feed `people` and the query `name` (with its ID in
+/// `instance`), started. The query is added once the instance is built: a
+/// seeded entry cannot read a component given with `with_components`.
 async fn build(
     root: &Path,
     instance: &str,
-    mut query: QueryConfig,
+    name: &str,
+    query: Query,
 ) -> Result<(DrasiLib, FeedHandle)> {
-    let query_name = query.name.clone();
-    query.id = Some(component_id(instance, query_name.as_str()));
     let (source, handle) = feed_source(root, component_id(instance, SOURCE))?;
     let core = lib_integration_tests::query_builder()
         .with_id(instance)
@@ -183,10 +176,17 @@ async fn build(
             "rocks",
             lib_integration_tests::rocksdb_indexes(root.join("indexes")),
         )
-        .build_with_queries([query])
+        .with_definition_yaml(STORE)
+        .build()
         .await?;
+    lib_integration_tests::add_continuous_model(
+        &core,
+        name,
+        query.id(component_id(instance, name)),
+    )
+    .await?;
     core.start().await?;
-    ready_named(&core, &query_name).await?;
+    ready_named(&core, &drasi_core::ComponentName::try_new(name)?).await?;
     Ok((core, handle))
 }
 
@@ -199,10 +199,16 @@ async fn ready(core: &DrasiLib) -> Result<()> {
 }
 
 async fn ready_named(core: &DrasiLib, query: &drasi_core::ComponentName) -> Result<()> {
-    let query_id = core.component_by_name(query)?.id().clone();
+    let query_id = core
+        .graph_control()?
+        .component_handle_by_name(query)?
+        .id()
+        .clone();
     timeout(
         Duration::from_secs(15),
-        core.component_by_id(&query_id)?.wait_started(),
+        core.graph_control()?
+            .component_handle_by_id(&query_id)?
+            .wait_started(),
     )
     .await
     .context("query readiness timed out")??;
@@ -259,7 +265,7 @@ async fn snapshot_named(
 }
 
 async fn shutdown(core: DrasiLib, source: FeedHandle) -> Result<()> {
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(source);
     drop(core);
     Ok(())
@@ -274,7 +280,7 @@ async fn configured_persistent_query_reopens_snapshot_and_trimmed_outbox_without
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let instance = "computation-output-reopen";
-    let (core, source) = build(directory.path(), instance, config(TEXT, 2)).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(TEXT, 2)).await?;
     for id in ["one", "two", "three", "four"] {
         insert(&source, id).await?;
     }
@@ -284,16 +290,12 @@ async fn configured_persistent_query_reopens_snapshot_and_trimmed_outbox_without
     let head = before.as_of_sequence;
     shutdown(core, source).await?;
 
-    let (core, source) = build(directory.path(), instance, config(TEXT, 2)).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(TEXT, 2)).await?;
     let reopened = snapshot(&core, head).await?;
     assert_eq!(reopened.as_of_sequence, head);
     assert_eq!(reopened.output_generation, generation);
     assert_eq!(keyed(reopened).await, keyed(before).await);
-    let retained = core
-        .get_continuous_model_output_metrics_by_name(
-            &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-        )
-        .await?;
+    let retained = core.component_metrics("names").await?;
     assert_eq!(
         (
             retained.outbox_size,
@@ -314,16 +316,18 @@ async fn deleting_and_recreating_a_query_preserves_a_distinct_persistent_output_
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let instance = "computation-output-recreate";
-    let mut query_config = config(TEXT, 8);
-    query_config.id = Some(component_id(instance, QUERY));
-    let (core, source) = build(directory.path(), instance, query_config.clone()).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(TEXT, 8)).await?;
     insert(&source, "old").await?;
     let old = snapshot(&core, 1).await?;
-    core.remove_continuous_model_by_name(
-        &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
+    let removed = core.remove_component("names").await?;
+    core.settled(removed.revision()).await?;
+    // The query comes back under its name and its ID.
+    lib_integration_tests::add_continuous_model(
+        &core,
+        QUERY,
+        config(TEXT, 8).id(component_id(instance, QUERY)),
     )
     .await?;
-    core.add_continuous_model(query_config).await?;
     ready(&core).await?;
     let recreated = snapshot(&core, 0).await?;
     assert!(recreated.to_vec().is_empty());
@@ -335,7 +339,7 @@ async fn deleting_and_recreating_a_query_preserves_a_distinct_persistent_output_
     let head = current.as_of_sequence;
     shutdown(core, source).await?;
 
-    let (core, source) = build(directory.path(), instance, config(TEXT, 8)).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(TEXT, 8)).await?;
     let reopened = snapshot(&core, head).await?;
     assert_eq!(reopened.output_generation, generation);
     assert_eq!(keyed(reopened).await, keyed(current).await);
@@ -346,14 +350,13 @@ async fn deleting_and_recreating_a_query_preserves_a_distinct_persistent_output_
 async fn reconfiguration_resets_persistent_output_and_reopens_the_new_generation() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let instance = "computation-output-update";
-    let (core, source) = build(directory.path(), instance, config(TEXT, 8)).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(TEXT, 8)).await?;
     insert(&source, "old").await?;
     let old = snapshot(&core, 1).await?;
     let old_generation = old.output_generation;
-    core.update_continuous_model_by_name(
-        &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-        config(UPDATED_TEXT, 8),
-    )
+    lib_integration_tests::update_component(&core, QUERY, |entry| {
+        entry.setting("query", UPDATED_TEXT)
+    })
     .await?;
     ready(&core).await?;
     let reset = snapshot(&core, 0).await?;
@@ -370,7 +373,7 @@ async fn reconfiguration_resets_persistent_output_and_reopens_the_new_generation
     );
     shutdown(core, source).await?;
 
-    let (core, source) = build(directory.path(), instance, config(UPDATED_TEXT, 8)).await?;
+    let (core, source) = build(directory.path(), instance, QUERY, config(UPDATED_TEXT, 8)).await?;
     let reopened = snapshot(&core, current.as_of_sequence).await?;
     assert_eq!(reopened.output_generation, current.output_generation);
     assert_eq!(keyed(reopened).await, keyed(current).await);
@@ -384,9 +387,9 @@ async fn long_instance_and_query_identifiers_reopen_the_same_persistent_output()
         "http-persist-index-budget-instance",
     ] {
         let directory = tempfile::tempdir()?;
-        let query_name = drasi_core::ComponentName::try_new(format!("{instance}-query"))?;
-        let query = config_named(query_name.clone(), TEXT, 8);
-        let (core, source) = build(directory.path(), instance, query.clone()).await?;
+        let name = format!("{instance}-query");
+        let query_name = drasi_core::ComponentName::try_new(name.as_str())?;
+        let (core, source) = build(directory.path(), instance, &name, config(TEXT, 8)).await?;
         insert(&source, "persisted").await?;
         let before = snapshot_named(&core, &query_name, 1).await?;
         assert_eq!(before.as_of_sequence, 1);
@@ -397,7 +400,7 @@ async fn long_instance_and_query_identifiers_reopen_the_same_persistent_output()
         let generation = before.output_generation;
         shutdown(core, source).await?;
 
-        let (core, source) = build(directory.path(), instance, query.clone()).await?;
+        let (core, source) = build(directory.path(), instance, &name, config(TEXT, 8)).await?;
         let reopened = snapshot_named(&core, &query_name, 1).await?;
         assert_eq!(reopened.output_generation, generation);
         assert_eq!(keyed(reopened).await, keyed(before).await);

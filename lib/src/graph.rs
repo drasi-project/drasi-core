@@ -236,7 +236,6 @@ mod test_clock;
 
 pub use instance::components::{ComponentBatch, ComponentBatchBuilder};
 pub use instance::creation::ComponentIds;
-pub use instance::ops::InstanceConfigurationSnapshot;
 pub use instance::{GraphCleanupError, GraphInfo};
 
 pub use bootstrap::output::OutputBootstrapProvider;
@@ -446,7 +445,7 @@ pub(crate) use engine::{
     refused_at_placeholder, ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
 };
 pub use engine::{
-    emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,
+    emission_id, AwaitedPart, BindingToken, CapturedComponentConfiguration, ComponentAddition,
     ComponentConflict, ComponentConstruction, ComponentCreationError, ComponentFactory,
     ComponentHandle, ComponentRole, ComponentSpecification, ComponentUpdateContext,
     ConfigurationField, ConfigurationResolver, ConfigurationResolverResource, ConfigurationSchema,

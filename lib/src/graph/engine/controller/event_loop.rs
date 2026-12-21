@@ -200,6 +200,7 @@ pub(super) fn handle_command<'a>(
                     | Command::StopForShutdown { .. }
                     | Command::CompletedUpdates { .. }
                     | Command::HeldUpdates { .. }
+                    | Command::ReadStartingStates { .. }
                     | Command::ConfirmUpdates { .. }
             ) && graph.pending_exclusive_commands.len() < COMMAND_CAPACITY
             {
@@ -627,6 +628,27 @@ pub(super) fn handle_command<'a>(
                     })();
                     let _ = reply.send(result);
                 }
+                Some(Command::ReadStartingStates { components, reply }) => {
+                    let result = (|| {
+                        let mut read = BTreeMap::new();
+                        for id in components {
+                            let Some(&index) = graph.ids.get(&id) else { continue };
+                            // A component at work is not idle; its object
+                            // has started, which the planner sees already.
+                            let lease = match graph.components[index].take() {
+                                Ok(lease) => lease,
+                                Err(GraphError::OperationInProgress) => continue,
+                                Err(error) => return Err(error),
+                            };
+                            let producers = lease.bootstrap.read_producers();
+                            if !producers.is_empty() {
+                                read.insert(id, producers);
+                            }
+                        }
+                        Ok(read)
+                    })();
+                    let _ = reply.send(result);
+                }
                 Some(Command::ConfirmUpdates { completed, reply }) => {
                     let result = (|| {
                         let mut resume = BTreeSet::new();
@@ -687,7 +709,7 @@ pub(super) fn handle_command<'a>(
                     };
                     let _ = reply.send(result);
                 }
-                Some(Command::ControlConnections { mut connections, subscriptions, subscriber, management_access, reply }) => {
+                Some(Command::Subscriptions { mut connections, subscriber, management_access, reply }) => {
                     let generation_valid = subscriber.as_ref().is_none_or(|(subscriber, generation)| {
                         graph.ids.get(subscriber).is_some_and(|index| graph.components[*index].generation == *generation)
                     });
@@ -699,23 +721,21 @@ pub(super) fn handle_command<'a>(
                             graph.protected_components.contains(from) || graph.protected_components.contains(to)
                         }).cloned().collect::<BTreeSet<_>>()
                     };
-                    let old = if subscriptions { graph.snapshot.subscriptions.as_ref() } else { graph.snapshot.control_connections.as_ref() };
+                    let old = graph.snapshot.subscriptions.as_ref();
                     let permission = configuration_access(graph, management_access).and_then(|_| {
                         if !generation_valid { return Err(GraphError::StaleGeneration); }
                         if !management_access && protected(old) != protected(&connections) {
                             Err(topology("connection configuration is managed by DrasiLib"))
                         } else { Ok(()) }
                     }).and_then(|_| {
-                        if subscriptions {
-                            for (from, _) in &connections {
-                                if let Some(index) = graph.ids.get(from) {
-                                    if graph.components[*index].recovery_contract()?.source_admission.is_some() {
-                                        return Err(topology("source admission cannot publish through an untracked subscription"));
-                                    }
+                        for (from, _) in &connections {
+                            if let Some(index) = graph.ids.get(from) {
+                                if graph.components[*index].recovery_contract()?.source_admission.is_some() {
+                                    return Err(topology("source admission cannot publish through an untracked subscription"));
                                 }
                             }
                         }
-                        if subscriptions && !graph.snapshot.recovery_requirements.is_empty() {
+                        if !graph.snapshot.recovery_requirements.is_empty() {
                             let old: BTreeSet<_> = old.iter().cloned().collect();
                             let new: BTreeSet<_> = connections.iter().cloned().collect();
                             let changed: Vec<_> = old.symmetric_difference(&new).collect();
@@ -734,20 +754,13 @@ pub(super) fn handle_command<'a>(
                     });
                     let result = if let Err(error) = permission {
                         Err(error)
-                    } else if connections.iter().any(|(from, to)| {
-                        from == to || !graph.ids.contains_key(to)
-                            || (!subscriptions && !graph.ids.contains_key(from))
-                    }) {
-                        Err(topology("control connection requires distinct existing components"))
+                    } else if connections.iter().any(|(from, to)| from == to || !graph.ids.contains_key(to)) {
+                        Err(topology("a subscription requires distinct components and an existing subscriber"))
                     } else {
                         match graph.snapshot.revision.0.checked_add(1) {
                             Some(revision) => {
                                 let mut candidate = graph.snapshot.clone();
-                                if subscriptions {
-                                    candidate.subscriptions = connections.into();
-                                } else {
-                                    candidate.control_connections = connections.into();
-                                }
+                                candidate.subscriptions = connections.into();
                                 let validated = super::super::dependency_order(
                                     &graph.ids, &candidate.edges, &candidate.subscriptions,
                                 );

@@ -7,6 +7,9 @@
 //! an independently written `SnapshotProvider` fixture; nothing pretends that a
 //! live-only source has a snapshot.
 
+#[path = "common/management.rs"]
+mod management_support;
+
 #[path = "common/hooks.rs"]
 mod hooks;
 #[path = "fixtures/reaction_inputs.rs"]
@@ -32,7 +35,7 @@ use tokio::sync::Notify;
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
-/// The statically linked continuous query plugin's `QueryConfig` factory.
+/// The statically linked continuous query plugin's query factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     PluginLibrary::from_definition(
         drasi_continuous_model_query::plugin().expect("query plugin definition"),
@@ -279,7 +282,7 @@ async fn connect(
     from: (&ComponentHandle, &str),
     to: (&ComponentHandle, &str),
 ) -> Result<()> {
-    let current = core.desired_configuration()?;
+    let current = core.configuration()?;
     let mut desired = current.desired;
     desired.topology.relationships.push(DesiredRelationship {
         definition: EdgeDefinition {
@@ -289,9 +292,10 @@ async fn connect(
         policy: Default::default(),
         pipe: DesiredPipe::Bounded { capacity: 2 },
     });
-    core.apply_desired_state(
+    crate::management_support::apply_desired(
+        core,
         current.revision,
-        format!("connect-{}-{}-{}-{}", from.0.id(), from.1, to.0.id(), to.1),
+        &format!("connect-{}-{}-{}-{}", from.0.id(), from.1, to.0.id(), to.1),
         desired,
     )
     .await?;
@@ -304,20 +308,20 @@ async fn connect(
 }
 
 async fn add_reaction(core: &DrasiLib, name: &str) -> Result<ComponentHandle> {
-    Ok(core
-        .add_component(
-            ComponentAddition::new(
-                drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
-                ConstructedComponent::reaction(Box::new(FixtureReaction(
-                    ComponentDescriptor::try_new(
-                        component_id(name),
-                        vec![port("in", PortDirection::Input)],
-                    )?,
-                ))),
-            )
-            .auto_start(false),
+    crate::management_support::add_component(
+        core,
+        ComponentAddition::new(
+            drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
+            ConstructedComponent::reaction(Box::new(FixtureReaction(
+                ComponentDescriptor::try_new(
+                    component_id(name),
+                    vec![port("in", PortDirection::Input)],
+                )?,
+            ))),
         )
-        .await?)
+        .auto_start(false),
+    )
+    .await
 }
 
 /// A source declaring the named output ports; each is connected to its own reaction
@@ -348,7 +352,7 @@ async fn add_source(
     for (name, _) in outputs {
         addition = addition.bind_stream(port_id(name), stream(&format!("{id}/{name}")));
     }
-    let handle = core.add_component(addition).await?;
+    let handle = crate::management_support::add_component(core, addition).await?;
     for (name, _) in outputs {
         let reaction = add_reaction(core, &format!("{id}-{name}-reaction")).await?;
         connect(core, (&handle, name), (&reaction, "in")).await?;
@@ -358,28 +362,28 @@ async fn add_source(
 }
 
 async fn add_continuous_model(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Result<()> {
-    let handle = core
-        .add_component(
-            ComponentAddition::new(
-                drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
-                ConstructedComponent::continuous_model(Box::new(FixtureModel {
-                    descriptor: ComponentDescriptor::try_new(
-                        component_id(id),
-                        vec![
-                            port("in", PortDirection::Input),
-                            port("out", PortDirection::Output),
-                        ],
-                    )?,
-                    readers: readers(&[("out", output)]),
-                })),
-            )
-            .auto_start(false)
-            .bind_stream(port_id("out"), stream(&format!("{id}/out"))),
+    let handle = crate::management_support::add_component(
+        core,
+        ComponentAddition::new(
+            drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
+            ConstructedComponent::continuous_model(Box::new(FixtureModel {
+                descriptor: ComponentDescriptor::try_new(
+                    component_id(id),
+                    vec![
+                        port("in", PortDirection::Input),
+                        port("out", PortDirection::Output),
+                    ],
+                )?,
+                readers: readers(&[("out", output)]),
+            })),
         )
-        .await?;
+        .auto_start(false)
+        .bind_stream(port_id("out"), stream(&format!("{id}/out"))),
+    )
+    .await?;
     let feed_id = format!("{id}-feed");
     add_source(core, &feed_id, &[("out", None)]).await?;
-    let feed = core.component_by_name(
+    let feed = core.graph_control()?.component_handle_by_name(
         &drasi_core_types::ComponentName::try_new(feed_id).expect("fixture component name"),
     )?;
     connect(core, (&feed, "out"), (&handle, "in")).await?;
@@ -456,7 +460,7 @@ struct World {
 async fn world(name: &str) -> Result<World> {
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(name)
         .build()
         .await?;
@@ -622,7 +626,7 @@ async fn source_continuous_model_and_second_port_snapshots_use_one_generic_path(
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = world.core.shutdown().await;
+    let shutdown = world.core.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())
@@ -665,7 +669,7 @@ async fn snapshot_readers_are_bounded_and_a_reaction_without_the_capability_answ
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = world.core.shutdown().await;
+    let shutdown = world.core.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())

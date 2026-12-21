@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 use anyhow::{Context, Result};
 use direct::DirectSource;
 use drasi_core::graph::StateStore;

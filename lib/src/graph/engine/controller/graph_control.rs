@@ -266,6 +266,22 @@ impl GraphControl {
         result.await.map_err(|_| GraphError::ControllerClosed)?
     }
 
+    /// For each of `components` whose object is idle, the producers that
+    /// this constructed object has begun reading a starting state from: a
+    /// reader that holds what it read of a producer's output, which a reset
+    /// of that output waits to see rebuilt (7.3).
+    pub(crate) async fn read_starting_states(
+        &self,
+        components: BTreeSet<ComponentId>,
+    ) -> GraphResult<BTreeMap<ComponentId, BTreeSet<ComponentId>>> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(Command::ReadStartingStates { components, reply })
+            .await
+            .map_err(|_| GraphError::ControllerClosed)?;
+        result.await.map_err(|_| GraphError::ControllerClosed)?
+    }
+
     pub(crate) async fn confirm_updates(
         &self,
         completed: Vec<crate::management::ComponentUpdateCompletion>,

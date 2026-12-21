@@ -62,14 +62,17 @@ pub(in crate::graph::engine) enum Command {
             GraphResult<BTreeMap<ComponentId, Arc<crate::graph::ComponentSpecification>>>,
         >,
     },
+    ReadStartingStates {
+        components: BTreeSet<ComponentId>,
+        reply: oneshot::Sender<GraphResult<BTreeMap<ComponentId, BTreeSet<ComponentId>>>>,
+    },
     ProtectComponents {
         components: BTreeSet<ComponentId>,
         resources: BTreeSet<super::super::ResourceId>,
         reply: oneshot::Sender<GraphResult<()>>,
     },
-    ControlConnections {
+    Subscriptions {
         connections: Vec<(ComponentId, ComponentId)>,
-        subscriptions: bool,
         subscriber: Option<(ComponentId, ComponentGeneration)>,
         management_access: bool,
         reply: oneshot::Sender<GraphResult<()>>,
@@ -238,7 +241,7 @@ impl Command {
             }
             Self::ProtectComponents { reply, .. }
             | Self::ConfirmUpdates { reply, .. }
-            | Self::ControlConnections { reply, .. }
+            | Self::Subscriptions { reply, .. }
             | Self::ControlHandler { reply, .. }
             | Self::RegisterFactory { reply, .. }
             | Self::ReadinessPolicy { reply, .. }
@@ -254,6 +257,9 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             Self::HeldUpdates { reply, .. } => {
+                let _ = reply.send(Err(error));
+            }
+            Self::ReadStartingStates { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::RecoveryReport { reply, .. } => {

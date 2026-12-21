@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn query_configuration_preserves_borrowed_and_shared_callers() -> anyhow::Result<()> {
         let source = crate::graph::ComponentId::generate();
-        let config = crate::Query::cypher(
+        let config = crate::builder::QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .query("MATCH (n:Item) RETURN n.value AS value")

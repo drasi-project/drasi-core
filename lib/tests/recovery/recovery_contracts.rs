@@ -3,6 +3,8 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use crate::support::graph_fixtures as graph_support;
@@ -1031,7 +1033,7 @@ async fn instance_batches() {
             (
                 drasi_lib::DrasiLib::builder()
                     .with_allow_external_component_ids(true)
-                    .with_query_factory(query_support::query_factory())
+                    .with_component_factories(query_support::registry())
                     .with_components(batch),
                 None,
             )
@@ -1039,13 +1041,17 @@ async fn instance_batches() {
             (
                 drasi_lib::DrasiLib::builder()
                     .with_allow_external_component_ids(true)
-                    .with_query_factory(query_support::query_factory()),
+                    .with_component_factories(query_support::registry()),
                 Some(batch),
             )
         };
         let drasi = builder.build().await.expect("instance");
         if let Some(batch) = later {
-            drasi.add_components(batch).await.expect("plain addition");
+            drasi
+                .apply(Request::merge(GraphDefinition::new()))
+                .provide(batch)
+                .await
+                .expect("plain addition");
         }
         drasi.start().await.expect("start");
         let control = drasi.graph_control().expect("single controller");
@@ -1058,7 +1064,7 @@ async fn instance_batches() {
             .desired_snapshot()
             .recovery_requirements
             .contains(&requirement));
-        drasi.shutdown().await.expect("shutdown");
+        drasi.shutdown().await.result.expect("shutdown");
     }
 }
 

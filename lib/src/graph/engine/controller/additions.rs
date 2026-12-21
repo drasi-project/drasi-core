@@ -263,6 +263,7 @@ impl Operations {
                 && !graph.deferred_activation.contains(id)
                 && !self.conflicts(&BTreeSet::from([*index]), true)
                 && binding_dependencies(graph, id).is_empty()
+                && !awaits(graph, id)
                 && !graph.snapshot.edges.iter().any(|edge| {
                     edge.definition.to.component == *id
                         && edge.policy.activation == ActivationCoupling::RequiresRunning
@@ -334,9 +335,8 @@ impl Operations {
                 .any(|edge| edge.definition.from.component == *id)
                 || graph
                     .snapshot
-                    .control_connections
+                    .subscriptions
                     .iter()
-                    .chain(graph.snapshot.subscriptions.iter())
                     .any(|(from, _)| from == id))
                 && graph.peers.downstream_ready(id))
     }

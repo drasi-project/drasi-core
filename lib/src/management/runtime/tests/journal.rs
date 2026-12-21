@@ -15,12 +15,16 @@ use super::super::*;
 async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply_is_refused() {
     let core = crate::DrasiLib::builder().build().await.unwrap();
     let management = core.management().unwrap();
-    let current = core.desired_configuration().unwrap();
+    let current = core.configuration().unwrap();
 
-    let identical = core
-        .apply_desired_state(current.revision, "identical", current.desired.clone())
-        .await
-        .unwrap();
+    let identical = crate::test_fixtures::apply_desired(
+        management,
+        current.revision,
+        "identical".into(),
+        current.desired.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(identical.revision, current.revision);
     assert!(identical.change.is_none());
     assert!(core
@@ -61,10 +65,7 @@ async fn an_identical_request_is_not_journaled_and_a_directive_that_cannot_apply
         )),
         "{error:#}"
     );
-    assert_eq!(
-        core.desired_configuration().unwrap().revision,
-        current.revision
-    );
+    assert_eq!(core.configuration().unwrap().revision, current.revision);
     assert!(core.configuration_changes(0).await.unwrap().is_empty());
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }

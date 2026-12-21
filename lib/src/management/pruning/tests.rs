@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use crate::test_fixtures::creation::CoreFixtures as _;
 use async_trait::async_trait;
 use drasi_core::{
     graph::{IndexBundle, StateStore, StorageOwner, StoreInventory},
@@ -150,7 +151,7 @@ fn definition(names: &[&str]) -> String {
 }
 
 fn id_of(core: &DrasiLib, name: &str) -> ComponentId {
-    core.desired_configuration()
+    core.configuration()
         .unwrap()
         .desired
         .topology
@@ -181,7 +182,7 @@ async fn owners(store: &Faulty) -> BTreeSet<ComponentId> {
 }
 
 async fn finished(core: &DrasiLib, run: u64) -> PruningStatus {
-    let mut updates = core.pruning_updates().unwrap();
+    let mut updates = core.management().unwrap().pruning();
     let status = tokio::time::timeout(
         Duration::from_secs(30),
         updates.wait_for(|status| status.run == run && status.is_done()),
@@ -224,7 +225,7 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
     // Data another instance keeps in the same store is not this instance's.
     let foreign = ComponentId::generate();
     give_state(store.as_ref(), &foreign).await;
-    first.shutdown().await.unwrap();
+    first.shutdown().await.result.unwrap();
 
     let (second, _handles) = instance(&store, &yaml, &["app"]).await;
     let current = id_of(&second, "app");
@@ -246,7 +247,7 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
     assert!(left.contains(&current), "a live owner is never touched");
     assert!(left.contains(&foreign));
     assert!(left.contains(&record_owner("pruned").unwrap()));
-    second.shutdown().await.unwrap();
+    second.shutdown().await.result.unwrap();
 
     // The second run's ID is the third run's orphan.
     let (third, _handles) = instance(&store, &yaml, &["app"]).await;
@@ -257,7 +258,7 @@ async fn a_restart_with_a_memory_store_and_new_ids_prunes_the_previous_runs_data
         [store_orphan(&current, STATE_SCOPE, OrphanOutcome::Pruned)]
     );
     assert!(owners(&store).await.contains(&foreign));
-    third.shutdown().await.unwrap();
+    third.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -271,13 +272,13 @@ async fn authored_ids_keep_every_partition_of_a_kept_component() {
     let (first, _handles) = start(&store, &yaml, &["app"]).await;
     assert_eq!(id_of(&first, "app"), id);
     give_state(store.as_ref(), &id).await;
-    first.shutdown().await.unwrap();
+    first.shutdown().await.result.unwrap();
     let (second, _handles) = instance(&store, &yaml, &["app"]).await;
     second.start().await.unwrap();
     let status = finished(&second, 1).await;
     assert!(status.orphans.is_empty(), "{:?}", status.orphans);
     assert!(owners(&store).await.contains(&id));
-    second.shutdown().await.unwrap();
+    second.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -288,7 +289,7 @@ async fn unread_admissions_and_unconfirmed_deliveries_are_kept_and_reported() {
     let yaml = definition(&names);
     let (first, _handles) = start(&store, &yaml, &names).await;
     let [journaled, delivering, plain] = names.map(|name| id_of(&first, name));
-    first.shutdown().await.unwrap();
+    first.shutdown().await.result.unwrap();
     crate::graph::stage_admission_journal(
         store
             .create_indexes("journal-scope", &journaled)
@@ -338,7 +339,7 @@ async fn unread_admissions_and_unconfirmed_deliveries_are_kept_and_reported() {
         let left = owners(&store).await;
         assert!(left.contains(&journaled) && left.contains(&delivering));
         assert!(!left.contains(&plain));
-        core.shutdown().await.unwrap();
+        core.shutdown().await.result.unwrap();
     }
 }
 
@@ -350,7 +351,7 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
     let (first, _handles) = start(&store, &yaml, &["app"]).await;
     let previous = id_of(&first, "app");
     give_state(store.as_ref(), &previous).await;
-    first.shutdown().await.unwrap();
+    first.shutdown().await.result.unwrap();
 
     store.unlisted.store(true, Ordering::SeqCst);
     let (second, _handles) = start(&store, &yaml, &["app"]).await;
@@ -363,7 +364,7 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
     );
     assert!(status.orphans.is_empty());
     assert!(owners(&store).await.contains(&previous));
-    second.shutdown().await.unwrap();
+    second.shutdown().await.result.unwrap();
 
     // Once it lists them, the owner the record kept is pruned.
     store.unlisted.store(false, Ordering::SeqCst);
@@ -375,7 +376,7 @@ async fn a_store_that_cannot_list_its_owners_is_reported_and_untouched() {
             .contains(&store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)),
         "{status:?}"
     );
-    third.shutdown().await.unwrap();
+    third.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -386,7 +387,7 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
     let (first, _handles) = start(&store, &yaml, &["app"]).await;
     let previous = id_of(&first, "app");
     give_state(store.as_ref(), &previous).await;
-    first.shutdown().await.unwrap();
+    first.shutdown().await.result.unwrap();
 
     // A failed erase is reported, and the record keeps the owner.
     store.fail_erases.store(1, Ordering::SeqCst);
@@ -400,7 +401,7 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
         }]
     ));
     assert!(owners(&store).await.contains(&previous));
-    second.shutdown().await.unwrap();
+    second.shutdown().await.result.unwrap();
 
     // A crash part-way: the process goes while an erase is under way.
     store.hang_erase.store(true, Ordering::SeqCst);
@@ -410,8 +411,11 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
     tokio::time::timeout(Duration::from_secs(30), entered)
         .await
         .expect("an erase begins");
-    assert_eq!(third.pruning_status().unwrap().phase, PruningPhase::Pruning);
-    third.shutdown().await.unwrap();
+    assert_eq!(
+        third.status().await.unwrap().orphan_cleanup.phase,
+        PruningPhase::Pruning
+    );
+    third.shutdown().await.result.unwrap();
     store.hang_erase.store(false, Ordering::SeqCst);
 
     let (fourth, _handles) = instance(&store, &yaml, &["app"]).await;
@@ -421,7 +425,7 @@ async fn a_failed_or_interrupted_prune_resumes_at_the_next_start() {
         .orphans
         .contains(&store_orphan(&previous, STATE_SCOPE, OrphanOutcome::Pruned)));
     assert!(!owners(&store).await.contains(&previous));
-    fourth.shutdown().await.unwrap();
+    fourth.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -434,9 +438,9 @@ async fn pruning_never_delays_start() {
         .await
         .expect("start does not wait for the inventory")
         .unwrap();
-    assert!(core.is_running().await);
+    assert!(core.status().await.expect("status").running);
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let status = core.pruning_status().unwrap();
+    let status = core.status().await.unwrap().orphan_cleanup;
     assert_eq!(
         (status.run, &status.phase),
         (1, &PruningPhase::Inventorying)
@@ -444,6 +448,7 @@ async fn pruning_never_delays_start() {
     tokio::time::timeout(Duration::from_secs(30), core.shutdown())
         .await
         .expect("shutdown does not wait for the inventory")
+        .result
         .unwrap();
 }
 
@@ -465,20 +470,20 @@ async fn a_volatile_store_keeps_nothing_to_prune() {
     let status = finished(&core, 1).await;
     assert_eq!(status.phase, PruningPhase::Finished);
     assert!(status.stores.is_empty(), "{:?}", status.stores);
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_instance_without_its_own_configuration_does_not_prune() {
     let core = DrasiLib::builder().with_id("child").build().await.unwrap();
     assert_eq!(
-        core.pruning_status().unwrap().phase,
+        core.status().await.unwrap().orphan_cleanup.phase,
         PruningPhase::NotStarted
     );
     core.start().await.unwrap();
     let status = finished(&core, 1).await;
     assert!(matches!(status.phase, PruningPhase::Skipped { .. }));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -496,9 +501,7 @@ async fn owners_added_while_running_are_recorded_and_deleted_ones_leave_the_reco
         record
     };
     assert!(record().await.owners.contains_key(&app));
-    core.remove_component(&app, super::super::ComponentRemoval::default())
-        .await
-        .unwrap();
+    core.remove_settled("app").await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), async {
         while record().await.owners.contains_key(&app) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -507,7 +510,7 @@ async fn owners_added_while_running_are_recorded_and_deleted_ones_leave_the_reco
     .await
     .expect("a deleted owner leaves the record once its erasure completed");
     assert!(record().await.owners.contains_key(&kept));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -515,18 +518,15 @@ async fn shutdown_waits_for_the_owner_record_task_and_no_store_opens_after_it() 
     let directory = tempfile::tempdir().unwrap();
     let store = Faulty::new(directory.path());
     let (core, _handles) = start(&store, &definition(&["app", "kept"]), &["app", "kept"]).await;
-    let app = id_of(&core, "app");
     // The removal makes the owner-record task open the record, which then
     // blocks its thread while shutdown begins.
     store.stall_record.store(true, Ordering::SeqCst);
     let entered = store.record_entered.notified();
-    core.remove_component(&app, super::super::ComponentRemoval::default())
-        .await
-        .unwrap();
+    core.remove_settled("app").await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), entered)
         .await
         .expect("the owner-record task opens the record");
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     store.closed.store(true, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert!(

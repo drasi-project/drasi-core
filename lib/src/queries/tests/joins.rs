@@ -127,7 +127,8 @@ async fn add_query(
     _graph: &crate::component_graph::ComponentGraphView,
     config: QueryConfig,
 ) -> anyhow::Result<()> {
-    Ok(core.add_continuous_model(config).await?)
+    core.declare_query(config).await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -161,12 +162,7 @@ async fn test_basic_join_between_two_sources() {
 
     // Start the query - it will subscribe directly to sources
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("vehicle-driver-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("vehicle-driver-query").await.unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -225,11 +221,9 @@ async fn test_basic_join_between_two_sources() {
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("vehicle-driver-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+                .component("vehicle-driver-query")
+                .await
+                .map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -272,12 +266,9 @@ async fn test_dynamic_updates_with_joins() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("order-restaurant-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("order-restaurant-query")
+        .await
+        .unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -330,11 +321,9 @@ async fn test_dynamic_updates_with_joins() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("order-restaurant-query")
-                        .expect("fixture component name"),
-                )
+                .component("order-restaurant-query")
                 .await
+                .map(|c| c.state)
                 .is_ok()
             {
                 return;
@@ -367,11 +356,9 @@ async fn test_dynamic_updates_with_joins() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("order-restaurant-query")
-                        .expect("fixture component name"),
-                )
+                .component("order-restaurant-query")
                 .await
+                .map(|c| c.state)
                 .is_ok()
             {
                 return;
@@ -396,11 +383,9 @@ async fn test_dynamic_updates_with_joins() {
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("order-restaurant-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+                .component("order-restaurant-query")
+                .await
+                .map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -451,12 +436,7 @@ async fn test_multiple_joins_in_single_query() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("full-order-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("full-order-query").await.unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -518,12 +498,7 @@ async fn test_multiple_joins_in_single_query() {
     // NOTE: In the new broadcast architecture, would need subscription to verify results
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("full-order-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+            let s = core.component("full-order-query").await.map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -570,12 +545,7 @@ async fn test_join_with_non_matching_properties() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("non-matching-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("non-matching-query").await.unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -618,12 +588,7 @@ async fn test_join_with_non_matching_properties() {
     // NOTE: Testing non-matching join behavior - query should still run
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("non-matching-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+            let s = core.component("non-matching-query").await.map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -667,12 +632,7 @@ async fn test_join_with_null_properties() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("null-property-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("null-property-query").await.unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -715,12 +675,7 @@ async fn test_join_with_null_properties() {
     // NOTE: Testing null property handling - query should still run
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("null-property-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+            let s = core.component("null-property-query").await.map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -764,12 +719,9 @@ async fn test_join_with_duplicate_keys() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("product-category-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("product-category-query")
+        .await
+        .unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -819,11 +771,9 @@ async fn test_join_with_duplicate_keys() {
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("product-category-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+                .component("product-category-query")
+                .await
+                .map(|c| c.state);
             if s.is_ok() {
                 return s;
             }
@@ -868,12 +818,7 @@ async fn test_bootstrap_with_joins() {
 
     add_query(&core, &graph, query_config).await.unwrap();
     let mut event_rx = graph.subscribe().unwrap();
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("user-posts-query")
-            .expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("user-posts-query").await.unwrap();
 
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
@@ -921,11 +866,9 @@ async fn test_bootstrap_with_joins() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("user-posts-query")
-                        .expect("fixture component name"),
-                )
+                .component("user-posts-query")
                 .await
+                .map(|c| c.state)
                 .is_ok()
             {
                 return;
@@ -955,12 +898,7 @@ async fn test_bootstrap_with_joins() {
     // Verify query continues processing after bootstrap
     let status = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let s = core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("user-posts-query")
-                        .expect("fixture component name"),
-                )
-                .await;
+            let s = core.component("user-posts-query").await.map(|c| c.state);
             if s.is_ok() {
                 return s;
             }

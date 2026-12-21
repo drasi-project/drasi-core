@@ -215,7 +215,8 @@ async fn carries(core: &DrasiLib, calls: &Calls) -> anyhow::Result<()> {
 async fn carries_to(core: &DrasiLib, calls: &Calls, reaction: &str) -> anyhow::Result<()> {
     core.start().await?;
     for name in ["orders", "relay", reaction] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -240,7 +241,7 @@ async fn carries_to(core: &DrasiLib, calls: &Calls, reaction: &str) -> anyhow::R
         )
         .await?;
     let received = reaction.recv().await.context("the reaction closed")?;
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     assert_eq!(
         received.envelope.system().stream().as_str(),
         format!("{}/out", id(&desired, "relay")?)
@@ -255,8 +256,8 @@ async fn memory_seeding() -> anyhow::Result<()> {
         .build()
         .await?;
     assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
-    let desired = core.desired_configuration()?.desired;
-    assert_eq!(core.config().id, "seeded");
+    let desired = core.configuration()?.desired;
+    assert_eq!(core.id(), "seeded");
     // The reaction's constructor fails once, when the instance is built. A
     // start request is not valid after a failed creation, so the start of
     // the instance retries the creation, and the instance then carries data.
@@ -282,7 +283,7 @@ async fn memory_seeding() -> anyhow::Result<()> {
     assert_eq!(desired.providers.len(), 1);
     assert!(!desired.configuration.components.is_empty());
     assert_eq!(capacity(&desired, "orders", "relay")?, 8);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // The same definition from a file.
     let directory = tempfile::tempdir()?;
@@ -294,7 +295,7 @@ async fn memory_seeding() -> anyhow::Result<()> {
         .await?;
     assert!(matches!(core.seed_outcome(), SeedOutcome::Seeded { .. }));
     carries(&core, &calls).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -315,8 +316,12 @@ async fn retry_limit() -> anyhow::Result<()> {
         .build()
         .await?;
     let name = ComponentName::try_new("audit")?;
-    let audit =
-        || -> anyhow::Result<ObservedComponent> { Ok(core.component_by_name(&name)?.observed()?) };
+    let audit = || -> anyhow::Result<ObservedComponent> {
+        Ok(core
+            .graph_control()?
+            .component_handle_by_name(&name)?
+            .observed()?)
+    };
     // The reaction's constructor failed when the instance was built.
     assert_eq!(calls.of("audit").len(), 1);
     assert_eq!(audit()?.retries, 0);
@@ -334,7 +339,7 @@ async fn retry_limit() -> anyhow::Result<()> {
     // again although the graph's own retries are used up, and the count
     // starts again.
     anyhow::ensure!(
-        core.start_reaction_by_name(&name).await.is_err(),
+        core.start_component(name.as_str()).await.is_err(),
         "the creation still fails"
     );
     assert_eq!(calls.of("audit").len(), 2 + DEFAULT_RETRY_LIMIT as usize);
@@ -347,7 +352,7 @@ async fn retry_limit() -> anyhow::Result<()> {
     assert_eq!(observed.retries, 1);
     assert!(observed.failure.is_none(), "{observed:?}");
     assert_ne!(observed.state(), LifecycleState::CreationFailed);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -403,13 +408,13 @@ async fn an_instance_id_of_another_instance_is_refused_and_builder_settings_over
     )
     .build()
     .await?;
-    assert!(!core.allow_external_component_ids());
-    let stored = core.desired_configuration()?.desired.instance;
+    assert!(!core.settings().allow_external_component_ids);
+    let stored = core.configuration()?.desired.instance;
     assert_eq!(
         stored.and_then(|instance| instance.allow_external_component_ids),
         Some(true)
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -437,9 +442,9 @@ async fn durable_seeding() -> anyhow::Result<()> {
     let calls = Arc::new(Calls::default());
     let core = open(&path, PIPELINE, BTreeMap::new(), &calls).await?;
     assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
-    let seeded = core.desired_configuration()?.desired;
+    let seeded = core.configuration()?.desired;
     carries(&core, &calls).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // A later build keeps the stored configuration and ignores its
     // definition; this run's parameters still apply, and every constructor
@@ -454,11 +459,11 @@ async fn durable_seeding() -> anyhow::Result<()> {
     )
     .await?;
     assert!(matches!(core.seed_outcome(), SeedOutcome::Stored { .. }));
-    let reopened = core.desired_configuration()?.desired;
+    let reopened = core.configuration()?.desired;
     assert_eq!(reopened, seeded);
     carries(&core, &calls).await?;
     assert_eq!(calls.of("orders")[0].0, id(&seeded, "orders")?);
-    let started = core.desired_configuration()?.desired;
+    let started = core.configuration()?.desired;
     assert_eq!(capacity(&started, "orders", "relay")?, 16);
     assert_eq!(started.instance, seeded.instance);
     assert_eq!(started.defaults, seeded.defaults);
@@ -468,7 +473,7 @@ async fn durable_seeding() -> anyhow::Result<()> {
         started.configuration.components,
         seeded.configuration.components
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -481,7 +486,7 @@ async fn rename_in_place() -> anyhow::Result<()> {
     let calls = Arc::new(Calls::default());
     let core = open(&path, PIPELINE, BTreeMap::new(), &calls).await?;
     carries(&core, &calls).await?;
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     let audit = id(&committed.desired, "audit")?;
     // The stored reaction does not name itself, so a rename with its ID is
     // the component's name alone.
@@ -498,13 +503,15 @@ async fn rename_in_place() -> anyhow::Result<()> {
     core.supply_application_component("watch", |_: ApplicationContext| {
         anyhow::bail!("a rename does not construct the component again")
     })?;
-    core.apply_desired_state(committed.revision, "rename-audit", renamed)
+    lib_integration_tests::apply_desired(&core, committed.revision, "rename-audit", renamed)
         .await?;
     core.reconcile_desired_state().await?;
-    let watch = core.component_by_name(&ComponentName::try_new("watch")?)?;
+    let watch = core
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("watch")?)?;
     assert_eq!(watch.id(), &audit);
     assert_eq!(calls.of("audit").len(), 1, "renamed in place, not rebuilt");
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // The next creation calls the constructor supplied under the new name,
     // with the same ID; the old name has none.
@@ -524,7 +531,7 @@ async fn rename_in_place() -> anyhow::Result<()> {
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].0, audit);
     assert!(calls.of("audit").is_empty());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // A program that still supplies only the old name is refused, naming
     // both.
@@ -645,7 +652,8 @@ async fn temporary_store() -> anyhow::Result<()> {
         .build()
         .await?;
     core.start().await?;
-    core.component_by_name(&ComponentName::try_new("keeper")?)?
+    core.graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("keeper")?)?
         .wait_started()
         .await?;
     assert_eq!(seen.lock().expect("seen").0, Some(true));
@@ -654,7 +662,7 @@ async fn temporary_store() -> anyhow::Result<()> {
     assert_eq!(runs.len(), 1, "one subdirectory for this run");
     let store = runs[0].path().join("stores").join("state-store_scratch");
     assert!(store.is_dir(), "{} holds the store", store.display());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(std::fs::read_dir(directory.path())?.count(), 0);
     Ok(())
 }
@@ -687,21 +695,20 @@ async fn restored_snapshot() -> anyhow::Result<()> {
         .with_definition_yaml(TEMPORARY)
         .build()
         .await?;
-    core.snapshot_desired_configuration("scratch").await?;
-    core.apply_definition(
-        &<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(
+    core.save_snapshot("scratch").await?;
+    core.apply(<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(
             "version: 1\n",
-        )?,
-        drasi_lib::management::ApplyOptions::default(),
-    )
+        )?)
     .await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(core);
 
     let core = builder()?.build().await?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let error = core
-        .restore_configuration_snapshot("scratch", revision, "restore")
+        .apply_snapshot("scratch")
+        .expected_revision(revision)
+        .request_id("restore")
         .await
         .err()
         .context("the snapshot's temporary store needs a temporary directory")?;
@@ -710,8 +717,8 @@ async fn restored_snapshot() -> anyhow::Result<()> {
         message.contains("stateStores.scratch.temporary") && message.contains("[M1.m]"),
         "{message}"
     );
-    assert_eq!(core.desired_configuration()?.revision, revision);
-    core.shutdown().await?;
+    assert_eq!(core.configuration()?.revision, revision);
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -764,8 +771,8 @@ async fn a_provider_registered_after_build_is_visible_to_the_next_compile() -> a
         .with_definition_yaml(text)
         .build()
         .await?;
-    assert_eq!(second.desired_configuration()?.desired.providers.len(), 1);
-    first.shutdown().await?;
-    second.shutdown().await?;
+    assert_eq!(second.configuration()?.desired.providers.len(), 1);
+    first.shutdown().await.result?;
+    second.shutdown().await.result?;
     Ok(())
 }

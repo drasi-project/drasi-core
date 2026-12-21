@@ -14,7 +14,7 @@ use drasi_contracts::resources::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosChannelSettings, QosRecovery,
 };
 
-use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
+use super::super::{error::Location, Admission, ResourceRole, Retention, RoleSection, NO_IDENTITY};
 use super::{inputs::Journal, lit, Compiler};
 use crate::graph as g;
 use crate::management::{references, ResourceOrigin, ResourceSetting};
@@ -191,13 +191,12 @@ impl Compiler<'_, '_> {
         location: &Location,
     ) -> Option<Journal> {
         let storage = admission.state_store.clone();
-        let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
-            self.issue(
-                &location.key("stateStore"),
-                super::undeclared_store("`admission`", &storage),
-            );
-            return None;
-        };
+        // A store no entry declares is bound by its ID: the journal, and so
+        // the source, waits for it (`graph_topology.qnt`, T2).
+        let volatile = self
+            .stores
+            .get(&storage)
+            .is_some_and(|store| store.volatile);
         // A journal on a store without `persistence` is refused when the
         // state is matched (M1.h): it keeps every write it accepts across a
         // restart.
@@ -523,7 +522,8 @@ impl Compiler<'_, '_> {
             .as_ref()
             .map(|journal| journal.resource.clone());
         let delivery_location = member.location.key("delivery");
-        let volatile = self.stores.get(&store).is_none_or(|store| store.volatile);
+        // A store no entry declares is bound by its ID, and waited for.
+        let volatile = self.stores.get(&store).is_some_and(|store| store.volatile);
         let origin = || ResourceOrigin::Slot {
             component: id.clone(),
             slot: slot.to_string(),
@@ -595,7 +595,13 @@ impl Compiler<'_, '_> {
                         .as_ref()
                         .and_then(|defaults| defaults.identity.clone()),
                 };
-                name.and_then(|name| self.identity_providers.get(&name).cloned())
+                // A provider no entry declares is bound by its ID, and
+                // waited for (`graph_topology.qnt`, T2).
+                name.and_then(|name| {
+                    self.identity_providers.get(&name).cloned().or_else(|| {
+                        crate::management::provider_resource(ResourceRole::IdentityProvider, &name)
+                    })
+                })
             }
             Binding::Delivery => {
                 let Some(delivery) = entry.delivery.clone() else {
@@ -744,8 +750,8 @@ impl Compiler<'_, '_> {
     }
 
     /// The `outputSnapshots` entry of a component that reads current
-    /// output: its `snapshots`, with `defaults.snapshots` and the
-    /// component's inputs as defaults.
+    /// output: the outputs of its own inputs, with its `snapshots` and
+    /// `defaults.snapshots` for the limits.
     fn output_snapshots(
         &mut self,
         index: usize,
@@ -784,56 +790,12 @@ impl Compiler<'_, '_> {
             (timeout_field, ResourceSetting::TimeoutMs),
         ];
         let mut outputs = Vec::new();
-        let mut failed = false;
-        if authored.outputs.is_empty() {
-            for input in &member.inputs {
-                if let Some(component) = self.members[input.producer].id.clone() {
-                    outputs.push(OutputSnapshotSelector {
-                        component,
-                        port: Some(input.from_port.clone()),
-                    });
-                }
-            }
-        } else {
-            let mut issues = Vec::new();
-            for (position, output) in authored.outputs.iter().enumerate() {
-                let at = location.key("outputs").index(position);
-                let Some((name, port)) = self.producer_name(output) else {
-                    issues.push((
-                        at,
-                        super::undeclared_component(&format!("`{}`", member.name), output),
-                    ));
-                    continue;
-                };
-                let producer = &self.members[self.by_name[name]];
-                let Some(component) = producer.id.clone() else {
-                    continue;
-                };
-                let port = match port {
-                    None => None,
-                    Some(port) => match producer.ports().iter().find(|known| {
-                        known.id().as_str() == port
-                            && known.direction() == g::PortDirection::Output
-                            && known.kind().is_data()
-                    }) {
-                        Some(known) => Some(known.id().clone()),
-                        None => {
-                            issues.push((
-                                at,
-                                format!(
-                                    "`{name}` (kind `{}`) has no data output port `{port}`",
-                                    producer.entry.kind
-                                ),
-                            ));
-                            continue;
-                        }
-                    },
-                };
-                outputs.push(OutputSnapshotSelector { component, port });
-            }
-            for (at, message) in issues {
-                self.issue(&at, message);
-                failed = true;
+        for input in &member.inputs {
+            if let Some(component) = self.members[input.producer].id.clone() {
+                outputs.push(OutputSnapshotSelector {
+                    component,
+                    port: Some(input.from_port.clone()),
+                });
             }
         }
         let max_readers = match usize::try_from(max_readers).ok().filter(|value| *value > 0) {
@@ -843,9 +805,6 @@ impl Compiler<'_, '_> {
                 return Err(());
             }
         };
-        if failed {
-            return Err(());
-        }
         Ok((!outputs.is_empty()).then_some((
             OutputSnapshots {
                 outputs,

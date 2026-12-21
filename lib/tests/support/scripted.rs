@@ -34,6 +34,10 @@ pub const SOURCE: &str = "drasi.source/scripted";
 pub const MODEL: &str = "drasi.continuous-model/scripted";
 /// The kind of the scripted reaction.
 pub const REACTION: &str = "drasi.reaction/scripted";
+/// The kind of the scripted continuous model that keeps its state on a
+/// store (its `state` slot) and has credentials (its `identity` slot), both
+/// optional.
+pub const KEEPER: &str = "drasi.continuous-model/scripted-keeper";
 
 /// What the script records and scripts. `Build` is the factory's `create`
 /// and `Update` the live object's `apply`; the others are the six hooks.
@@ -308,13 +312,21 @@ impl Script {
     /// A factory registry with the standard kinds and the three scripted
     /// kinds, all reading this script.
     pub fn factories(&self) -> FactoryRegistry {
-        let mut factories = FactoryRegistry::standard();
+        self.added_to(FactoryRegistry::standard())
+    }
+
+    /// `factories` with the scripted kinds added, for an instance that
+    /// also has plugins' kinds.
+    pub fn added_to(&self, mut factories: FactoryRegistry) -> FactoryRegistry {
         for role in [ComponentRole::Source, ComponentRole::ContinuousModel, ComponentRole::Reaction]
         {
             factories
                 .register(Arc::new(ScriptedFactory::new(role, self.clone())))
                 .expect("a scripted kind");
         }
+        factories
+            .register(Arc::new(ScriptedFactory::keeper(self.clone())))
+            .expect("a scripted kind");
         factories
     }
 
@@ -365,6 +377,24 @@ impl ScriptedFactory {
             },
             script,
         }
+    }
+
+    /// The continuous model of [`KEEPER`].
+    fn keeper(script: Script) -> Self {
+        let mut factory = Self::new(ComponentRole::ContinuousModel, script);
+        factory.descriptor.implementation =
+            ImplementationIdentity::try_new(KEEPER, "1").expect("kind");
+        let optional = |purpose| ResourceRequirement {
+            purpose,
+            minimum: 0,
+            maximum: Some(1),
+            concrete_type: None,
+        };
+        factory.descriptor.dependencies = BTreeMap::from([
+            (Arc::from("state"), optional(ResourcePurpose::StateStore)),
+            (Arc::from("identity"), optional(ResourcePurpose::Identity)),
+        ]);
+        factory
     }
 
     fn ports(&self) -> Vec<(&'static str, PortDirection)> {
@@ -624,32 +654,35 @@ impl Reaction for Actor {
     }
 }
 
-/// A component's status and error message through DrasiLib's public
-/// inspection, whatever its role; `None` when the instance has no
-/// component of that name.
+/// A component's state and message through DrasiLib's public inspection,
+/// whatever its role: the cause of its failure, else what it waits for;
+/// `None` when the instance has no component of that name.
 pub async fn status(
     core: &DrasiLib,
     name: &str,
-) -> Option<(drasi_lib::ComponentStatus, Option<String>)> {
-    let name = ComponentName::try_new(name).expect("component name");
-    if let Ok(info) = core.get_source_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    if let Ok(info) = core.get_continuous_model_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    if let Ok(info) = core.get_reaction_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    None
+) -> Option<(drasi_lib::graph::LifecycleState, Option<String>)> {
+    let info = core.component(name).await.ok()?;
+    let message = info.failure.map(|failure| failure.cause).or_else(|| {
+        (!info.waiting_for.is_empty()).then(|| {
+            format!(
+                "Waiting for {}",
+                info.waiting_for
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    });
+    Some((info.state, message))
 }
 
-/// Waits until the component `name` has `expected` status, and returns its
-/// error message.
+/// Waits until the component `name` is in the state `expected`, and
+/// returns its message.
 pub async fn wait_status(
     core: &DrasiLib,
     name: &str,
-    expected: drasi_lib::ComponentStatus,
+    expected: drasi_lib::graph::LifecycleState,
 ) -> Option<String> {
     let mut last = None;
     let waited = tokio::time::timeout(WAIT, async {

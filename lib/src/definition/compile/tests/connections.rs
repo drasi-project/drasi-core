@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Components, their derived settings, inputs, pipes, policies, bootstrap
-//! and control inputs.
+//! Components, their derived settings, inputs, pipes, policies and
+//! bootstrap.
 
 use serde_json::json;
 
@@ -47,7 +47,6 @@ reactions:
   notify:
     kind: test.reaction/reaction
     autoStart: true
-    controlInputs: [orders]
     inputs:
       - late
       - orders.snapshot
@@ -71,11 +70,10 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
 
     let text = GRAPH.replace("      - orders.snapshot\n", "");
     let desired = compile_yaml(&text).unwrap();
-    let (orders, shipments, late, notify) = (
+    let (orders, shipments, late) = (
         id(&desired, "orders"),
         id(&desired, "shipments"),
         id(&desired, "late"),
-        id(&desired, "notify"),
     );
     assert_eq!(desired.topology.components.len(), 4);
     assert_eq!(
@@ -148,10 +146,6 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
     assert_eq!(to_notify.policy.initial_state, None);
     assert_eq!(to_notify.policy.activation, ActivationCoupling::Independent);
     assert_eq!(desired.topology.relationships.len(), 3);
-    assert_eq!(
-        desired.topology.control_connections,
-        vec![(orders.clone(), notify.clone())]
-    );
     assert!(desired.topology.subscriptions.is_empty());
     assert!(desired.topology.readiness_required.is_empty());
 
@@ -498,7 +492,7 @@ fn an_application_continuous_model_has_an_input_and_an_output_port() {
 }
 
 #[test]
-fn control_inputs_and_application_components() {
+fn application_components() {
     let text = r#"
 version: 1
 sources:
@@ -507,7 +501,6 @@ reactions:
   audit:
     kind: drasi.reaction/application
     completion: handled
-    controlInputs: [orders]
     inputs: [orders]
 "#;
     let desired = compile_against(text, None, &["orders", "audit"]).unwrap();
@@ -528,10 +521,6 @@ reactions:
     assert_eq!(
         component(&desired, "orders").streams[&PortId::try_new("out").unwrap()].as_str(),
         format!("{}/out", id(&desired, "orders"))
-    );
-    assert_eq!(
-        desired.topology.control_connections,
-        vec![(id(&desired, "orders"), id(&desired, "audit"))]
     );
 
     let error = compile_against(

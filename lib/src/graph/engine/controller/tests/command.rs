@@ -108,7 +108,6 @@ fn captured_metadata_is_published_without_a_topology_or_status_change() {
         .components
         .ptr_eq(&after.observed.components));
     assert_eq!(after.component_configuration(&id), Some(&value));
-    assert!(!before.same_configuration_as(&after));
     assert!(graph.metadata_changes.lock_recover().is_empty());
 
     slot.take().unwrap().refresh_configuration().unwrap();

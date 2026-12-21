@@ -15,6 +15,8 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use crate::support::graph_fixtures as graph_support;
@@ -128,11 +130,15 @@ fn components() -> ComponentBatch {
 async fn inspection_history_is_coherent_for_instance_components() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .build()
         .await
         .expect("instance");
-    drasi.add_components(components()).await.expect("register");
+    drasi
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(components())
+        .await
+        .expect("register");
     let inspector = drasi.inspect_graph().expect("inspection");
     let before = inspector.snapshot().sequence;
     let control = drasi.graph_control().unwrap();
@@ -159,7 +165,7 @@ async fn inspection_history_is_coherent_for_instance_components() {
         .nodes
         .iter()
         .any(|node| node.descriptor.id() == &component(101)));
-    drasi.shutdown().await.expect("shutdown");
+    drasi.shutdown().await.result.expect("shutdown");
 }
 
 #[tokio::test]
@@ -180,12 +186,13 @@ async fn graph_topology_is_queryable_as_typed_graph_changes() {
 async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .build()
         .await
         .expect("instance");
     drasi
-        .add_components(components().auto_start(false))
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(components().auto_start(false))
         .await
         .expect("register");
     let control = drasi.graph_control().unwrap();
@@ -229,7 +236,7 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
         inspector.history(0).is_err(),
         "evicted history must not look complete"
     );
-    drasi.shutdown().await.expect("shutdown");
+    drasi.shutdown().await.result.expect("shutdown");
 }
 
 type Rows = HashMap<RecordId, Record>;
@@ -366,16 +373,16 @@ async fn query_topology(
 }
 
 async fn apply_topology(drasi: &DrasiLib, edit: impl FnOnce(&mut DesiredTopology)) {
-    let mut current = drasi.desired_configuration().expect("owned configuration");
+    let mut current = drasi.configuration().expect("owned configuration");
     edit(&mut current.desired.topology);
-    drasi
-        .apply_desired_state(
-            current.revision,
-            format!("inspection-{}", current.revision),
-            current.desired,
-        )
-        .await
-        .expect("configuration acceptance");
+    crate::support::apply_desired(
+        drasi,
+        current.revision,
+        format!("inspection-{}", current.revision),
+        current.desired,
+    )
+    .await
+    .expect("configuration acceptance");
     let status = drasi
         .reconcile_desired_state()
         .await

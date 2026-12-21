@@ -74,7 +74,7 @@ impl Compiler<'_, '_> {
             );
         }
         self.members[index].derived = derived;
-        let (config, issues, _) = self.convert_config(index, None);
+        let (config, issues, _) = self.convert_config(index);
         failed |= !issues.is_empty();
         self.issues.extend(issues);
         self.members[index].config = config;
@@ -232,7 +232,6 @@ impl Compiler<'_, '_> {
     fn convert_config(
         &self,
         index: usize,
-        namespaces: Option<&dyn Fn(&str) -> Result<String, String>>,
     ) -> (
         BTreeMap<Arc<str>, ConfigurationValue>,
         Vec<DefinitionIssue>,
@@ -250,7 +249,6 @@ impl Compiler<'_, '_> {
             components: &self.ids,
             secret_stores: &self.secret_stores,
             own_secret_store: None,
-            namespaces,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
             sites: &sites,
@@ -628,8 +626,8 @@ impl Compiler<'_, '_> {
             .collect()
     }
 
-    /// Final settings: namespaces filled and derived settings from the
-    /// resolved graph; then each application reaction's input schema.
+    /// Final settings: derived settings from the resolved graph; then each
+    /// application reaction's input schema.
     pub(super) fn settle(&mut self) {
         let declarations = self.declarations();
         for index in 0..self.members.len() {
@@ -640,8 +638,7 @@ impl Compiler<'_, '_> {
             let Some(first) = member.specification.clone() else {
                 continue;
             };
-            let resolver = |text: &str| self.namespace(text);
-            let (config, issues, mut sites) = self.convert_config(index, Some(&resolver));
+            let (config, issues, mut sites) = self.convert_config(index);
             let mut failed = false;
             for issue in issues {
                 if !self.issues.contains(&issue) {
@@ -815,48 +812,6 @@ impl Compiler<'_, '_> {
             {
                 self.members[index].descriptor = Some(descriptor);
             }
-        }
-    }
-
-    /// The namespace of the records of `name` or `name.port`, as its factory
-    /// declares it (4.3).
-    fn namespace(&self, text: &str) -> Result<String, String> {
-        let (name, port) = self
-            .producer_name(text)
-            .ok_or_else(|| super::undeclared_component("this setting", text))?;
-        let producer = &self.members[self.by_name[name]];
-        let (Some(factory), Some(specification), Some(id)) =
-            (&producer.factory, &producer.specification, &producer.id)
-        else {
-            return Err(format!(
-                "`{name}` declares no record namespace: it has no factory to declare one"
-            ));
-        };
-        let port = match port {
-            Some(port) => g::PortId::try_new(port).map_err(|error| error.to_string())?,
-            None => producer
-                .primaries()
-                .resolve(producer.ports(), g::PortDirection::Output, None)
-                .map_err(|error| format!("`{name}`: {error}"))?,
-        };
-        match factory.record_namespace(specification, &port) {
-            Some(super::super::RecordNamespace::ComponentId) => Ok(id.to_string()),
-            Some(super::super::RecordNamespace::OutputDataset) => {
-                drasi_contracts::output::identity::dataset_namespace(
-                    self.context.instance_id,
-                    self.context.graph_id,
-                    id,
-                    &port,
-                )
-                .map_err(|error| error.to_string())
-            }
-            Some(super::super::RecordNamespace::FromInput) => Err(format!(
-                "`{name}` passes on the namespace each record arrives with, so the namespace of its records cannot be named"
-            )),
-            None => Err(format!(
-                "kind `{}` declares no record namespace for its port `{port}`, so `{text}` cannot be named here",
-                producer.entry.kind
-            )),
         }
     }
 

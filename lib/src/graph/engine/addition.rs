@@ -875,32 +875,6 @@ impl GraphControl {
         self.component_handle_by_id(id)?.rename(name).await
     }
 
-    /// Host wiring for control-only component connections.
-    /// Component code receives only a restricted `ComponentControl`, never this
-    /// authority to change the connection graph.
-    pub async fn set_control_connections(
-        &self,
-        connections: Vec<(ComponentId, ComponentId)>,
-    ) -> GraphResult<()> {
-        self.observe_control("set_control_connections")?
-            .run_control(async {
-                self.require_configuration_write()?;
-                let (reply, result) = oneshot::channel();
-                self.commands
-                    .send(controller::Command::ControlConnections {
-                        connections,
-                        subscriptions: false,
-                        subscriber: None,
-                        management_access: self.management_access,
-                        reply,
-                    })
-                    .await
-                    .map_err(|_| GraphError::ControllerClosed)?;
-                result.await.map_err(|_| GraphError::ControllerClosed)?
-            })
-            .await
-    }
-
     /// Data subscription topology implemented by ordinary component hosts.
     pub async fn set_subscriptions(
         &self,
@@ -911,9 +885,8 @@ impl GraphControl {
                 self.require_configuration_write()?;
                 let (reply, result) = oneshot::channel();
                 self.commands
-                    .send(controller::Command::ControlConnections {
+                    .send(controller::Command::Subscriptions {
                         connections,
-                        subscriptions: true,
                         subscriber: None,
                         management_access: self.management_access,
                         reply,

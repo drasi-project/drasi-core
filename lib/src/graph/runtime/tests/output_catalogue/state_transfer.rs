@@ -101,7 +101,7 @@ async fn one_shot_ends_at_40_and_only_follow_receives_41_and_42() {
             assert!(read.into_follow().is_err());
         }
     }
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -157,7 +157,7 @@ async fn empty_is_not_absent_and_snapshot_only_never_opens_a_follow() {
             ));
         }
     }
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -228,5 +228,5 @@ async fn failed_and_cancelled_transfers_release_the_lease_and_never_complete() {
     ));
     assert!(read.into_follow().is_err());
     drop(held);
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }

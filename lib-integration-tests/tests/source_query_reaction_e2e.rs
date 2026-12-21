@@ -21,10 +21,9 @@
 //! Delivery of query results to an application reaction is covered by
 //! `application_reaction.rs`.
 
+use drasi_lib::application::ViewEvent;
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::graph::{ComponentBatch, StreamId};
-use drasi_lib::test_support::results::ViewEvent;
-use drasi_lib::{ComponentStatus, Query};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -81,9 +80,13 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     }
     let mut changes = drasi.graph_control().expect("control").subscribe_observed();
 
+    // A definition entry cannot name an input that is not declared yet, and
+    // the pipeline cannot name an absent producer by name ("unresolved
+    // component named 'late-source'"), so the query keeps the query form
+    // until a kept route accepts it.
     let query = drasi
         .add_continuous_model_with_handle(
-            Query::cypher(
+            drasi_lib::builder::QueryConfigBuilder::cypher(
                 drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
             )
             .query("MATCH (s:Sensor) RETURN s.temperature AS temperature")
@@ -120,7 +123,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     assert!(observed.waiting_for.contains(&source_wait));
     assert!(observed.failure.is_none());
     let saved = drasi
-        .desired_configuration()
+        .configuration()
         .expect("accepted waiting configuration");
     assert!(saved
         .desired
@@ -136,9 +139,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     }
     if stop_before_source {
         drasi
-            .stop_continuous_model_by_name(
-                &drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
-            )
+            .stop_component("late-query")
             .await
             .expect("withdraw pending startup");
     }
@@ -148,7 +149,9 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
         "late-source",
         "00000000-0000-0000-0000-0000000003df",
     );
-    drasi.add_components(source).await.expect("declare source");
+    lib_integration_tests::provide(&drasi, source)
+        .await
+        .expect("declare source");
     if stop_before_source {
         let query = timeout(Duration::from_secs(5), async {
             let _ = changes
@@ -160,7 +163,11 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
                 })
                 .await
                 .expect("query observations closed");
-            let query = drasi.component_by_id(&query_id).expect("current query");
+            let query = drasi
+                .graph_control()
+                .expect("control")
+                .component_handle_by_id(&query_id)
+                .expect("current query");
             query
                 .wait_created()
                 .await
@@ -189,9 +196,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
             drasi_lib::graph::ComponentLifecycle::Stopped
         );
         drasi
-            .start_continuous_model_by_name(
-                &drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
-            )
+            .start_component("late-query")
             .await
             .expect("explicitly activate the stopped query");
     }
@@ -206,7 +211,11 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
             })
             .await
             .expect("pipeline observations closed");
-        let query = drasi.component_by_id(&query_id).expect("current query");
+        let query = drasi
+            .graph_control()
+            .expect("control")
+            .component_handle_by_id(&query_id)
+            .expect("current query");
         query
             .wait_started()
             .await
@@ -268,7 +277,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
             .into_iter()
             .map(|temperature| serde_json::json!({"temperature": temperature}))
             .collect();
-        assert_eq!(view.rows(query_id.as_str()), expected);
+        assert_eq!(view.rows_of(query_id.as_str()), expected);
     }
     drop(results);
     assert_eq!(captured.len(), 3);
@@ -284,7 +293,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     assert_eq!(changed(&captured[0]), Some((false, true)), "an addition");
     assert_eq!(changed(&captured[1]), Some((true, true)), "an update");
     assert_eq!(changed(&captured[2]), Some((true, false)), "a deletion");
-    drasi.shutdown().await.expect("complete cleanup");
+    drasi.shutdown().await.result.expect("complete cleanup");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -320,46 +329,42 @@ async fn test_aggregation_results_stored_in_current_results() {
         .build()
         .await
         .unwrap();
-    drasi
-        .add_continuous_model(
-            Query::cypher(
-                drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
-            )
-            .query(
-                "MATCH (p:Product)<-[:REVIEWED]-(r:Review) \
-                     RETURN p.name AS product_name, count(r) AS review_count",
-            )
-            .with_input_by_name(
-                drasi_core::ComponentName::try_new("agg-src").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build(),
+    lib_integration_tests::add_continuous_model(
+        &drasi,
+        "agg-query",
+        drasi_lib::Query::cypher(
+            "MATCH (p:Product)<-[:REVIEWED]-(r:Review) \
+                 RETURN p.name AS product_name, count(r) AS review_count",
         )
-        .await
-        .unwrap();
+        .input("agg-src")
+        .bootstrap(false),
+    )
+    .await
+    .unwrap();
 
     drasi.start().await.unwrap();
 
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e2")
-            .expect("fixture UUID"),
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "agg-src",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
     .expect("source reaches Running");
     let query_id = drasi
-        .component_by_name(
+        .graph_control()
+        .expect("control")
+        .component_handle_by_name(
             &drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
         )
         .expect("declared query")
         .id()
         .clone();
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &query_id,
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "agg-query",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
@@ -431,7 +436,7 @@ async fn test_aggregation_results_stored_in_current_results() {
     let stored = lib_integration_tests::add_results_view(&drasi, "agg-stored", &["agg-query"])
         .await
         .unwrap();
-    let query_results = stored.rows(query_id.as_str());
+    let query_results = stored.rows_of(query_id.as_str());
 
     assert!(
         !query_results.is_empty(),

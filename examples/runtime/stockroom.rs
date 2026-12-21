@@ -15,9 +15,9 @@ use drasi_core::{
     graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
-use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
+use drasi_lib::application::{self, PropertyMapBuilder};
 use drasi_lib::{graph::*, DrasiLib, Query};
-use std::{collections::HashMap, num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
 /// The current query rows, keyed by row identity.
@@ -108,7 +108,7 @@ fn check_rows(actual: &[serde_json::Value], quantity: Option<i64>) -> anyhow::Re
 }
 
 async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()> {
-    let cleanup = core.shutdown().await;
+    let cleanup = core.shutdown().await.result;
     if let Err(error) = &cleanup {
         eprintln!("Stockroom shutdown failed: {error:#}");
     }
@@ -117,84 +117,50 @@ async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()>
     Ok(())
 }
 
-/// The query plugin's query factory.
+/// The query plugin's query factory, for the graph built directly.
 fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
         .query_factory()
 }
 
+/// The query plugin, which provides the kind of the Continuous Queries.
+fn plugins() -> anyhow::Result<drasi_host_sdk::PluginRegistry> {
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?,
+    )?)?;
+    Ok(plugins)
+}
+
 async fn basic() -> anyhow::Result<()> {
-    let (reaction, mut receiver) = ApplicationReaction::channel(
-        component_id(759),
-        QueryChangeCodec::schema().descriptor().clone(),
-        NonZeroUsize::new(8).expect("8 is nonzero"),
-    )?;
-    let reaction_input = reaction.input();
+    // The program feeds the source `inventory` and receives the query's
+    // result changes through the application reaction `alerts`.
+    let (inventory, input) = application::input(8);
+    let (sender, mut receiver) = mpsc::channel(8);
+    let alerts = application::on_input(move |envelope| {
+        let sender = sender.clone();
+        async move {
+            sender
+                .send(envelope)
+                .await
+                .context("application stopped receiving alerts")
+        }
+    });
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory()?)
-        .with_allow_external_component_ids(true)
         .with_id("stockroom")
+        .with_plugins(&plugins()?)
+        .with_source("inventory", inventory)
+        .with_continuous_model(
+            "low-stock",
+            Query::cypher(LOW_STOCK).input("inventory").bootstrap(false),
+        )
+        .with_reaction("alerts", alerts.input("low-stock"))
         .build()
         .await?;
-    let source_id = component_id(758);
-    let stream = StreamId::try_new(format!("{source_id}/out"))?;
-    let (source, input) = ApplicationSource::channel(
-        "stockroom",
-        ComponentBatch::GRAPH_ID,
-        source_id,
-        stream.clone(),
-        NonZeroUsize::new(8).expect("8 is nonzero"),
-    )?;
-    let source_output = source.output();
-    core.add_components(
-        ComponentBatch::builder()
-            .source(ComponentName::try_new("inventory")?, Box::new(source))
-            .bind_stream(source_output, stream)
-            .build()?,
-    )
-    .await?;
-    core.add_continuous_model(
-        Query::cypher(
-            drasi_core_types::ComponentName::try_new("low-stock").expect("fixture component name"),
-        )
-        .query(LOW_STOCK)
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("inventory").expect("fixture component name"),
-        )
-        .enable_bootstrap(false)
-        .build(),
-    )
-    .await?;
-    let query_id = core
-        .component_by_name(&ComponentName::try_new("low-stock")?)?
-        .id()
-        .clone();
-    core.add_components(
-        ComponentBatch::builder()
-            .reaction(ComponentName::try_new("alerts")?, Box::new(reaction))
-            .connect(
-                EdgeDefinition::new(
-                    Endpoint::new(query_id, PortId::try_new("out")?),
-                    reaction_input,
-                ),
-                Box::new(BoundedPipeConfig { capacity: 8 }),
-            )
-            .build()?,
-    )
-    .await?;
 
     let work = async {
         let mut view = ResultView::default();
         core.start().await?;
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            core.component_by_name(
-                &drasi_core_types::ComponentName::try_new("alerts")
-                    .expect("fixture component name"),
-            )?
-            .wait_started(),
-        )
-        .await??;
         input
             .send_node_insert("bolts", vec!["Product"], properties(3))
             .await?;
@@ -402,6 +368,8 @@ async fn graph() -> anyhow::Result<()> {
         )?,
         sender,
     };
+    // The program's own components and the query between them, built
+    // directly: a definition entry cannot read a supplied component.
     let query_factory = query_factory()?;
     let mut query = query_factory.specification_from_config(
         named_component_id("low-stock"),
@@ -450,8 +418,10 @@ async fn graph() -> anyhow::Result<()> {
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
     }
+    let mut factories = FactoryRegistry::standard();
+    factories.register(query_factory)?;
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory)
+        .with_component_factories(factories)
         .with_allow_external_component_ids(true)
         .with_id("stockroom")
         .with_components(batch.build()?)

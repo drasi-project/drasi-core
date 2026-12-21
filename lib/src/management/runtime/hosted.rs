@@ -92,27 +92,6 @@ impl Driver {
                 putting.insert(name, format!("put.{key}.{name}"));
             }
         }
-        for relationship in &current.topology.relationships {
-            let edge = &relationship.definition;
-            if removed.contains(&edge.from.component) && !removed.contains(&edge.to.component) {
-                let reader = current
-                    .topology
-                    .components
-                    .iter()
-                    .find(|component| component.descriptor.id() == &edge.to.component);
-                if let Some(reader) =
-                    reader.filter(|reader| !putting.contains_key(&reader.name.to_string()))
-                {
-                    issues.push(DefinitionIssue::new(
-                        "remove",
-                        format!(
-                            "component `{}` reads a component the request removes; remove it or put it without that input",
-                            reader.name
-                        ),
-                    ));
-                }
-            }
-        }
         for (name, location) in &putting {
             let location = location.clone();
             if change.remove.iter().any(|each| each == *name) {
@@ -163,11 +142,37 @@ impl Driver {
             return Err(DefinitionError { issues }.into());
         }
         hosted::without_providers(&mut base, &removed_providers);
-        if putting.is_empty() {
-            return Ok(base);
-        }
+        // No removal is refused for what a reader requires
+        // (`lib/spec/graph_topology.qnt`, T1, T3): each component that stays
+        // and reads a removed one is compiled again from its export, taken
+        // before the removal, and waits for the removed name. The owner's
+        // own readers go with its `put`; another owner's are compiled as
+        // that owner's.
         let mut definition = put.clone();
         definition.version = GraphDefinition::new().version;
+        let mut others: BTreeMap<Option<String>, GraphDefinition> = BTreeMap::new();
+        for (holder, section, name, entry) in self.waiting_readers(current, &removed, &putting)? {
+            if holder.as_deref() == Some(owner) {
+                definition.section_mut(section).insert(name, entry);
+            } else {
+                others
+                    .entry(holder)
+                    .or_default()
+                    .section_mut(section)
+                    .insert(name, entry);
+            }
+        }
+        for (holder, readers) in others {
+            base =
+                self.compile_definition(&readers, &base, true, control, ids, holder.as_deref())?;
+        }
+        if definition.components().next().is_none()
+            && definition.state_stores.is_empty()
+            && definition.secret_stores.is_empty()
+            && definition.identity_providers.is_empty()
+        {
+            return Ok(base);
+        }
         // A refusal is located in the request, under `put`.
         self.compile_definition(&definition, &base, true, control, ids, Some(owner))
             .map_err(|error| match error.downcast::<DefinitionError>() {
@@ -185,12 +190,90 @@ impl Driver {
             })
     }
 
+    /// The entry of each component of `current` that stays when `removed`
+    /// go and reads one of them, except those named in `putting`, with its
+    /// owner: as its export writes it before the removal, so that compiled
+    /// again it waits for the removed name (`lib/spec/graph_topology.qnt`,
+    /// T3). A reader that has no entry cannot wait: the removal is refused
+    /// at `remove`.
+    fn waiting_readers(
+        &self,
+        current: &DesiredInstance,
+        removed: &BTreeSet<ComponentId>,
+        putting: &BTreeMap<&String, String>,
+    ) -> Result<
+        Vec<(
+            Option<String>,
+            RoleSection,
+            String,
+            crate::definition::ComponentEntry,
+        )>,
+    > {
+        let export = CompileContext::new(&self.factories, &self.instance_id)
+            .with_provider_registry(&self.temporary.providers);
+        let named = |id: &ComponentId| {
+            current
+                .topology
+                .components
+                .iter()
+                .find(|component| component.descriptor.id() == id)
+        };
+        let mut exports: BTreeMap<Option<String>, GraphDefinition> = BTreeMap::new();
+        let mut readers = Vec::new();
+        let mut issues = Vec::new();
+        for id in requests::readers_of(current, removed) {
+            let Some(reader) = named(&id).filter(|reader| {
+                !putting
+                    .keys()
+                    .any(|name| name.as_str() == reader.name.as_str())
+            }) else {
+                continue;
+            };
+            let holder = current.configuration.owner(&id).map(str::to_owned);
+            let section = RoleSection::of(reader.role);
+            let name = reader.name.to_string();
+            let entry = match &holder {
+                Some(holder) => exports
+                    .entry(Some(holder.clone()))
+                    .or_insert_with(|| crate::definition::export_owned(current, &export, holder))
+                    .section(section)
+                    .get(&name)
+                    .cloned(),
+                None => match crate::definition::export_component(current, &export, &id) {
+                    Ok(crate::definition::ComponentExport::Entry(entry)) => Some(entry),
+                    Ok(crate::definition::ComponentExport::NoEntry(_)) => None,
+                    Err(refused) => {
+                        issues.push(DefinitionIssue::new(
+                            format!("{}.{name}", section.key()),
+                            refused.to_string(),
+                        ));
+                        continue;
+                    }
+                },
+            };
+            match entry {
+                Some(entry) => readers.push((holder, section, name, entry)),
+                None => issues.push(DefinitionIssue::new(
+                    "remove",
+                    format!(
+                        "component `{name}` reads a component the request removes and cannot wait for it (it has no entry); remove it too"
+                    ),
+                )),
+            }
+        }
+        if !issues.is_empty() {
+            return Err(DefinitionError { issues }.into());
+        }
+        Ok(readers)
+    }
+
     /// `proposed`, the author's change of `current`, with the host-owned
     /// components of `current` laid over it again (4.7). Each is compiled
     /// again from its export, so that what its settings derive from its
     /// inputs follows them: an input from a component the change removes
-    /// (a rename without `id` included) is dropped, and one from a component
-    /// renamed with its `id` is kept under the new name.
+    /// (a rename without `id` included) is kept as written and waits for
+    /// that name (`lib/spec/graph_topology.qnt`, T2, T3), and one from a
+    /// component renamed with its `id` is kept under the new name.
     pub(super) fn rehost(
         &self,
         current: &DesiredInstance,
@@ -227,13 +310,8 @@ impl Driver {
         let registry = self.factories.clone();
         for owner in owners.iter().map(String::as_str) {
             let after = named(&result);
-            // A component the change removes is gone; one renamed with its
-            // `id` keeps its ID, and is read under its new name.
-            let gone: BTreeSet<String> = before
-                .iter()
-                .filter(|(id, _)| !owned.contains_key(*id) && !after.contains_key(*id))
-                .map(|(_, name)| name.clone())
-                .collect();
+            // A component renamed with its `id` keeps its ID, and is read
+            // under its new name; one the change removes keeps its name.
             let renamed: BTreeMap<String, String> = before
                 .iter()
                 .filter(|(id, _)| !owned.contains_key(*id))
@@ -248,7 +326,7 @@ impl Driver {
             let mut definition = crate::definition::export_owned(current, &export, owner);
             for section in RoleSection::ALL {
                 for entry in definition.section_mut(section).values_mut() {
-                    hosted::rewire(entry, &gone, &renamed, &names);
+                    hosted::rewire(entry, &renamed, &names);
                 }
             }
             // The owner's components as they are, so that each entry keeps

@@ -506,7 +506,7 @@ async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
     let colliding_name = drasi_core_types::ComponentName::try_new("__future_queue__").unwrap();
     let data_source_id = crate::test_fixtures::component_id(8);
     let scheduled_source_id = source_id("scheduled");
-    let config = crate::Query::cypher(
+    let config = crate::builder::QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")

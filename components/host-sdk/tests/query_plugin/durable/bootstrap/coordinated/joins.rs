@@ -282,7 +282,7 @@ async fn bootstrap_live_and_reopen() -> Result<()> {
             Ok::<_, anyhow::Error>(initial.cursor().producer().clone())
         }
         .await;
-        let stopped = graph.core.shutdown().await;
+        let stopped = graph.core.shutdown().await.result;
         let producer = first?;
         stopped?;
         drop(graph);
@@ -322,7 +322,7 @@ async fn bootstrap_live_and_reopen() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let stopped = graph.core.shutdown().await;
+        let stopped = graph.core.shutdown().await.result;
         resumed?;
         stopped?;
     }
@@ -348,14 +348,14 @@ async fn synthetic_join_changed_settings_cannot_adopt_retained_state() -> Result
     let original = join_graph(&database, &indexes, 1, "cypher", &join_settings()).await?;
     original.start().await?;
     let saved = original.snapshot().await?;
-    original.core.shutdown().await?;
+    original.core.shutdown().await.result?;
     drop(original);
 
     let mut changed = join_settings();
     changed[0].keys[0].property = "amount".into();
     let incompatible = join_graph(&database, &indexes, 2, "cypher", &changed).await?;
     let failure = incompatible.query.start().await;
-    let stopped = incompatible.core.shutdown().await;
+    let stopped = incompatible.core.shutdown().await.result;
     let error = failure.expect_err("changed join keys must not reuse retained rows/indexes");
     assert!(format!("{error:#}").contains("configuration"));
     stopped?;
@@ -366,7 +366,7 @@ async fn synthetic_join_changed_settings_cannot_adopt_retained_state() -> Result
     let recovered = original.snapshot().await?;
     assert_eq!(rows(&recovered)?, rows(&saved)?);
     assert_eq!(recovered.cursor(), saved.cursor());
-    original.core.shutdown().await?;
+    original.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -379,7 +379,7 @@ async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<
         create_database(&database)?;
         let original = join_graph(&database, &indexes, 1, "cypher", &join_settings()).await?;
         original.start().await?;
-        original.core.shutdown().await?;
+        original.core.shutdown().await.result?;
         drop(original);
 
         let mut changed = join_settings();
@@ -401,7 +401,7 @@ async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<
         // query takes a new coordinated snapshot.
         let started = graph.start().await;
         let snapshot = graph.snapshot().await;
-        let stopped = graph.core.shutdown().await;
+        let stopped = graph.core.shutdown().await.result;
         started?;
         snapshot?;
         stopped?;

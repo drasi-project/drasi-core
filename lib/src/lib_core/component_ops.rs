@@ -34,13 +34,6 @@ impl DrasiLib {
         self.resolve_component_name_inner(name, Some(role))
     }
 
-    pub(crate) fn resolve_any_component_name(
-        &self,
-        name: &ComponentName,
-    ) -> crate::error::Result<ComponentId> {
-        self.resolve_component_name_inner(name, None)
-    }
-
     fn resolve_component_name_inner(
         &self,
         name: &ComponentName,

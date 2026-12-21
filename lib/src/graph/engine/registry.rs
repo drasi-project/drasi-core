@@ -69,31 +69,6 @@ pub(crate) struct GraphRegistrySnapshot {
 }
 
 impl GraphRegistrySnapshot {
-    /// Status publications do not invalidate an otherwise coherent configuration.
-    pub(crate) fn same_configuration_as(&self, other: &Self) -> bool {
-        self.desired.id == other.desired.id
-            && self.desired.revision == other.desired.revision
-            && self.observed.run_epoch == other.observed.run_epoch
-            && self.configurations == other.configurations
-            && self.primary_ports == other.primary_ports
-            && self.observed.components.len() == other.observed.components.len()
-            && self.observed.components.iter().all(|(id, component)| {
-                other
-                    .observed
-                    .components
-                    .get(id)
-                    .is_some_and(|next| component.generation == next.generation)
-            })
-            && self.observed.resources.len() == other.observed.resources.len()
-            && self.observed.resources.iter().all(|(id, resource)| {
-                other
-                    .observed
-                    .resources
-                    .get(id)
-                    .is_some_and(|next| resource.generation == next.generation)
-            })
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         desired: Arc<GraphSnapshot>,

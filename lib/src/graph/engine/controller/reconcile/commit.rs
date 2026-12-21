@@ -260,7 +260,6 @@ pub(super) fn commit_desired(
                 edge.definition.to.component.clone(),
             )
         })
-        .chain(plan.desired.control_connections.iter().cloned())
         .chain(plan.desired.subscriptions.iter().cloned())
         .collect();
     let rebound = plan
@@ -528,14 +527,6 @@ pub(super) fn commit_desired(
     graph.snapshot.nodes = prepared.nodes.clone().into();
     graph.snapshot.edges = prepared.edges.clone().into();
     graph.snapshot.unbound_relationships = plan.desired.boundary_relationships.clone().into();
-    graph.snapshot.control_connections = plan
-        .desired
-        .control_connections
-        .iter()
-        .filter(|(from, to)| graph.ids.contains_key(from) && graph.ids.contains_key(to))
-        .cloned()
-        .collect::<Vec<_>>()
-        .into();
     graph.snapshot.subscriptions = plan
         .desired
         .subscriptions
@@ -557,6 +548,13 @@ pub(super) fn commit_desired(
         .iter()
         .filter(|(id, _)| graph.ids.contains_key(*id))
         .map(|(id, resources)| (id.clone(), resources.clone()))
+        .collect();
+    graph.snapshot.awaiting = plan
+        .desired
+        .awaiting
+        .iter()
+        .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
+        .map(|(id, parts)| (id.clone(), parts.clone()))
         .collect();
     graph.snapshot.component_plugins = plan
         .desired

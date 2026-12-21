@@ -685,7 +685,11 @@ mod graph_inputs {
         let library = plugin()?;
         let core = drasi_lib::DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(crate::plugins::tests::bootstrap_node::query_factory())
+            .with_component_factories({
+                let mut factories = drasi_lib::graph::FactoryRegistry::standard();
+                factories.register(crate::plugins::tests::bootstrap_node::query_factory())?;
+                factories
+            })
             .with_id(instance)
             .build()
             .await?;
@@ -838,9 +842,15 @@ mod graph_inputs {
                     captures.push((upstream, name, receive, stops));
                 }
             }
-            let report = core.add_components(builder.build_components()?).await?;
+            let report = core
+                .apply(drasi_lib::management::Request::merge(
+                    drasi_lib::definition::GraphDefinition::new(),
+                ))
+                .provide(builder.build_components()?)
+                .await?
+                .receipt;
             anyhow::ensure!(
-                core.desired_configuration()?.revision == report.revision,
+                core.configuration()?.revision == report.revision,
                 "{report:?}"
             );
             tokio::time::timeout(TIMEOUT, async {
@@ -862,8 +872,13 @@ mod graph_inputs {
                 .chain(captures.iter().map(|(_, name, _, _)| name.as_str()))
                 .chain(plugin_reactions.iter().map(|(name, _)| name.as_str()))
             {
-                let component = core.component_by_name(&ComponentName::try_new(name)?)?;
-                core.component_by_id(component.id())?.wait_started().await?;
+                let component = core
+                    .graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?;
+                core.graph_control()?
+                    .component_handle_by_id(component.id())?
+                    .wait_started()
+                    .await?;
             }
             let subscribers: Vec<_> = owners
                 .iter()
@@ -951,9 +966,12 @@ mod graph_inputs {
                 }
             }
             for (_, name, _, _) in &captures {
-                let component = core.component_by_name(&ComponentName::try_new(name.as_str())?)?;
+                let component = core
+                    .graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name.as_str())?)?;
                 anyhow::ensure!(core
-                    .component_by_id(component.id())?
+                    .graph_control()?
+                    .component_handle_by_id(component.id())?
                     .observed()?
                     .failure
                     .is_none());
@@ -961,7 +979,9 @@ mod graph_inputs {
             Ok::<_, anyhow::Error>(())
         })
         .await;
-        let cleanup = tokio::time::timeout(TIMEOUT, core.shutdown()).await;
+        let cleanup = tokio::time::timeout(TIMEOUT, core.shutdown())
+            .await
+            .map(|outcome| outcome.result);
         result.context("continuous model fanout timed out")??;
         cleanup.context("DrasiLib shutdown timed out")??;
         anyhow::ensure!(source_stops.load(Ordering::SeqCst) == 1);

@@ -310,9 +310,6 @@ fn authored(schema: &mut Value, references: bool) {
     {
         let what = match target {
             ReferenceTarget::Component => "The name of a component declared in the definition.",
-            ReferenceTarget::Namespace => {
-                "A component's name, or `name.port`: the namespace of that output's records."
-            }
         };
         let mut replacement = object(json!({
             "type": "string",

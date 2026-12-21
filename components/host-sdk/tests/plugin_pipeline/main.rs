@@ -8,6 +8,9 @@
 //! There is deliberately no Rust dependency on these component crates here.
 //! All component calls use plugins::load and the exported C tables.
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 #[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
@@ -288,21 +291,22 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     );
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
         .with_id("managed-host")
-        .with_component_factories(plugins.factory_registry()?)
+        .with_component_factories(crate::management_support::with_query_factory(
+            plugins.factory_registry()?,
+            query_factory(),
+        )?)
         .with_configuration_store(store.clone())
         .with_management_resources(resources.clone())
         .build()
         .await?;
-    let receipt = core
-        .apply_desired_state(0, "create", definition.clone())
-        .await?;
+    let receipt =
+        crate::management_support::apply_desired(&core, 0, "create", definition.clone()).await?;
     assert!(receipt.durable);
     assert!(core.reconcile_desired_state().await?.converged());
     let handle = core.graph_control()?;
     let generation = handle.observed().components[&id("counter")].generation;
-    core.apply_desired_state(receipt.revision, "same-config", definition)
+    crate::management_support::apply_desired(&core, receipt.revision, "same-config", definition)
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(
@@ -321,53 +325,64 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     })
     .await??;
     assert_eq!(values(&captured(&output_path)?)?, [10, 12, 14]);
-    core.snapshot_desired_configuration("running-definition")
-        .await?;
-    core.shutdown().await?;
+    core.save_snapshot("running-definition").await?;
+    core.shutdown().await.result?;
     let restored = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
         .with_id("managed-host")
-        .with_component_factories(plugins.factory_registry()?)
+        .with_component_factories(crate::management_support::with_query_factory(
+            plugins.factory_registry()?,
+            query_factory(),
+        )?)
         .with_configuration_store(store)
         .with_management_resources(resources)
         .build()
         .await?;
-    let target = restored.desired_configuration()?;
+    let target = restored.configuration()?;
     assert_eq!(target.revision, receipt.revision);
     let control = restored.graph_control()?;
     let mut changes = control.subscribe_observed();
     let mut latest = None;
     let ready: Result<()> = async {
         tokio::time::timeout(DEFAULT_CONSTRUCTION_TIMEOUT, async {
-            let status = restored.management_status().await?;
+            let status = restored.status().await?;
             latest = Some(status.clone());
             anyhow::ensure!(
-                status.revision == target.revision && status.applied && status.error.is_none(),
+                status.accepted_revision == target.revision
+                    && status.applied_revision == Some(status.accepted_revision)
+                    && status.error.is_none(),
                 "restored configuration was not applied: {status:?}"
             );
             for node in &target.desired.topology.components {
                 restored
-                    .component_by_id(node.descriptor.id())?
+                    .graph_control()?
+                    .component_handle_by_id(node.descriptor.id())?
                     .wait_created()
                     .await?;
             }
             loop {
                 changes.borrow_and_update();
-                let status = restored.management_status().await?;
+                let status = restored.status().await?;
                 latest = Some(status.clone());
-                let current = restored.desired_configuration()?;
+                let current = restored.configuration()?;
                 anyhow::ensure!(
                     current.revision == target.revision
                         && current.desired == target.desired
-                        && status.revision == target.revision,
+                        && status.accepted_revision == target.revision,
                     "configuration changed while awaiting restored factories"
                 );
+                let resource_failed = control
+                    .observed()
+                    .resources
+                    .values()
+                    .any(|resource| resource.failure.is_some());
                 anyhow::ensure!(
-                    status.applied && status.error.is_none() && status.resource_errors.is_empty(),
+                    status.applied_revision == Some(status.accepted_revision)
+                        && status.error.is_none()
+                        && !resource_failed,
                     "restored factory completion failed: {status:?}"
                 );
-                if status.converged() {
+                if crate::management_support::converged(&restored).await? {
                     return Ok::<_, anyhow::Error>(());
                 }
                 let observed = control.observed();
@@ -395,7 +410,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
             target.revision
         )));
     }
-    assert!(restored.management_status().await?.converged());
+    assert!(crate::management_support::converged(&restored).await?);
     assert_eq!(
         restored
             .graph_control()?
@@ -406,11 +421,8 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
             .collect::<std::collections::BTreeSet<_>>(),
         [id("counter"), id("capture")].into_iter().collect()
     );
-    assert!(restored
-        .load_configuration_snapshot("running-definition")
-        .await?
-        .is_some());
-    restored.shutdown().await?;
+    restored.snapshot("running-definition").await?;
+    restored.shutdown().await.result?;
     Ok(())
 }
 fn captured(path: &Path) -> Result<Vec<ChangeEnvelope>> {
@@ -598,13 +610,16 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     )?);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
-        .with_component_factories(factories)
+        .with_component_factories(crate::management_support::with_query_factory(
+            factories,
+            query_factory(),
+        )?)
         .with_management_resources(resources)
         .with_configuration_store(store)
         .build()
         .await?;
-    core.apply_desired_state(
+    crate::management_support::apply_desired(
+        &core,
         0,
         "query",
         DesiredInstance::from(graph.snapshot().select(GraphSelection::All)?),
@@ -622,7 +637,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         *values.lock().unwrap(),
         [json!({"value":2}), json!({"value":4}), json!({"value":6})]
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 fn integer(element: &Element, name: &str) -> Result<i64> {

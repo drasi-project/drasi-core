@@ -42,13 +42,9 @@ pub(crate) fn validate_definition(desired: &DesiredTopology) -> GraphResult<()> 
         ));
     }
     if desired
-        .control_connections
+        .subscriptions
         .iter()
-        .any(|(from, to)| from == to || !ids.contains(from) || !ids.contains(to))
-        || desired
-            .subscriptions
-            .iter()
-            .any(|(from, to)| from == to || !ids.contains(to))
+        .any(|(from, to)| from == to || !ids.contains(to))
         || desired
             .readiness_required
             .iter()

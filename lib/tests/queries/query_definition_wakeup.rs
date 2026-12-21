@@ -59,7 +59,7 @@ async fn wakeup() -> anyhow::Result<()> {
         )
         .build()
         .await?;
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     let mut names: Vec<_> = desired
         .topology
         .components
@@ -85,7 +85,8 @@ async fn wakeup() -> anyhow::Result<()> {
 
     core.start().await?;
     for name in ["items", "held", "watch"] {
-        core.component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -110,7 +111,7 @@ async fn wakeup() -> anyhow::Result<()> {
         "held after {:?}",
         inserted.elapsed()
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

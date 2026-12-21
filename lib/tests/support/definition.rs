@@ -102,7 +102,9 @@ fn capacity() -> NonZeroUsize {
 
 /// The ID DrasiLib assigned the component `name`.
 pub fn id(core: &DrasiLib, name: &str) -> ComponentId {
-    core.component_by_name(&ComponentName::try_new(name).expect("component name"))
+    core.graph_control()
+        .expect("graph control")
+        .component_handle_by_name(&ComponentName::try_new(name).expect("component name"))
         .expect("declared component")
         .id()
         .clone()

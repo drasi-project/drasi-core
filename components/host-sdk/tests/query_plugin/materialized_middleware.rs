@@ -135,22 +135,26 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         .auto_start(false)
         .bind_stream(PortId::try_new("out")?, StreamId::try_new(stream)?))
     };
-    let upstream = core
-        .add_component(query(
+    let upstream = crate::management_support::add_component(
+        &core,
+        query(
             "1b255488-31b6-4f6f-b4da-86d027967a01",
             "upstream",
             "Item",
             false,
-        )?)
-        .await?;
-    let downstream = core
-        .add_component(query(
+        )?,
+    )
+    .await?;
+    let downstream = crate::management_support::add_component(
+        &core,
+        query(
             "1b255488-31b6-4f6f-b4da-86d027967a02",
             "downstream",
             "Mapped",
             true,
-        )?)
-        .await?;
+        )?,
+    )
+    .await?;
     let mapper_library = plugins::load(library().with_file_name(format!(
         "{}drasi_continuous_model_middleware{}",
         std::env::consts::DLL_PREFIX,
@@ -193,30 +197,30 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
             mapper_factory.clone(),
         )
     };
-    let mapper = core
-        .add_component(
-            mapper
-                .auto_start(false)
-                .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
-        )
-        .await?;
-    let (send, receive) = mpsc::channel(8);
-    let feed = core
-        .add_component(
-            ComponentAddition::new(
-                name("feed")?,
-                ConstructedComponent::source(Box::new(Feed(
-                    ComponentDescriptor::try_new(
-                        ComponentId::try_new("1b255488-31b6-4f6f-b4da-86d027967a04")?,
-                        vec![port("out", PortDirection::Output)?],
-                    )?,
-                    receive,
-                ))),
-            )
+    let mapper = crate::management_support::add_component(
+        &core,
+        mapper
             .auto_start(false)
-            .bind_stream(PortId::try_new("out")?, StreamId::try_new("source/out")?),
+            .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
+    )
+    .await?;
+    let (send, receive) = mpsc::channel(8);
+    let feed = crate::management_support::add_component(
+        &core,
+        ComponentAddition::new(
+            name("feed")?,
+            ConstructedComponent::source(Box::new(Feed(
+                ComponentDescriptor::try_new(
+                    ComponentId::try_new("1b255488-31b6-4f6f-b4da-86d027967a04")?,
+                    vec![port("out", PortDirection::Output)?],
+                )?,
+                receive,
+            ))),
         )
-        .await?;
+        .auto_start(false)
+        .bind_stream(PortId::try_new("out")?, StreamId::try_new("source/out")?),
+    )
+    .await?;
     let edge = |from: &ComponentHandle, to: &ComponentHandle| -> Result<EdgeDefinition> {
         Ok(EdgeDefinition::new(
             Endpoint::new(from.id().clone(), PortId::try_new("out")?),
@@ -332,7 +336,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
     }
     .await;
     drop(send);
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     run?;
     stopped?;
     Ok(())

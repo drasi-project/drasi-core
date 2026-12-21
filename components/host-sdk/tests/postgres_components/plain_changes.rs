@@ -243,7 +243,9 @@ async fn changes_graph(
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(plugin_query_factory()?)
+        .with_component_factories(crate::management_support::query_factories(
+            plugin_query_factory()?,
+        )?)
         .with_id(INSTANCE)
         .with_components(batch)
         .build()
@@ -253,10 +255,11 @@ async fn changes_graph(
         for name in ["source", "query", "reaction"] {
             tokio::time::timeout(
                 Duration::from_secs(10),
-                core.component_by_name(
-                    &ComponentName::try_new(name).expect("fixture component name"),
-                )?
-                .wait_started(),
+                core.graph_control()?
+                    .component_handle_by_name(
+                        &ComponentName::try_new(name).expect("fixture component name"),
+                    )?
+                    .wait_started(),
             )
             .await??;
         }
@@ -266,6 +269,7 @@ async fn changes_graph(
     if let Err(error) = started {
         core.shutdown()
             .await
+            .result
             .context("plain PostgreSQL graph cleanup")?;
         return Err(error);
     }
@@ -348,7 +352,7 @@ async fn plain_changes_support_memory_queries_without_transaction_settings() -> 
             json!({"id":2,"name":"after reconnect"})
         );
         assert_eq!(results.snapshot()?.rows.len(), 2);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop((core, results, received));
         database.shutdown().await?;
     }
@@ -375,7 +379,7 @@ async fn plain_changes_bootstrap_and_resume_persistent_queries() -> Result<()> {
         .await?;
     assert_eq!(receive(&mut received).await?, json!({"id":1,"name":"one"}));
     assert_eq!(receive(&mut received).await?, json!({"id":1,"name":"two"}));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, progress, results, received));
     database
         .client()
@@ -389,7 +393,7 @@ async fn plain_changes_bootstrap_and_resume_persistent_queries() -> Result<()> {
         json!({"id":1,"name":"offline"})
     );
     assert_eq!(results.snapshot()?.rows.len(), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, results, received));
     database.shutdown().await
 }
@@ -788,7 +792,9 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             .build()?;
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(plugin_query_factory()?)
+            .with_component_factories(crate::management_support::query_factories(
+                plugin_query_factory()?,
+            )?)
             .with_id(INSTANCE)
             .with_components(batch)
             .build()
@@ -796,10 +802,11 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
         core.start().await?;
         tokio::time::timeout(
             Duration::from_secs(10),
-            core.component_by_name(
-                &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-            )?
-            .wait_started(),
+            core.graph_control()?
+                .component_handle_by_name(
+                    &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
+                )?
+                .wait_started(),
         )
         .await??;
         let snapshot = results.snapshot()?;
@@ -852,7 +859,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             "external update",
             "a standalone PostgreSQL snapshot must not invent a WAL watermark on another source"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(core);
         let provider = create(settings.clone(), "standalone")?;
         provider.prepare().await?;
@@ -1085,7 +1092,8 @@ async fn a_definition_starts_plain_changes_and_its_subscriber() -> Result<()> {
     let started = tokio::time::timeout(Duration::from_secs(30), async {
         core.start().await?;
         for name in ["people", "names"] {
-            core.component_by_name(&ComponentName::try_new(name)?)?
+            core.graph_control()?
+                .component_handle_by_name(&ComponentName::try_new(name)?)?
                 .wait_started()
                 .await?;
         }
@@ -1099,7 +1107,7 @@ async fn a_definition_starts_plain_changes_and_its_subscriber() -> Result<()> {
             core.graph_control()?.observed()
         )),
     };
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     database.shutdown().await?;
     outcome
 }

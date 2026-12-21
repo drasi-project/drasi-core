@@ -17,11 +17,10 @@
 //! This example demonstrates programmatic use of drasi-lib with plugins
 //! loaded statically and a single query. It shows:
 //!
-//! - Registering the HTTP source and log reaction plugins with the DrasiLib builder
-//! - Declaring the HTTP source with the component batch builder
-//! - Loading initial data with the built-in application bootstrap provider
-//! - Defining a single Cypher query with the query builder
-//! - Attaching the log reaction to print results to the console
+//! - Registering the HTTP source, query and log reaction plugins with the
+//!   DrasiLib builder
+//! - Declaring the HTTP source, the query and the log reaction as entries
+//! - Loading initial data with an application bootstrap provider
 //!
 //! ## Running
 //!
@@ -49,8 +48,13 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
-use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::{graph::*, DrasiLib, Query};
+use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationContext};
+use drasi_lib::definition::{ComponentEntry, GraphDefinition};
+use drasi_lib::graph::{
+    BootstrapProviderComponent, ComponentDescription, ComponentId, ConstructedComponent,
+    SubscriberBootstrapProvider,
+};
+use drasi_lib::{DrasiLib, Entry, Query};
 use drasi_reaction_log::LOG_KIND;
 use drasi_source_http::HTTP_KIND;
 use serde_json::json;
@@ -58,9 +62,6 @@ use tokio::sync::RwLock;
 
 /// The HTTP source's component ID. Its event routes include it.
 const SOURCE_ID: &str = "5704c000-0000-4000-8000-000000000001";
-const QUERY_ID: &str = "5704c000-0000-4000-8000-000000000002";
-const LOGGER_ID: &str = "5704c000-0000-4000-8000-000000000010";
-const SOURCE_STREAM: &str = "stock-prices/out";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -75,7 +76,7 @@ async fn main() -> Result<()> {
     // Step 1: Register the plugins
     // =========================================================================
     // Plugins are linked statically and registered in one plugin registry.
-    // The query plugin also supplies the factory for continuous queries.
+    // They provide the kinds of the source, the query and the reaction.
 
     let mut plugins = PluginRegistry::new();
     for plugin in [
@@ -85,149 +86,115 @@ async fn main() -> Result<()> {
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let factories = plugins.factory_registry()?;
 
     // =========================================================================
-    // Step 2: Declare the HTTP source
+    // Step 2: The initial data
     // =========================================================================
-    // The HTTP source receives stock price updates at
-    // POST /sources/<SOURCE_ID>/events and emits them on its "out" port.
-    // Adaptive prefetch optimizes throughput for high-volume scenarios.
+    // The application bootstrap provider `stock-prices-bootstrap` supplies
+    // the query's initial data from bootstrap_data.jsonl. It is an entry of
+    // the definition's `bootstrapProviders`, and its code is the program's.
 
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let http_factory = factories.get_by_name(HTTP_KIND, Some("1"))?.clone();
-    let http_source = http_factory.specification_from_config(
-        source_id.clone(),
-        json!({
-            "stream": SOURCE_STREAM,
-            "host": "127.0.0.1",
-            "port": 9000,
-            "adaptive": {
-                "minBatchSize": 1,
-                "maxBatchSize": 100,
-                "minWaitMs": 10,
-                "maxWaitMs": 50
-            }
-        })
-        .into(),
-    )?;
-    let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
-    let sources = ComponentBatch::builder()
-        .component(
-            ComponentName::try_new("stock-prices")?,
-            http_source,
-            http_factory,
-        )
-        .bind_stream(source_output.clone(), StreamId::try_new(SOURCE_STREAM)?)
-        .build()?;
+    let bootstrap_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bootstrap_data.jsonl");
+    println!("Loading bootstrap data from: {}", bootstrap_path.display());
+    let initial = Arc::new(RwLock::new(initial_data(&bootstrap_path, &source_id)?));
+    let mut definition = GraphDefinition::new();
+    definition.bootstrap_providers.insert(
+        "stock-prices-bootstrap".into(),
+        ComponentEntry {
+            kind: "drasi.bootstrap-provider/application".into(),
+            ..ComponentEntry::default()
+        },
+    );
+    let bootstrap = move |context: ApplicationContext| {
+        let initial = initial.clone();
+        let provider = BootstrapProviderComponent::with_descriptor(
+            context.descriptor().clone(),
+            Arc::new(move |_| {
+                Ok(Arc::new(ApplicationBootstrapProvider::with_shared_data(
+                    initial.clone(),
+                )) as Arc<dyn SubscriberBootstrapProvider>)
+            }),
+        )?
+        .with_description(ComponentDescription::undeclared());
+        Ok(ConstructedComponent::bootstrap_provider(Box::new(provider)))
+    };
 
     // =========================================================================
     // Step 3: Build DrasiLib
     // =========================================================================
-    // The builder takes the registered plugins and the source declaration.
+    // - The HTTP source receives stock price updates at
+    //   POST /sources/<SOURCE_ID>/events. It keeps a fixed component ID, so
+    //   that its event route does not change. Adaptive prefetch optimizes
+    //   throughput for high-volume scenarios.
+    // - The query continuously monitors the stock_prices nodes and emits
+    //   results whenever the underlying data changes.
+    // - The log reaction prints query results directly to the console.
+    //   Templates use Handlebars syntax to format each operation.
 
     let core = Arc::new(
         DrasiLib::builder()
             .with_id("http-source-example")
             .with_allow_external_component_ids(true)
             .with_plugins(&plugins)
-            .with_components(sources)
+            .with_definition(definition)
+            .with_application_component("stock-prices-bootstrap", bootstrap)
+            .with_source(
+                "stock-prices",
+                Entry::kind(HTTP_KIND)
+                    .config(json!({
+                        "host": "127.0.0.1",
+                        "port": 9000,
+                        "adaptive": {
+                            "minBatchSize": 1,
+                            "maxBatchSize": 100,
+                            "minWaitMs": 10,
+                            "maxWaitMs": 50
+                        }
+                    }))
+                    .edit(|entry| entry.id = Some(source_id)),
+            )
+            .with_continuous_model(
+                "all-prices",
+                Query::cypher(
+                    r#"
+                    MATCH (sp:stock_prices)
+                    RETURN sp.symbol AS symbol,
+                           sp.price AS price,
+                           sp.previous_close AS previous_close,
+                           sp.volume AS volume
+                    "#,
+                )
+                .input("stock-prices")
+                .bootstrap_provider("stock-prices-bootstrap"),
+            )
+            .with_reaction(
+                "console-logger",
+                Entry::kind(LOG_KIND).input("all-prices").config(json!({
+                    "output": "stdout",
+                    "defaultTemplate": {
+                        "added": {"template": "[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})"},
+                        "updated": {"template": "[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})"},
+                        "deleted": {"template": "[-] {{before.symbol}} removed"}
+                    }
+                })),
+            )
             .build()
             .await?,
     );
 
-    let result = run(&core, &factories, source_id, source_output).await;
+    let result = run(&core).await;
     println!(">>> Shutting down gracefully...");
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     println!(">>> Shutdown complete.");
     Ok(())
 }
 
-async fn run(
-    core: &Arc<DrasiLib>,
-    factories: &FactoryRegistry,
-    source_id: ComponentId,
-    source_output: Endpoint,
-) -> Result<()> {
+async fn run(core: &Arc<DrasiLib>) -> Result<()> {
     // =========================================================================
-    // Step 4: Define the query and its initial data
-    // =========================================================================
-    // The query continuously monitors the stock_prices nodes and emits
-    // results whenever the underlying data changes. The application bootstrap
-    // provider supplies its initial data from bootstrap_data.jsonl.
-
-    let bootstrap_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bootstrap_data.jsonl");
-    println!("Loading bootstrap data from: {}", bootstrap_path.display());
-    let bootstrap = Arc::new(ApplicationBootstrapProvider::with_shared_data(Arc::new(
-        RwLock::new(initial_data(&bootstrap_path, &source_id)?),
-    )));
-
-    let query_id = ComponentId::try_new(QUERY_ID)?;
-    let all_prices_query = Query::cypher(ComponentName::try_new("all-prices")?)
-        .query(
-            r#"
-            MATCH (sp:stock_prices)
-            RETURN sp.symbol AS symbol,
-                   sp.price AS price,
-                   sp.previous_close AS previous_close,
-                   sp.volume AS volume
-        "#,
-        )
-        .with_input_by_id(source_id)
-        .auto_start(true)
-        .enable_bootstrap(true)
-        .build()
-        .with_assigned_id(query_id.clone());
-    let pipeline = core
-        .pipeline()?
-        .graph_source(source_output)?
-        .query_bootstrap(&query_id, bootstrap)?
-        .query(all_prices_query);
-    core.add_components(pipeline.build()?).await?;
-
-    // =========================================================================
-    // Step 5: Attach the log reaction
-    // =========================================================================
-    // The log reaction prints query results directly to the console.
-    // Templates use Handlebars syntax to format each operation.
-
-    let logger_id = ComponentId::try_new(LOGGER_ID)?;
-    let log_factory = factories.get_by_name(LOG_KIND, Some("1"))?.clone();
-    let logger = log_factory.specification_from_config(
-        logger_id.clone(),
-        json!({
-            "outputs": {"all-prices": {"component": QUERY_ID, "port": "out"}},
-            "output": "stdout",
-            "defaultTemplate": {
-                "added": {"template": "[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})"},
-                "updated": {"template": "[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})"},
-                "deleted": {"template": "[-] {{before.symbol}} removed"}
-            }
-        })
-        .into(),
-    )?;
-    core.add_components(
-        ComponentBatch::builder()
-            .component(
-                ComponentName::try_new("console-logger")?,
-                logger,
-                log_factory,
-            )
-            .connect(
-                EdgeDefinition::new(
-                    Endpoint::new(query_id, PortId::try_new("out")?),
-                    Endpoint::new(logger_id, PortId::try_new("in")?),
-                ),
-                Box::new(BoundedPipeConfig { capacity: 64 }),
-            )
-            .build()?,
-    )
-    .await?;
-
-    // =========================================================================
-    // Step 6: Start Processing
+    // Step 4: Start Processing
     // =========================================================================
     // Starting the core starts the source, bootstraps the query from the
     // application provider and then delivers live changes to the log reaction.

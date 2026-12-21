@@ -14,10 +14,10 @@ use drasi_lib::test_support::lifecycle_contexts;
 use drasi_lib::{
     channels::ResultDiff,
     config::{
-        AssignedQueryConfig, QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage,
+        AssignedQueryConfig, QueryConfig, QueryInputConfig, QueryJoinConfig, QueryJoinKeyConfig,
+        QueryLanguage,
     },
     graph::*,
-    Query,
 };
 use serde_json::{json, Value};
 use std::{num::NonZeroUsize, sync::Arc};
@@ -47,6 +47,12 @@ impl Step {
             changes: None,
         }
     }
+}
+
+/// The query declaration `name` with the text `query` and every other field
+/// at its default.
+fn query_config(name: &str, query: &str) -> QueryConfig {
+    serde_json::from_value(json!({"name": name, "query": query})).expect("query declaration")
 }
 
 impl Case {
@@ -197,9 +203,7 @@ fn delete(source: &str, sequence: u64) -> Result<InputEnvelope> {
 }
 
 pub fn disconnected(language: GraphQueryLanguage) -> Result<Case> {
-    let mut config = Query::cypher(drasi_core_types::ComponentName::try_new("inventory-context").expect("fixture component name"))
-        .query("MATCH (w:workload_requirements) OPTIONAL MATCH (a:AppliedPlan) RETURN w.workload_id AS workload_id, a.fleet_id AS fleet_id")
-        .build();
+    let mut config = query_config("inventory-context", "MATCH (w:workload_requirements) OPTIONAL MATCH (a:AppliedPlan) RETURN w.workload_id AS workload_id, a.fleet_id AS fleet_id");
     config.query_language = match language {
         GraphQueryLanguage::Cypher => QueryLanguage::Cypher,
         GraphQueryLanguage::Gql => QueryLanguage::Gql,
@@ -245,8 +249,7 @@ pub fn disconnected(language: GraphQueryLanguage) -> Result<Case> {
 pub fn optional_list() -> Result<Case> {
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(drasi_core_types::ComponentName::try_new("optional-list").expect("fixture component name"))
-            .query("MATCH (w:Workload) OPTIONAL MATCH (p:Plan) RETURN w.id AS id, [d IN p.assignments WHERE d = 'gpu'] AS matches, size([d IN p.assignments WHERE d = 'gpu']) AS matched").build(),
+        config: query_config("optional-list", "MATCH (w:Workload) OPTIONAL MATCH (p:Plan) RETURN w.id AS id, [d IN p.assignments WHERE d = 'gpu'] AS matches, size([d IN p.assignments WHERE d = 'gpu']) AS matched"),
         steps: vec![
             Step::rows(insert("workload", "Workload", json!({"id":"workload"}))?,
                 vec![json!({"id":"workload","matches":null,"matched":null})]),
@@ -263,8 +266,7 @@ pub fn assignment_maps() -> Result<Case> {
     let assignment = json!({"gpu_id":"gpu-1","workload_revision":"1","memory_mib":4096});
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(drasi_core_types::ComponentName::try_new("assignment-maps").expect("fixture component name"))
-            .query("MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = w.assignment] AS matching").build(),
+        config: query_config("assignment-maps", "MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = w.assignment] AS matching"),
         steps: vec![
             Step::rows(insert("workload", "workload_requirements",
                 json!({"workload_id":"workload","assignment":assignment.clone()}))?,
@@ -297,8 +299,7 @@ pub fn numeric_count() -> Result<Case> {
     }
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(drasi_core_types::ComponentName::try_new("numeric-count").expect("fixture component name"))
-            .query("MATCH (w:workload_requirements) WITH sum(w.replicas) AS count RETURN count, size([1,2]) AS expected, count = size([1,2]) AS equal, count <> size([1,2]) AS unequal").build(),
+        config: query_config("numeric-count", "MATCH (w:workload_requirements) WITH sum(w.replicas) AS count RETURN count, size([1,2]) AS expected, count = size([1,2]) AS equal, count <> size([1,2]) AS unequal"),
         steps,
     })
 }
@@ -306,14 +307,18 @@ pub fn numeric_count() -> Result<Case> {
 pub fn optional_join() -> Result<Case> {
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(drasi_core_types::ComponentName::try_new("decision").expect("fixture component name"))
-            .query("MATCH (d:DecisionExplanation) OPTIONAL MATCH (d)-[:DECISION_WRITE]->(w:PlanWriteOutcome) RETURN d.decision_id AS decision_id, w.outcome AS outcome")
-            .with_input_by_id(ComponentId::generate()).with_input_by_id(ComponentId::generate())
-            .with_joins(vec![QueryJoinConfig {
+        config: QueryConfig {
+            inputs: vec![
+                QueryInputConfig::by_id(ComponentId::generate()),
+                QueryInputConfig::by_id(ComponentId::generate()),
+            ],
+            joins: Some(vec![QueryJoinConfig {
                 id: "DECISION_WRITE".into(),
                 keys: ["DecisionExplanation", "PlanWriteOutcome"].into_iter()
                     .map(|label| QueryJoinKeyConfig { label: label.into(), property: "decision_id".into() }).collect(),
-            }]).build(),
+            }]),
+            ..query_config("decision", "MATCH (d:DecisionExplanation) OPTIONAL MATCH (d)-[:DECISION_WRITE]->(w:PlanWriteOutcome) RETURN d.decision_id AS decision_id, w.outcome AS outcome")
+        },
         steps: vec![
             Step::rows(insert("decisions", "DecisionExplanation", json!({"decision_id":"decision"}))?,
                 vec![json!({"decision_id":"decision","outcome":null})]),
@@ -352,12 +357,10 @@ pub fn canonical_replacement() -> Result<Case> {
     };
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(
-            drasi_core_types::ComponentName::try_new("replacement")
-                .expect("fixture component name"),
-        )
-        .query("MATCH (n:Person) RETURN n.name AS name, n.extra AS extra")
-        .build(),
+        config: query_config(
+            "replacement",
+            "MATCH (n:Person) RETURN n.name AS name, n.extra AS extra",
+        ),
         steps: vec![
             Step::rows(
                 insert("people", "Person", before.clone())?,
@@ -415,12 +418,10 @@ pub fn ordered_batch() -> Result<Case> {
     let stream = StreamId::try_new("people/out")?;
     Ok(Case {
         id: ComponentId::generate(),
-        config: Query::cypher(
-            drasi_core_types::ComponentName::try_new("ordered-batch")
-                .expect("fixture component name"),
-        )
-        .query("MATCH (n:Person) RETURN n.name AS name, n.extra AS extra")
-        .build(),
+        config: query_config(
+            "ordered-batch",
+            "MATCH (n:Person) RETURN n.name AS name, n.extra AS extra",
+        ),
         steps: vec![Step {
             input: InputEnvelope {
                 execution_context: Default::default(),

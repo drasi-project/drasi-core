@@ -225,7 +225,11 @@ async fn main() -> Result<()> {
         .with_id("plugin-fast-path")
         .build()
         .await?;
-    core.add_components(batch).await?;
+    core.apply(drasi_lib::management::Request::merge(
+        drasi_lib::definition::GraphDefinition::new(),
+    ))
+    .provide(batch)
+    .await?;
     core.start().await?;
     let mut sequence = 0_u64;
     let mut starts = Vec::with_capacity(window);
@@ -266,7 +270,7 @@ async fn main() -> Result<()> {
     }
     let allocations = ALLOCATIONS.load(Ordering::Relaxed);
     let allocated_bytes = ALLOCATED_BYTES.load(Ordering::Relaxed);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     latencies.sort_unstable();
     println!(
         "{}",

@@ -98,6 +98,10 @@ struct Plans<'a> {
     /// The updates the parent planned for components this child instance
     /// runs (4.6).
     given: &'a BTreeMap<ComponentId, AcceptedPlan>,
+    /// For each idle component, the producers its object has begun reading
+    /// a starting state from. Such a reader holds what it read of the
+    /// producer's output, whether or not it runs now.
+    read: &'a BTreeMap<ComponentId, BTreeSet<ComponentId>>,
 }
 
 /// The class of a change (7.3): that of the stored specifications'
@@ -538,9 +542,22 @@ impl Driver {
                         {
                             Some(DesiredMutation::ReplaceComponent(node))
                         }
+                        // A component the request leaves waiting for a part
+                        // (`ComponentRecord::awaiting`) that its drain left
+                        // Quiesced is stopped and started again: the start
+                        // waits, so it is Blocked (`graph_topology.qnt`, T3).
                         (DirectiveAction::Restart, Some(state))
                             if state.realization == RealizationState::Created
-                                && state.lifecycle == ComponentLifecycle::Running =>
+                                && (state.lifecycle == ComponentLifecycle::Running
+                                    || state.lifecycle == ComponentLifecycle::Quiesced
+                                        && state.failure.is_none()
+                                        && self
+                                            .current
+                                            .desired
+                                            .configuration
+                                            .components
+                                            .get(id)
+                                            .is_some_and(|record| !record.awaiting.is_empty())) =>
                         {
                             Some(DesiredMutation::Restart(exact()))
                         }
@@ -572,14 +589,44 @@ impl Driver {
                         _ => None,
                     };
                     if let Some(change) = change {
-                        let preview = control
-                            .preview(control.desired_snapshot().revision, vec![change])
-                            .await?;
-                        let bindings = TopologyBindings {
-                            factories: self.effective_factories().await?,
-                            ..Default::default()
+                        let factories = self.effective_factories().await?;
+                        // The work the accepted change started (a start, a
+                        // drain) may still hold the component: the directive
+                        // waits for the graph's next publication, as
+                        // `settle_lifecycle` does, and tries again.
+                        let deadline = tokio::time::Instant::now() + LIFECYCLE_SETTLE;
+                        let mut observed = control.subscribe_observed();
+                        let report = loop {
+                            observed.borrow_and_update();
+                            let attempt = async {
+                                let preview = control
+                                    .preview(
+                                        control.desired_snapshot().revision,
+                                        vec![change.clone()],
+                                    )
+                                    .await?;
+                                let bindings = TopologyBindings {
+                                    factories: factories.clone(),
+                                    ..Default::default()
+                                };
+                                control.reconcile(preview, bindings).await
+                            }
+                            .await;
+                            match attempt {
+                                Err(crate::graph::GraphError::OperationInProgress)
+                                    if tokio::time::Instant::now() < deadline =>
+                                {
+                                    if let Ok(Err(_)) =
+                                        tokio::time::timeout_at(deadline, observed.changed()).await
+                                    {
+                                        return Err(
+                                            crate::graph::GraphError::ControllerClosed.into()
+                                        );
+                                    }
+                                }
+                                other => break other?,
+                            }
                         };
-                        let report = control.reconcile(preview, bindings).await?;
                         anyhow::ensure!(
                             report.committed,
                             "the `{action:?}` directive of component {id} did not complete: {:?}",
@@ -926,6 +973,20 @@ impl Driver {
                     .collect(),
             )
             .await?;
+        // What each idle object has read: a reader that is stopped or waits
+        // still holds the starting state it read (C1 of
+        // `changing_graph.qnt`).
+        let read = control
+            .management_control()
+            .read_starting_states(
+                desired
+                    .topology
+                    .components
+                    .iter()
+                    .map(|component| component.descriptor.id().clone())
+                    .collect(),
+            )
+            .await?;
         let mut updates = Vec::new();
         // The plans of the components other instances run, which those
         // instances carry out themselves.
@@ -1164,6 +1225,7 @@ impl Driver {
                 held: &held,
                 isolated: &isolated,
                 given,
+                read: &read,
             },
             drained,
             &mut updates,
@@ -1214,6 +1276,7 @@ impl Driver {
             held,
             isolated,
             given,
+            read,
         } = plans;
         let isolated_here =
             |id: &ComponentId| crate::management::isolation::group_of(desired, id).is_some();
@@ -1448,10 +1511,17 @@ impl Driver {
                     continue;
                 };
                 // One that was never built or is being drained is not
-                // rebuilt. One another instance runs is not observed here.
+                // rebuilt, nor one that holds nothing yet: it has not run
+                // and has read no starting state of the producer. One that
+                // is stopped or waits after it read one holds it, and is
+                // rebuilt to read the new one. One another instance runs is
+                // not observed here.
+                let has_read = read
+                    .get(&reader)
+                    .is_some_and(|producers| producers.contains(&producer));
                 if drained.is_some_and(|drained| drained.components().contains(&reader))
                     || !isolated_here(&reader)
-                        && (!created(&reader) || !holds_state(&reader, specification))
+                        && (!created(&reader) || !holds_state(&reader, specification) && !has_read)
                 {
                     continue;
                 }
@@ -1615,7 +1685,6 @@ impl Driver {
         unchanged.relationships = remaining.relationships.clone();
         unchanged.boundary_relationships = remaining.boundary_relationships.clone();
         unchanged.subscriptions = remaining.subscriptions.clone();
-        unchanged.control_connections = remaining.control_connections.clone();
         unchanged.recovery_requirements = remaining.recovery_requirements.clone();
         // A resource its owner rebuilds with its users and that holds no
         // data (the resolver plans its change as Recreate with Preserve; for
@@ -1686,11 +1755,27 @@ impl Driver {
         // A component planned to reset or rebuild its state takes its own
         // resources with it, as an added or removed component does: they
         // come and go with it (a component moved to another store, 7.3),
-        // and so does a store only they used.
+        // and so does a store only they used. A removed component is erased
+        // with its own resources, and with a store only it used, as the
+        // last user of a store a definition still declares.
         let rebuilt: BTreeSet<ComponentId> = updates
             .iter()
             .filter(|update| update.plan.data != ComponentUpdateData::Preserve)
             .map(|update| update.component_id.clone())
+            .chain(
+                current
+                    .components
+                    .iter()
+                    .map(|node| node.descriptor.id())
+                    .filter(|id| {
+                        !desired
+                            .topology
+                            .components
+                            .iter()
+                            .any(|node| node.descriptor.id() == *id)
+                    })
+                    .cloned(),
+            )
             .collect();
         let mut restored = own_resources(&self.current.desired, desired, &rebuilt);
         let mut pending: Vec<ResourceId> = restored.iter().cloned().collect();

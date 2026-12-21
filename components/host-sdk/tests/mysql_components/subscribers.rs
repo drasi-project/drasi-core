@@ -538,7 +538,10 @@ impl Graph {
     }
 
     async fn started(&self, label: &str) -> Result<()> {
-        let handle = self.core.component_by_id(&id(label))?;
+        let handle = self
+            .core
+            .graph_control()?
+            .component_handle_by_id(&id(label))?;
         tokio::time::timeout(DEADLINE, handle.wait_started())
             .await
             .with_context(|| format!("{label} did not start: {:?}", handle.observed()))??;
@@ -558,7 +561,7 @@ impl Graph {
             .definition
             .relationships
             .append(&mut batch.definition.boundary_relationships);
-        self.core.add_components(batch).await?;
+        crate::management_support::provide(&self.core, batch).await?;
         self.owners.insert(subscriber.label.clone(), owner);
         let mut observed = self.core.graph_control()?.subscribe_observed();
         let query = id(&subscriber.label);
@@ -737,7 +740,7 @@ async fn build_at(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()
@@ -750,7 +753,12 @@ async fn build_at(
 }
 
 async fn finish(graph: Graph, database: &mut Database, proof: Result<()>) -> Result<()> {
-    let stopped = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let stopped = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(graph);
     let sessions = database
         .expect_count(
@@ -829,10 +837,7 @@ async fn independent(dynamic: bool) -> Result<()> {
         same_dump_thread(&container, &source).await?;
 
         // A stopped subscriber holds back nothing.
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.stop_component("left").await?;
         let left_stopped = work.count();
         for round in 0..3 {
             work.commit(&container, &format!("c{round}")).await?;
@@ -851,10 +856,7 @@ async fn independent(dynamic: bool) -> Result<()> {
 
         // It returns behind the source and catches up from its own
         // position.
-        graph
-            .core
-            .start_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.start_component("left").await?;
         graph.started("left").await?;
         graph.converge(&["left"], &work).await?;
         work.commit(&container, "d0").await?;
@@ -865,14 +867,9 @@ async fn independent(dynamic: bool) -> Result<()> {
 
         // Unsubscribing releases the late subscriber: its recorder, then
         // its query.
-        graph
-            .core
-            .remove_reaction_by_name(&name("late-capture"))
-            .await?;
-        graph
-            .core
-            .remove_continuous_model_by_name(&name("late"))
-            .await?;
+        graph.core.remove_component("late-capture").await?;
+        let removed = graph.core.remove_component("late").await?;
+        graph.core.settled(removed.revision()).await?;
         let late_ended = work.count();
         work.commit(&container, "e0").await?;
         graph
@@ -880,16 +877,10 @@ async fn independent(dynamic: bool) -> Result<()> {
             .await?;
 
         // A restarted memory subscriber takes a new snapshot.
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("memory"))
-            .await?;
+        graph.core.stop_component("memory").await?;
         let memory_stopped = work.count();
         work.commit(&container, "f0").await?;
-        graph
-            .core
-            .start_continuous_model_by_name(&name("memory"))
-            .await?;
+        graph.core.start_component("memory").await?;
         graph.started("memory").await?;
         graph.converge(&["memory"], &work).await?;
         let memory_started = work.count();
@@ -939,18 +930,12 @@ async fn crash_child(layout: Layout) -> Result<()> {
     graph.start().await?;
     let mut work = Workload::new();
     graph.converge(&["control", "left", "right"], &work).await?;
-    graph
-        .core
-        .stop_continuous_model_by_name(&name("right"))
-        .await?;
+    graph.core.stop_component("right").await?;
     for round in 0..2 {
         work.commit(&layout.container, &format!("g{round}")).await?;
     }
     graph.converge(&["control", "left"], &work).await?;
-    graph
-        .core
-        .stop_continuous_model_by_name(&name("left"))
-        .await?;
+    graph.core.stop_component("left").await?;
     for round in 2..4 {
         work.commit(&layout.container, &format!("g{round}")).await?;
     }
@@ -1060,14 +1045,8 @@ async fn history_gone(dynamic: bool) -> Result<()> {
         graph
             .converge(&["control", "auto", "strict"], &work)
             .await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("auto"))
-            .await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("strict"))
-            .await?;
+        graph.core.stop_component("auto").await?;
+        graph.core.stop_component("strict").await?;
         work.commit(&container, "k1").await?;
         graph.converge(&["control"], &work).await?;
         sql(&container, "FLUSH BINARY LOGS").await?;
@@ -1082,10 +1061,7 @@ async fn history_gone(dynamic: bool) -> Result<()> {
             .to_owned();
         sql(&container, &format!("PURGE BINARY LOGS TO '{latest}'")).await?;
 
-        graph
-            .core
-            .start_continuous_model_by_name(&name("auto"))
-            .await?;
+        graph.core.start_component("auto").await?;
         graph.started("auto").await?;
         graph.converge(&["auto"], &work).await?;
         anyhow::ensure!(
@@ -1093,18 +1069,14 @@ async fn history_gone(dynamic: bool) -> Result<()> {
             "auto did not reset once"
         );
 
-        let _ = graph
-            .core
-            .start_continuous_model_by_name(&name("strict"))
-            .await;
+        let _ = graph.core.start_component("strict").await;
         let failed = tokio::time::timeout(DEADLINE, async {
             loop {
-                if graph
-                    .core
-                    .get_continuous_model_status_by_name(&name("strict"))
-                    .await?
-                    == drasi_lib::ComponentStatus::Error
-                {
+                if matches!(
+                    graph.core.component("strict").await?.state,
+                    drasi_lib::graph::LifecycleState::Failed
+                        | drasi_lib::graph::LifecycleState::CreationFailed
+                ) {
                     return Result::<()>::Ok(());
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1166,17 +1138,11 @@ async fn position_catch_up(dynamic: bool) -> Result<()> {
         work.commit(&container, "p0").await?;
         work.commit(&container, "p1").await?;
         graph.converge(&["control", "left"], &work).await?;
-        graph
-            .core
-            .stop_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.stop_component("left").await?;
         work.commit(&container, "p2").await?;
         work.commit(&container, "p3").await?;
         graph.converge(&["control"], &work).await?;
-        graph
-            .core
-            .start_continuous_model_by_name(&name("left"))
-            .await?;
+        graph.core.start_component("left").await?;
         graph.started("left").await?;
         graph.converge(&["left"], &work).await?;
         work.commit(&container, "p4").await?;
@@ -1235,7 +1201,12 @@ async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> 
         Result::<()>::Ok(())
     }
     .await;
-    let stopped = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let stopped = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(graph);
     combine("MySQL sole subscriber before the purge", [proof, stopped])?;
     sql(&container, "FLUSH BINARY LOGS").await?;
@@ -1275,12 +1246,11 @@ async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> 
         } else {
             let failed = tokio::time::timeout(DEADLINE, async {
                 loop {
-                    if graph
-                        .core
-                        .get_continuous_model_status_by_name(&name(&label))
-                        .await?
-                        == drasi_lib::ComponentStatus::Error
-                    {
+                    if matches!(
+                        graph.core.component(&label).await?.state,
+                        drasi_lib::graph::LifecycleState::Failed
+                            | drasi_lib::graph::LifecycleState::CreationFailed
+                    ) {
                         return Result::<()>::Ok(());
                     }
                     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1293,7 +1263,11 @@ async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> 
             );
             anyhow::ensure!(graph.reset_generation(&label)? == 0, "{label} was reset");
         }
-        let source = graph.core.component_by_id(&id("source"))?.observed()?;
+        let source = graph
+            .core
+            .graph_control()?
+            .component_handle_by_id(&id("source"))?
+            .observed()?;
         anyhow::ensure!(source.failure.is_none(), "the source failed: {source:?}");
         log::info!(
             "{label}: the start returned and settled in {:?}",

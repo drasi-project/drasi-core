@@ -69,8 +69,12 @@ sources:
 }
 
 fn locations(error: &drasi_lib::DrasiError) -> Vec<String> {
-    std::error::Error::source(error)
-        .and_then(|source| source.downcast_ref::<DefinitionError>())
+    let cause = match error {
+        drasi_lib::DrasiError::Refused(cause) => Some(cause),
+        other => std::error::Error::source(other)
+            .and_then(|source| source.downcast_ref::<DefinitionError>()),
+    };
+    cause
         .map(|cause| {
             cause
                 .issues
@@ -94,12 +98,14 @@ async fn changes_refuse_a_snapshot_start_at_apply_and_preview() -> anyhow::Resul
     ] {
         let definition = source(drasi_source_mysql::MYSQL_CHANGES_KIND, &start_from)?;
         let preview = core
-            .preview_definition(&definition, &options)
+            .preview(definition.clone())
+            .options(options.clone())
             .await
             .err()
             .context("the preview is refused")?;
         let apply = core
-            .apply_definition(&definition, options.clone())
+            .apply(definition.clone())
+            .options(options.clone())
             .await
             .err()
             .context("the apply is refused")?;
@@ -115,11 +121,12 @@ async fn changes_refuse_a_snapshot_start_at_apply_and_preview() -> anyhow::Resul
             );
         }
     }
-    core.preview_definition(
-        &persistent_source(drasi_source_mysql::MYSQL_TRANSACTIONS_KIND, "snapshot")?,
-        &options,
-    )
+    core.preview(persistent_source(
+        drasi_source_mysql::MYSQL_TRANSACTIONS_KIND,
+        "snapshot",
+    )?)
+    .options(options.clone())
     .await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

@@ -62,7 +62,7 @@ impl BuildWithQueries for crate::DrasiLibBuilder {
     ) -> Result<crate::DrasiLib> {
         let core = self.build().await?;
         for query in queries {
-            core.add_continuous_model(query).await?;
+            core.declare_query(query).await?;
         }
         Ok(core)
     }

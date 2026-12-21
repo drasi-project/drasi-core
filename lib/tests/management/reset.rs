@@ -19,7 +19,6 @@ use drasi_core::models::{
 };
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::*;
-use drasi_lib::management::ApplyOptions;
 use drasi_lib::DrasiLib;
 use tokio::sync::mpsc;
 
@@ -324,7 +323,8 @@ async fn instance(
         .await?;
     core.start().await?;
     for name in ["feed", "counter", "out"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -373,12 +373,11 @@ async fn a_reset_erases_the_components_own_state_and_its_reader_follows_on() -> 
 
     let changed = GraphDefinition::from_yaml(&graph(2))?;
     let preview = core
-        .preview_definition(&changed, &ApplyOptions::default())
-        .await?;
+        .preview(changed.clone())
+        .await
+        .map(|preview| preview.change)?;
     assert_eq!(counter_plan(&preview), "Recreate/Reset");
-    let outcome = core
-        .apply_definition(&changed, ApplyOptions::default())
-        .await?;
+    let outcome = core.apply(changed.clone()).await?;
     assert_eq!(counter_plan(&outcome.change), "Recreate/Reset");
     converged(&core).await?;
     assert_eq!(
@@ -391,7 +390,9 @@ async fn a_reset_erases_the_components_own_state_and_its_reader_follows_on() -> 
         [(DisposeReason::Replacement, StateIntent::Erase)],
         "the replaced object erases what it owns"
     );
-    core.component_by_name(&ComponentName::try_new("counter")?)?
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_name(&ComponentName::try_new("counter")?)?
         .wait_started()
         .await?;
 
@@ -418,7 +419,7 @@ async fn a_reset_erases_the_components_own_state_and_its_reader_follows_on() -> 
         reads.windows(2).all(|pair| pair[1] == pair[0] + 1),
         "the counter reads its input on from where it was: {reads:?}"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -433,24 +434,21 @@ async fn a_kind_that_rebuilds_its_state_keeps_it_through_its_replacement() -> an
     let mut output = application.output("out");
     send(&application, "a").await?;
     assert_eq!(received(&mut output).await?.count, 1);
-    let outcome = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&graph(2))?,
-            ApplyOptions::default(),
-        )
-        .await?;
+    let outcome = core.apply(GraphDefinition::from_yaml(&graph(2))?).await?;
     assert_eq!(counter_plan(&outcome.change), "Recreate/Reset");
     converged(&core).await?;
     assert_eq!(
         *owned.disposals.lock().expect("disposals"),
         [(DisposeReason::Replacement, StateIntent::Preserve)]
     );
-    core.component_by_name(&ComponentName::try_new("counter")?)?
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_name(&ComponentName::try_new("counter")?)?
         .wait_started()
         .await?;
     send(&application, "b").await?;
     assert_eq!(received(&mut output).await?.count, 2);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -468,17 +466,14 @@ async fn a_reset_of_a_stopped_instance_erases_the_state_before_the_start() -> an
     }
     let before = [received(&mut output).await?, received(&mut output).await?];
     core.stop().await?;
-    let outcome = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&graph(2))?,
-            ApplyOptions::default(),
-        )
-        .await?;
+    let outcome = core.apply(GraphDefinition::from_yaml(&graph(2))?).await?;
     assert_eq!(counter_plan(&outcome.change), "Recreate/Reset");
     converged(&core).await?;
     core.start().await?;
     for name in ["feed", "counter", "out"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -499,6 +494,6 @@ async fn a_reset_of_a_stopped_instance_erases_the_state_before_the_start() -> an
     );
     assert_eq!(after.sequence, before[1].sequence + 1);
     assert_eq!(after.read, before[1].read + 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

@@ -277,10 +277,29 @@ pub(super) fn connecting(graph: &Graph, operations: &Operations) -> BTreeSet<Com
     }
 }
 
+/// Whether the entry of `id` names a part the graph does not have yet
+/// (`lib/spec/graph_topology.qnt`, T2): it is built and cannot start until
+/// a request resolves the part.
+pub(super) fn awaits(graph: &Graph, id: &ComponentId) -> bool {
+    graph.snapshot.awaiting.contains_key(id)
+}
+
 pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
     use crate::graph::DependencyWait;
     let observed = graph.observed();
-    let mut waiting = Vec::new();
+    let mut waiting: Vec<DependencyWait> = graph
+        .snapshot
+        .awaiting
+        .get(id)
+        .into_iter()
+        .flatten()
+        .map(|part| match part {
+            crate::graph::AwaitedPart::Component(name) => {
+                DependencyWait::ComponentName { name: name.clone() }
+            }
+            crate::graph::AwaitedPart::Resource(id) => DependencyWait::Resource { id: id.clone() },
+        })
+        .collect();
     for edge in graph.snapshot.edges.iter().filter(|edge| {
         edge.policy.required_for_binding
             && observed.relationships[&edge.definition].binding != BindingState::Bound

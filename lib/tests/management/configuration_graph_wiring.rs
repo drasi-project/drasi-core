@@ -16,7 +16,6 @@ use drasi_lib::application::{
 };
 use drasi_lib::{
     channels::ResultDiff,
-    config::QueryInputConfig,
     graph::*,
     management::{AcceptanceReceipt, DesiredInstance},
     DrasiLib, Query,
@@ -194,7 +193,7 @@ async fn add_application(
     name: &'static str,
     input: Option<ComponentId>,
 ) -> anyhow::Result<(ComponentHandle, AcceptanceReceipt)> {
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let receipt = core
         .create_managed_components(revision, name, move |ids| {
             let id = ids.allocate()?;
@@ -232,7 +231,7 @@ async fn add_application(
         .id
         .clone();
     settle(core).await?;
-    let handle = core.component_by_id(&id)?;
+    let handle = core.graph_control()?.component_handle_by_id(&id)?;
     Ok((handle, receipt))
 }
 
@@ -263,27 +262,25 @@ fn assert_connected(core: &DrasiLib, expected: &[EdgeDefinition]) -> anyhow::Res
 async fn managed_wiring() -> anyhow::Result<()> {
     let source_factory = ApplicationFactory::new(ComponentRole::Source);
     let reaction_factory = ApplicationFactory::new(ComponentRole::Reaction);
-    let mut factories = FactoryRegistry::standard();
+    let mut factories = query_support::registry();
     factories.register(source_factory.clone())?;
     factories.register(reaction_factory.clone())?;
     let core = DrasiLib::builder()
         .with_component_factories(factories)
-        .with_query_factory(query_support::query_factory())
+        .with_management_resources(Arc::new(crate::support::definition::host_resources()))
         .build()
         .await?;
     core.start().await?;
     let (source, _) = add_application(&core, source_factory.clone(), "orders", None).await?;
-    let query = core
-        .add_continuous_model_with_handle(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
-            )
-            .query("MATCH (n:Item) RETURN n.value AS value")
-            .with_input(QueryInputConfig::by_id(source.id().clone()))
-            .enable_bootstrap(false)
-            .build(),
+    let added = core
+        .add_continuous_model(
+            "view",
+            Query::cypher("MATCH (n:Item) RETURN n.value AS value")
+                .input("orders")
+                .bootstrap(false),
         )
         .await?;
+    let query = crate::support::settled_handle(&core, added.revision(), "view").await?;
     let (reaction, receipt) = add_application(
         &core,
         reaction_factory.clone(),
@@ -293,7 +290,7 @@ async fn managed_wiring() -> anyhow::Result<()> {
     .await?;
     let source_edge = edge(source.id(), query.id());
     let reaction_edge = edge(query.id(), reaction.id());
-    let saved = core.desired_configuration()?;
+    let saved = core.configuration()?;
     assert_eq!(saved.revision, receipt.revision);
     assert_eq!(
         saved
@@ -317,16 +314,6 @@ async fn managed_wiring() -> anyhow::Result<()> {
             .any(|edge| &edge.definition.from.component == source.id()
                 && &edge.definition.to.component == query.id()),
         "the stored query must read its source by UUID"
-    );
-    assert_eq!(
-        core.get_continuous_model_config_by_id(query.id())
-            .await?
-            .into_query()
-            .expect("query form")
-            .inputs[0]
-            .component
-            .as_id(),
-        Some(source.id())
     );
     for handle in [&source, &query, &reaction] {
         handle.wait_started().await?;
@@ -364,22 +351,34 @@ async fn managed_wiring() -> anyhow::Result<()> {
                 if data == &serde_json::json!({"value": value}))
         );
         if value == 7 {
-            core.rename_component_by_id(
-                query.id(),
-                drasi_core_types::ComponentName::try_new("renamed-view")
-                    .expect("fixture component name"),
-            )
-            .await?;
+            core.graph_control()?
+                .rename_component(
+                    query.id(),
+                    drasi_core_types::ComponentName::try_new("renamed-view")
+                        .expect("fixture component name"),
+                )
+                .await?;
         }
         settle(&core).await?;
         assert_connected(&core, &[source_edge.clone(), reaction_edge.clone()])?;
         for (handle, generation) in [&source, &query, &reaction].iter().zip(generations) {
-            assert_eq!(core.component_by_id(handle.id())?.generation(), generation);
+            assert_eq!(
+                core.graph_control()?
+                    .component_handle_by_id(handle.id())?
+                    .generation(),
+                generation
+            );
         }
-        assert!(core.management_status().await?.converged());
+        let settled = core.settled(core.configuration()?.revision).await?;
+        assert_eq!(settled.ended, drasi_lib::status::ChangeEnd::Applied);
+        assert!(
+            settled.needs_fixing.is_empty(),
+            "{:?}",
+            settled.needs_fixing
+        );
     }
 
-    let mut target = core.desired_configuration()?;
+    let mut target = core.configuration()?;
     target
         .desired
         .topology
@@ -395,8 +394,7 @@ async fn managed_wiring() -> anyhow::Result<()> {
         .topology
         .boundary_relationships
         .retain(|edge| edge.definition != reaction_edge);
-    core.apply_desired_state(target.revision, "remove-capture", target.desired)
-        .await?;
+    crate::support::apply_desired(&core, target.revision, "remove-capture", target.desired).await?;
     settle(&core).await?;
     assert!(reaction.observed().is_err());
     let control = core.graph_control()?;
@@ -406,8 +404,8 @@ async fn managed_wiring() -> anyhow::Result<()> {
         .iter()
         .all(|edge| edge.definition != reaction_edge));
     assert_connected(&core, &[source_edge])?;
-    assert!(!core.allow_external_component_ids());
-    core.shutdown().await?;
+    assert!(!core.settings().allow_external_component_ids);
+    core.shutdown().await.result?;
     Ok(())
 }
 

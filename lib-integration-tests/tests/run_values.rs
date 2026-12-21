@@ -212,8 +212,8 @@ async fn seed(
         &definition,
         &CompileContext::new(factories, INSTANCE).with_parameters(parameters),
     )?;
-    let revision = core.desired_configuration()?.revision;
-    core.apply_desired_state(revision, "seed", desired).await?;
+    let revision = core.configuration()?.revision;
+    lib_integration_tests::apply_desired(core, revision, "seed", desired).await?;
     let status = core.reconcile_desired_state().await?;
     anyhow::ensure!(status.applied && status.error.is_none(), "{status:?}");
     Ok(())
@@ -261,16 +261,13 @@ fn effective(desired: &DesiredInstance) -> anyhow::Result<(usize, String)> {
 }
 
 fn references(core: &DrasiLib) -> anyhow::Result<Vec<ReferenceSite>> {
-    Ok(core
-        .desired_configuration()?
-        .desired
-        .configuration
-        .references)
+    Ok(core.configuration()?.desired.configuration.references)
 }
 
 async fn started(core: &DrasiLib) -> anyhow::Result<()> {
     for name in ["orders", "hot"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -298,7 +295,7 @@ async fn memory_instance() -> anyhow::Result<()> {
     core.start().await?;
     seed(&core, &text, &factories, &parameters).await?;
     started(&core).await?;
-    let seeded = core.desired_configuration()?.desired;
+    let seeded = core.configuration()?.desired;
     assert_eq!(
         effective(&seeded)?,
         (
@@ -316,7 +313,7 @@ async fn memory_instance() -> anyhow::Result<()> {
     std::env::set_var(format!("{prefix}_THRESHOLD"), "7");
     core.start().await?;
     started(&core).await?;
-    let restarted = core.desired_configuration()?.desired;
+    let restarted = core.configuration()?.desired;
     assert_eq!(
         effective(&restarted)?,
         (
@@ -333,10 +330,10 @@ async fn memory_instance() -> anyhow::Result<()> {
     std::env::set_var(format!("{prefix}_LABEL"), "second");
     core.start().await?;
     started(&core).await?;
-    assert!(core.is_running().await);
-    assert_ne!(core.desired_configuration()?.desired, restarted);
+    assert!(core.status().await.expect("status").running);
+    assert_ne!(core.configuration()?.desired, restarted);
     assert_eq!(references(&core)?, sites);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -372,9 +369,9 @@ async fn durable_instance() -> anyhow::Result<()> {
         core.start().await?;
         seed(&core, &text, &factories, &none).await?;
         started(&core).await?;
-        assert_eq!(effective(&core.desired_configuration()?.desired)?.0, 8);
+        assert_eq!(effective(&core.configuration()?.desired)?.0, 8);
         let sites = references(&core)?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         sites
     };
 
@@ -387,15 +384,15 @@ async fn durable_instance() -> anyhow::Result<()> {
     core.start().await?;
     started(&core).await?;
     assert_eq!(
-        effective(&core.desired_configuration()?.desired)?,
+        effective(&core.configuration()?.desired)?,
         (
             16,
             "MATCH (o:Order) WHERE o.total > 9 RETURN o.total AS total".into()
         )
     );
     assert_eq!(references(&core)?, sites);
-    let stored = core.desired_configuration()?.desired;
-    core.shutdown().await?;
+    let stored = core.configuration()?.desired;
+    core.shutdown().await.result?;
 
     let parameters = BTreeMap::from([
         ("THRESHOLD".to_owned(), json!(9)),
@@ -408,8 +405,8 @@ async fn durable_instance() -> anyhow::Result<()> {
             .await
             .expect_err("the source cannot take a new label"),
     );
-    assert_eq!(core.desired_configuration()?.desired, stored);
-    core.shutdown().await?;
+    assert_eq!(core.configuration()?.desired, stored);
+    core.shutdown().await.result?;
     Ok(())
 }
 

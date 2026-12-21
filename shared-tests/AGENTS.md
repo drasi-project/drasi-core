@@ -8,3 +8,4 @@ Reusable behavioral scenarios and test harnesses consumed as a library by other 
 - Changing expected results breaks downstream crates: also run the tests of components/state-stores/*
 - redis_helpers starts Redis via testcontainers (Docker required); its 5-attempt container retry works around a Docker Desktop port-mapping bug - do not simplify it away
 - use_cases and temporal_retrieval target drasi-core query/index conformance
+- Never change code, tests or behavior that an accepted design model in lib/spec defines before the model changes (root AGENTS.md, "Design models come first")

@@ -120,7 +120,7 @@ impl RejectedBatches {
             .map_err(|poisoned| operation_cause("registration", "cleanup", poisoned))?
             .clone();
         if let Some(core) = core {
-            match core.shutdown().await {
+            match core.shutdown().await.result {
                 Ok(()) => {
                     self.core
                         .lock_checked("rejected batch instance ownership")
@@ -1206,7 +1206,7 @@ mod tests {
             let task = entry.task.read().await;
             task.as_ref().unwrap().abort();
         }
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(
             outcome.completion,
             crate::ShutdownCompletion::Complete
@@ -1218,12 +1218,12 @@ mod tests {
             .is_cancelled());
         assert!(entry.task.read().await.is_none());
         assert!(entry.graph.0.lock().unwrap().is_none());
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(
             outcome.completion,
             crate::ShutdownCompletion::Complete
         ));
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 

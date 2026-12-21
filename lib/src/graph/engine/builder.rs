@@ -726,11 +726,11 @@ impl GraphBuilder {
             resource_configurations: self.resource_configurations,
             resource_dependencies: self.resource_dependencies,
             unbound_relationships: self.unbound_relationships.into(),
-            control_connections: Arc::from([]),
             subscriptions: Arc::from([]),
             readiness_required: self.readiness_required,
             component_resources: BTreeMap::new(),
             component_plugins: BTreeMap::new(),
+            awaiting: BTreeMap::new(),
         };
         for ((_, component), node) in self.components.iter().zip(&nodes) {
             if let Some(admission) = component.recovery_contract().source_admission {

@@ -23,3 +23,4 @@ The continuous query engine: evaluates parsed Cypher/GQL ASTs against a labeled 
 ## Testing
 - The behavioral suite lives in shared-tests, not here - `cargo test -p drasi-core` alone skips it; run `cargo test -p shared-tests` after engine changes (CI runs it via `--workspace`)
 - CI explicitly tests `parallel_solver` with `cargo nextest run --locked -p drasi-core --features parallel_solver` and its doctests; run that command when touching path_solver. The standard Clippy feature selection does not enable it.
+- Never change code, tests or behavior that an accepted design model in lib/spec defines before the model changes (root AGENTS.md, "Design models come first")

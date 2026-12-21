@@ -96,6 +96,45 @@ pub struct GraphSnapshot {
     pub nodes: Vec<ComponentNode>,
     /// All edges in the graph
     pub edges: Vec<GraphEdge>,
+    /// The data the graph's sources offer and its queries give, merged
+    /// (labels and properties); [`crate::DrasiLib::graph`] fills it.
+    #[serde(default)]
+    pub schema: crate::schema::GraphSchema,
+    /// The sources whose schema could not be read, each with its cause; a
+    /// source here is not in `schema`. Empty when every source answered.
+    #[serde(default)]
+    pub schema_unavailable: Vec<SchemaUnavailable>,
+}
+
+/// A source whose schema [`crate::DrasiLib::graph`] could not read.
+///
+/// "No schema" is a source in [`crate::schema::GraphSchema`]'s
+/// `sources_without_schema`; "could not be read" is this.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SchemaUnavailable {
+    /// The source's ID.
+    pub id: crate::config::ComponentId,
+    /// The source's name.
+    pub name: String,
+    /// The cause, as text (kept when the snapshot is serialized).
+    pub message: String,
+    /// The cause as the error the schema read returned; downcast it to find
+    /// the typed failure. Not serialized.
+    #[serde(skip)]
+    pub cause: Option<std::sync::Arc<anyhow::Error>>,
+}
+
+impl SchemaUnavailable {
+    /// A source whose schema read failed with `cause`.
+    pub fn new(id: crate::config::ComponentId, name: String, cause: anyhow::Error) -> Self {
+        Self {
+            id,
+            name,
+            message: format!("{cause:#}"),
+            cause: Some(std::sync::Arc::new(cause)),
+        }
+    }
 }
 
 /// A directed edge of a [`GraphSnapshot`].

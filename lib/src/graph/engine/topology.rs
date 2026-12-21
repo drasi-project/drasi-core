@@ -118,8 +118,6 @@ pub struct DesiredTopology {
     /// optional orphan links remain disconnected until explicitly rebound.
     pub boundary_relationships: Vec<DesiredRelationship>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub control_connections: Vec<(ComponentId, ComponentId)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<(ComponentId, ComponentId)>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub readiness_required: BTreeSet<ComponentId>,
@@ -127,6 +125,24 @@ pub struct DesiredTopology {
     pub component_resources: BTreeMap<ComponentId, BTreeSet<ResourceId>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub component_plugins: BTreeMap<ComponentId, PluginIdentity>,
+    /// What each component's entry names that the graph does not have yet
+    /// (`lib/spec/graph_topology.qnt`, T2): the component is built and does
+    /// not start until a request resolves it. Configuration management
+    /// derives it from its record when it gives the topology to the graph;
+    /// it is never stored here.
+    #[serde(skip)]
+    pub awaiting: BTreeMap<ComponentId, BTreeSet<AwaitedPart>>,
+}
+
+/// A part a component's entry names that the graph does not have: a
+/// producer or bootstrap provider by its name as written, or the store of
+/// an input's pipe.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AwaitedPart {
+    /// A component no component of the graph is named.
+    Component(ComponentName),
+    /// A resource the graph does not declare.
+    Resource(ResourceId),
 }
 
 fn instance_graph_id() -> String {
@@ -800,9 +816,7 @@ impl DesiredTopology {
         let mut graph = builder.build()?;
         graph.order =
             super::dependency_order(&graph.ids, &graph.snapshot.edges, &self.subscriptions)?;
-        if self.control_connections.iter().any(|(from, to)| {
-            from == to || !graph.ids.contains_key(from) || !graph.ids.contains_key(to)
-        }) || self
+        if self
             .subscriptions
             .iter()
             .any(|(from, to)| from == to || !graph.ids.contains_key(to))
@@ -835,12 +849,17 @@ impl DesiredTopology {
             validate_identifier("plugin", &plugin.id)?;
             validate_identifier("plugin version", &plugin.version)?;
         }
-        graph.snapshot.control_connections = self.control_connections.clone().into();
         graph.snapshot.subscriptions = self.subscriptions.clone().into();
         graph.snapshot.recovery_requirements = self.recovery_requirements.clone();
         graph.snapshot.readiness_required = self.readiness_required.clone();
         graph.snapshot.component_resources = self.component_resources.clone();
         graph.snapshot.component_plugins = self.component_plugins.clone();
+        graph.snapshot.awaiting = self
+            .awaiting
+            .iter()
+            .filter(|(id, parts)| graph.ids.contains_key(*id) && !parts.is_empty())
+            .map(|(id, parts)| (id.clone(), parts.clone()))
+            .collect();
         graph.snapshot.external_bindings = self
             .components
             .iter()
@@ -1033,12 +1052,6 @@ impl GraphSnapshot {
                 .cloned()
                 .collect(),
             boundary_relationships,
-            control_connections: self
-                .control_connections
-                .iter()
-                .filter(|(from, to)| selected.contains(from) && selected.contains(to))
-                .cloned()
-                .collect(),
             subscriptions: self
                 .subscriptions
                 .iter()
@@ -1061,6 +1074,12 @@ impl GraphSnapshot {
                 .iter()
                 .filter(|(id, _)| selected.contains(*id))
                 .map(|(id, plugin)| (id.clone(), plugin.clone()))
+                .collect(),
+            awaiting: self
+                .awaiting
+                .iter()
+                .filter(|(id, _)| selected.contains(*id))
+                .map(|(id, parts)| (id.clone(), parts.clone()))
                 .collect(),
         })
     }

@@ -90,46 +90,6 @@ fn publication_status_scaling() {
 }
 
 #[test]
-fn configuration_comparison_ignores_status_but_fences_changed_owners_and_values() {
-    let graph = graph();
-    let original = graph.registry.borrow().clone();
-    let id = ComponentId::from_uuid(uuid::Uuid::from_u128(1));
-    let mut status = (*original).clone();
-    let observed = Arc::make_mut(&mut status.observed);
-    let component = observed.components.get_mut(&id).unwrap();
-    component.health = ComponentHealth::Healthy;
-    component.started = true;
-    component.operation = OperationEpoch(component.operation.0 + 1);
-    assert!(original.same_configuration_as(&status));
-
-    let mut definition = status.clone();
-    Arc::make_mut(&mut definition.desired).revision =
-        GraphRevision(original.desired.revision.0 + 1);
-    assert!(!original.same_configuration_as(&definition));
-
-    let mut values = status.clone();
-    values.configurations.insert(
-        id.clone(),
-        CapturedComponentConfiguration::Available {
-            values: serde_json::json!({"changed": true}),
-        },
-    );
-    assert!(!original.same_configuration_as(&values));
-
-    let mut replacement = status.clone();
-    let component = Arc::make_mut(&mut replacement.observed)
-        .components
-        .get_mut(&id)
-        .unwrap();
-    component.generation = ComponentGeneration(component.generation.0 + 1);
-    assert!(!original.same_configuration_as(&replacement));
-
-    let mut restarted = status;
-    Arc::make_mut(&mut restarted.observed).run_epoch += 1;
-    assert!(!original.same_configuration_as(&restarted));
-}
-
-#[test]
 fn status_publication_shares_metadata_reports_and_unchanged_observations() {
     let graph = graph();
     super::super::controller::update(&graph, |state| {

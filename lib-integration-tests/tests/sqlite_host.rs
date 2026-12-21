@@ -6,9 +6,12 @@
 //! authenticated REST API.
 
 use anyhow::{Context, Result};
+use drasi_host_sdk::management::{
+    linked_middleware_registry, ApplicationProvider, HostConfigurationResolver,
+    HostManagementResources,
+};
 use drasi_host_sdk::plugins::PluginLibrary;
-use drasi_lib::{graph::*, Query};
-use drasi_plugin_sdk::{wire::Scope, BootstrapSession, ServedSource};
+use drasi_lib::graph::*;
 use serde_json::{json, Value};
 use std::{net::TcpListener, sync::Arc, time::Duration};
 
@@ -29,40 +32,6 @@ async fn execute(port: u16, sql: &str) -> Result<()> {
     Ok(())
 }
 
-/// Supply the REST token as a secret reference, resolved from an in-memory
-/// secret store bound to the batch.
-fn bind_rest_token(
-    builder: ComponentBatchBuilder,
-    source: &mut ComponentSpecification,
-) -> Result<ComponentBatchBuilder> {
-    let resource = ResourceId::try_new("rest-token")?;
-    source.configuration.insert(
-        "authToken".into(),
-        ConfigurationValue::Reference {
-            resource: resource.clone(),
-            key: "secret:rest-token".into(),
-            secret: true,
-        },
-    );
-    Ok(builder
-        .declare_resource(ResourceSpecification {
-            id: resource.clone(),
-            purpose: ResourcePurpose::SecretStore,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "rest-token".into(),
-        })?
-        .provide_resource(
-            resource,
-            ResourceHandle::new(
-                ResourcePurpose::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(
-                    drasi_host_sdk::management::HostConfigurationResolver::new()
-                        .with_secret("rest-token", REST_TOKEN),
-                ))),
-            ),
-        )?)
-}
-
 async fn snapshot_then_live(
     name: &str,
     seed: &str,
@@ -74,104 +43,77 @@ async fn snapshot_then_live(
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?.execute_batch(seed)?;
-    let mut factories = FactoryRegistry::standard();
-    PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
-        .register_factories(&mut factories)?;
-    let source_factory = factories
-        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES_KIND, Some("1"))?
-        .clone();
-    let bootstrap_plugin =
-        PluginLibrary::from_definition(drasi_bootstrap_provider_sqlite::plugin()?)?;
-    let file_bootstrap = bootstrap_plugin
-        .bootstrap_factories()
-        .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND
-        })
-        .context("missing SQLite file bootstrap factory")?;
-    let instance = format!("sqlite-file-{name}");
-    let core = lib_integration_tests::query_builder()
-        .with_component_factories(factories)
-        .with_id(instance.clone())
-        .build()
-        .await?;
-    let result = async {
-        let source_id = ComponentId::try_new("112d9eea-2f2c-5bdd-b4cb-39779bace319")?;
-        let stream = StreamId::try_new("source/out")?;
-        let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-        let mut source = source_factory.specification_from_config(
-            source_id.clone(),
-            json!({
-                "stream": stream, "path": path, "tables": ["items"], "tableKeys": keys,
+    // The host installs the SQLite source, the SQLite snapshot bootstrap
+    // provider and the query plugin, and supplies the secret store that
+    // holds the source's REST token.
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    for plugin in [
+        drasi_source_sqlite::plugin()?,
+        drasi_bootstrap_provider_sqlite::plugin()?,
+        drasi_continuous_model_query::plugin()?,
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
+    }
+    let resources = HostManagementResources::new(&plugins, linked_middleware_registry())?
+        .with_application_provider(
+            "secrets",
+            ApplicationProvider::SecretStore(Arc::new(
+                HostConfigurationResolver::new().with_secret("rest-token", REST_TOKEN),
+            )),
+        )?;
+    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let query = json!({
+        "kind": "drasi.continuous-model/query",
+        "inputs": ["source"],
+        "config": {"query": "MATCH (n:items) RETURN n.id AS id,n.value AS value"},
+    });
+    let definition = json!({
+        "version": 1,
+        "secretStores": {"secrets": {"kind": "drasi.secret-store/application"}},
+        "sources": {"source": {
+            "kind": drasi_source_sqlite::SQLITE_CHANGES_KIND,
+            "bootstrap": {"provider": "snapshot"},
+            "config": {
+                "path": path, "tables": ["items"], "tableKeys": keys,
                 "maxTransactionChanges": 32, "maxTransactionBytes": 1 << 20,
                 "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536, "commandCapacity": 4,
                 "outputCapacity": 2, "shutdownTimeoutMs": 5000,
                 "pageSize": 32, "restApi": true, "restPort": port, "sqlApi": true,
-            })
-            .into(),
-        )?;
-        let output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
-        core.add_components(
-            bind_rest_token(ComponentBatch::builder(), &mut source)?
-                .component(
-                    drasi_lib::graph::ComponentName::try_new("fixture-source-1")
-                        .expect("fixture component name"),
-                    source,
-                    source_factory,
-                )
-                .bind_stream(output.clone(), stream.clone())
-                .build()?,
-        )
+                "authToken": "${secret:rest-token}",
+            },
+        }},
+        "bootstrapProviders": {"snapshot": {
+            "kind": drasi_bootstrap_provider_sqlite::SQLITE_SNAPSHOT_KIND,
+            "config": {
+                "path": path, "tables": ["items"], "tableKeys": keys,
+                "maxTables": 8, "maxBytes": 1 << 16, "maxDurationMs": 5000,
+                "outputCapacity": 1, "shutdownTimeoutMs": 5000,
+            },
+        }},
+        "continuousModels": {"primary": query, "observer": query},
+    });
+    let core = drasi_lib::DrasiLib::builder()
+        .with_id(format!("sqlite-file-{name}"))
+        .with_plugins(&plugins)
+        .with_management_resources(Arc::new(resources))
+        .with_definition(serde_json::from_value(definition)?)
+        .build()
         .await?;
-        let graph_id = core.output_catalogue()?.graph_id().to_string();
-        let mut pipeline = core.pipeline()?.graph_source(output)?;
-        for query in ["primary", "observer"] {
-            let query_name = ComponentName::try_new(query)?;
-            let query_id = ComponentId::derive_owned(&source_id, &format!("query/{query}"))?;
-            let bootstrap = file_bootstrap.create_provider(
-                query_id.clone(),
-                json!({
-                    "path": path, "tables": ["items"], "tableKeys": keys,
-                    "maxTables": 8, "maxBytes": 1 << 16, "maxDurationMs": 5000,
-                    "outputCapacity": 1, "shutdownTimeoutMs": 5000,
-                }),
-                Some(Scope {
-                    instance_id: instance.clone(),
-                    graph_id: graph_id.clone(),
-                    generation: 1,
-                }),
-                None,
-                BootstrapSession::new(
-                    Some(ServedSource {
-                        source: source_id.clone(),
-                        stream: stream.clone(),
-                    }),
-                    None,
-                ),
-            )?;
-            let mut query_config = Query::cypher(query_name)
-                .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
-                .with_input_by_name(
-                    drasi_core::ComponentName::try_new("source").expect("fixture component name"),
-                )
-                .enable_bootstrap(true)
-                .build();
-            query_config.inputs[0].component =
-                drasi_lib::config::ComponentReference::by_id(source_id.clone());
-            pipeline = pipeline
-                .query_bootstrap(&query_id, bootstrap)?
-                .query(query_config.with_assigned_id(query_id));
-        }
-        core.add_components(pipeline.build()?).await?;
+    let result = async {
         core.start().await?;
         let mut queries = Vec::new();
         for query in ["primary", "observer"] {
             let query_name = ComponentName::try_new(query)?;
-            let query_id = core.component_by_name(&query_name)?.id().clone();
+            let query_id = core
+                .graph_control()?
+                .component_handle_by_name(&query_name)?
+                .id()
+                .clone();
             tokio::time::timeout(
                 Duration::from_secs(5),
-                core.component_by_id(&query_id)?.wait_started(),
+                core.graph_control()?
+                    .component_handle_by_id(&query_id)?
+                    .wait_started(),
             )
             .await??;
             assert_eq!(
@@ -196,28 +138,25 @@ async fn snapshot_then_live(
                 .with_context(|| format!("{name}/{query} did not reach {expected:?}"))??;
             }
         }
-        let source = core.component_by_name(
-            &drasi_core::ComponentName::try_new("fixture-source-1")
-                .expect("fixture component name"),
+        let source = core.graph_control()?.component_handle_by_name(
+            &drasi_core::ComponentName::try_new("source").expect("fixture component name"),
         )?;
         let source_generation = source.observed()?.generation;
-        core.remove_continuous_model_by_name(
-            &drasi_core::ComponentName::try_new("observer").expect("fixture component name"),
-        )
-        .await?;
-        tokio::time::timeout(Duration::from_secs(5), source.wait_started()).await??;
+        let removed = core.remove_component("observer").await?;
+        core.settled(removed.revision()).await?;
+        // The retained source can still be finishing its reactivation after
+        // the removal returns; it keeps its generation and runs again.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while source.observed()?.lifecycle != ComponentLifecycle::Running {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
         assert_eq!(source.observed()?.generation, source_generation);
-        assert_eq!(
-            core.component_by_name(
-                &drasi_core::ComponentName::try_new("fixture-source-1")
-                    .expect("fixture component name")
-            )?
-            .observed()?
-            .lifecycle,
-            ComponentLifecycle::Running
-        );
         assert!(core
-            .component_by_name(
+            .graph_control()?
+            .component_handle_by_name(
                 &drasi_core::ComponentName::try_new("primary").expect("fixture component name")
             )
             .is_ok());
@@ -237,7 +176,7 @@ async fn snapshot_then_live(
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let cleanup = core.shutdown().await;
+    let cleanup = core.shutdown().await.result;
     result?;
     cleanup?;
     Ok(())

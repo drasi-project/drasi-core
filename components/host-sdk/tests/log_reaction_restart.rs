@@ -66,7 +66,8 @@ fn builder(directory: &std::path::Path) -> anyhow::Result<drasi_lib::DrasiLibBui
 
 fn id(core: &DrasiLib, name: &str) -> anyhow::Result<String> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .id()
         .to_string())
 }
@@ -85,18 +86,16 @@ fn sequence(message: &str) -> Option<u64> {
 /// The sequences of the query's output the log reaction printed, read from
 /// its captured logs.
 async fn printed(core: &DrasiLib, until: usize) -> anyhow::Result<BTreeSet<u64>> {
-    let (initial, mut receiver) = core
-        .subscribe_reaction_logs_by_name(&ComponentName::try_new("printed")?)
-        .await?;
+    let mut lines = Box::pin(
+        core.logs(drasi_lib::status::LogSelector::Component("printed".into()))
+            .await?,
+    );
     let mut sequences = BTreeSet::new();
-    for message in &initial {
-        sequences.extend(sequence(&message.message));
-    }
     let _ = tokio::time::timeout(Duration::from_secs(10), async {
         while sequences.len() < until {
-            match receiver.recv().await {
-                Ok(message) => sequences.extend(sequence(&message.message)),
-                Err(_) => break,
+            match futures::StreamExt::next(&mut lines).await {
+                Some(message) => sequences.extend(sequence(&message.message)),
+                None => break,
             }
         }
     })
@@ -115,7 +114,7 @@ async fn the_log_reaction_prints_what_it_receives_while_catching_up() -> anyhow:
         .await
         .context("the first steps")?;
     assert_eq!(printed(&core, 2).await?, BTreeSet::from([1, 2]));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     let core = builder(directory.path())?.build().await?;
     let target = control::source(&source)?.request(2);
@@ -128,6 +127,6 @@ async fn the_log_reaction_prints_what_it_receives_while_catching_up() -> anyhow:
     // durable query as changes, and the log reaction prints each output.
     let printed = printed(&core, 4).await?;
     assert!(printed.is_superset(&BTreeSet::from([3, 4])), "{printed:?}");
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

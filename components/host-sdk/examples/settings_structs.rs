@@ -70,7 +70,11 @@ async fn main() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = instance.shutdown().await.map_err(anyhow::Error::from);
+    let shutdown = instance
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     match (run, shutdown) {
         (Ok(()), result) | (result, Ok(())) => result,
         (Err(error), Err(cleanup)) => {

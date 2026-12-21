@@ -1,8 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Inputs, labels, pipes, connection policy, bootstrap and control inputs
-//! (3.4 to 3.6).
+//! Inputs, labels, pipes, connection policy and bootstrap (3.4 to 3.6).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,8 +11,8 @@ use std::{
 use drasi_contracts::resources::{QosChannelSettings, QosRecovery};
 
 use super::super::{
-    error::Location, BootstrapEntry, BootstrapMode, DefinitionIssue, DerivedSetting, GapPolicy,
-    InputEntry, InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
+    error::Location, BootstrapEntry, BootstrapMode, DerivedSetting, GapPolicy, InputEntry,
+    InputSettings, PipeEntry, PipeKind, PolicyEntry, Retention, RoleSection,
 };
 use super::{lit, values, Compiler};
 use crate::graph::{self as g, ConfigurationValue};
@@ -471,13 +470,17 @@ impl Compiler<'_, '_> {
                         ..InputSettings::default()
                     },
                     None => {
-                        self.issue(
-                            &at,
-                            super::undeclared_component(
-                                &format!("`{}`", self.members[index].name),
-                                text,
-                            ),
-                        );
+                        if self.hidden(text) {
+                            self.issue(
+                                &at,
+                                super::undeclared_component(
+                                    &format!("`{}`", self.members[index].name),
+                                    text,
+                                ),
+                            );
+                        } else {
+                            self.await_input(index, position, None, None, &at);
+                        }
                         continue;
                     }
                 },
@@ -486,13 +489,17 @@ impl Compiler<'_, '_> {
             let map = matches!(input, InputEntry::Map(_));
             let field = |name: &str| if map { at.key(name) } else { at.clone() };
             let Some(&producer) = self.by_name.get(&settings.from) else {
-                self.issue(
-                    &field("from"),
-                    super::undeclared_component(
-                        &format!("`{}`", self.members[index].name),
-                        &settings.from,
-                    ),
-                );
+                if self.hidden(&settings.from) {
+                    self.issue(
+                        &field("from"),
+                        super::undeclared_component(
+                            &format!("`{}`", self.members[index].name),
+                            &settings.from,
+                        ),
+                    );
+                } else {
+                    self.await_input(index, position, Some(&settings), None, &at);
+                }
                 continue;
             };
             let source = &self.members[producer];
@@ -668,6 +675,18 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
+            // The store of the input's pipe is absent: the input waits for
+            // it, with no connection yet (`graph_topology.qnt`, T2).
+            if settings
+                .pipe
+                .as_ref()
+                .filter(|pipe| matches!(pipe.kind, Some(PipeKind::Qos | PipeKind::Retained)))
+                .and_then(|pipe| pipe.state_store.as_ref())
+                .is_some_and(|store| !self.stores.contains_key(store))
+            {
+                self.await_input(index, position, Some(&settings), Some(producer), &at);
+                continue;
+            }
             let bridge = match self.crossing(producer, index) {
                 false => None,
                 true => {
@@ -879,7 +898,6 @@ impl Compiler<'_, '_> {
             components: &self.ids,
             secret_stores: &self.secret_stores,
             own_secret_store: None,
-            namespaces: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),
             sites: &sites,
@@ -1100,42 +1118,7 @@ impl Compiler<'_, '_> {
         let default = PipeEntry::default();
         let entry = entry.unwrap_or(&default);
         let kind = entry.kind.unwrap_or(PipeKind::Bounded);
-        let allowed: &[&str] = match kind {
-            PipeKind::Bounded => &["capacity", "maxBytes"],
-            PipeKind::Broadcast => &["capacity", "lagPolicy"],
-            PipeKind::Retained => &["stateStore", "capacity", "retention", "gapPolicy"],
-            PipeKind::Qos => &[
-                "stateStore",
-                "capacity",
-                "retention",
-                "maxEntryBytes",
-                "subscriber",
-                "start",
-                "gapPolicy",
-                "recovery",
-            ],
-        };
-        let mut ok = true;
-        for (key, present) in [
-            ("capacity", entry.capacity.is_some()),
-            ("maxBytes", entry.max_bytes.is_some()),
-            ("lagPolicy", entry.lag_policy.is_some()),
-            ("stateStore", entry.state_store.is_some()),
-            ("retention", entry.retention.is_some()),
-            ("gapPolicy", entry.gap_policy.is_some()),
-            ("maxEntryBytes", entry.max_entry_bytes.is_some()),
-            ("subscriber", entry.subscriber.is_some()),
-            ("start", entry.start.is_some()),
-            ("recovery", entry.recovery.is_some()),
-        ] {
-            if present && !allowed.contains(&key) {
-                self.issue(
-                    &location.key(key),
-                    format!("`{key}` does not apply to a {} pipe", kind_name(kind)),
-                );
-                ok = false;
-            }
-        }
+        let ok = self.pipe_fields(entry, location);
         let positive = |this: &mut Self, key: &str, value: u64| -> Option<usize> {
             match usize::try_from(value).ok().filter(|value| *value > 0) {
                 Some(value) => Some(value),
@@ -1433,6 +1416,144 @@ impl Compiler<'_, '_> {
         Some(g::DesiredPipe::Qos(pipe))
     }
 
+    /// Refuses each field of `entry` that does not apply to its kind of
+    /// pipe; returns whether every field applies.
+    fn pipe_fields(&mut self, entry: &PipeEntry, location: &Location) -> bool {
+        let kind = entry.kind.unwrap_or(PipeKind::Bounded);
+        let allowed: &[&str] = match kind {
+            PipeKind::Bounded => &["capacity", "maxBytes"],
+            PipeKind::Broadcast => &["capacity", "lagPolicy"],
+            PipeKind::Retained => &["stateStore", "capacity", "retention", "gapPolicy"],
+            PipeKind::Qos => &[
+                "stateStore",
+                "capacity",
+                "retention",
+                "maxEntryBytes",
+                "subscriber",
+                "start",
+                "gapPolicy",
+                "recovery",
+            ],
+        };
+        let mut ok = true;
+        for (key, present) in [
+            ("capacity", entry.capacity.is_some()),
+            ("maxBytes", entry.max_bytes.is_some()),
+            ("lagPolicy", entry.lag_policy.is_some()),
+            ("stateStore", entry.state_store.is_some()),
+            ("retention", entry.retention.is_some()),
+            ("gapPolicy", entry.gap_policy.is_some()),
+            ("maxEntryBytes", entry.max_entry_bytes.is_some()),
+            ("subscriber", entry.subscriber.is_some()),
+            ("start", entry.start.is_some()),
+            ("recovery", entry.recovery.is_some()),
+        ] {
+            if present && !allowed.contains(&key) {
+                self.issue(
+                    &location.key(key),
+                    format!("`{key}` does not apply to a {} pipe", kind_name(kind)),
+                );
+                ok = false;
+            }
+        }
+        ok
+    }
+
+    /// Whether `text` names a component an author's entry cannot name: one
+    /// with a host's reserved prefix (4.7), which only that host adds, so it
+    /// is not a part the entry can wait for. `graph_topology.qnt` has no
+    /// host-owned parts; the refusal stays as it was.
+    fn hidden(&self, text: &str) -> bool {
+        self.context.owner.is_none()
+            && (self.reserved_name(text).is_some()
+                || text
+                    .rsplit_once('.')
+                    .is_some_and(|(name, _)| self.reserved_name(name).is_some()))
+    }
+
+    /// Keeps input `position` of member `index` as written: its producer,
+    /// or the store of its pipe, is absent, so the component waits for it
+    /// (`graph_topology.qnt`, T2) and the input has no connection yet. What
+    /// the entry alone decides is still checked (T1): the input port it
+    /// names, and the fields of its pipe.
+    fn await_input(
+        &mut self,
+        index: usize,
+        position: usize,
+        settings: Option<&InputSettings>,
+        producer: Option<usize>,
+        at: &Location,
+    ) {
+        if let Some(settings) = settings {
+            let member = &self.members[index];
+            if let (Some(port), true) = (&settings.to_port, member.descriptor.is_some()) {
+                if data_port(member.ports(), g::PortDirection::Input, port).is_none() {
+                    let kind = member.entry.kind.clone();
+                    self.issue(
+                        &at.key("toPort"),
+                        format!("kind `{kind}` has no data input port `{port}`"),
+                    );
+                }
+            }
+            if let Some(pipe) = &settings.pipe {
+                let location = at.key("pipe");
+                if self.pipe_fields(pipe, &location) {
+                    let kind = pipe.kind.unwrap_or(PipeKind::Bounded);
+                    let stored = matches!(kind, PipeKind::Qos | PipeKind::Retained);
+                    if stored && pipe.state_store.is_none() {
+                        self.issue(
+                            &location.key("stateStore"),
+                            format!("a {} pipe names its `stateStore`", kind_name(kind)),
+                        );
+                    }
+                    if stored && pipe.capacity.is_none() {
+                        self.issue(
+                            &location.key("capacity"),
+                            format!("a {} pipe names its `capacity`", kind_name(kind)),
+                        );
+                    }
+                    for (key, value) in [
+                        ("capacity", lit(&pipe.capacity)),
+                        ("maxBytes", lit(&pipe.max_bytes)),
+                        ("maxEntryBytes", lit(&pipe.max_entry_bytes)),
+                    ] {
+                        if value == Some(0) {
+                            self.issue(&location.key(key), format!("{key} is at least 1"));
+                        }
+                    }
+                }
+            }
+        }
+        let member = &self.members[index];
+        let written = self
+            .authored
+            .section(member.section)
+            .get(member.name)
+            .and_then(|entry| entry.inputs.get(position))
+            .cloned();
+        // A producer that is present is named by its ID (the input waits
+        // only for its pipe's store): a rename with `id` keeps it.
+        let producer =
+            producer.and_then(|producer| self.ids.get(self.members[producer].name).cloned());
+        let entry = match (written, &producer) {
+            (Some(InputEntry::Map(mut settings)), Some(id)) => {
+                settings.from = id.to_string();
+                Some(InputEntry::Map(settings))
+            }
+            (written, _) => written,
+        };
+        if let Some(entry) = entry {
+            self.members[index]
+                .awaiting
+                .inputs
+                .push(crate::management::AwaitedInput {
+                    position,
+                    entry,
+                    producer,
+                });
+        }
+    }
+
     /// The connection from a component's bootstrap provider (3.6). Returns
     /// whether the component has one.
     fn bootstrap_provider(&mut self, index: usize) -> bool {
@@ -1444,11 +1565,18 @@ impl Compiler<'_, '_> {
         let kind = member.entry.kind.clone();
         let who = format!("`{}`", member.name);
         let Some(&source) = self.by_name.get(&provider.provider) else {
-            self.issue(
-                &location.key("provider"),
-                super::undeclared_component(&who, &provider.provider),
-            );
-            return true;
+            // The provider is absent: the component waits for it, with no
+            // connection yet (`graph_topology.qnt`, T2).
+            let written = self
+                .authored
+                .section(member.section)
+                .get(member.name)
+                .and_then(|entry| match &entry.bootstrap {
+                    Some(BootstrapEntry::Provider(provider)) => Some(provider.clone()),
+                    _ => None,
+                });
+            self.members[index].awaiting.bootstrap = written;
+            return false;
         };
         let supplier = &self.members[source];
         if supplier.section != RoleSection::BootstrapProviders {
@@ -1539,9 +1667,8 @@ impl Compiler<'_, '_> {
         true
     }
 
-    /// The input connections and control inputs (5.2).
+    /// The input connections (5.2).
     pub(super) fn wire(&mut self) {
-        let mut issues = Vec::new();
         for member in self.members.iter_mut().filter(|member| !member.kept) {
             let keeps_order = member.derived.values().any(|setting| {
                 matches!(
@@ -1566,25 +1693,7 @@ impl Compiler<'_, '_> {
                     .insert(input.relationship.definition.clone(), input.pipe_location);
                 self.relationships.push(input.relationship);
             }
-            let Some(id) = &member.id else {
-                continue;
-            };
-            for (position, name) in member.entry.control_inputs.iter().enumerate() {
-                let at = member.location.key("controlInputs").index(position);
-                match self.ids.get(name) {
-                    None => issues.push(DefinitionIssue::new(
-                        at.as_str(),
-                        super::undeclared_component(&format!("`{}`", member.name), name),
-                    )),
-                    Some(from) if from == id => issues.push(DefinitionIssue::new(
-                        at.as_str(),
-                        "a component cannot be its own control input",
-                    )),
-                    Some(from) => self.control_connections.push((from.clone(), id.clone())),
-                }
-            }
         }
-        self.issues.extend(issues);
     }
 }
 
