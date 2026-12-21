@@ -14,75 +14,9 @@
 
 use crate::error::OperationSubject;
 use crate::graph::{ComponentBatch, GraphInfo};
-use crate::{ComponentId, ComponentName, DrasiError, DrasiLib, Result};
-
-/// A descriptive snapshot of an instance's user configuration, returned by
-/// [`DrasiLib::snapshot_graph_configuration`].
-///
-/// It excludes the helper components the instance generates for declared
-/// queries. Captured object properties do not imply reconstructibility. Factory
-/// definitions and resource recipes can be checked and exported separately with
-/// [`crate::graph::GraphConfigurationSnapshot::reconstructible_topology`].
-/// Configurations may contain secrets and must be stored as privileged data.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InstanceConfigurationSnapshot {
-    /// The snapshot format version (currently 2).
-    pub version: u32,
-    /// The sources, queries and reactions, as in
-    /// [`DrasiLib::snapshot_configuration`].
-    pub instance: crate::ConfigurationSnapshot,
-    /// The other graph components and the resources they use, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub graph_components: Option<crate::graph::GraphConfigurationSnapshot>,
-}
+use crate::{ComponentId, DrasiError, DrasiLib, Result};
 
 impl DrasiLib {
-    /// Returns a handle to the component with this name.
-    ///
-    /// A UUID-shaped name is still a name, never an ID. The handle is bound
-    /// to the component's current generation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized, no component has
-    /// this name, or the component was replaced while it was resolved.
-    pub fn component_by_name(&self, name: &ComponentName) -> Result<crate::graph::ComponentHandle> {
-        let handle = self
-            .graph_control()?
-            .component_handle_by_name(name)
-            .map_err(anyhow::Error::from)?;
-        let current = self.graph_runtime.component_handle(handle.id())?;
-        if current.generation() != handle.generation() {
-            return Err(DrasiError::from(anyhow::Error::from(
-                crate::graph::GraphError::StaleGeneration,
-            )));
-        }
-        self.graph_runtime
-            .public_handle(current)
-            .map_err(Into::into)
-    }
-
-    /// Renames the component with this UUID; its identity does not change.
-    ///
-    /// The rename goes through the configuration owner, so it is stored with
-    /// the desired configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if no component has this UUID, the new name is taken,
-    /// or the configuration store refuses the change.
-    pub async fn rename_component_by_id(
-        &self,
-        id: &ComponentId,
-        name: ComponentName,
-    ) -> Result<()> {
-        self.graph_runtime
-            .rename_owned(id.clone(), name)
-            .await
-            .map_err(Into::into)
-    }
-
     /// Accepts one factory definition and returns a handle to the declared component.
     ///
     /// The definition is accepted into the desired configuration first and
@@ -95,7 +29,7 @@ impl DrasiLib {
     /// Returns an error if the instance is not initialized, the definition is
     /// refused (for example an unknown factory kind or a taken name), or the
     /// configuration store fails.
-    pub async fn create_component(
+    pub(crate) async fn create_component(
         &self,
         definition: crate::management::ComponentDefinition,
     ) -> Result<crate::graph::ComponentHandle> {
@@ -150,134 +84,6 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Captures the declared query and graph component configuration without
-    /// pausing processing.
-    ///
-    /// Concurrent reconfiguration is detected and the capture retried; status
-    /// updates do not invalidate the captured configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized
-    /// or the configuration kept changing during three attempts (it never
-    /// returns mixed state), or an error if the graph state cannot be read.
-    pub async fn snapshot_graph_configuration(&self) -> Result<InstanceConfigurationSnapshot> {
-        use crate::graph::GraphSelection;
-        use std::collections::BTreeSet;
-
-        self.state_guard.require_initialized()?;
-        let control = self.graph_control()?;
-        for _ in 0..3 {
-            let root = control.registry_snapshot();
-            let instance = match self.graph_runtime.configuration_snapshot_at(&root).await {
-                Ok(instance) => instance,
-                Err(error) if !root.same_configuration_as(&control.registry_snapshot()) => {
-                    log::debug!(
-                        "Retrying instance configuration after concurrent change: {chain_error}",
-                        chain_error = drasi_contracts::ErrorChain(&error)
-                    );
-                    continue;
-                }
-                Err(error) => return Err(DrasiError::from(error)),
-            };
-            let mut query_members = BTreeSet::new();
-            for id in self.graph_runtime.query_declarations_at(&root)?.keys() {
-                query_members.extend(
-                    crate::graph::runtime::graph_query::query_members(&root, id).into_keys(),
-                );
-            }
-            let declared: BTreeSet<_> = instance
-                .sources
-                .iter()
-                .map(|source| source.id.as_str())
-                .chain(
-                    instance
-                        .continuous_models
-                        .iter()
-                        .map(|model| model.id.as_str()),
-                )
-                .chain(
-                    instance
-                        .reactions
-                        .iter()
-                        .map(|reaction| reaction.id.as_str()),
-                )
-                .chain(query_members.iter().map(|id| id.as_str()))
-                .collect();
-            let graph_ids: BTreeSet<_> = root
-                .desired
-                .nodes
-                .iter()
-                .map(|node| node.descriptor.id())
-                .filter(|id| !declared.contains(id.as_str()))
-                .cloned()
-                .collect();
-            let infrastructure = self
-                .graph_runtime
-                .infrastructure_resources(&root, &declared)?;
-            let graph_resources: Vec<_> = root
-                .desired
-                .resources
-                .keys()
-                .filter(|id| !infrastructure.contains(*id))
-                .cloned()
-                .collect();
-            let graph_components = if graph_ids.is_empty() && graph_resources.is_empty() {
-                None
-            } else {
-                let mut snapshot = root.configuration_snapshot().map_err(anyhow::Error::from)?;
-                let mut graph_resources: BTreeSet<_> = graph_resources.into_iter().collect();
-                snapshot
-                    .topology
-                    .include_resource_dependencies(&mut graph_resources);
-                snapshot.topology = root
-                    .desired
-                    .select(GraphSelection::Exact(graph_ids.iter().cloned().collect()))
-                    .map_err(anyhow::Error::from)?;
-                for id in graph_resources {
-                    if !snapshot
-                        .topology
-                        .resources
-                        .iter()
-                        .any(|resource| resource.id == id)
-                    {
-                        snapshot
-                            .topology
-                            .resources
-                            .push(root.desired.resources[&id].clone());
-                    }
-                    if let Some(recipe) = root.desired.resource_configurations.get(&id) {
-                        snapshot
-                            .topology
-                            .resource_configurations
-                            .insert(id.clone(), recipe.clone());
-                    }
-                    if let Some(dependencies) = root.desired.resource_dependencies.get(&id) {
-                        snapshot
-                            .topology
-                            .resource_dependencies
-                            .insert(id, dependencies.clone());
-                    }
-                }
-                snapshot
-                    .configurations
-                    .retain(|id, _| graph_ids.contains(id));
-                Some(snapshot)
-            };
-            if !root.same_configuration_as(&control.registry_snapshot()) {
-                continue;
-            }
-            return Ok(InstanceConfigurationSnapshot {
-                version: 2,
-                instance,
-                graph_components,
-            });
-        }
-        Err(DrasiError::invalid_state(
-            "instance configuration changed during snapshot; retry after reconfiguration completes",
-        ))
-    }
-
     /// Returns the control handle of the instance's graph.
     ///
     /// Use it for explicit port connections, lifecycle commands on selected
@@ -314,7 +120,10 @@ impl DrasiLib {
     /// Returns [`DrasiError::InvalidState`] if the instance is not initialized,
     /// or an [`OperationFailed`](DrasiError::OperationFailed) error if no
     /// component has this UUID.
-    pub fn component_by_id(&self, id: &ComponentId) -> Result<crate::graph::ComponentHandle> {
+    pub(crate) fn component_by_id(
+        &self,
+        id: &ComponentId,
+    ) -> Result<crate::graph::ComponentHandle> {
         self.state_guard.require_initialized()?;
         self.graph_runtime
             .component_handle(id)
@@ -352,7 +161,8 @@ impl DrasiLib {
     ///
     /// The addition goes through the same acceptance path as
     /// [`add_components`](Self::add_components). A caller-chosen UUID requires
-    /// [`allow_external_component_ids`](Self::allow_external_component_ids).
+    /// [`RuntimeConfig::allow_external_component_ids`](crate::RuntimeConfig::allow_external_component_ids)
+    /// in [`settings`](Self::settings).
     ///
     /// # Errors
     ///
@@ -380,39 +190,6 @@ impl DrasiLib {
         self.component_by_id(&id)
     }
 
-    /// Adds an in-process continuous model object with this name and returns
-    /// its handle.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`add_component`](Self::add_component).
-    pub async fn add_continuous_model_object_with_handle(
-        &self,
-        name: crate::graph::ComponentName,
-        model: impl crate::graph::ContinuousModel + 'static,
-    ) -> Result<crate::graph::ComponentHandle> {
-        self.add_component(crate::graph::ComponentAddition::new(
-            name,
-            crate::graph::ConstructedComponent::continuous_model(Box::new(model)),
-        ))
-        .await
-    }
-
-    /// Adds an in-process continuous model object with this name.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`add_component`](Self::add_component).
-    pub async fn add_continuous_model_object(
-        &self,
-        name: crate::graph::ComponentName,
-        model: impl crate::graph::ContinuousModel + 'static,
-    ) -> Result<()> {
-        self.add_continuous_model_object_with_handle(name, model)
-            .await?;
-        Ok(())
-    }
-
     /// Registers the query factory used by later query declarations.
     ///
     /// The factory is the query plugin's query factory. Once selected, the
@@ -423,7 +200,7 @@ impl DrasiLib {
     /// Returns [`DrasiError::InvalidState`] after shutdown, or
     /// [`DrasiError::InvalidConfig`] if the factory does not support query
     /// authoring or would replace the implementation existing queries use.
-    pub fn register_query_factory(
+    pub(crate) fn register_query_factory(
         &self,
         factory: std::sync::Arc<dyn crate::graph::ComponentFactory>,
     ) -> Result<()> {
@@ -435,13 +212,6 @@ impl DrasiLib {
         self.graph_runtime
             .register_query_factory(factory)
             .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
-    }
-
-    /// Returns the implementation identity of the registered query factory, if any.
-    pub fn query_factory_implementation(&self) -> Option<crate::graph::ImplementationIdentity> {
-        self.graph_runtime
-            .query_factory()
-            .map(|factory| factory.descriptor().implementation.clone())
     }
 
     /// Returns a builder for a query pipeline in the instance's graph.
@@ -518,7 +288,7 @@ impl DrasiLib {
     ///
     /// Returns an error if no component has this UUID, or
     /// [`DrasiError::InvalidConfig`] if the role is not the component's.
-    pub async fn subscribe_component_logs_by_id(
+    pub(crate) async fn subscribe_component_logs_by_id(
         &self,
         role: crate::graph::ComponentRole,
         component_id: &ComponentId,
@@ -541,24 +311,6 @@ impl DrasiLib {
         Ok(self.log_registry.subscribe_by_key(&key).await)
     }
 
-    /// Subscribes to the captured logs of the component with this name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`] if no component has this name,
-    /// and otherwise the errors of
-    /// [`subscribe_component_logs_by_id`](Self::subscribe_component_logs_by_id).
-    pub async fn subscribe_component_logs_by_name(
-        &self,
-        role: crate::graph::ComponentRole,
-        name: &ComponentName,
-    ) -> Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        let id = self.resolve_any_component_name(name)?;
-        self.subscribe_component_logs_by_id(role, &id).await
-    }
     /// Returns summary information about the instance's graph.
     ///
     /// # Errors
@@ -583,7 +335,7 @@ impl DrasiLib {
     /// Returns an error if the instance is not initialized or the batch is
     /// refused (for example a taken name, an external UUID without opt-in, or
     /// an invalid connection).
-    pub async fn add_components(
+    pub(crate) async fn add_components(
         &self,
         batch: ComponentBatch,
     ) -> Result<crate::management::AcceptanceReceipt> {

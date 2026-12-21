@@ -315,7 +315,7 @@ async fn walk(store: Store, seed: u64) -> anyhow::Result<()> {
         }
     }
     tally.checks += run.checks;
-    run.lab.core.shutdown().await?;
+    run.lab.core.shutdown().await.result?;
     eprintln!(
         "walk {store:?} seed {seed}: {} migrations in {:?}: {tally:#?}",
         MIGRATIONS,

@@ -573,7 +573,6 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
     for linked in [true, false] {
         let receiver = server().await?;
         let core = drasi_lib::DrasiLib::builder()
-            .with_query_factory(crate::query_factory())
             .with_id("grpc-family")
             .with_allow_external_component_ids(true)
             .build()
@@ -594,22 +593,20 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
                 source_id.clone(),
                 PortId::try_new("out")?,
             );
-            core.add_components(
-                ComponentBatch::builder()
+            crate::management_support::provide(&core, ComponentBatch::builder()
                     .source(drasi_lib::graph::ComponentName::try_new("facilities-db").expect("fixture component name"), Box::new(source))
                     .bind_stream(output.clone(), stream("facilities-db/out"))
-                    .build()?,
-            )
+                    .build()?)
             .await?;
-            let pipeline = core.pipeline()?.graph_source(output)?.query(
-                drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
+            let pipeline = core.pipeline()?.query_factory(crate::query_factory()).graph_source(output)?.query(
+                drasi_lib::builder::QueryConfigBuilder::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                     .query("MATCH (r:Room) RETURN r.value AS value")
                     .with_input_by_id(source_id)
                     .enable_bootstrap(false)
                     .build()
                     .with_assigned_id(query_id.clone()),
             );
-            core.add_components(pipeline.build()?).await?;
+            crate::management_support::provide(&core, pipeline.build()?).await?;
             let query_port = PortId::try_new("out")?;
             let query_stream = core.graph_control()?.desired_snapshot().nodes.iter()
                 .find(|node| node.descriptor.id() == &query_id)
@@ -629,8 +626,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
                 }],
             )?;
             let reaction_id = reaction.descriptor().id().clone();
-            core.add_components(
-                ComponentBatch::builder()
+            crate::management_support::provide(&core, ComponentBatch::builder()
                     .reaction(drasi_lib::graph::ComponentName::try_new("reaction").expect("fixture component name"), Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
@@ -639,11 +635,10 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
                         ),
                         Box::new(BoundedPipeConfig { capacity: 8 }),
                     )
-                    .build()?,
-            )
+                    .build()?)
             .await?;
             core.start().await?;
-            tokio::time::timeout(DEADLINE, core.component_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.wait_started())
+            tokio::time::timeout(DEADLINE, core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.wait_started())
                 .await??;
             let mut client = source::source_service_client::SourceServiceClient::connect(format!(
                 "http://127.0.0.1:{port}"
@@ -688,7 +683,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = core.shutdown().await;
+        let cleanup = core.shutdown().await.result;
         result?;
         cleanup?;
         receiver.stop().await?;

@@ -10,7 +10,8 @@
 //! ([`OwnedStateInventory`](crate::graph::OwnedStateInventory)), and a
 //! background task erases the data of owners no component of the
 //! configuration has. Start-up never waits for
-//! it; [`crate::DrasiLib::pruning_status`] reports what it found and did.
+//! it; [`crate::DrasiLib::status`] reports what it found and did
+//! (`orphan_cleanup`).
 //!
 //! **This instance's owners.** A store may be shared with other instances,
 //! and a component ID says nothing about which instance wrote it. Each

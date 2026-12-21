@@ -5,6 +5,7 @@
 //! author's definition, which the author's applies, merges and previews
 //! never touch.
 
+use drasi_lib::management::Request;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::Context;
@@ -16,7 +17,7 @@ use drasi_lib::definition::{
     ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt, InputEntry,
 };
 use drasi_lib::graph::*;
-use drasi_lib::management::{ApplyMode, ApplyOptions, ComponentRemoval, HostChange};
+use drasi_lib::management::{ApplyMode, ApplyOptions, HostChange};
 use drasi_lib::DrasiLib;
 
 use crate::support::definition::{self, id, Application};
@@ -239,7 +240,7 @@ fn components(change: &ConfigurationChange) -> Vec<(&'static str, String)> {
 
 /// The names of the producers `name` reads in the committed configuration.
 fn inputs(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<String>> {
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     let subscriber = id(core, name);
     let mut names: Vec<String> = desired
         .topology
@@ -260,9 +261,12 @@ fn inputs(core: &DrasiLib, name: &str) -> anyhow::Result<Vec<String>> {
 }
 
 fn locations(error: &drasi_lib::DrasiError) -> Vec<String> {
-    let cause = std::error::Error::source(error)
-        .and_then(|source| source.downcast_ref::<DefinitionError>())
-        .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}"));
+    let cause = match error {
+        drasi_lib::DrasiError::Refused(cause) => cause,
+        _ => std::error::Error::source(error)
+            .and_then(|source| source.downcast_ref::<DefinitionError>())
+            .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}")),
+    };
     cause
         .issues
         .iter()
@@ -275,10 +279,10 @@ async fn a_host_changes_its_own_components_recorded_with_their_owner() -> anyhow
     let core = instance().await?;
     core.start().await?;
     converged(&core).await?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
 
     let added = core
-        .apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+        .apply(Request::host(put(vec![view(VIEW, &["late"])])))
         .await?;
     assert_eq!(added.change.owner.as_deref(), Some(OWNER));
     assert_eq!(components(&added.change), [("added", VIEW.to_owned())]);
@@ -295,7 +299,7 @@ async fn a_host_changes_its_own_components_recorded_with_their_owner() -> anyhow
         .context("the added component")?;
     assert_eq!(record.owner.as_deref(), Some(OWNER));
     let view_id = id(&core, VIEW);
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     assert_eq!(
         committed.desired.configuration.owner(&view_id),
         Some(OWNER),
@@ -318,7 +322,7 @@ async fn a_host_changes_its_own_components_recorded_with_their_owner() -> anyhow
 
     // A new input of the built view recreates it (CW-94).
     let rebound = core
-        .apply_host_change(put(vec![view(VIEW, &["late", "totals"])]), None, None)
+        .apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
     assert_eq!(rebound.change.owner.as_deref(), Some(OWNER));
     assert_eq!(components(&rebound.change), [("updated", VIEW.to_owned())]);
@@ -331,22 +335,20 @@ async fn a_host_changes_its_own_components_recorded_with_their_owner() -> anyhow
     converged(&core).await?;
 
     let removed = core
-        .apply_host_change(
-            HostChange {
-                owner: OWNER.into(),
-                put: GraphDefinition::new(),
-                remove: vec![VIEW.into()],
-            },
-            None,
-            None,
-        )
+        .apply(Request::host(HostChange {
+            owner: OWNER.into(),
+            put: GraphDefinition::new(),
+            remove: vec![VIEW.into()],
+        }))
         .await?;
     assert_eq!(components(&removed.change), [("deleted", VIEW.to_owned())]);
     assert_eq!(removed.change.owner.as_deref(), Some(OWNER));
     assert!(core
-        .component_by_name(&ComponentName::try_new(VIEW)?)
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&ComponentName::try_new(VIEW)?)
         .is_err());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -355,37 +357,33 @@ async fn an_authors_apply_merge_and_preview_never_touch_a_hosts_components() -> 
     let core = instance().await?;
     core.start().await?;
     converged(&core).await?;
-    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
         .await?;
     converged(&core).await?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
 
     // Applying the export changes nothing (6.4 law 4).
     let export = core.export_definition(ExportOptions::default()).await?;
-    let same = core
-        .apply_definition(&export, ApplyOptions::default())
-        .await?;
+    let same = core.apply(export.clone()).await?;
     assert!(same.change.operations.is_empty(), "{:?}", same.change);
-    assert_eq!(core.desired_configuration()?.revision, before.revision);
+    assert_eq!(core.configuration()?.revision, before.revision);
 
     // An unrelated change adds, updates and removes nothing of the host's.
     let changed = FIRST.replace("count(o) AS total", "count(o) AS n");
     let preview = core
-        .preview_definition(&definition(&changed), &ApplyOptions::default())
-        .await?;
+        .preview(definition(&changed))
+        .await
+        .map(|preview| preview.change)?;
     assert_eq!(components(&preview), [("updated", "totals".to_owned())]);
     assert_eq!(preview.owner, None);
-    let applied = core
-        .apply_definition(&definition(&changed), ApplyOptions::default())
-        .await?;
+    let applied = core.apply(definition(&changed)).await?;
     assert_eq!(
         components(&applied.change),
         [("updated", "totals".to_owned())]
     );
     let merged = core
-        .apply_definition(
-            &definition(
-                r#"
+        .apply(definition(
+            r#"
 version: 1
 continuousModels:
   extra:
@@ -394,15 +392,14 @@ continuousModels:
     inputs: [orders]
     config: {query: "MATCH (o:Order) RETURN o.id AS id"}
 "#,
-            ),
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..ApplyOptions::default()
-            },
-        )
+        ))
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..ApplyOptions::default()
+        })
         .await?;
     assert_eq!(components(&merged.change), [("added", "extra".to_owned())]);
-    let after = core.desired_configuration()?.desired;
+    let after = core.configuration()?.desired;
     let view_id = id(&core, VIEW);
     assert_eq!(
         after
@@ -419,7 +416,7 @@ continuousModels:
         "the host's component is as it was"
     );
     assert_eq!(after.configuration.owner(&view_id), Some(OWNER));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -429,7 +426,7 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     let core = instance().await?;
     core.start().await?;
     converged(&core).await?;
-    core.apply_host_change(put(vec![view(VIEW, &["late", "totals"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
     converged(&core).await?;
     let view_id = id(&core, VIEW);
@@ -441,15 +438,14 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
         "",
     );
     let preview = core
-        .preview_definition(&definition(&without_late), &ApplyOptions::default())
-        .await?;
+        .preview(definition(&without_late))
+        .await
+        .map(|preview| preview.change)?;
     assert_eq!(
         components(&preview),
         [("deleted", "late".to_owned()), ("updated", VIEW.to_owned())]
     );
-    let applied = core
-        .apply_definition(&definition(&without_late), ApplyOptions::default())
-        .await?;
+    let applied = core.apply(definition(&without_late)).await?;
     assert_eq!(components(&applied.change), components(&preview));
     assert_eq!(
         applied.change.directives,
@@ -463,9 +459,7 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     // under its new name, and its connection is untouched.
     let totals = id(&core, "totals");
     let renamed = without_late.replace("  totals:\n", &format!("  sums:\n    id: {totals}\n"));
-    let applied = core
-        .apply_definition(&definition(&renamed), ApplyOptions::default())
-        .await?;
+    let applied = core.apply(definition(&renamed)).await?;
     assert_eq!(
         components(&applied.change),
         [("updated", "sums".to_owned())]
@@ -483,9 +477,7 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
 
     // A rename without `id` is a removal and an addition: the input goes.
     let readded = renamed.replace(&format!("  sums:\n    id: {totals}\n"), "  counts:\n");
-    let applied = core
-        .apply_definition(&definition(&readded), ApplyOptions::default())
-        .await?;
+    let applied = core.apply(definition(&readded)).await?;
     assert_eq!(
         components(&applied.change),
         [
@@ -501,19 +493,19 @@ async fn an_authors_removal_drops_and_a_rename_keeps_the_input_a_host_component_
     assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
     assert_eq!(id(&core, VIEW), view_id);
     converged(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<()> {
     let core = instance().await?;
-    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
         .await?;
     let refused = |yaml: String| {
         let core = core.clone();
         async move {
-            core.apply_definition(&definition(&yaml), ApplyOptions::default())
+            core.apply(definition(&yaml))
                 .await
                 .err()
                 .map(|error| locations(&error))
@@ -536,27 +528,22 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
         ["continuousModels.totals.inputs[0]"]
     );
     let merge = core
-        .apply_definition(
-            &definition(&format!(
+        .apply(definition(&format!(
                 "version: 1\ncontinuousModels:\n  extra:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [{VIEW}]\n    config: {{query: \"MATCH (o) RETURN o.id AS id\"}}\n"
-            )),
-            ApplyOptions {
+            ))).options(ApplyOptions {
                 mode: ApplyMode::Merge,
                 ..ApplyOptions::default()
-            },
-        )
+            })
         .await
         .err()
         .context("refused")?;
     assert_eq!(locations(&merge), ["continuousModels.extra.inputs[0]"]);
     let directed = core
-        .apply_definition(
-            &definition(FIRST),
-            ApplyOptions {
-                directives: vec![Directive::Replace(vec![VIEW.into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(definition(FIRST))
+        .options(ApplyOptions {
+            directives: vec![Directive::Replace(vec![VIEW.into()])],
+            ..ApplyOptions::default()
+        })
         .await
         .err()
         .context("refused")?;
@@ -569,7 +556,7 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
     let host = |change: HostChange| {
         let core = core.clone();
         async move {
-            core.apply_host_change(change, None, None)
+            core.apply(Request::host(change))
                 .await
                 .err()
                 .map(|error| locations(&error))
@@ -606,7 +593,7 @@ async fn refusals_of_host_owned_components_name_their_place() -> anyhow::Result<
         .await,
         ["remove[0]"]
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -639,17 +626,19 @@ async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyho
     let core = instance().await?;
     core.start().await?;
     converged(&core).await?;
-    core.apply_host_change(put(vec![view(VIEW, &["late", "totals"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
     converged(&core).await?;
     let view_id = id(&core, VIEW);
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
 
     // The check agrees with the removal: the host's view does not count.
-    core.can_remove_component_by_id(&id(&core, "late")).await?;
-    let receipt = core
-        .remove_component(&id(&core, "late"), ComponentRemoval::default())
+    core.preview(drasi_lib::management::Request::removal("late"))
         .await?;
+    let receipt = core
+        .apply(drasi_lib::management::Request::removal("late"))
+        .await?
+        .receipt;
     let change = core
         .configuration_changes(revision)
         .await?
@@ -664,7 +653,7 @@ async fn removing_a_component_a_host_component_reads_drops_that_input() -> anyho
     assert_eq!(inputs(&core, VIEW)?, ["totals"]);
     assert_eq!(id(&core, VIEW), view_id);
     converged(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -706,9 +695,9 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         .config = Some(serde_json::from_value(
         serde_json::json!({"token": format!("${{secret:{SECRETS}/token}}")}),
     )?);
-    let applied = core.apply_host_change(change, None, None).await?;
+    let applied = core.apply(Request::host(change)).await?;
     assert_eq!(applied.change.owner.as_deref(), Some(OWNER));
-    let stored = core.desired_configuration()?.desired;
+    let stored = core.configuration()?.desired;
     let store = stored
         .providers
         .iter()
@@ -734,22 +723,19 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         core.export_definition(ExportOptions::default()).await?,
         export
     );
-    let same = core
-        .apply_definition(&export, ApplyOptions::default())
-        .await?;
+    let same = core.apply(export.clone()).await?;
     assert!(same.change.operations.is_empty(), "{:?}", same.change);
     let changed = core
-        .apply_definition(
-            &definition(&FIRST.replace("count(o) AS total", "count(o) AS n")),
-            ApplyOptions::default(),
-        )
+        .apply(definition(
+            &FIRST.replace("count(o) AS total", "count(o) AS n"),
+        ))
         .await?;
     assert_eq!(
         components(&changed.change),
         [("updated", "totals".to_owned())]
     );
     assert!(core
-        .desired_configuration()?
+        .configuration()?
         .desired
         .providers
         .iter()
@@ -760,7 +746,7 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
     let refused = |yaml: String| {
         let core = core.clone();
         async move {
-            core.apply_definition(&definition(&yaml), ApplyOptions::default())
+            core.apply(definition(&yaml))
                 .await
                 .err()
                 .map(|error| locations(&error))
@@ -787,20 +773,20 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
         remove: names.into_iter().map(str::to_owned).collect(),
     };
     let error = core
-        .apply_host_change(remove(vec![SECRETS]), None, None)
+        .apply(Request::host(remove(vec![SECRETS])))
         .await
         .err()
         .context("refused")?;
     assert_eq!(locations(&error), ["remove"]);
-    core.apply_host_change(remove(vec![VIEW, SECRETS]), None, None)
+    core.apply(Request::host(remove(vec![VIEW, SECRETS])))
         .await?;
     assert!(core
-        .desired_configuration()?
+        .configuration()?
         .desired
         .providers
         .iter()
         .all(|provider| provider.name != SECRETS));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -850,13 +836,13 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
     core.start().await?;
     converged(&core).await?;
 
-    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
         .await?;
     converged(&core).await?;
     let view_id = id(&core, VIEW);
 
     let rebound = core
-        .apply_host_change(put(vec![view(VIEW, &["late", "totals"])]), None, None)
+        .apply(Request::host(put(vec![view(VIEW, &["late", "totals"])])))
         .await?;
     assert_eq!(
         rebound.change.directives,
@@ -866,7 +852,7 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
     converged(&core).await?;
 
     let narrowed = core
-        .apply_host_change(put(vec![view(VIEW, &["totals"])]), None, None)
+        .apply(Request::host(put(vec![view(VIEW, &["totals"])])))
         .await?;
     assert_eq!(
         narrowed.change.directives,
@@ -876,25 +862,21 @@ async fn a_live_views_inputs_change_on_a_durable_instance() -> anyhow::Result<()
     converged(&core).await?;
 
     // With no input the view reads no current output.
-    core.apply_host_change(put(vec![view(VIEW, &[])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &[])])))
         .await?;
     assert_eq!(inputs(&core, VIEW)?, Vec::<String>::new());
     converged(&core).await?;
-    core.apply_host_change(put(vec![view(VIEW, &["late"])]), None, None)
+    core.apply(Request::host(put(vec![view(VIEW, &["late"])])))
         .await?;
     converged(&core).await?;
 
-    core.apply_host_change(
-        HostChange {
-            owner: OWNER.into(),
-            put: GraphDefinition::new(),
-            remove: vec![VIEW.into()],
-        },
-        None,
-        None,
-    )
+    core.apply(Request::host(HostChange {
+        owner: OWNER.into(),
+        put: GraphDefinition::new(),
+        remove: vec![VIEW.into()],
+    }))
     .await?;
     converged(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

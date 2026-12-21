@@ -624,32 +624,35 @@ impl Reaction for Actor {
     }
 }
 
-/// A component's status and error message through DrasiLib's public
-/// inspection, whatever its role; `None` when the instance has no
-/// component of that name.
+/// A component's state and message through DrasiLib's public inspection,
+/// whatever its role: the cause of its failure, else what it waits for;
+/// `None` when the instance has no component of that name.
 pub async fn status(
     core: &DrasiLib,
     name: &str,
-) -> Option<(drasi_lib::ComponentStatus, Option<String>)> {
-    let name = ComponentName::try_new(name).expect("component name");
-    if let Ok(info) = core.get_source_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    if let Ok(info) = core.get_continuous_model_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    if let Ok(info) = core.get_reaction_info_by_name(&name).await {
-        return Some((info.status, info.error_message));
-    }
-    None
+) -> Option<(drasi_lib::graph::LifecycleState, Option<String>)> {
+    let info = core.component(name).await.ok()?;
+    let message = info.failure.map(|failure| failure.cause).or_else(|| {
+        (!info.waiting_for.is_empty()).then(|| {
+            format!(
+                "Waiting for {}",
+                info.waiting_for
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    });
+    Some((info.state, message))
 }
 
-/// Waits until the component `name` has `expected` status, and returns its
-/// error message.
+/// Waits until the component `name` is in the state `expected`, and
+/// returns its message.
 pub async fn wait_status(
     core: &DrasiLib,
     name: &str,
-    expected: drasi_lib::ComponentStatus,
+    expected: drasi_lib::graph::LifecycleState,
 ) -> Option<String> {
     let mut last = None;
     let waited = tokio::time::timeout(WAIT, async {

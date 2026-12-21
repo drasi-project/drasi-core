@@ -593,7 +593,7 @@ async fn law_4(shard: usize) {
                 }
                 Err(error) => return Err(error),
             };
-            let revision = core.desired_configuration()?.revision;
+            let revision = core.configuration()?.revision;
             let export = core.export_definition(ExportOptions::default()).await?;
             let mut problems = Vec::new();
             for mode in [ApplyMode::Replace, ApplyMode::Merge] {
@@ -601,8 +601,12 @@ async fn law_4(shard: usize) {
                     mode,
                     ..ApplyOptions::default()
                 };
-                let preview = core.preview_definition(&export, &options).await?;
-                let applied = core.apply_definition(&export, options).await?;
+                let preview = core
+                    .preview(export.clone())
+                    .options(options.clone())
+                    .await?
+                    .change;
+                let applied = core.apply(export.clone()).options(options).await?;
                 for (what, change) in [("preview", &preview), ("apply", &applied.change)] {
                     if !change.operations.is_empty() {
                         problems.push(format!(
@@ -618,7 +622,7 @@ async fn law_4(shard: usize) {
                     ));
                 }
             }
-            core.shutdown().await?;
+            core.shutdown().await.result?;
             Ok::<_, anyhow::Error>(problems)
         }
         .await;
@@ -684,14 +688,14 @@ reactions:
     let definition = GraphDefinition::from_yaml(GRAPH)?;
     let core = seeded_instance(&definition, directory.path()).await?;
     let logger = core
-        .component_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new("logger")?)?
         .id()
         .clone();
     // The refusal is for a running reaction, so start it and wait until it runs.
     core.start().await?;
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while core.get_reaction_status_by_id(&logger).await? != drasi_lib::ComponentStatus::Running
-        {
+        while core.component("logger").await?.state != drasi_lib::graph::LifecycleState::Running {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         anyhow::Ok(())
@@ -699,13 +703,16 @@ reactions:
     .await??;
     let moved = GraphDefinition::from_yaml(&GRAPH.replace("inputs: [first]", "inputs: [second]"))?;
     let error = core
-        .apply_definition(&moved, ApplyOptions::default())
+        .apply(moved.clone())
         .await
         .err()
         .ok_or_else(|| anyhow::anyhow!("new inputs of a built reaction are refused"))?;
-    let refusal = std::error::Error::source(&error)
-        .and_then(|source| source.downcast_ref::<drasi_lib::definition::DefinitionError>())
-        .ok_or_else(|| anyhow::anyhow!("a located refusal: {error:#}"))?;
+    let refusal = match &error {
+        drasi_lib::DrasiError::Refused(cause) => Some(cause),
+        other => std::error::Error::source(other)
+            .and_then(|source| source.downcast_ref::<drasi_lib::definition::DefinitionError>()),
+    }
+    .ok_or_else(|| anyhow::anyhow!("a located refusal: {error:#}"))?;
     assert_eq!(
         refusal
             .issues
@@ -715,13 +722,11 @@ reactions:
         ["reactions.logger.inputs"]
     );
     let outcome = core
-        .apply_definition(
-            &moved,
-            ApplyOptions {
-                directives: vec![Directive::Replace(vec!["logger".into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(moved.clone())
+        .options(ApplyOptions {
+            directives: vec![Directive::Replace(vec!["logger".into()])],
+            ..ApplyOptions::default()
+        })
         .await?;
     assert_eq!(
         outcome.change.directives,
@@ -731,14 +736,14 @@ reactions:
         loop {
             let status = core.reconcile_desired_state().await?;
             anyhow::ensure!(status.error.is_none(), "{status:?}");
-            if core.desired_configuration()?.pending_updates.is_empty() {
+            if core.configuration()?.pending_updates.is_empty() {
                 return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
     .await??;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -768,7 +773,9 @@ continuousModels:
     core.start().await?;
     tokio::time::timeout(
         Duration::from_secs(30),
-        core.component_by_name(&name)?.wait_started(),
+        core.graph_control()?
+            .component_handle_by_name(&name)?
+            .wait_started(),
     )
     .await??;
     // The rows come from the source's changes: a starting state from a
@@ -793,7 +800,7 @@ continuousModels:
             .all(|row| row["id"].as_str().is_some_and(|id| id.contains("generic_"))),
         "{rows:?}"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // A provider that cannot answer (nothing listens at its endpoint).
     let failing = GRAPH.replace(
@@ -818,7 +825,7 @@ bootstrapProviders:
     let directory = temporary_directory();
     let core = seeded_instance(&GraphDefinition::from_yaml(&failing)?, directory.path()).await?;
     let _ = tokio::time::timeout(Duration::from_secs(10), core.start()).await;
-    let query = core.component_by_name(&name)?;
+    let query = core.graph_control()?.component_handle_by_name(&name)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < deadline {
         let observed = query.observed()?;
@@ -828,6 +835,6 @@ bootstrapProviders:
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

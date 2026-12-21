@@ -1686,11 +1686,27 @@ impl Driver {
         // A component planned to reset or rebuild its state takes its own
         // resources with it, as an added or removed component does: they
         // come and go with it (a component moved to another store, 7.3),
-        // and so does a store only they used.
+        // and so does a store only they used. A removed component is erased
+        // with its own resources, and with a store only it used, as the
+        // last user of a store a definition still declares.
         let rebuilt: BTreeSet<ComponentId> = updates
             .iter()
             .filter(|update| update.plan.data != ComponentUpdateData::Preserve)
             .map(|update| update.component_id.clone())
+            .chain(
+                current
+                    .components
+                    .iter()
+                    .map(|node| node.descriptor.id())
+                    .filter(|id| {
+                        !desired
+                            .topology
+                            .components
+                            .iter()
+                            .any(|node| node.descriptor.id() == *id)
+                    })
+                    .cloned(),
+            )
             .collect();
         let mut restored = own_resources(&self.current.desired, desired, &rebuilt);
         let mut pending: Vec<ResourceId> = restored.iter().cloned().collect();

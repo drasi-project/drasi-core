@@ -15,7 +15,7 @@
 //! Builders for [`DrasiLib`] instances and query configurations.
 //!
 //! - [`DrasiLibBuilder`] builds a DrasiLib instance.
-//! - [`Query`] builds a [`QueryConfig`].
+//! - [`Query`] writes the definition entry of a Continuous Query.
 //!
 //! # Components
 //!
@@ -97,6 +97,9 @@ use drasi_core::models::SourceMiddlewareConfig;
 
 mod entries;
 mod plugins;
+mod query;
+
+pub use query::{IntoEntry, Query};
 
 pub use crate::definition::Entry;
 pub use plugins::PluginSet;
@@ -138,11 +141,12 @@ pub use plugins::PluginSet;
 /// DrasiLib has no built-in query evaluator. A graph definition
 /// ([`with_definition_yaml`](Self::with_definition_yaml)) declares a query as
 /// a continuous model of the query plugin's kind, registered with
-/// [`with_component_factories`](Self::with_component_factories). A query
-/// [`DrasiLib::add_continuous_model`] declares requires the plugin's query factory
-/// ([`with_query_factory`](Self::with_query_factory)), normally loaded
-/// through the Host SDK. [`with_plugins`](Self::with_plugins) sets both from
-/// a host's plugin registry.
+/// [`with_component_factories`](Self::with_component_factories), normally
+/// loaded through the Host SDK. A query added with
+/// [`with_continuous_model`](Self::with_continuous_model) or
+/// [`DrasiLib::add_continuous_model`] is an entry of that kind too, written
+/// with [`crate::Query`]. [`with_plugins`](Self::with_plugins) sets the
+/// factories from a host's plugin registry.
 ///
 /// # Results
 ///
@@ -351,7 +355,12 @@ impl DrasiLibBuilder {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn with_source(self, name: impl Into<String>, source: impl Into<Entry>) -> Self {
+    ///
+    /// An [`crate::application::ApplicationEntry`] (for example from
+    /// [`crate::application::on_change`]) also supplies the code that builds
+    /// the component, as [`Self::with_application_component`] does, so the
+    /// component is named once.
+    pub fn with_source(self, name: impl Into<String>, source: impl IntoEntry) -> Self {
         self.add(crate::definition::RoleSection::Sources, name, source)
     }
 
@@ -359,7 +368,7 @@ impl DrasiLibBuilder {
     /// the query plugin's kind, `drasi.continuous-model/query`) to the graph
     /// definition the instance is seeded from, as its `continuousModels`
     /// entry. Otherwise as [`Self::with_source`].
-    pub fn with_continuous_model(self, name: impl Into<String>, model: impl Into<Entry>) -> Self {
+    pub fn with_continuous_model(self, name: impl Into<String>, model: impl IntoEntry) -> Self {
         self.add(
             crate::definition::RoleSection::ContinuousModels,
             name,
@@ -370,7 +379,7 @@ impl DrasiLibBuilder {
     /// Adds the reaction `name` to the graph definition the instance is
     /// seeded from, as its `reactions` entry. Otherwise as
     /// [`Self::with_source`].
-    pub fn with_reaction(self, name: impl Into<String>, reaction: impl Into<Entry>) -> Self {
+    pub fn with_reaction(self, name: impl Into<String>, reaction: impl IntoEntry) -> Self {
         self.add(crate::definition::RoleSection::Reactions, name, reaction)
     }
 
@@ -378,10 +387,15 @@ impl DrasiLibBuilder {
         mut self,
         section: crate::definition::RoleSection,
         name: impl Into<String>,
-        entry: impl Into<Entry>,
+        entry: impl IntoEntry,
     ) -> Self {
+        let name = name.into();
+        let (entry, code) = entry.into_entry();
+        if let Some(code) = code {
+            self.applications.insert(name.clone(), code);
+        }
         self.added
-            .push((section, name.into(), entry.into().into_component_entry()));
+            .push((section, name, entry.into_component_entry()));
         self
     }
 
@@ -455,6 +469,14 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Gives the runtime the unit tests' query factory, as
+    /// [`with_query_factory`](Self::with_query_factory) does.
+    #[cfg(test)]
+    pub(crate) fn with_test_query_factory(mut self) -> Self {
+        self.query_factory = Some(crate::graph::test_query_factory());
+        self
+    }
+
     /// Supplies what a host's registered plugins provide: the component
     /// factories, the provider registry, the management resources and, when
     /// a registered plugin provides one, the query factory.
@@ -521,8 +543,8 @@ impl DrasiLibBuilder {
     /// reconstructible definitions (a persistent store) restores its
     /// definitions at build, so `build` then refuses the component batches
     /// of [`Self::with_components`] and [`Self::with_component_batch_factory`];
-    /// seed it with a definition ([`Self::with_definition`]) or add them
-    /// through [`DrasiLib::apply_desired_state`] instead.
+    /// seed it with a definition ([`Self::with_definition`]) or apply one
+    /// with [`DrasiLib::apply`] instead.
     pub fn with_configuration_store(
         mut self,
         store: Arc<dyn crate::management::ConfigurationStore>,
@@ -563,7 +585,8 @@ impl DrasiLibBuilder {
     /// (4.7), for example `drasi-server`. Names that begin with its reserved
     /// prefix, `<owner>.`, are refused in an author's definition, and the
     /// host changes its own components with
-    /// [`DrasiLib::apply_host_change`](crate::DrasiLib::apply_host_change).
+    /// [`DrasiLib::apply`](crate::DrasiLib::apply) and
+    /// [`Request::host`](crate::management::Request::host).
     pub fn with_host_owner(mut self, owner: impl Into<String>) -> Self {
         self.management
             .get_or_insert_with(Default::default)
@@ -728,7 +751,7 @@ impl DrasiLibBuilder {
     ///     .with_state_store("rocks", Arc::new(provider))
     ///     .build()
     ///     .await?;
-    /// # core.shutdown().await?;
+    /// # core.shutdown().await.result?;
     /// # Ok(())
     /// # }
     /// ```
@@ -771,7 +794,7 @@ impl DrasiLibBuilder {
     ///     .build()
     ///     .await?;
     /// // All queries without an explicit state_store now persist to RocksDB.
-    /// # core.shutdown().await?;
+    /// # core.shutdown().await.result?;
     /// # Ok(())
     /// # }
     /// ```
@@ -1303,24 +1326,26 @@ fn stored_telemetry(
 // Query Builder
 // ============================================================================
 
-/// The builder of a [`QueryConfig`].
+/// The builder of a [`QueryConfig`], DrasiLib's query form, which does not
+/// go through a definition.
 ///
-/// Start with [`Query::cypher`] or [`Query::gql`] and finish with
-/// [`build`](Self::build).
+/// It keeps this name until the callers of the query form move to
+/// definition entries ([`Query`]); then it goes.
 ///
 /// # Example
 ///
 /// ```no_run
-/// use drasi_lib::Query;
+/// use drasi_lib::builder::QueryConfigBuilder;
 ///
-/// let query_config = Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
+/// let query_config = QueryConfigBuilder::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///     .query("MATCH (n:Person) RETURN n.name, n.age")
 ///     .with_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
 ///     .auto_start(true)
 ///     .build();
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-pub struct Query {
+#[doc(hidden)]
+pub struct QueryConfigBuilder {
     id: Option<crate::config::ComponentId>,
     name: ComponentName,
     query: String,
@@ -1339,7 +1364,7 @@ pub struct Query {
     bootstrap_provider: Option<crate::config::ComponentReference>,
 }
 
-impl Query {
+impl QueryConfigBuilder {
     /// Returns a builder for an openCypher query with this name.
     pub fn cypher(name: ComponentName) -> Self {
         Self {

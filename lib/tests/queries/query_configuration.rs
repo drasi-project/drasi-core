@@ -104,7 +104,7 @@ impl SourceMiddleware for Prefix {
     }
 }
 fn config() -> drasi_lib::config::AssignedQueryConfig {
-    drasi_lib::Query::cypher(
+    drasi_lib::builder::QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("joined").expect("fixture component name"),
     )
     .query("MATCH (o:Order)-[:PLACED_BY]->(c:Customer) RETURN o.name AS item, c.name AS customer")

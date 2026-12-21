@@ -176,11 +176,11 @@ async fn successful_shutdown() -> Result<()> {
     let core = builder(&store).build().await?;
     core.start().await?;
     for _ in 0..2 {
-        let outcome: crate::ShutdownOutcome = core.shutdown_with_outcome().await;
+        let outcome: crate::ShutdownOutcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         outcome.result?;
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.released.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.dropped.load(Ordering::SeqCst), 1);
@@ -197,11 +197,11 @@ async fn acknowledged_driver_panic() -> Result<()> {
         .store(true, Ordering::SeqCst);
     let core = builder(&store).build().await?;
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         assert_join_panic(&outcome.result.unwrap_err());
     }
-    assert_join_panic(&core.shutdown().await.unwrap_err());
+    assert_join_panic(&core.shutdown().await.result.unwrap_err());
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.released.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.dropped.load(Ordering::SeqCst), 1);
@@ -215,7 +215,7 @@ async fn missing_close_acknowledgement() -> Result<()> {
     store.control.panic_close.store(true, Ordering::SeqCst);
     let core = builder(&store).build().await?;
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
         assert_join_panic(&outcome.result.unwrap_err());
     }
@@ -236,7 +236,7 @@ async fn failed_close_acknowledgement() -> Result<()> {
     let store = Arc::new(ProbeStore::default());
     store.control.fail_close.store(true, Ordering::SeqCst);
     let core = builder(&store).build().await?;
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
     assert!(outcome
         .result
@@ -257,7 +257,7 @@ async fn failed_close_acknowledgement() -> Result<()> {
         .is_finished());
     store.control.fail_close.store(false, Ordering::SeqCst);
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         outcome.result?;
     }
@@ -271,7 +271,7 @@ async fn pending_close_acknowledgement() -> Result<()> {
     let store = Arc::new(ProbeStore::default());
     store.control.hold_close.store(true, Ordering::SeqCst);
     let core = builder(&store).build().await?;
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
     assert_timeout(&outcome.result.unwrap_err());
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
@@ -279,7 +279,7 @@ async fn pending_close_acknowledgement() -> Result<()> {
     assert!(store.control.session.lock().unwrap().upgrade().is_some());
     store.control.release_close.notify_one();
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         outcome.result?;
     }
@@ -335,7 +335,7 @@ async fn pending_resource_cleanup(adopted: bool) -> Result<()> {
         core.instance_graph.retain(batch, None);
         core
     };
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
     outcome
         .result
@@ -345,7 +345,7 @@ async fn pending_resource_cleanup(adopted: bool) -> Result<()> {
     assert!(weak.upgrade().is_some());
     release.add_permits(1);
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         outcome.result?;
     }
@@ -372,14 +372,14 @@ async fn pending_startup_worker() -> Result<()> {
         }
     })?;
     entered.notified().await;
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Incomplete));
     assert_timeout(&outcome.result.unwrap_err());
     assert_eq!(completed.load(Ordering::SeqCst), 0);
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 0);
     release.notify_one();
     for _ in 0..2 {
-        let outcome = core.shutdown_with_outcome().await;
+        let outcome = core.shutdown().await;
         assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
         outcome.result?;
     }
@@ -399,12 +399,12 @@ async fn joined_startup_worker_failure() -> Result<()> {
             panic!("injected startup worker panic");
         }
     })?;
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
     assert_join_panic(&outcome.result.unwrap_err());
     assert_eq!(completed.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     assert!(matches!(outcome.completion, ShutdownCompletion::Complete));
     assert_eq!(completed.load(Ordering::SeqCst), 1);
     assert_eq!(store.control.closes.load(Ordering::SeqCst), 1);

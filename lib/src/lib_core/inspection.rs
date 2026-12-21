@@ -14,10 +14,6 @@
 
 use std::sync::Arc;
 
-use futures::stream::{self, Stream};
-
-use crate::component_events::ComponentEvent;
-use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::graph::runtime::Runtime;
 use crate::lib_core::component_ops::component_error;
 use crate::lib_core::state_guard::StateGuard;
@@ -33,19 +29,13 @@ const CONTINUOUS_MODEL: &str = "continuousModel";
 #[derive(Clone)]
 pub(crate) struct InspectionApi {
     state_guard: StateGuard,
-    config: Arc<RuntimeConfig>,
     runtime: Arc<Runtime>,
 }
 
 impl InspectionApi {
-    pub(crate) fn new(
-        runtime: Arc<Runtime>,
-        state_guard: StateGuard,
-        config: Arc<RuntimeConfig>,
-    ) -> Self {
+    pub(crate) fn new(runtime: Arc<Runtime>, state_guard: StateGuard) -> Self {
         Self {
             state_guard,
-            config,
             runtime,
         }
     }
@@ -53,71 +43,6 @@ impl InspectionApi {
     // ============================================================================
     // Source Inspection Methods
     // ============================================================================
-
-    /// List all sources with their current status
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let sources = core.list_sources().await?;
-    /// for component in sources {
-    ///     println!("Source {}: {:?}", component.id, component.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn list_sources(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
-        self.state_guard.require_initialized()?;
-        Ok(self.runtime.list_components("source").await?)
-    }
-
-    /// Get detailed information about a specific source
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let source_info = core.get_source_info_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    /// println!("Source kind: {}", source_info.kind.as_deref().unwrap_or("none"));
-    /// println!("Status: {:?}", source_info.status);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_source_info_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<crate::config::SourceRuntime> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .source_info(id)
-            .await
-            .map_err(|e| component_error(e, "source", id, "get_info"))
-    }
-
-    /// Get the current status of a specific source
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let status = core.get_source_status_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    /// println!("Source status: {:?}", status);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_source_status_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .component_status(id, "source")
-            .await
-            .map_err(|e| component_error(e, "source", id, "get_status"))
-    }
 
     /// Get best-effort schema information for a specific source.
     pub(crate) async fn get_source_schema_by_id(
@@ -132,6 +57,17 @@ impl InspectionApi {
     }
 
     /// Get the merged graph schema across all registered sources and queries.
+    pub(crate) async fn graph_schema_report(
+        &self,
+    ) -> crate::error::Result<(
+        crate::schema::GraphSchema,
+        Vec<crate::component_graph::SchemaUnavailable>,
+    )> {
+        self.state_guard.require_initialized()?;
+        Ok(self.runtime.graph_schema_report().await?)
+    }
+
+    #[allow(dead_code)]
     pub(crate) async fn graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
         self.state_guard.require_initialized()?;
         Ok(self.runtime.graph_schema().await?)
@@ -141,16 +77,8 @@ impl InspectionApi {
     // Query Inspection Methods
     // ============================================================================
 
-    /// List every continuous model, Continuous Queries included, with its
-    /// current status.
-    pub(crate) async fn list_continuous_models(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
-        self.state_guard.require_initialized()?;
-        Ok(self.runtime.list_components(CONTINUOUS_MODEL).await?)
-    }
-
     /// Get detailed information about a specific continuous model.
+    #[cfg(test)]
     pub(crate) async fn get_continuous_model_info_by_id(
         &self,
         id: &ComponentId,
@@ -176,6 +104,7 @@ impl InspectionApi {
 
     /// The query-form configuration of a Continuous Query; `None` for any
     /// other continuous model.
+    #[cfg(test)]
     pub(crate) async fn query_config_by_id(
         &self,
         id: &ComponentId,
@@ -195,409 +124,17 @@ impl InspectionApi {
     // Reaction Inspection Methods
     // ============================================================================
 
-    /// List all reactions with their current status
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let reactions = core.list_reactions().await?;
-    /// for component in reactions {
-    ///     println!("Reaction {}: {:?}", component.id, component.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn list_reactions(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
-        self.state_guard.require_initialized()?;
-        Ok(self.runtime.list_components("reaction").await?)
-    }
-
-    /// Get detailed information about a specific reaction
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let reaction_info = core.get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
-    /// println!("Reaction kind: {}", reaction_info.kind.as_deref().unwrap_or("none"));
-    /// println!("Status: {:?}", reaction_info.status);
-    /// println!("Inputs: {:?}", reaction_info.inputs);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_reaction_info_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<crate::config::ReactionRuntime> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .reaction_info(id)
-            .await
-            .map_err(|e| component_error(e, "reaction", id, "get_info"))
-    }
-
-    /// Get the current status of a specific reaction
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let status = core.get_reaction_status_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
-    /// println!("Reaction status: {:?}", status);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_reaction_status_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .component_status(id, "reaction")
-            .await
-            .map_err(|e| component_error(e, "reaction", id, "get_status"))
-    }
-
     // ============================================================================
     // Full Configuration Snapshot
     // ============================================================================
-
-    /// The instance settings with every query-form Continuous Query's
-    /// configuration; [`crate::DrasiLib::current_config`] adds the other
-    /// continuous models' definition entries.
-    pub(crate) async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
-        self.state_guard.require_initialized()?;
-
-        Ok(DrasiLibConfig {
-            id: self.config.id.clone(),
-            allow_external_component_ids: self.config.allow_external_component_ids,
-            priority_queue_capacity: self.config.global_priority_queue_capacity,
-            activation_timeout_ms: self.config.activation_timeout_ms,
-            startup_timeout_ms: self.config.startup_timeout_ms,
-            shutdown_timeout_ms: self.config.shutdown_timeout_ms,
-            construction_timeout_ms: self.config.construction_timeout_ms,
-            resource_construction_timeout_ms: self.config.resource_construction_timeout_ms,
-            cleanup_timeout_ms: self.config.cleanup_timeout_ms,
-            feedback_shutdown: self.config.feedback_shutdown,
-            continuous_models: self
-                .runtime
-                .query_configurations()
-                .await?
-                .into_iter()
-                .map(|query| query.into_authoring().into())
-                .collect(),
-        })
-    }
 
     // ============================================================================
     // Component Event History Methods
     // ============================================================================
 
-    /// Get events for a specific source as an async stream.
-    ///
-    /// Returns events in chronological order (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_source_events_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("Event: {:?} - {:?}", event.status, event.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_source_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .component_status(id, "source")
-            .await
-            .map_err(|error| component_error(error, "source", id, "get_events"))?;
-        Ok(stream::iter(self.runtime.component_events(id).await))
-    }
-
-    /// Get the retained events of a specific continuous model.
-    pub(crate) async fn get_continuous_model_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .component_status(id, CONTINUOUS_MODEL)
-            .await
-            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "get_events"))?;
-        Ok(stream::iter(self.runtime.component_events(id).await))
-    }
-
-    /// Get events for a specific reaction as an async stream.
-    ///
-    /// Returns events in chronological order (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_reaction_events_by_name(&drasi_lib::ComponentName::try_new("my-reaction")?).await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("Event: {:?} - {:?}", event.status, event.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_reaction_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .component_status(id, "reaction")
-            .await
-            .map_err(|error| component_error(error, "reaction", id, "get_events"))?;
-        Ok(stream::iter(self.runtime.component_events(id).await))
-    }
-
-    /// Get all events across all sources as an async stream.
-    ///
-    /// Returns events sorted by timestamp (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.all_source_events().await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("{}: {:?}", event.component_id, event.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn all_source_events(
-        &self,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        Ok(stream::iter(
-            self.runtime
-                .events(Some(crate::ComponentRole::Source))
-                .await,
-        ))
-    }
-
-    /// Get every continuous model's retained events, sorted by timestamp.
-    pub(crate) async fn all_continuous_model_events(
-        &self,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        Ok(stream::iter(
-            self.runtime
-                .events(Some(crate::ComponentRole::ContinuousModel))
-                .await,
-        ))
-    }
-
-    /// Get all events across all reactions as an async stream.
-    ///
-    /// Returns events sorted by timestamp (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.all_reaction_events().await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("{}: {:?}", event.component_id, event.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn all_reaction_events(
-        &self,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        Ok(stream::iter(
-            self.runtime
-                .events(Some(crate::ComponentRole::Reaction))
-                .await,
-        ))
-    }
-
-    /// Get all events across all components (sources, queries, reactions) as an async stream.
-    ///
-    /// Returns events sorted by timestamp (oldest first).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # use futures::StreamExt;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.all_events().await?;
-    /// while let Some(event) = events.next().await {
-    ///     println!("{} ({:?}): {:?}", event.component_id, event.role, event.status);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn all_events(
-        &self,
-    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
-        self.state_guard.require_initialized()?;
-        Ok(stream::iter(self.runtime.events(None).await))
-    }
-
     // ============================================================================
     // Log Subscription Methods
     // ============================================================================
-
-    /// Subscribe to live logs for a source.
-    ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the source.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let (history, mut receiver) = core.subscribe_source_logs_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    ///
-    /// // Print historical logs
-    /// for log in history {
-    ///     println!("[{:?}] {}", log.level, log.message);
-    /// }
-    ///
-    /// // Listen for new logs
-    /// while let Ok(log) = receiver.recv().await {
-    ///     println!("[{:?}] {}", log.level, log.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn subscribe_source_logs_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_logs(id, "source")
-            .await
-            .map_err(|error| component_error(error, "source", id, "subscribe_logs"))
-    }
-
-    /// Subscribe to live logs for a continuous model.
-    pub(crate) async fn subscribe_continuous_model_logs_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_logs(id, CONTINUOUS_MODEL)
-            .await
-            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "subscribe_logs"))
-    }
-
-    /// Subscribe to live logs for a reaction.
-    ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the reaction.
-    pub(crate) async fn subscribe_reaction_logs_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<crate::observability::LogMessage>,
-        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_logs(id, "reaction")
-            .await
-            .map_err(|error| component_error(error, "reaction", id, "subscribe_logs"))
-    }
-
-    /// Subscribe to live events for a source.
-    ///
-    /// Returns the event history and a broadcast receiver for new events.
-    /// The receiver will receive new lifecycle events as they occur (e.g., status changes).
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> anyhow::Result<()> {
-    /// let (history, mut receiver) = core.subscribe_source_events_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-    ///
-    /// // Print historical events
-    /// for event in history {
-    ///     println!("[{:?}] {:?}: {:?}", event.timestamp, event.status, event.message);
-    /// }
-    ///
-    /// // Listen for new events
-    /// while let Ok(event) = receiver.recv().await {
-    ///     println!("[{:?}] {:?}: {:?}", event.timestamp, event.status, event.message);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn subscribe_source_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_events(id, "source")
-            .await
-            .map_err(|error| component_error(error, "source", id, "subscribe_events"))
-    }
-
-    /// Subscribe to live events for a continuous model.
-    pub(crate) async fn subscribe_continuous_model_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_events(id, CONTINUOUS_MODEL)
-            .await
-            .map_err(|error| component_error(error, CONTINUOUS_MODEL, id, "subscribe_events"))
-    }
-
-    /// Subscribe to live events for a reaction.
-    ///
-    /// Returns the event history and a broadcast receiver for new events.
-    /// The receiver will receive new lifecycle events as they occur (e.g., status changes).
-    pub(crate) async fn subscribe_reaction_events_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<(
-        Vec<ComponentEvent>,
-        tokio::sync::broadcast::Receiver<ComponentEvent>,
-    )> {
-        self.state_guard.require_initialized()?;
-        self.runtime
-            .subscribe_events(id, "reaction")
-            .await
-            .map_err(|error| component_error(error, "reaction", id, "subscribe_events"))
-    }
 
     // ============================================================================
     // Metrics Inspection Methods

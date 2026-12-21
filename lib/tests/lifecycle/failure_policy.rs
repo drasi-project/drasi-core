@@ -181,7 +181,7 @@ async fn scenario(invalid_emission: bool) {
     }
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(builder.build().unwrap())
         .build()
         .await
@@ -320,7 +320,9 @@ async fn scenario(invalid_emission: bool) {
     );
 
     let handle = drasi
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
         )
         .unwrap();
@@ -349,7 +351,10 @@ async fn scenario(invalid_emission: bool) {
         generation
     );
     step("instance stop", drasi.stop()).await.unwrap();
-    step("instance shutdown", drasi.shutdown()).await.unwrap();
+    step("instance shutdown", drasi.shutdown())
+        .await
+        .result
+        .unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

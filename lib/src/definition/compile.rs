@@ -294,8 +294,8 @@ enum Mode {
 }
 
 /// Compiles `definition` as [`compile`](fn@compile) does, taking the ID of each new
-/// component from `ids`, the allocator of a DrasiLib configuration request
-/// ([`crate::DrasiLib::create_managed_components`]). DrasiLib accepts a new
+/// component from `ids`, the allocator of a DrasiLib configuration request.
+/// DrasiLib accepts a new
 /// component only with an ID it allocated, unless the instance allows
 /// external IDs, and a retried request replays the same allocations.
 ///

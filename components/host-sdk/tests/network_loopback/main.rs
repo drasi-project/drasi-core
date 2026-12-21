@@ -5,6 +5,9 @@
 //! make build-test-plugins
 //! cargo test --offline -p drasi-host-sdk --test network_loopback
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 #[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};

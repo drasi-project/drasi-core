@@ -226,7 +226,7 @@ impl Fixture {
             .expect("graph");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
+            .with_component_factories(query_support::registry())
             .with_id(INSTANCE)
             .with_components(batch)
             .build()
@@ -242,7 +242,7 @@ impl Fixture {
     }
 
     async fn close(self) {
-        self.core.shutdown().await.expect("host shutdown");
+        self.core.shutdown().await.result.expect("host shutdown");
         self.admission
             .channel()
             .shutdown()
@@ -333,9 +333,7 @@ async fn real_mailbox_after_start() {
     );
     fixture
         .core
-        .stop_source_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
+        .stop_component("source")
         .await
         .expect("stop source");
     assert!(!fixture.admission.is_active().expect("revoked"));
@@ -368,9 +366,7 @@ async fn real_mailbox_after_start() {
     ));
     fixture
         .core
-        .start_source_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        )
+        .start_component("source")
         .await
         .expect("restart source");
     fixture

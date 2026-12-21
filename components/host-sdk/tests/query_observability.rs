@@ -7,7 +7,6 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::test_support::BuildWithQueries as _;
 use drasi_lib::{graph::*, observability::*};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -683,16 +682,9 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
     const INPUTS: u64 = 5;
     const NAME: &str = "sequential";
     let metrics = RecordingMetrics::default();
-    let plugin = plugin()?;
-    let loaded: Arc<dyn ComponentFactory> = plugin
-        .factories()
-        .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_continuous_model_query::QUERY_KIND
-        })
-        .cloned()
-        .context("indexed query factory")?;
+    // The host installs the loaded query plugin.
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins.register_plugin(plugin()?)?;
     let (sender, receiver) = tokio::sync::mpsc::channel(8);
     let source_factory = Arc::new(ChannelSourceFactory {
         descriptor: FactoryDescriptor {
@@ -748,14 +740,22 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
                 Default::default(),
             )?),
         )
-        .with_query_factory(loaded)
+        .with_plugins(&plugins)
         .with_components(batch)
-        .build_with_queries([drasi_lib::Query::cypher(ComponentName::try_new(NAME)?)
-            .query("MATCH (n:Item) RETURN n.value AS value")
-            .with_input_by_name(ComponentName::try_new("source")?)
-            .enable_bootstrap(false)
-            .build()])
+        .build()
         .await?;
+    // The query reads the supplied source, so it is added once the instance
+    // is built: a seeded entry cannot read a component given with
+    // `with_components`.
+    let added = core
+        .add_continuous_model(
+            NAME,
+            drasi_lib::Query::cypher("MATCH (n:Item) RETURN n.value AS value")
+                .input("source")
+                .bootstrap(false),
+        )
+        .await?;
+    core.settled(added.revision()).await?;
     let run = async {
         core.start().await?;
         for sequence in 1..=INPUTS {
@@ -777,7 +777,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     run?;
     shutdown?;
     assert_eq!(metrics.count("drasi.query.events_processed", &[]), INPUTS);

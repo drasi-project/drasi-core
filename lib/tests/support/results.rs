@@ -34,7 +34,11 @@ pub type Snapshot = drasi_lib::test_support::results::QueryResults;
 
 /// The output of the query with this name.
 pub fn output(core: &DrasiLib, name: &str) -> Result<drasi_lib::graph::OutputHandle> {
-    let id = core.component_by_name(&query_name(name)?)?.id().clone();
+    let id = core
+        .graph_control()?
+        .component_handle_by_name(&query_name(name)?)?
+        .id()
+        .clone();
     Ok(core
         .output_catalogue()?
         .resolve(&OutputEndpoint::new(id, PortId::try_new("out")?))?)
@@ -61,9 +65,8 @@ impl Subscription {
     /// Removes the reaction, so that the query no longer has it as a
     /// dependent.
     pub async fn close(self, core: &DrasiLib) -> Result<()> {
-        Ok(core
-            .remove_reaction_by_name(&query_name(&self.reaction)?)
-            .await?)
+        super::remove(core, self.reaction.as_str()).await?;
+        Ok(())
     }
 }
 
@@ -108,7 +111,5 @@ pub async fn outbox(
     core: &DrasiLib,
     name: &str,
 ) -> Result<drasi_lib::metrics::ContinuousModelOutputMetricsSnapshot> {
-    Ok(core
-        .get_continuous_model_output_metrics_by_name(&query_name(name)?)
-        .await?)
+    Ok(core.component_metrics(name).await?)
 }

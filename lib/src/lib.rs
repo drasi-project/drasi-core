@@ -58,7 +58,7 @@
 //!
 //! [`DrasiLib::builder`] returns a [`DrasiLibBuilder`]. Each `with_*` setting
 //! is independent: calling it again replaces only that setting, and the last
-//! call wins whatever the order of the other calls. [`DrasiLibBuilder::with_query`],
+//! call wins whatever the order of the other calls. [`DrasiLibBuilder::with_continuous_model`],
 //! [`DrasiLibBuilder::with_components`] and
 //! [`DrasiLibBuilder::with_component_batch_factory`] add to the instance
 //! instead, and [`DrasiLibBuilder::with_state_store`] adds or replaces the
@@ -69,10 +69,10 @@
 //! continuous model of the query plugin's kind, `drasi.continuous-model/query`, which must
 //! be registered with [`DrasiLibBuilder::with_component_factories`] (for
 //! example through the Host SDK's `PluginLibrary::register_factories`).
-//! Queries declared with [`DrasiLibBuilder::with_query`] or
-//! [`DrasiLib::add_continuous_model`] need the plugin's query factory
-//! (`PluginLibrary::query_factory`), registered with
-//! [`DrasiLibBuilder::with_query_factory`] or [`DrasiLib::register_query_factory`].
+//! A query added with [`DrasiLibBuilder::with_continuous_model`] or
+//! [`DrasiLib::add_continuous_model`] is an entry of that kind too, written
+//! with [`Query`]; [`DrasiLibBuilder::with_plugins`] registers the factories
+//! from a host's plugin registry.
 //!
 //! [`DrasiLibBuilder::build`] validates the settings, opens the configuration
 //! store and accepts the initial components and queries;
@@ -118,7 +118,7 @@
 //!     .build()
 //!     .await?;
 //! core.start().await?;
-//! # core.shutdown().await?;
+//! # core.shutdown().await.result?;
 //! # Ok(())
 //! # }
 //! ```
@@ -126,12 +126,13 @@
 //! ## The graph API
 //!
 //! [`graph`] holds the runtime's component, pipe, resource and query
-//! contracts. On an instance, [`DrasiLib::add_component`] and
-//! [`DrasiLib::add_components`] add components and their connections,
-//! [`DrasiLib::component_by_name`] and [`DrasiLib::component_by_id`] return a
-//! [`graph::ComponentHandle`] for one component's lifecycle,
+//! contracts. On an instance, a request that supplies a
+//! [`graph::ComponentBatch`] ([`management::ChangeRequest::provide`]) adds
+//! components built in the process and their connections,
 //! [`DrasiLib::graph_control`] returns the instance's [`graph::GraphControl`],
-//! and [`DrasiLib::pipeline`] assembles query pipelines. [`graph::Graph`] runs
+//! whose [`graph::GraphControl::component_handle_by_name`] returns a
+//! [`graph::ComponentHandle`] for one component's lifecycle, and
+//! [`DrasiLib::pipeline`] assembles query pipelines. [`graph::Graph`] runs
 //! components without a `DrasiLib` instance.
 //!
 //! ## Managed configuration
@@ -141,34 +142,31 @@
 //! or the store passed to [`DrasiLibBuilder::with_configuration_store`]. A
 //! persistent store restores its definitions when the instance is built, so
 //! the builder then refuses initial queries and components. Definitions are
-//! accepted with [`DrasiLib::apply_desired_state`],
-//! [`DrasiLib::create_managed_component`] and
-//! [`DrasiLib::apply_configuration`], and removed with
-//! [`DrasiLib::remove_component`]. A receipt means accepted, not ready:
-//! [`DrasiLib::management_status`] and [`DrasiLib::reconcile_desired_state`]
-//! report how far the graph has applied it.
+//! accepted with [`DrasiLib::apply`] and its shortcuts
+//! ([`DrasiLib::add_source`], [`DrasiLib::add_continuous_model`],
+//! [`DrasiLib::add_reaction`], [`DrasiLib::update_component`]), and removed
+//! with [`DrasiLib::remove_component`]. An answer means accepted, not ready:
+//! [`DrasiLib::settled`] waits until the graph has applied it, and
+//! [`DrasiLib::status`] reports how far it got.
 //!
-//! ## Inspection and events
+//! ## Inspection and status
 //!
-//! - The `list_*`, `get_*_info_*` and `get_*_status_*` methods describe
-//!   sources, queries and reactions. Query results leave DrasiLib only
+//! - [`DrasiLib::components`] and [`DrasiLib::component`] describe the
+//!   components as data ([`status::ComponentInfo`]): role, kind, state,
+//!   failure, dependencies and dependents. Query results leave DrasiLib only
 //!   through a reaction: an application receives them through an
 //!   [`application::ApplicationReaction`], declared with
 //!   [`application::snapshot_input`] to start from its inputs' current
 //!   contents.
-//! - [`DrasiLib::component_graph`] returns a read-only
-//!   [`ComponentGraphView`]; [`DrasiLib::graph`] returns its [`GraphSnapshot`].
-//!   [`DrasiLib::inspect_graph`] and [`DrasiLib::inspect_inventory`] inspect
-//!   the graph runtime itself, every continuous model's internals included.
-//! - [`DrasiLib::subscribe_all_component_events`] streams every
-//!   [`ComponentEvent`]; the `get_*_events_*` and `subscribe_*_events_*`
-//!   methods read one component's bounded history.
-//!   [`wait_for_status_by_name`] waits for a status without polling.
-//! - [`DrasiLib::snapshot_configuration`] and
-//!   [`DrasiLib::snapshot_graph_configuration`] capture the current
-//!   configuration; [`ContinuousModelSnapshot`] holds a continuous model's
-//!   saved settings and [`graph::QueryResultSnapshot`] a Continuous Query's
-//!   result rows.
+//! - [`DrasiLib::graph`] returns a [`GraphSnapshot`] of the component graph
+//!   with its schema. [`DrasiLib::inspect_graph`] and
+//!   [`DrasiLib::inspect_inventory`] inspect the graph runtime itself, every
+//!   continuous model's internals included.
+//! - [`DrasiLib::status`] reports the instance's status and
+//!   [`DrasiLib::watch`] follows it; there is no event history.
+//! - [`DrasiLib::configuration`] returns the accepted configuration and
+//!   [`DrasiLib::export_definition`] writes it as a definition;
+//!   [`graph::QueryResultSnapshot`] holds a Continuous Query's result rows.
 //!
 //! ## Observability
 //!
@@ -176,32 +174,24 @@
 //! service ([`init_default_subscriber`]), which captures each component's
 //! logs. A host with its own `tracing` subscriber composes a
 //! [`ComponentLogRuntime`] instead and passes it to
-//! [`DrasiLibBuilder::with_component_logging`]. The `subscribe_*_logs_*`
-//! methods stream a component's captured logs. Traces and metrics are
-//! configured separately with [`DrasiLibBuilder::with_telemetry`];
-//! [`DrasiLib::continuous_model_progress_metrics`] and
-//! [`DrasiLib::get_continuous_model_output_metrics_by_name`] read query metrics.
+//! [`DrasiLibBuilder::with_component_logging`]. [`DrasiLib::logs`] streams
+//! a component's captured logs. Traces and metrics are configured
+//! separately with [`DrasiLibBuilder::with_telemetry`];
+//! [`DrasiLib::progress_metrics`] and [`DrasiLib::component_metrics`] read
+//! query metrics.
 //!
 //! ## Selecting components
 //!
-//! Source, query and reaction `_by_name` methods take `&ComponentName` and select the
-//! exact current component name. A name whose text looks like a UUID is still a
-//! name; these methods never parse or fall back to an identity. The name is
-//! resolved once before the operation awaits, so a later rename or reuse of the
-//! old name cannot retarget that operation.
-//!
-//! Use the paired `_by_id` method when you already hold a [`config::ComponentId`]:
+//! The operations on one component take its name: the exact current name. A
+//! name whose text looks like a UUID is still a name; these methods never
+//! parse or fall back to an identity.
 //!
 //! ```no_run
-//! # use drasi_lib::{config::ComponentId, DrasiLib};
-//! # async fn example(
-//! #     core: &DrasiLib,
-//! #     query_id: &ComponentId,
-//! # ) -> Result<(), Box<dyn std::error::Error>> {
-//! core.start_source_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-//! let status = core.get_continuous_model_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-//! let same_status = core.get_continuous_model_status_by_id(query_id).await?;
-//! assert_eq!(status, same_status);
+//! # use drasi_lib::DrasiLib;
+//! # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
+//! core.start_component("my-source").await?;
+//! let state = core.component("my-query").await?.state;
+//! println!("my-query is {state:?}");
 //! # Ok(())
 //! # }
 //! ```
@@ -303,6 +293,8 @@ pub mod schema;
 
 pub mod state_stores;
 
+pub mod status;
+
 /// Processing-time metadata carried with envelopes.
 pub use drasi_core_types::profiling;
 
@@ -352,10 +344,9 @@ pub use observability::{
 
 /// Instance, query and snapshot configuration types.
 pub use config::{
-    AssignedContinuousModelConfig, AssignedQueryConfig, ConfigurationSnapshot,
-    ContinuousModelConfig, ContinuousModelEntry, ContinuousModelRuntime, ContinuousModelSnapshot,
-    DrasiLibConfig, QueryConfig, QueryInputConfig, QueryLanguage, QueryResultConfig,
-    ReactionRuntime, ReactionSnapshot, RuntimeConfig, SourceRuntime, SourceSnapshot,
+    AssignedContinuousModelConfig, AssignedQueryConfig, ContinuousModelConfig,
+    ContinuousModelEntry, ContinuousModelRuntime, DrasiLibConfig, QueryConfig, QueryInputConfig,
+    QueryLanguage, QueryResultConfig, RuntimeConfig,
 };
 
 /// Component identities and storage scoping, shared with plugins.
@@ -379,8 +370,11 @@ pub use state_stores::{StateStoreRef, StateStoreSpec};
 /// The builder of a [`DrasiLib`] instance.
 pub use builder::DrasiLibBuilder;
 
-/// The builder of a [`QueryConfig`].
+/// The definition entry of a Continuous Query.
 pub use builder::Query;
+
+/// What the builder's role methods and the shortcuts take as a component.
+pub use builder::IntoEntry;
 
 /// One component of a graph definition, written in code for
 /// [`DrasiLibBuilder::with_source`] and the other role methods.
@@ -390,9 +384,8 @@ pub use builder::Entry;
 /// [`DrasiLibBuilder::with_plugins`].
 pub use builder::PluginSet;
 
-/// Waits for a component to reach a status, without polling.
-pub use component_graph::{wait_for_status_by_id, wait_for_status_by_name};
 /// Read-only component inspection types derived from the graph's registry publications.
 pub use component_graph::{
     ComponentGraphView, ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind,
+    SchemaUnavailable,
 };

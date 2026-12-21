@@ -24,6 +24,8 @@
 use crate::support as fixture_support;
 use crate::support::query as query_support;
 use crate::support::results;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 
 use std::{
     collections::BTreeMap,
@@ -39,7 +41,8 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_core_types::ComponentName;
-use drasi_lib::{graph::*, DrasiLib, Query};
+use drasi_lib::builder::QueryConfigBuilder;
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -472,15 +475,19 @@ async fn install(primaries: PortPrimaries) -> Installed {
             );
     }
     let core = Arc::new(
+        // The query form, on the old methods: a Continuous Query entry takes
+        // its starting state through a producer's snapshot port, and this
+        // fixture serves each output's snapshot through its readers.
         DrasiLib::builder()
-            .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
+            .with_allow_external_component_ids(true)
             .with_id("query-input-ports")
             .build()
             .await
             .expect("instance"),
     );
-    core.add_components(batch.build().expect("batch").auto_start(false))
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(batch.build().expect("batch").auto_start(false))
         .await
         .expect("add components");
     let status = core
@@ -488,13 +495,15 @@ async fn install(primaries: PortPrimaries) -> Installed {
         .await
         .expect("declared topology");
     assert!(status.applied && status.error.is_none(), "{status:?}");
-    core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-    )
-    .expect("source")
-    .wait_created()
-    .await
-    .expect("source construction");
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_name(
+            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
+        )
+        .expect("source")
+        .wait_created()
+        .await
+        .expect("source construction");
     Installed {
         core,
         fixture,
@@ -509,7 +518,9 @@ impl Installed {
             let name =
                 drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
             self.core
-                .component_by_name(&name)
+                .graph_control()
+                .unwrap()
+                .component_handle_by_name(&name)
                 .expect("component")
                 .start()
                 .await
@@ -519,11 +530,13 @@ impl Installed {
 
     async fn start_query(&self, id: &drasi_core_types::ComponentName) {
         self.core
-            .start_continuous_model_by_name(id)
+            .start_component(id.as_str())
             .await
             .unwrap_or_else(|error| panic!("start query {id}: {error:#}"));
         self.core
-            .component_by_name(id)
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(id)
             .expect("query component")
             .wait_started()
             .await
@@ -535,7 +548,9 @@ impl Installed {
     fn upstream(&self, query: &drasi_core_types::ComponentName) -> Vec<(ComponentId, PortId)> {
         let query_id = self
             .core
-            .component_by_name(query)
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(query)
             .expect("query component")
             .id()
             .clone();
@@ -567,7 +582,9 @@ impl Installed {
             .map(|id| {
                 let component = self
                     .core
-                    .component_by_name(&ComponentName::try_new(*id).expect("fixture name"))
+                    .graph_control()
+                    .unwrap()
+                    .component_handle_by_name(&ComponentName::try_new(*id).expect("fixture name"))
                     .expect("admitted component");
                 let failure = observed
                     .components
@@ -596,7 +613,9 @@ impl Installed {
     async fn wait_for(&self, query: &drasi_core_types::ComponentName, expected: &[i64]) {
         let query_id = self
             .core
-            .component_by_name(query)
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(query)
             .expect("query component")
             .id()
             .to_string();
@@ -613,7 +632,10 @@ impl Installed {
             outcome.is_ok(),
             "query {query} never reached {expected:?}; it has {:?}; status {:?}; observed {:?}",
             self.values(query).await,
-            self.core.get_continuous_model_status_by_name(query).await,
+            self.core
+                .component(query.as_str())
+                .await
+                .map(|query| query.state),
             self.core
                 .graph_control()
                 .unwrap()
@@ -629,16 +651,18 @@ impl Installed {
     /// a failed declaration, so the failure may surface on start instead of add.
     async fn failure(&self, config: drasi_lib::config::QueryConfig) -> String {
         let name = config.name.clone();
-        if let Err(error) = self.core.add_continuous_model(config).await {
+        if let Err(error) = self.core.add_continuous_model_config(config).await {
             return format!("{error:#}");
         }
-        let started = self.core.start_continuous_model_by_name(&name).await;
+        let started = self.core.start_component(name.as_str()).await;
         let failure = match started {
             Err(error) => format!("{error:#}"),
-            Ok(()) => {
+            Ok(_) => {
                 let waited = self
                     .core
-                    .component_by_name(&name)
+                    .graph_control()
+                    .unwrap()
+                    .component_handle_by_name(&name)
                     .expect("query component")
                     .wait_started()
                     .await;
@@ -661,10 +685,49 @@ impl Installed {
     }
 }
 
-fn query(id: drasi_core_types::ComponentName, label: &str) -> Query {
-    Query::cypher(id)
+/// A query of the query form, with inputs written as `producer` or
+/// `producer.port`.
+struct Named(QueryConfigBuilder);
+
+impl Named {
+    fn input(self, producer: &str) -> Self {
+        let name = |value: &str| {
+            drasi_core_types::ComponentName::try_new(value).expect("fixture component name")
+        };
+        Self(match producer.split_once('.') {
+            Some((producer, port)) => self.0.with_input_port_by_name(
+                name(producer),
+                drasi_contracts::PortId::try_new(port).expect("fixture PortId"),
+            ),
+            None => self.0.with_input_by_name(name(producer)),
+        })
+    }
+
+    fn result_label(self, label: &str) -> Self {
+        Self(self.0.with_result_label(label))
+    }
+
+    fn build(self) -> drasi_lib::config::QueryConfig {
+        self.0.build()
+    }
+}
+
+fn query(name: &str, label: &str) -> Named {
+    Named(
+        QueryConfigBuilder::cypher(
+            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+        )
         .query(format!("MATCH (n:{label}) RETURN n.value AS value"))
-        .auto_start(false)
+        .auto_start(false),
+    )
+}
+
+/// Adds the query and returns its handle.
+async fn add(
+    core: &DrasiLib,
+    config: drasi_lib::config::QueryConfig,
+) -> anyhow::Result<ComponentHandle> {
+    Ok(core.add_continuous_model_with_handle(config).await?)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -674,57 +737,16 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
         let core = &installed.core;
         for config in [
             // No port: the designated primary (`data`), not the first declared output.
-            query(
-                drasi_core_types::ComponentName::try_new("implicit-items")
-                    .expect("fixture component name"),
-                "Item",
-            )
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-            )
-            .build(),
-            query(
-                drasi_core_types::ComponentName::try_new("implicit-audits")
-                    .expect("fixture component name"),
-                "Audit",
-            )
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-            )
-            .build(),
-            query(
-                drasi_core_types::ComponentName::try_new("audit-audits")
-                    .expect("fixture component name"),
-                "Audit",
-            )
-            .with_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-                drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
-            )
-            .build(),
-            query(
-                drasi_core_types::ComponentName::try_new("audit-items")
-                    .expect("fixture component name"),
-                "Item",
-            )
-            .with_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-                drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
-            )
-            .build(),
-            query(
-                drasi_core_types::ComponentName::try_new("data-items")
-                    .expect("fixture component name"),
-                "Item",
-            )
-            .with_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-                drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
-            )
-            .with_result_label("DataItem")
-            .build(),
+            query("implicit-items", "Item").input("plugin").build(),
+            query("implicit-audits", "Audit").input("plugin").build(),
+            query("audit-audits", "Audit").input("plugin.audit").build(),
+            query("audit-items", "Item").input("plugin.audit").build(),
+            query("data-items", "Item")
+                .input("plugin.data")
+                .result_label("DataItem")
+                .build(),
         ] {
-            core.add_continuous_model_with_handle(config)
+            add(core, config)
                 .await
                 .expect("add query")
                 .wait_created()
@@ -864,7 +886,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             );
         }
         assert_eq!(installed.fixture.creates.load(Ordering::SeqCst), 1);
-        core.shutdown().await.expect("shutdown");
+        core.shutdown().await.result.expect("shutdown");
     })
     .await
     .expect("query input ports stalled");
@@ -875,18 +897,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let installed = install(PortPrimaries::default()).await;
         let failure = installed
-            .failure(
-                query(
-                    drasi_core_types::ComponentName::try_new("ambiguous")
-                        .expect("fixture component name"),
-                    "Item",
-                )
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("plugin")
-                        .expect("fixture component name"),
-                )
-                .build(),
-            )
+            .failure(query("ambiguous", "Item").input("plugin").build())
             .await;
         assert!(failure.contains("ambiguous Output port"), "{failure}");
         assert!(
@@ -896,26 +907,15 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
 
         // The same source works once the port is named, and the rejected query
         // never consumed or disturbed it.
-        installed
-            .core
-            .add_continuous_model_with_handle(
-                query(
-                    drasi_core_types::ComponentName::try_new("named")
-                        .expect("fixture component name"),
-                    "Item",
-                )
-                .with_input_port_by_name(
-                    drasi_core_types::ComponentName::try_new("plugin")
-                        .expect("fixture component name"),
-                    drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
-                )
-                .build(),
-            )
-            .await
-            .expect("add named query")
-            .wait_created()
-            .await
-            .expect("query construction");
+        add(
+            &installed.core,
+            query("named", "Item").input("plugin.data").build(),
+        )
+        .await
+        .expect("add named query")
+        .wait_created()
+        .await
+        .expect("query construction");
         installed.start_components().await;
         installed
             .start_query(
@@ -940,7 +940,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                     .expect("fixture component name")
             )
             .is_empty());
-        installed.core.shutdown().await.expect("shutdown");
+        installed.core.shutdown().await.result.expect("shutdown");
     })
     .await
     .expect("ambiguous input stalled");
@@ -950,9 +950,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
 async fn unknown_and_wrong_direction_ports_fail_before_processing() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let installed = install(primary("data")).await;
-        installed
-            .core
-            .add_continuous_model_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").with_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
+        add(&installed.core, query("upstream", "Item").input("plugin").build())
             .await
             .expect("add upstream query")
             .wait_created().await.expect("query construction");
@@ -963,21 +961,18 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         // A source has no input port, and a query's `in` is not an output.
         for (config, needle) in [
             (
-                query(drasi_core_types::ComponentName::try_new("unknown").expect("fixture component name"), "Item")
-                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
-                    .build(),
+                query("unknown", "Item")
+                    .input("plugin.missing").build(),
                 r#"no Output port PortId("missing") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
-                query(drasi_core_types::ComponentName::try_new("source-input").expect("fixture component name"), "Item")
-                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
-                    .build(),
+                query("source-input", "Item")
+                    .input("plugin.in").build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
-                query(drasi_core_types::ComponentName::try_new("wrong-direction").expect("fixture component name"), "Item")
-                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
-                    .build(),
+                query("wrong-direction", "Item")
+                    .input("upstream.in").build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("out"), PortId("snapshot")])"#,
             ),
         ] {
@@ -990,7 +985,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         // The healthy query and its source are unaffected by the failures.
         installed.fixture.send("data", "i3", 3).await;
         installed.wait_for(&drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), &[1, 2, 3]).await;
-        installed.core.shutdown().await.expect("shutdown");
+        installed.core.shutdown().await.result.expect("shutdown");
     })
     .await
     .expect("invalid ports stalled");
@@ -1004,25 +999,15 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
 async fn untimed_input_is_processed_after_the_snapshot() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let installed = install(primary("data")).await;
-        installed
-            .core
-            .add_continuous_model_with_handle(
-                query(
-                    drasi_core_types::ComponentName::try_new("untimed")
-                        .expect("fixture component name"),
-                    "Item",
-                )
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("plugin")
-                        .expect("fixture component name"),
-                )
-                .build(),
-            )
-            .await
-            .expect("add query")
-            .wait_created()
-            .await
-            .expect("query construction");
+        add(
+            &installed.core,
+            query("untimed", "Item").input("plugin").build(),
+        )
+        .await
+        .expect("add query")
+        .wait_created()
+        .await
+        .expect("query construction");
         installed.start_components().await;
         installed
             .start_query(
@@ -1087,14 +1072,12 @@ async fn untimed_input_is_processed_after_the_snapshot() {
                 .await,
             installed
                 .core
-                .get_continuous_model_status_by_name(
-                    &drasi_core_types::ComponentName::try_new("untimed")
-                        .expect("fixture component name")
-                )
-                .await,
+                .component("untimed")
+                .await
+                .map(|query| query.state),
             installed.failures(&["plugin", "untimed"])
         );
-        installed.core.shutdown().await.expect("shutdown");
+        installed.core.shutdown().await.result.expect("shutdown");
     })
     .await
     .expect("untimed input stalled");

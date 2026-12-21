@@ -86,7 +86,8 @@ async fn run_entries(hot: impl Into<Entry>) -> anyhow::Result<()> {
     let run = async {
         core.start().await?;
         for name in ["sensors", "hot", "alerts"] {
-            core.component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+            core.graph_control()?
+                .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
                 .wait_started()
                 .await?;
         }
@@ -119,7 +120,7 @@ async fn run_entries(hot: impl Into<Entry>) -> anyhow::Result<()> {
         Ok(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     run?;
     stopped?;
     Ok(())
@@ -188,14 +189,14 @@ sources:
             .await
             .with_context(|| format!("the definition given {order} the entries"))?;
         let mut names: Vec<_> = core
-            .desired_configuration()?
+            .configuration()?
             .desired
             .topology
             .components
             .iter()
             .map(|component| component.name.to_string())
             .collect();
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         names.sort();
         anyhow::ensure!(
             names == ["alerts", "hot", "sensors"],

@@ -171,7 +171,7 @@ async fn add(core: &DrasiLib, name: ComponentName, source: PluginSource) -> Comp
     let id = source.descriptor.id().to_string();
     let mut registry = core.graph_control().unwrap().subscribe_registry();
     let handle = core
-        .add_component(
+        .add_addition(
             ComponentAddition::new(name.clone(), ConstructedComponent::source(Box::new(source)))
                 .auto_start(false)
                 .bind_stream(
@@ -214,7 +214,7 @@ async fn fixture() -> Fixture {
             .unwrap(),
     );
     let reaction = core
-        .add_component(
+        .add_addition(
             ComponentAddition::new(
                 ComponentName::try_new("reaction").unwrap(),
                 ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
@@ -266,56 +266,44 @@ async fn fixture() -> Fixture {
 async fn discovery() {
     let Fixture { core, probe, .. } = fixture().await;
     assert_eq!(
-        bounded(core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
-        ))
-        .await
-        .unwrap(),
+        bounded(core.component_schema("plugin")).await.unwrap(),
         Some(schema("Plugin"))
     );
     let name = ComponentName::try_new("plugin").expect("fixture component name");
     assert_eq!(
-        bounded(core.get_source_schema_by_name(&name))
-            .await
-            .unwrap(),
+        bounded(core.component_schema(name.as_str())).await.unwrap(),
         Some(schema("Plugin"))
     );
     assert!(core
-        .list_sources()
+        .components(crate::status::ComponentFilter::role(
+            crate::ComponentRole::Source
+        ))
         .await
         .unwrap()
         .iter()
         .any(
-            |entry| entry.name == crate::ComponentName::try_new("plugin").unwrap()
-                && entry.status == ComponentStatus::Running
+            |entry| entry.name == "plugin" && entry.state == crate::graph::LifecycleState::Running
         ));
     assert_eq!(
-        core.get_source_info_by_name(
-            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
-        )
-        .await
-        .unwrap()
-        .id,
+        core.component("plugin").await.unwrap().id,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
     );
-    for id in ["missing", "reaction"] {
-        let name = ComponentName::try_new(id).expect("fixture component name");
-        assert!(matches!(
-            core.get_source_schema_by_name(&name)
-                .await
-                .unwrap_err()
-                .classification(),
+    // No component has the name.
+    let error = core.component_schema("missing").await.unwrap_err();
+    assert!(
+        matches!(error, crate::DrasiError::NotFound { .. }),
+        "{error:?}"
+    );
+    // The component is not a source.
+    let error = core.component_schema("reaction").await.unwrap_err();
+    assert!(
+        matches!(
+            error.classification(),
             crate::DrasiError::ComponentNotFound { .. }
-        ));
-        assert!(matches!(
-            core.get_source_schema_by_name(&name)
-                .await
-                .unwrap_err()
-                .classification(),
-            crate::DrasiError::ComponentNotFound { .. }
-        ));
-    }
+        ),
+        "{error:?}"
+    );
     for (name, id, capability) in [
         ("absent", crate::test_fixtures::component_id(467), None),
         (
@@ -328,19 +316,21 @@ async fn discovery() {
         let (graph_source, _, _) = source(id, capability);
         add(&core, component_name.clone(), graph_source).await;
         assert_eq!(
-            core.get_source_schema_by_name(&component_name)
+            core.component_schema(component_name.as_str())
                 .await
                 .unwrap(),
             None
         );
         assert_eq!(
-            core.get_source_schema_by_name(&component_name)
+            core.component_schema(component_name.as_str())
                 .await
                 .unwrap(),
             None
         );
     }
-    let graph = bounded(core.graph_schema()).await.unwrap();
+    let graph = bounded(async { core.graph().await.map(|graph| graph.schema) })
+        .await
+        .unwrap();
     assert!(graph.nodes["Plugin"].sources.contains(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
@@ -355,26 +345,31 @@ async fn discovery() {
             .expect("fixture UUID")
     ));
     probe.fail.store(true, Ordering::Release);
-    assert!(bounded(core.get_source_schema_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
-    ))
-    .await
-    .unwrap_err()
-    .downcast_ref::<SchemaReadFailure>()
-    .is_some());
-    assert!(bounded(core.graph_schema())
+    assert!(bounded(core.component_schema("plugin"))
         .await
         .unwrap_err()
         .downcast_ref::<SchemaReadFailure>()
         .is_some());
-    assert!(bounded(core.get_source_schema_by_name(
-        &ComponentName::try_new("plugin").expect("fixture component name")
-    ))
-    .await
-    .unwrap_err()
-    .downcast_ref::<SchemaReadFailure>()
-    .is_some());
-    core.shutdown().await.unwrap();
+    // `graph()` works on a broken graph: it names the source and keeps
+    // the typed cause.
+    let graph = bounded(core.graph()).await.unwrap();
+    let unavailable = graph
+        .schema_unavailable
+        .iter()
+        .find(|unavailable| unavailable.name == "plugin")
+        .expect("the failed source is named");
+    assert!(unavailable
+        .cause
+        .as_ref()
+        .expect("typed cause")
+        .downcast_ref::<SchemaReadFailure>()
+        .is_some());
+    assert!(bounded(core.component_schema("plugin"))
+        .await
+        .unwrap_err()
+        .downcast_ref::<SchemaReadFailure>()
+        .is_some());
+    core.shutdown().await.result.unwrap();
 }
 
 async fn pending_read(
@@ -383,13 +378,7 @@ async fn pending_read(
     fixture.probe.blocked.store(true, Ordering::Release);
     let read = tokio::spawn({
         let core = fixture.core.clone();
-        async move {
-            core.get_source_schema_by_name(
-                &drasi_core_types::ComponentName::try_new("plugin")
-                    .expect("fixture component name"),
-            )
-            .await
-        }
+        async move { core.component_schema("plugin").await }
     });
     bounded(fixture.probe.entered.notified()).await;
     read
@@ -409,28 +398,22 @@ async fn stale_read(read: tokio::task::JoinHandle<crate::Result<Option<SourceSch
 async fn stop_fences_reads() {
     let fixture = fixture().await;
     let read = pending_read(&fixture).await;
-    bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-    ))
-    .await
-    .unwrap();
+    bounded(fixture.core.stop_component("plugin"))
+        .await
+        .unwrap();
     stale_read(read).await;
     fixture.probe.blocked.store(false, Ordering::Release);
-    bounded(fixture.core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-    ))
-    .await
-    .unwrap();
+    bounded(fixture.core.start_component("plugin"))
+        .await
+        .unwrap();
     bounded(fixture.probe.next_entered.notified()).await;
     assert_eq!(
-        bounded(fixture.core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
-        ))
-        .await
-        .unwrap(),
+        bounded(fixture.core.component_schema("plugin"))
+            .await
+            .unwrap(),
         Some(schema("Plugin"))
     );
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }
 
 async fn remove_fences_reads() {
@@ -461,17 +444,10 @@ async fn remove_fences_reads() {
     )
     .await;
     assert_eq!(
-        fixture
-            .core
-            .get_source_schema_by_name(
-                &drasi_core_types::ComponentName::try_new("plugin")
-                    .expect("fixture component name")
-            )
-            .await
-            .unwrap(),
+        fixture.core.component_schema("plugin").await.unwrap(),
         Some(schema("Replacement"))
     );
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }
 
 async fn replacement_fences_reads() {
@@ -508,7 +484,9 @@ async fn replacement_fences_reads() {
     assert_ne!(
         fixture
             .core
-            .component_by_name(
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("plugin")
                     .expect("fixture component name")
             )
@@ -517,14 +495,12 @@ async fn replacement_fences_reads() {
         fixture.handle.generation()
     );
     assert_eq!(
-        bounded(fixture.core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
-        ))
-        .await
-        .unwrap(),
+        bounded(fixture.core.component_schema("plugin"))
+            .await
+            .unwrap(),
         Some(schema("Replacement"))
     );
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }
 
 async fn aggregate_fences_earlier_reads() {
@@ -542,15 +518,13 @@ async fn aggregate_fences_earlier_reads() {
     .await;
     let read = tokio::spawn({
         let core = fixture.core.clone();
-        async move { core.graph_schema().await }
+        async move { core.graph().await.map(|graph| graph.schema) }
     });
     bounded(probe.entered.notified()).await;
     assert_eq!(fixture.probe.calls.load(Ordering::Acquire), 1);
-    bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-    ))
-    .await
-    .unwrap();
+    bounded(fixture.core.stop_component("plugin"))
+        .await
+        .unwrap();
     probe.release.notify_one();
     assert!(matches!(
         bounded(read)
@@ -560,13 +534,13 @@ async fn aggregate_fences_earlier_reads() {
             .downcast_ref::<GraphError>(),
         Some(GraphError::StaleGeneration)
     ));
-    fixture.core.shutdown().await.unwrap();
+    fixture.core.shutdown().await.result.unwrap();
 }
 
 async fn shutdown_fences_reads() {
     let fixture = fixture().await;
     let read = pending_read(&fixture).await;
-    bounded(fixture.core.shutdown()).await.unwrap();
+    bounded(fixture.core.shutdown()).await.result.unwrap();
     stale_read(read).await;
     assert!(fixture.reader.upgrade().is_none());
 }
@@ -594,7 +568,7 @@ async fn add_schema_probe(
     source: PluginSource,
 ) -> anyhow::Result<ComponentHandle> {
     let id = source.descriptor.id().to_string();
-    core.add_component(
+    core.add_addition(
         ComponentAddition::new(name, ConstructedComponent::source(Box::new(source)))
             .auto_start(false)
             .bind_stream(
@@ -611,7 +585,7 @@ async fn complete_schema_probe_creation(
     handle: &ComponentHandle,
 ) -> anyhow::Result<()> {
     let reaction = core
-        .add_component(
+        .add_addition(
             ComponentAddition::new(
                 ComponentName::try_new("schema-policy-reaction")?,
                 ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
@@ -676,7 +650,7 @@ async fn preinitialized_schema_capture_remains_readable() {
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("initializing source is unpublished"))?;
             let captured_has_reader = captured.source_schema_reader(handle.id())?.is_some();
-            let public = core.get_source_schema_by_name(&name);
+            let public = core.component_schema(name.as_str());
             tokio::pin!(public);
             let early_public = match futures::poll!(&mut public) {
                 std::task::Poll::Ready(result) => Some(result),
@@ -718,7 +692,7 @@ async fn preinitialized_schema_capture_remains_readable() {
         }
         .await;
         release_schema_probe(&probe);
-        let shutdown = core.shutdown().await;
+        let shutdown = core.shutdown().await.result;
         eprintln!("{name} stable preinitialized capture: {evidence:?}");
         shutdown.unwrap();
         let (
@@ -791,7 +765,7 @@ async fn schema_missing_factory_remains_explicit() {
         .await
         .unwrap();
     let evidence: anyhow::Result<_> = async {
-        let blocked = schema_probe_bounded(core.add_component(addition)).await??;
+        let blocked = schema_probe_bounded(core.add_addition(addition)).await??;
         let mut registry = core.graph_control()?.subscribe_registry();
         schema_probe_bounded(registry.wait_for(|publication| {
             publication
@@ -801,11 +775,11 @@ async fn schema_missing_factory_remains_explicit() {
                 .is_some_and(|node| node.build_deferred())
         }))
         .await??;
-        let public = schema_probe_bounded(core.get_source_schema_by_name(&name)).await?;
+        let public = schema_probe_bounded(core.component_schema(name.as_str())).await?;
         Ok((public, blocked.observed()))
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     eprintln!("missing factory: {evidence:?}");
     shutdown.unwrap();
     let (blocked_public, blocked_observation) = evidence.unwrap();
@@ -842,12 +816,12 @@ async fn schema_failed_initialization_retains_cause() {
                 .is_some_and(|node| node.failure.is_some())
         }))
         .await??;
-        let public = schema_probe_bounded(core.get_source_schema_by_name(&failed_name)).await?;
+        let public = schema_probe_bounded(core.component_schema(failed_name.as_str())).await?;
         Ok((public, failed.observed()))
     }
     .await;
     release_schema_probe(&probe);
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     eprintln!("failed initialization: {evidence:?}");
     shutdown.unwrap();
     let (failed_public, failed_observation) = evidence.unwrap();
@@ -980,7 +954,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
             .await
             .unwrap();
         let evidence: anyhow::Result<_> = async {
-            let handle = schema_probe_bounded(core.add_component(addition)).await??;
+            let handle = schema_probe_bounded(core.add_addition(addition)).await??;
             schema_probe_bounded(probe.constructing.notified()).await?;
             let control = core.graph_control()?;
             let captured = control.registry_snapshot();
@@ -991,8 +965,8 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("constructing source is unpublished"))?;
             let captured_has_reader = captured.source_schema_reader(handle.id())?.is_some();
-            let public = core.get_source_schema_by_name(&name);
-            let aggregate = core.graph_schema();
+            let public = core.component_schema(name.as_str());
+            let aggregate = async { core.graph().await.map(|graph| graph.schema) };
             tokio::pin!(public, aggregate);
             let early_public = match futures::poll!(&mut public) {
                 std::task::Poll::Ready(result) => Some(result),
@@ -1043,7 +1017,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
         }
         .await;
         release_schema_probe(&probe);
-        let shutdown = core.shutdown().await;
+        let shutdown = core.shutdown().await.result;
         eprintln!("{name} deferred construction and capture-before-initialize: {evidence:?}");
         shutdown.unwrap();
         let (
@@ -1163,7 +1137,7 @@ async fn fresh_schema_initial_creation_capture() {
         .await??;
         let handle = tokio::time::timeout(
             Duration::from_secs(3),
-            core.add_component(
+            core.add_addition(
                 ComponentAddition::new(
                     name.clone(),
                     ConstructedComponent::source(Box::new(graph_source)),
@@ -1189,7 +1163,7 @@ async fn fresh_schema_initial_creation_capture() {
             publication.source_schema_reader(&id)?.is_none(),
             "absent source unexpectedly published a reader"
         );
-        let read = core.get_source_schema_by_name(&name);
+        let read = core.component_schema(name.as_str());
         tokio::pin!(read);
         let early = match futures::poll!(&mut read) {
             std::task::Poll::Ready(result) => Some(result),
@@ -1236,7 +1210,7 @@ async fn fresh_schema_initial_creation_capture() {
                 // A stream declaration alone does not bind the source's output.
                 // Connect only after the same-invocation capture evidence is complete.
                 let reaction = core
-                    .add_component(
+                    .add_addition(
                         ComponentAddition::new(
                             ComponentName::try_new("schema-seam-reaction")?,
                             ConstructedComponent::reaction(Box::new(TestReaction(descriptor(
@@ -1272,7 +1246,7 @@ async fn fresh_schema_initial_creation_capture() {
         None => None,
     };
     let after_binding = admitted.as_ref().map(|handle| handle.observed());
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     let observations = observations
         .lock()
         .expect("source schema test observation lock")
@@ -1432,17 +1406,21 @@ async fn graph_schema_merges_source_and_query_context() {
     let source = add(&core, ComponentName::try_new("schema-src").unwrap(), source).await;
     source.wait_created().await.unwrap();
     let query = core
-        .add_continuous_model_with_handle(
-            crate::Query::cypher(ComponentName::try_new("schema-query").unwrap())
-                .query("MATCH (s:Sensor)-[r:CONNECTS_TO]->(c:Counter) RETURN s, r, c")
-                .with_input_by_name(ComponentName::try_new("schema-src").unwrap())
-                .enable_bootstrap(false)
-                .build(),
+        .declare_query(
+            crate::builder::QueryConfigBuilder::cypher(
+                ComponentName::try_new("schema-query").unwrap(),
+            )
+            .query("MATCH (s:Sensor)-[r:CONNECTS_TO]->(c:Counter) RETURN s, r, c")
+            .with_input_by_name(ComponentName::try_new("schema-src").unwrap())
+            .enable_bootstrap(false)
+            .build(),
         )
         .await
         .unwrap();
 
-    let schema = bounded(core.graph_schema()).await.unwrap();
+    let schema = bounded(async { core.graph().await.map(|graph| graph.schema) })
+        .await
+        .unwrap();
     let sensor = &schema.nodes["Sensor"];
     assert!(sensor.sources.contains(source.id()));
     assert!(sensor.queried_by.contains(query.id()));
@@ -1455,5 +1433,5 @@ async fn graph_schema_merges_source_and_query_context() {
     assert!(relation.queried_by.contains(query.id()));
     assert_eq!(relation.from.as_deref(), Some("Sensor"));
     assert_eq!(relation.to.as_deref(), Some("Counter"));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }

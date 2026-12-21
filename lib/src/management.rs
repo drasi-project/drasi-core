@@ -9,7 +9,8 @@
 //! Changes are accepted with an expected revision and an idempotency request
 //! ID, and return an [`AcceptanceReceipt`]: accepted, not ready. The graph
 //! then reconciles towards the accepted configuration;
-//! [`crate::DrasiLib::management_status`] reports how far it got.
+//! [`crate::DrasiLib::status`] reports how far it got, and
+//! [`crate::DrasiLib::settled`] waits for it.
 //!
 //! The embedding host supplies the component factories
 //! ([`crate::DrasiLibBuilder::with_component_factories`]), resource resolution
@@ -21,6 +22,8 @@
 pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
 pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
+pub(crate) mod request;
+pub use request::{ChangeRequest, Preview, Request, Validation};
 mod store;
 pub use store::persistent_configuration_claims;
 pub(crate) use store::StoreFacts;
@@ -643,7 +646,8 @@ impl crate::DrasiLib {
     /// or reaction has this UUID, other components depend on it, the expected
     /// revision is stale, the request ID was used for another operation, or
     /// stopping or erasing fails.
-    pub async fn remove_component(
+    #[doc(hidden)]
+    pub async fn remove_component_by_id(
         &self,
         id: &ComponentId,
         removal: ComponentRemoval,
@@ -651,30 +655,6 @@ impl crate::DrasiLib {
         self.state_guard.require_initialized()?;
         self.graph_runtime
             .remove_requested(id, removal)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Accepts component updates and new definitions in one atomic request.
-    ///
-    /// New definitions omit their UUIDs; management assigns them. A retry with
-    /// the same request ID and request returns the original assignments
-    /// without recreating members.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `expected_revision` is not the current revision,
-    /// the request ID was used for a different request, a definition or
-    /// update is refused, or the configuration store fails. See
-    /// [`ManagementError`] for the typed causes.
-    pub async fn apply_configuration(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        request: ConfigurationRequest,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .apply_configuration(expected_revision, request_id.into(), request)
             .await
             .map_err(Into::into)
     }
@@ -707,74 +687,17 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Accepts one reconstructible component definition and assigns its UUID.
-    ///
-    /// Reusing the request ID with identical input returns the same assigned
-    /// UUID, also after the component was removed; it never readmits the
-    /// removed component.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_configuration`](Self::apply_configuration).
-    pub async fn create_managed_component(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        definition: ComponentDefinition,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .create_component(expected_revision, request_id.into(), definition)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Returns whether this instance has initialized its configuration owner.
-    ///
-    /// Every built instance has one.
-    pub fn has_managed_configuration(&self) -> bool {
-        self.management.get().is_some()
-    }
-
     /// Returns whether accepted configuration is kept in an external durable store.
     pub fn configuration_is_persistent(&self) -> bool {
         self.management.get().is_some_and(Management::persistent)
     }
 
-    fn management(&self) -> crate::Result<&Management> {
+    pub(crate) fn management(&self) -> crate::Result<&Management> {
         self.management.get().ok_or_else(|| {
             crate::DrasiError::invalid_state(
                 "the instance is not initialized; its configuration cannot be managed yet",
             )
         })
-    }
-
-    /// Replaces the whole desired configuration with `desired`.
-    ///
-    /// `desired` is the whole state, host-owned components, stores and
-    /// providers (4.7) included: those it holds are stored with their owners
-    /// as given, and those it lacks are removed. The author's and the hosts'
-    /// rules apply only to definitions and host changes.
-    ///
-    /// The configuration is stored before anything is constructed. The
-    /// receipt means accepted, not ready: call
-    /// [`reconcile_desired_state`](Self::reconcile_desired_state) to wait for a
-    /// pass and inspect individual creation and activation failures.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_configuration`](Self::apply_configuration); also when
-    /// `desired` is not reconstructible or a resource resolver refuses the
-    /// transition.
-    pub async fn apply_desired_state(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        desired: DesiredInstance,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .apply(expected_revision, request_id.into(), desired)
-            .await
-            .map_err(Into::into)
     }
 
     /// Applies configuration operations by ID, with one-time directives by
@@ -832,19 +755,6 @@ impl crate::DrasiLib {
             )
             .await
             .map_err(Into::into)
-    }
-
-    /// Returns the committed desired configuration.
-    ///
-    /// Treat the result as privileged: definitions may contain literal
-    /// credentials or secret references.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error while the store cannot confirm an ambiguous commit;
-    /// reconciliation reloads the authoritative state before applying it.
-    pub fn desired_configuration(&self) -> crate::Result<CommittedConfiguration> {
-        self.management()?.configuration().map_err(Into::into)
     }
 
     /// Exports the stored configuration as a graph definition in normal form
@@ -957,39 +867,6 @@ impl crate::DrasiLib {
         }
     }
 
-    /// Returns the current management status: the accepted revision and how far
-    /// the graph has applied it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or its configuration
-    /// owner has closed.
-    pub async fn management_status(&self) -> crate::Result<ManagementStatus> {
-        self.management()?.status().await.map_err(Into::into)
-    }
-
-    /// What the orphan pruning of the latest start found and did (spec 7.2):
-    /// at each start, once the configuration is reconciled, a background task
-    /// lists the owners of data in the persistent stores and of external
-    /// state, and erases the data of owners the configuration no longer has.
-    /// Start-up never waits for it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized.
-    pub fn pruning_status(&self) -> crate::Result<PruningStatus> {
-        Ok(self.management()?.pruning().borrow().clone())
-    }
-
-    /// Follows [`Self::pruning_status`] as the background pruning advances.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized.
-    pub fn pruning_updates(&self) -> crate::Result<tokio::sync::watch::Receiver<PruningStatus>> {
-        Ok(self.management()?.pruning())
-    }
-
     /// Runs a reconciliation pass towards the accepted configuration and
     /// returns the resulting status.
     ///
@@ -1028,21 +905,6 @@ impl crate::DrasiLib {
         }
     }
 
-    /// Returns the stored receipt of the request with this ID, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the ID is invalid or the store cannot be read.
-    pub async fn configuration_receipt(
-        &self,
-        request_id: impl Into<String>,
-    ) -> crate::Result<Option<AcceptanceReceipt>> {
-        self.management()?
-            .receipt(request_id.into())
-            .await
-            .map_err(Into::into)
-    }
-
     /// The configuration changes accepted after revision `after_revision`,
     /// oldest first: one for each revision, each with the request that made
     /// it (8.2). A request that changed nothing and carried no directive
@@ -1059,123 +921,6 @@ impl crate::DrasiLib {
     ) -> crate::Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
         self.management()?
             .configuration_changes(after_revision)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Returns a fresh request ID for a new configuration operation.
-    ///
-    /// Reuse the same ID for retries of that operation. A store with opt-in
-    /// receipt expiry may expire older receipts here.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the configuration store fails.
-    pub async fn new_configuration_request_id(&self) -> crate::Result<String> {
-        self.management()?
-            .new_request_id()
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Lists the summaries of stored configuration snapshots.
-    ///
-    /// Returns at most `limit` entries after the name `after`, in the store's
-    /// order; `after` is the last name of the previous page, not a consistent
-    /// view across calls.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `after` is not a valid name or the store fails.
-    pub async fn list_configuration_snapshots(
-        &self,
-        after: Option<String>,
-        limit: std::num::NonZeroUsize,
-    ) -> crate::Result<Vec<ConfigurationSnapshotSummary>> {
-        self.management()?
-            .list_snapshots(after, limit)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Deletes the stored configuration snapshot with this name.
-    ///
-    /// `expected_revision` is the revision of the snapshot itself (the
-    /// revision that the configuration had when the snapshot was stored), as
-    /// [`ConfigurationSnapshotSummary::revision`] gives it. It is not the
-    /// current revision of the configuration.
-    ///
-    /// Returns whether a snapshot was deleted.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the name is invalid, the snapshot is not at
-    /// `expected_revision`, or the store fails.
-    pub async fn delete_configuration_snapshot(
-        &self,
-        name: impl Into<String>,
-        expected_revision: u64,
-    ) -> crate::Result<bool> {
-        self.management()?
-            .delete_snapshot(name.into(), expected_revision)
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Stores the committed configuration as an immutable named snapshot and
-    /// returns it.
-    ///
-    /// The snapshot includes components that have never constructed
-    /// successfully. It does not capture runtime data. Treat it as privileged.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the name is invalid or taken, or the store fails.
-    pub async fn snapshot_desired_configuration(
-        &self,
-        name: impl Into<String>,
-    ) -> crate::Result<CommittedConfiguration> {
-        self.management()?
-            .snapshot(name.into())
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Returns the stored configuration snapshot with this name, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the name is invalid or the store fails.
-    pub async fn load_configuration_snapshot(
-        &self,
-        name: impl Into<String>,
-    ) -> crate::Result<Option<CommittedConfiguration>> {
-        self.management()?
-            .load_snapshot(name.into())
-            .await
-            .map_err(Into::into)
-    }
-
-    /// Accepts the stored configuration snapshot with this name as the desired
-    /// configuration.
-    ///
-    /// Like [`apply_desired_state`](Self::apply_desired_state), the receipt
-    /// means accepted, not ready, and the snapshot is the whole state: the
-    /// host-owned components, stores and providers it holds (4.7) are
-    /// restored with it, and those it lacks are removed.
-    ///
-    /// # Errors
-    ///
-    /// As for [`apply_desired_state`](Self::apply_desired_state); also when no
-    /// snapshot has this name.
-    pub async fn restore_configuration_snapshot(
-        &self,
-        name: impl Into<String>,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .restore_snapshot(name.into(), expected_revision, request_id.into())
             .await
             .map_err(Into::into)
     }

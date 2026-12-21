@@ -342,23 +342,22 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
         resource.clone(),
         ResourceEntry::custom("test.lib/fixture", serde_json::json!({"fail":true}))?,
     );
-    let receipt = core
-        .apply_desired_state(0, "resource", desired.clone())
-        .await?;
+    let receipt = crate::support::apply_desired(&core, 0, "resource", desired.clone()).await?;
     let failed = core.reconcile_desired_state().await?;
     assert!(!failed.topology_converged);
-    let status = core.management_status().await?;
+    // A resource with no component is read through the graph-level
+    // interface: no component's list of what needs fixing can name it.
+    let status = core.reconcile_desired_state().await?;
     assert!(!status.topology_converged);
     assert!(status.resource_errors.contains_key(&resource));
     desired.topology.resource_configurations.insert(
         resource,
         ResourceEntry::custom("test.lib/fixture", serde_json::json!({"fail":false}))?,
     );
-    core.apply_desired_state(receipt.revision, "repair", desired)
-        .await?;
+    crate::support::apply_desired(&core, receipt.revision, "repair", desired).await?;
     settle(&core).await?;
-    assert!(core.management_status().await?.topology_converged);
-    core.shutdown().await?;
+    assert!(core.reconcile_desired_state().await?.topology_converged);
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -383,25 +382,28 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         .with_configuration_store(Arc::new(Provider(Arc::new(FileStore::new(file.0.clone())))))
         .build()
         .await?;
-    core.create_managed_component(
-        0,
-        "create",
-        ComponentDefinition {
-            section: drasi_lib::definition::RoleSection::Reactions,
-            name: name("subscriber"),
-            entry: drasi_lib::definition::ComponentEntry {
-                kind: factory.0.implementation.name.to_string(),
-                version: Some(factory.0.implementation.version.to_string()),
-                config: serde_json::json!({}).as_object().cloned(),
-                auto_start: Some(false),
-                ..Default::default()
-            },
+    core.apply(Request::merge(crate::support::one_entry(
+        drasi_lib::definition::RoleSection::Reactions,
+        "subscriber",
+        drasi_lib::definition::ComponentEntry {
+            kind: factory.0.implementation.name.to_string(),
+            version: Some(factory.0.implementation.version.to_string()),
+            config: serde_json::json!({}).as_object().cloned(),
+            auto_start: Some(false),
+            ..Default::default()
         },
-    )
+    )))
+    .expected_revision(0)
+    .request_id("create")
     .await?;
     settle(&core).await?;
-    let reaction = core.component_by_name(&name("subscriber"))?.id().clone();
-    let mut described = core.desired_configuration()?;
+    let reaction = core
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&name("subscriber"))?
+        .id()
+        .clone();
+    let mut described = core.configuration()?;
     described.desired.configuration.components.insert(
         reaction.clone(),
         ComponentRecord {
@@ -409,10 +411,9 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
             ..Default::default()
         },
     );
-    core.apply_desired_state(described.revision, "describe", described.desired)
-        .await?;
+    crate::support::apply_desired(&core, described.revision, "describe", described.desired).await?;
     settle(&core).await?;
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     assert_eq!(
         committed.desired.configuration.components[&reaction]
             .description
@@ -420,38 +421,46 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         Some("Consumes orders.")
     );
 
-    let stale = ComponentRemoval {
-        request_id: Some("remove-stale".into()),
-        expected_revision: Some(committed.revision + 1),
-    };
-    assert!(core.remove_component(&reaction, stale).await.is_err());
+    // A stale expected revision and an unknown name are refused and change
+    // nothing.
     assert!(core
-        .remove_component(&ComponentId::generate(), ComponentRemoval::default())
+        .remove_component("subscriber")
+        .request_id("remove-stale")
+        .expected_revision(committed.revision + 1)
         .await
         .is_err());
+    assert!(core.remove_component("absent").await.is_err());
     assert_eq!(load(&file.0)?.current().revision, committed.revision);
 
-    let removal = ComponentRemoval {
-        request_id: Some("remove-subscriber".into()),
-        expected_revision: Some(committed.revision),
-    };
-    let receipt = core.remove_component(&reaction, removal.clone()).await?;
+    let receipt = core
+        .remove_component("subscriber")
+        .request_id("remove-subscriber")
+        .expected_revision(committed.revision)
+        .await?
+        .receipt;
+    core.settled(receipt.revision).await?;
     settle(&core).await?;
-    assert!(core.component_by_name(&name("subscriber")).is_err());
     assert!(core
-        .desired_configuration()?
-        .desired
-        .configuration
-        .is_empty());
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&name("subscriber"))
+        .is_err());
+    assert!(core.configuration()?.desired.configuration.is_empty());
+    // The same request sent again returns the stored receipt.
     assert_eq!(
-        core.remove_component(&reaction, removal.clone()).await?,
+        core.remove_component("subscriber")
+            .request_id("remove-subscriber")
+            .expected_revision(committed.revision)
+            .await?
+            .receipt,
         receipt
     );
     // The same request ID for another component conflicts.
     assert!(core
-        .remove_component(&ComponentId::generate(), removal)
+        .remove_component("absent")
+        .request_id("remove-subscriber")
         .await
         .is_err());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

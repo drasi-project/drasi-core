@@ -367,8 +367,10 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
                 SubscriptionStart::Earliest,
             )),
         );
+    let mut factories = FactoryRegistry::standard();
+    factories.register(query_factory)?;
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory)
+        .with_component_factories(factories)
         .with_allow_external_component_ids(true)
         .with_id(INSTANCE)
         .with_components(batch.build()?)
@@ -378,11 +380,12 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         core.start().await?;
         tokio::time::timeout(
             Duration::from_secs(10),
-            core.component_by_name(
-                &drasi_core_types::ComponentName::try_new("inventory")
-                    .expect("fixture component name"),
-            )?
-            .wait_started(),
+            core.graph_control()?
+                .component_handle_by_name(
+                    &drasi_core_types::ComponentName::try_new("inventory")
+                        .expect("fixture component name"),
+                )?
+                .wait_started(),
         )
         .await??;
         if stage {
@@ -456,7 +459,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         Ok(())
     }
     .await;
-    let outcome = core.shutdown_with_outcome().await;
+    let outcome = core.shutdown().await;
     work?;
     ensure!(
         outcome.completion == drasi_lib::ShutdownCompletion::Complete,

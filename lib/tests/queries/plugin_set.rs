@@ -7,9 +7,11 @@
 
 use std::{sync::Arc, time::Duration};
 
+use crate::support::query::BuildWithModels as _;
 use anyhow::Context;
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::PropertyMapBuilder;
+use drasi_lib::builder::QueryConfigBuilder;
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{FactoryRegistry, QueryChangeCodec};
 use drasi_lib::management::NoManagementResources;
@@ -43,10 +45,12 @@ fn query_plugins() -> anyhow::Result<PluginRegistry> {
 }
 
 fn query() -> anyhow::Result<drasi_lib::config::QueryConfig> {
-    Ok(Query::cypher(drasi_lib::ComponentName::try_new("query")?)
-        .query("MATCH (n:Item) RETURN n.value AS value")
-        .enable_bootstrap(false)
-        .build())
+    Ok(
+        QueryConfigBuilder::cypher(drasi_lib::ComponentName::try_new("query")?)
+            .query("MATCH (n:Item) RETURN n.value AS value")
+            .enable_bootstrap(false)
+            .build(),
+    )
 }
 
 async fn run_definition() -> anyhow::Result<()> {
@@ -61,7 +65,8 @@ async fn run_definition() -> anyhow::Result<()> {
         .await?;
     core.start().await?;
     for name in ["sensors", "hot", "alerts"] {
-        core.component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -91,7 +96,7 @@ async fn run_definition() -> anyhow::Result<()> {
         anyhow::bail!("expected an added row, got {row:?}");
     };
     assert_eq!(data["id"], json!("s1"));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -110,30 +115,38 @@ async fn with_plugins_runs_builder_queries_with_the_host_resolver() -> anyhow::R
     let plugins = query_plugins()?;
     let core = DrasiLib::builder()
         .with_plugins(&plugins)
-        .build_with_queries([query()?])
+        .build_with_models([(
+            "query",
+            Query::cypher("MATCH (n:Item) RETURN n.value AS value").bootstrap(false),
+        )])
         .await?;
     let run = async {
         core.start().await?;
-        core.component_by_name(&drasi_lib::ComponentName::try_new("query")?)?
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(&drasi_lib::ComponentName::try_new("query")?)?
             .wait_started()
             .await?;
         let added = core
             .add_continuous_model(
-                Query::cypher(drasi_lib::ComponentName::try_new("later")?)
-                    .query("MATCH (n:Item) RETURN n.value AS value")
-                    .enable_bootstrap(false)
-                    .build(),
+                "later",
+                Query::cypher("MATCH (n:Item) RETURN n.value AS value").bootstrap(false),
             )
             .await;
         anyhow::ensure!(added.is_ok(), "a later query was refused: {added:?}");
         anyhow::ensure!(
-            core.list_continuous_models().await?.len() == 2,
+            core.components(drasi_lib::status::ComponentFilter::role(
+                drasi_lib::ComponentRole::ContinuousModel
+            ))
+            .await?
+            .len()
+                == 2,
             "both queries are declared"
         );
         Ok::<(), anyhow::Error>(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     run?;
     stopped?;
     Ok(())
@@ -171,7 +184,7 @@ async fn own_resolver_takes_precedence_over_with_plugins() -> anyhow::Result<()>
             Err(_) => true,
             Ok(core) => {
                 let started = core.start().await;
-                core.shutdown().await?;
+                core.shutdown().await.result?;
                 started.is_err()
             }
         };

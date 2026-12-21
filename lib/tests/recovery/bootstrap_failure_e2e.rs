@@ -20,16 +20,21 @@
 
 use crate::support::results;
 use crate::support::runtime as runtime_support;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_lib::graph::LifecycleState;
 use drasi_lib::graph::{
     BootstrapSnapshot, ComponentId, ComponentLifecycle, Endpoint, FailureDisposition, FailurePhase,
     PortId, SubscriberBootstrapProvider,
 };
-use drasi_lib::ComponentStatus;
 use drasi_lib::{DrasiLib, Query};
+// The query form: these queries take an application bootstrap provider, or a
+// per-input label selection, which only a graph built directly can have.
+use drasi_lib::builder::QueryConfigBuilder;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -80,22 +85,9 @@ impl SubscriberBootstrapProvider for FailingBootstrapProvider {
 async fn wait_for_query_status(
     core: &DrasiLib,
     query_id: &drasi_core_types::ComponentName,
-    expected: ComponentStatus,
-) -> Result<ComponentStatus> {
-    let mut events = core.subscribe_all_component_events();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let status = core.get_continuous_model_status_by_name(query_id).await?;
-            if status == expected {
-                return Ok(status);
-            }
-            match events.recv().await {
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-    })
-    .await?
+    expected: LifecycleState,
+) -> Result<LifecycleState> {
+    crate::support::wait_state(core, query_id.as_str(), &[expected], Duration::from_secs(5)).await
 }
 
 async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
@@ -107,7 +99,7 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
         .build()
         .await?;
     let query_id = ComponentId::generate();
-    let query = Query::cypher(
+    let query = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
@@ -123,7 +115,9 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
         ))?
         .query_bootstrap(&query_id, Arc::new(FailingBootstrapProvider))?
         .query(query);
-    core.add_components(pipeline.build()?).await?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(pipeline.build()?)
+        .await?;
 
     if let Err(error) = core.start().await {
         anyhow::ensure!(
@@ -137,17 +131,18 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
     let status = wait_for_query_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Error,
+        LifecycleState::Failed,
     )
     .await?;
 
     assert_eq!(
         status,
-        ComponentStatus::Error,
+        LifecycleState::Failed,
         "Query should transition to Error state when bootstrap fails, got {status:?}"
     );
     let failed = core
-        .component_by_name(&drasi_lib::ComponentName::try_new("q1")?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new("q1")?)?
         .observed()?;
     anyhow::ensure!(
         failed.failure.as_ref().is_some_and(|failure| {
@@ -164,27 +159,22 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
     let name = drasi_core_types::ComponentName::try_new("q1").expect("fixture component name");
     assert_eq!(
-        core.get_continuous_model_status_by_name(&name).await?,
-        ComponentStatus::Error
+        core.component(name.as_str()).await?.state,
+        LifecycleState::Failed
     );
-    core.stop_continuous_model_by_name(&name).await?;
+    core.stop_component(name.as_str()).await?;
     assert_eq!(
         wait_for_query_status(
             &core,
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            ComponentStatus::Stopped
+            LifecycleState::Stopped
         )
         .await?,
-        ComponentStatus::Stopped
+        LifecycleState::Stopped
     );
-    let repeated_stop = core
-        .stop_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .unwrap_err();
+    let repeated_stop = core.stop_component("q1").await.unwrap_err();
     assert!(repeated_stop.to_string().contains("already stopped"));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     Ok(())
 }
@@ -192,83 +182,60 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
 #[tokio::test]
 async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    let mut config = core
-        .get_continuous_model_config_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await?
-        .into_query()
-        .expect("query form")
-        .into_authoring();
-    config.query = "MATCH (p:Person) RETURN p".to_string();
-    config.enable_bootstrap = false;
-    config.id = None;
-    config.auto_start = false;
+    let query = "MATCH (p:Person) RETURN p";
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    let replacement = core
-        .add_continuous_model_with_handle(config.clone())
+    crate::support::remove(&core, "q1").await?;
+    let added = core
+        .add_continuous_model(
+            "q1",
+            Query::cypher(query)
+                .input("test-source")
+                .bootstrap(false)
+                .auto_start(false),
+        )
         .await?;
+    let replacement = crate::support::settled_handle(&core, added.revision(), "q1").await?;
     replacement.wait_created().await?;
     assert_eq!(
-        core.get_continuous_model_config_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
-        )
-        .await?
-        .into_query()
-        .expect("query form")
-        .query,
-        config.query
+        core.component_entry("q1")?
+            .1
+            .config
+            .as_ref()
+            .and_then(|config| config.get("query"))
+            .and_then(serde_json::Value::as_str),
+        Some(query)
     );
-    assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Added
-    );
+    assert_eq!(core.component("q1").await?.state, LifecycleState::Stopped);
     let observed = core
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )?
         .observed()?;
     assert_eq!(observed.lifecycle, ComponentLifecycle::Stopped);
     assert!(!observed.started);
 
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
+    core.start_component("q1").await?;
     assert_eq!(
         wait_for_query_status(
             &core,
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            ComponentStatus::Running
+            LifecycleState::Running
         )
         .await?,
-        ComponentStatus::Running
+        LifecycleState::Running
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn removing_a_failed_query_removes_its_instance() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    assert!(core
-        .get_continuous_model_info_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
-        )
-        .await
-        .is_err());
-    core.shutdown().await?;
+    crate::support::remove(&core, "q1").await?;
+    assert!(core.component("q1").await.is_err());
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -280,12 +247,12 @@ async fn instance_stop_stops_a_query_whose_bootstrap_failed() -> Result<()> {
         wait_for_query_status(
             &core,
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            ComponentStatus::Stopped
+            LifecycleState::Stopped
         )
         .await?,
-        ComponentStatus::Stopped
+        LifecycleState::Stopped
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -294,7 +261,7 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
         application_source("source-a", "00000000-0000-0000-0000-000000000391");
     let (source_b, _handle_b) =
         application_source("source-b", "00000000-0000-0000-0000-000000000392");
-    let mut query = Query::cypher(
+    let mut query = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("conflicting-query")
             .expect("fixture component name"),
     )
@@ -319,10 +286,7 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
     core.start().await?;
 
     let error = core
-        .start_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("conflicting-query")
-                .expect("fixture component name"),
-        )
+        .start_component("conflicting-query")
         .await
         .expect_err("per-input label selection must fail startup");
     assert!(
@@ -336,17 +300,18 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
             &core,
             &drasi_core_types::ComponentName::try_new("conflicting-query")
                 .expect("fixture component name"),
-            ComponentStatus::Error
+            LifecycleState::CreationFailed
         )
         .await?,
-        ComponentStatus::Error
+        LifecycleState::CreationFailed
     );
     Ok(core)
 }
 
 fn assert_invalid_query_has_stopped_without_hiding_its_error(core: &DrasiLib) -> Result<()> {
     let state = core
-        .component_by_name(
+        .graph_control()?
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("conflicting-query")
                 .expect("fixture component name"),
         )?
@@ -367,29 +332,31 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
     let core = core_with_conflicting_query().await?;
 
     for _ in 0..2 {
-        core.stop_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("conflicting-query")
-                .expect("fixture component name"),
-        )
-        .await?;
+        // After a failed creation a stop is not valid: the request there is a
+        // retry.
+        let refused = core.stop_component("conflicting-query").await.unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                drasi_lib::DrasiError::RequestRefused {
+                    fix: drasi_lib::status::Fix::Retry,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
         assert_invalid_query_has_stopped_without_hiding_its_error(&core)?;
         assert_eq!(
             wait_for_query_status(
                 &core,
                 &drasi_core_types::ComponentName::try_new("conflicting-query")
                     .expect("fixture component name"),
-                ComponentStatus::Error
+                LifecycleState::CreationFailed
             )
             .await?,
-            ComponentStatus::Error
+            LifecycleState::CreationFailed
         );
-        let error = core
-            .start_continuous_model_by_name(
-                &drasi_core_types::ComponentName::try_new("conflicting-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap_err();
+        let error = core.start_component("conflicting-query").await.unwrap_err();
         assert!(error
             .to_string()
             .contains("query input label selection belongs in the graph"));
@@ -398,29 +365,25 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
                 &core,
                 &drasi_core_types::ComponentName::try_new("conflicting-query")
                     .expect("fixture component name"),
-                ComponentStatus::Error
+                LifecycleState::CreationFailed
             )
             .await?,
-            ComponentStatus::Error
+            LifecycleState::CreationFailed
         );
     }
-    core.stop_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("conflicting-query")
-            .expect("fixture component name"),
-    )
-    .await?;
+    assert!(core.stop_component("conflicting-query").await.is_err());
     assert_invalid_query_has_stopped_without_hiding_its_error(&core)?;
     assert_eq!(
         wait_for_query_status(
             &core,
             &drasi_core_types::ComponentName::try_new("conflicting-query")
                 .expect("fixture component name"),
-            ComponentStatus::Error
+            LifecycleState::CreationFailed
         )
         .await?,
-        ComponentStatus::Error
+        LifecycleState::CreationFailed
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -450,35 +413,27 @@ continuousModels:
     core.start().await?;
 
     for _ in 0..2 {
-        core.start_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("restart-query")
-                .expect("fixture component name"),
-        )
-        .await?;
+        core.start_component("restart-query").await?;
         assert_eq!(
             wait_for_query_status(
                 &core,
                 &drasi_core_types::ComponentName::try_new("restart-query")
                     .expect("fixture component name"),
-                ComponentStatus::Running
+                LifecycleState::Running
             )
             .await?,
-            ComponentStatus::Running
+            LifecycleState::Running
         );
-        core.stop_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("restart-query")
-                .expect("fixture component name"),
-        )
-        .await?;
+        core.stop_component("restart-query").await?;
         assert_eq!(
             wait_for_query_status(
                 &core,
                 &drasi_core_types::ComponentName::try_new("restart-query")
                     .expect("fixture component name"),
-                ComponentStatus::Stopped
+                LifecycleState::Stopped
             )
             .await?,
-            ComponentStatus::Stopped
+            LifecycleState::Stopped
         );
     }
     core.stop().await?;
@@ -533,7 +488,7 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
         )),
     };
     let query_id = ComponentId::generate();
-    let query = Query::cypher(
+    let query = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("gated").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
@@ -549,7 +504,9 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
         ))?
         .query_bootstrap(&query_id, Arc::new(provider))?
         .query(query);
-    core.add_components(pipeline.build()?).await?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(pipeline.build()?)
+        .await?;
     Ok((core, release))
 }
 
@@ -560,7 +517,10 @@ fn gated() -> drasi_core_types::ComponentName {
 #[tokio::test]
 async fn a_pending_bootstrap_delays_running_status() -> Result<()> {
     let (core, release) = core_with_gated_bootstrap_query().await?;
-    let handle = core.component_by_name(&gated())?;
+    let handle = core
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&gated())?;
     assert!(
         tokio::time::timeout(Duration::from_millis(200), handle.wait_started())
             .await
@@ -568,12 +528,12 @@ async fn a_pending_bootstrap_delays_running_status() -> Result<()> {
         "the query must not start before its bootstrap completes"
     );
     assert_ne!(
-        core.get_continuous_model_status_by_name(&gated()).await?,
-        ComponentStatus::Running
+        core.component(gated().as_str()).await?.state,
+        LifecycleState::Running
     );
     release.notify_one();
-    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
-    core.shutdown().await?;
+    wait_for_query_status(&core, &gated(), LifecycleState::Running).await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -581,18 +541,16 @@ async fn a_pending_bootstrap_delays_running_status() -> Result<()> {
 async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
     let (core, release) = core_with_gated_bootstrap_query().await?;
     release.notify_one();
-    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
+    wait_for_query_status(&core, &gated(), LifecycleState::Running).await?;
     let snapshot = results::snapshot(&core, gated().as_str()).await?;
     assert_eq!(snapshot.as_of_sequence, 0);
     assert_eq!(
         snapshot.to_vec(),
         vec![serde_json::json!({"name": "Alice"})]
     );
-    let outbox = core
-        .get_continuous_model_output_metrics_by_name(&gated())
-        .await?;
+    let outbox = core.component_metrics(gated().as_str()).await?;
     assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (0, 0));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -609,8 +567,8 @@ async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()>
         "a partial snapshot must not be served during bootstrap: {early:?}"
     );
     release.notify_one();
-    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
+    wait_for_query_status(&core, &gated(), LifecycleState::Running).await?;
     assert!(results::snapshot(&core, gated().as_str()).await.is_ok());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

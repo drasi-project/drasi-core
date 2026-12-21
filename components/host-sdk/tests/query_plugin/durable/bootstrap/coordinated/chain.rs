@@ -117,41 +117,39 @@ impl Child {
             )?;
             query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
         }
-        let handle = graph
-            .core
-            .add_component(
-                ComponentAddition::new(
-                    drasi_lib::graph::ComponentName::try_new("downstream")
-                        .expect("fixture component name"),
-                    ConstructedComponent::continuous_model(Box::new(query)),
-                )
-                .auto_start(false)
-                .bind_stream(
-                    PortId::try_new("out")?,
-                    StreamId::try_new("downstream/out")?,
-                ),
+        let handle = crate::management_support::add_component(
+            &graph.core,
+            ComponentAddition::new(
+                drasi_lib::graph::ComponentName::try_new("downstream")
+                    .expect("fixture component name"),
+                ConstructedComponent::continuous_model(Box::new(query)),
             )
-            .await?;
+            .auto_start(false)
+            .bind_stream(
+                PortId::try_new("out")?,
+                StreamId::try_new("downstream/out")?,
+            ),
+        )
+        .await?;
         let received = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let reaction = graph
-            .core
-            .add_component(
-                ComponentAddition::new(
-                    drasi_lib::graph::ComponentName::try_new("downstream-results")
-                        .expect("fixture component name"),
-                    ConstructedComponent::reaction(Box::new(TestReaction {
-                        descriptor: ComponentDescriptor::try_new(
-                            ComponentId::try_new("6f9b567b-37a1-5cf5-ba29-fa86ef698e32")?,
-                            vec![port_descriptor("in", PortDirection::Input)?],
-                        )?,
-                        received: received.clone(),
-                        notification: changed.clone(),
-                    })),
-                )
-                .auto_start(false),
+        let reaction = crate::management_support::add_component(
+            &graph.core,
+            ComponentAddition::new(
+                drasi_lib::graph::ComponentName::try_new("downstream-results")
+                    .expect("fixture component name"),
+                ConstructedComponent::reaction(Box::new(TestReaction {
+                    descriptor: ComponentDescriptor::try_new(
+                        ComponentId::try_new("6f9b567b-37a1-5cf5-ba29-fa86ef698e32")?,
+                        vec![port_descriptor("in", PortDirection::Input)?],
+                    )?,
+                    received: received.clone(),
+                    notification: changed.clone(),
+                })),
             )
-            .await?;
+            .auto_start(false),
+        )
+        .await?;
         // The data edge owns the internal state lane. In the Edge case the
         // downstream has neither a separately configured edge nor a provider.
         let mut edges = Vec::new();
@@ -375,17 +373,16 @@ async fn add_leaf(graph: &Graph, middle: &Child) -> Result<ComponentHandle> {
         },
         Arc::new(drasi_core::graph::InMemoryStateStore),
     )?;
-    let leaf = graph
-        .core
-        .add_component(
-            ComponentAddition::new(
-                ComponentName::try_new("leaf")?,
-                ConstructedComponent::continuous_model(Box::new(leaf)),
-            )
-            .auto_start(false)
-            .bind_stream(out.clone(), leaf_stream),
+    let leaf = crate::management_support::add_component(
+        &graph.core,
+        ComponentAddition::new(
+            ComponentName::try_new("leaf")?,
+            ConstructedComponent::continuous_model(Box::new(leaf)),
         )
-        .await?;
+        .auto_start(false)
+        .bind_stream(out.clone(), leaf_stream),
+    )
+    .await?;
     crate::bootstrap::connect_with_capacity(
         &graph.core,
         vec![EdgeDefinition::new(
@@ -528,7 +525,7 @@ async fn middle_rebuild_publishes_only_net_keyed_changes_even_when_the_differenc
         Ok::<_, anyhow::Error>(())
     })
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     run??;
     stopped?;
     Ok(())
@@ -599,7 +596,7 @@ async fn quiet_gap(input: BootstrapInput) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise??;
     stopped?;
     Ok(())
@@ -727,7 +724,7 @@ async fn first_input(kind: Middle) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     run??;
     stopped?;
     Ok(())
@@ -827,7 +824,7 @@ async fn cold_reopen_distinguishes_a_first_input_from_an_input_with_saved_progre
             Ok(())
         })
         .await;
-        let stopped = graph.core.shutdown().await;
+        let stopped = graph.core.shutdown().await.result;
         run.with_context(|| format!("cold open {generation} timed out"))??;
         stopped?;
     }
@@ -953,7 +950,7 @@ async fn replay_and_gap(input: BootstrapInput) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise?;
     stopped?;
     Ok(())
@@ -989,7 +986,7 @@ async fn waits_for_upstream() -> Result<()> {
         assert_eq!(total(&child.snapshot(&graph).await?)?, 30.0);
         Ok::<_, anyhow::Error>(())
     }.await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise?;
     stopped?;
     Ok(())
@@ -1070,7 +1067,7 @@ async fn indexed_edge_restart_recovers_missed_update_and_delete_before_live() ->
         // Drop the data edge while the subscriber is down. Neither change
         // can be waiting in its volatile queue; rebind before restarting.
         let live = upstream_edge(&graph, &child.handle)?;
-        let committed = graph.core.desired_configuration()?;
+        let committed = graph.core.configuration()?;
         let mut desired = committed.desired;
         let relationships = &mut desired.topology.relationships;
         let index = relationships
@@ -1078,10 +1075,13 @@ async fn indexed_edge_restart_recovers_missed_update_and_delete_before_live() ->
             .position(|r| r.definition == live)
             .context("missing live edge")?;
         relationships.remove(index);
-        graph
-            .core
-            .apply_desired_state(committed.revision, "disconnect-offline-subscriber", desired)
-            .await?;
+        crate::management_support::apply_desired(
+            &graph.core,
+            committed.revision,
+            "disconnect-offline-subscriber",
+            desired,
+        )
+        .await?;
         let report = graph.core.reconcile_desired_state().await?;
         anyhow::ensure!(report.applied && report.error.is_none(), "{report:?}");
 
@@ -1153,7 +1153,7 @@ async fn indexed_edge_restart_recovers_missed_update_and_delete_before_live() ->
         Ok::<_, anyhow::Error>(())
     })
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise??;
     stopped?;
     Ok(())
@@ -1252,7 +1252,7 @@ async fn stateful_in_the_middle(kind: Middle, input: BootstrapInput) -> Result<(
         Ok::<_, anyhow::Error>(())
     })
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise??;
     stopped?;
     Ok(())

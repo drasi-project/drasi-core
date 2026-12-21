@@ -183,33 +183,6 @@ impl Management {
             .context("management operation interrupted; resolve request ID before retrying")?
     }
 
-    pub(crate) async fn apply(
-        &self,
-        expected: u64,
-        request: String,
-        desired: DesiredInstance,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest {
-                desired: Some(desired),
-                additions: Vec::new(),
-            },
-        )
-        .await
-    }
-
-    pub(crate) async fn apply_configuration(
-        &self,
-        expected: u64,
-        request: String,
-        input: ConfigurationRequest,
-    ) -> Result<AcceptanceReceipt> {
-        self.accept(expected, request, AuthoringOperation::Definitions(input))
-            .await
-    }
-
     pub(crate) fn accept(
         &self,
         expected: u64,
@@ -351,6 +324,19 @@ impl Management {
         }
     }
 
+    /// Follows the management status as the driver publishes it. Read the
+    /// status itself through [`Self::status`], which also counts a revision
+    /// accepted after the last publication.
+    pub(crate) fn status_updates(&self) -> watch::Receiver<ManagementStatus> {
+        self.status.clone()
+    }
+
+    /// Follows the committed configuration, with the accepted updates that
+    /// are still pending, as the driver confirms it.
+    pub(crate) fn committed_updates(&self) -> watch::Receiver<CommittedConfiguration> {
+        self.desired.clone()
+    }
+
     pub(crate) async fn wait_applied(&self, revision: u64) -> Result<ManagementStatus> {
         let mut status = self.status.clone();
         loop {
@@ -459,20 +445,6 @@ impl Management {
             request,
             reply,
         })
-        .await
-    }
-
-    pub(crate) async fn create_component(
-        &self,
-        expected: u64,
-        request: String,
-        definition: ComponentDefinition,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest::adding([NewComponentDefinition::Component(definition)]),
-        )
         .await
     }
 

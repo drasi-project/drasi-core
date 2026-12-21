@@ -37,7 +37,7 @@ pub trait Query: Send + Sync {
     /// processing errors can leave resources behind. A terminal configuration
     /// error remains visible until the configuration is corrected, even after
     /// all runtime work has stopped. Calling it on an already
-    /// stopped query is a no-op, whereas [`crate::DrasiLib::stop_continuous_model_by_id`]
+    /// stopped query is a no-op, whereas [`crate::DrasiLib::stop_component`]
     /// rejects an already stopped query.
     async fn stop(&self) -> Result<()>;
     /// Returns the query's current status.

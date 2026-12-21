@@ -85,15 +85,17 @@ fn builder(
 }
 
 async fn pruned(core: &DrasiLib) -> anyhow::Result<PruningStatus> {
-    let mut updates = core.pruning_updates()?;
-    let status = tokio::time::timeout(
-        Duration::from_secs(30),
-        updates.wait_for(|status| status.run == 1 && status.is_done()),
-    )
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let status = core.status().await?.orphan_cleanup;
+            if status.run == 1 && status.is_done() {
+                return Ok::<_, anyhow::Error>(status);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
     .await
-    .context("pruning finishes")??
-    .clone();
-    Ok(status)
+    .context("pruning finishes")?
 }
 
 /// The owners of every database of every RocksDB root under the storage
@@ -130,7 +132,7 @@ async fn a_restart_without_a_query_prunes_its_data_and_keeps_the_source() -> any
         .emit(2, Duration::from_secs(10))
         .await
         .context("the query reads the source")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     let query = ComponentId::try_new(CURRENT)?;
     assert!(
         stored_owners(directory.path()).await?.contains(&query),
@@ -158,7 +160,7 @@ async fn a_restart_without_a_query_prunes_its_data_and_keeps_the_source() -> any
         !left.is_empty(),
         "the kept source's admission journal and the owner record stay"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -197,7 +199,8 @@ fn predictable_builder(
 
 fn id_of(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentId> {
     Ok(core
-        .component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
         .id()
         .clone())
 }
@@ -222,7 +225,7 @@ async fn predictable_ids_keep_data_across_restarts_on_a_memory_configuration_sto
         .emit(2, Duration::from_secs(10))
         .await
         .context("the query reads the source")?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert!(stored_owners(directory.path()).await?.contains(&query));
 
     let core = predictable_builder(directory.path(), QUERY)?
@@ -234,7 +237,7 @@ async fn predictable_ids_keep_data_across_restarts_on_a_memory_configuration_sto
     assert_eq!(id_of(&core, "rows")?, rows);
     assert!(status.orphans.is_empty(), "{:?}", status.orphans);
     assert!(stored_owners(directory.path()).await?.contains(&query));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     let changed = "MATCH (n:Row) RETURN n.key AS key";
     let core = predictable_builder(directory.path(), changed)?
@@ -255,7 +258,7 @@ async fn predictable_ids_keep_data_across_restarts_on_a_memory_configuration_sto
         status.orphans
     );
     assert!(!stored_owners(directory.path()).await?.contains(&query));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -272,7 +275,7 @@ async fn persistent_data_without_stable_ids_is_refused() -> anyhow::Result<()> {
         .await
     {
         Ok(core) => {
-            core.shutdown().await?;
+            core.shutdown().await.result?;
             anyhow::bail!("the definition was accepted")
         }
         Err(error) => error,

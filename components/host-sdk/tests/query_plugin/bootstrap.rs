@@ -26,16 +26,16 @@ pub(crate) async fn connect_relationships(
     core: &DrasiLib,
     relationships: impl IntoIterator<Item = DesiredRelationship>,
 ) -> Result<()> {
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     let mut desired = committed.desired;
     desired.topology.relationships.extend(relationships);
-    let receipt = core
-        .apply_desired_state(
-            committed.revision,
-            format!("plugin-query-connect-{}", committed.revision),
-            desired,
-        )
-        .await?;
+    let receipt = crate::management_support::apply_desired(
+        core,
+        committed.revision,
+        &format!("plugin-query-connect-{}", committed.revision),
+        desired,
+    )
+    .await?;
     let report = core.reconcile_desired_state().await?;
     anyhow::ensure!(
         report.revision == receipt.revision

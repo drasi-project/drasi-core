@@ -193,49 +193,48 @@ impl Graph {
         };
         query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bound)))?;
         query.prepare_processing().await?;
-        let query = core
-            .add_component(
-                ComponentAddition::new(
-                    component_name()?,
-                    ConstructedComponent::continuous_model(Box::new(query)),
-                )
-                .auto_start(false)
-                .bind_stream(
-                    PortId::try_new("out")?,
-                    StreamId::try_new(format!("{COMPONENT}/out"))?,
-                ),
+        let query = crate::management_support::add_component(
+            &core,
+            ComponentAddition::new(
+                component_name()?,
+                ConstructedComponent::continuous_model(Box::new(query)),
             )
-            .await?;
-        let source = core
-            .add_component(
-                ComponentAddition::new(
-                    drasi_lib::graph::ComponentName::try_new("results")
-                        .expect("fixture component name"),
-                    ConstructedComponent::source(Box::new(source)),
-                )
-                .auto_start(false)
-                .bind_stream(PortId::try_new("out")?, StreamId::try_new("sqlite/out")?),
+            .auto_start(false)
+            .bind_stream(
+                PortId::try_new("out")?,
+                StreamId::try_new(format!("{COMPONENT}/out"))?,
+            ),
+        )
+        .await?;
+        let source = crate::management_support::add_component(
+            &core,
+            ComponentAddition::new(
+                drasi_lib::graph::ComponentName::try_new("results")
+                    .expect("fixture component name"),
+                ConstructedComponent::source(Box::new(source)),
             )
-            .await?;
+            .auto_start(false)
+            .bind_stream(PortId::try_new("out")?, StreamId::try_new("sqlite/out")?),
+        )
+        .await?;
         let received = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let reaction = core
-            .add_component(
-                ComponentAddition::new(
-                    drasi_lib::graph::ComponentName::try_new("sqlite")
-                        .expect("fixture component name"),
-                    ConstructedComponent::reaction(Box::new(TestReaction {
-                        descriptor: ComponentDescriptor::try_new(
-                            ComponentId::try_new("53381860-79f7-547a-bec1-33cf704cf05a")?,
-                            vec![port_descriptor("in", PortDirection::Input)?],
-                        )?,
-                        received: received.clone(),
-                        notification: changed.clone(),
-                    })),
-                )
-                .auto_start(false),
+        let reaction = crate::management_support::add_component(
+            &core,
+            ComponentAddition::new(
+                drasi_lib::graph::ComponentName::try_new("sqlite").expect("fixture component name"),
+                ConstructedComponent::reaction(Box::new(TestReaction {
+                    descriptor: ComponentDescriptor::try_new(
+                        ComponentId::try_new("53381860-79f7-547a-bec1-33cf704cf05a")?,
+                        vec![port_descriptor("in", PortDirection::Input)?],
+                    )?,
+                    received: received.clone(),
+                    notification: changed.clone(),
+                })),
             )
-            .await?;
+            .auto_start(false),
+        )
+        .await?;
         let edges = vec![
             EdgeDefinition::new(
                 Endpoint::new(source.id().clone(), PortId::try_new("out")?),
@@ -369,7 +368,7 @@ async fn interrupted_coordinated_bootstrap() -> Result<()> {
             Some(30.0), 34.0, 1)?;
         Ok::<_, anyhow::Error>(())
     }.await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise?;
     stopped?;
     Ok(())
@@ -472,7 +471,7 @@ async fn snapshot_live_reopen() -> Result<()> {
         Ok::<_, anyhow::Error>(initial.cursor().producer().clone())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     let producer = first?;
     stopped?;
     drop(graph);
@@ -520,7 +519,7 @@ async fn snapshot_live_reopen() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     resumed?;
     stopped?;
     Ok(())
@@ -546,7 +545,7 @@ async fn library_read_api() -> Result<()> {
         assert_eq!(
             graph
                 .core
-                .get_continuous_model_output_metrics_by_name(&component_name()?)
+                .component_metrics(component_name()?.as_str())
                 .await?
                 .outbox_latest_seq,
             0
@@ -559,16 +558,6 @@ async fn library_read_api() -> Result<()> {
             )
             .await?,
             vec![json!({"total":30.0})]
-        );
-        assert_eq!(
-            graph
-                .core
-                .get_continuous_model_config_by_name(&component_name()?)
-                .await?
-                .into_query()
-                .expect("query form")
-                .query,
-            TEXT
         );
         graph
             .apply(json!([{"op":"update","table":"items","id":"1","data":{"amount":12}}]))
@@ -585,7 +574,7 @@ async fn library_read_api() -> Result<()> {
         );
         let outbox = graph
             .core
-            .get_continuous_model_output_metrics_by_name(&component_name()?)
+            .component_metrics(component_name()?.as_str())
             .await?;
         assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (1, 1));
         let progress = graph.progress.snapshot();
@@ -611,7 +600,7 @@ async fn library_read_api() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = graph.core.shutdown().await;
+    let stopped = graph.core.shutdown().await.result;
     exercise?;
     stopped?;
     Ok(())

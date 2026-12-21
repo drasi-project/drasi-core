@@ -290,7 +290,11 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
     const QUERY: &str = "scope.q";
     let query_factory = crate::query_factory();
     let core = drasi_lib::DrasiLib::builder()
-        .with_query_factory(query_factory.clone())
+        .with_component_factories(crate::management_support::query_factories(
+            query_factory.clone(),
+        )?)
+        // The program allocates the IDs of the components it provides.
+        .with_allow_external_component_ids(true)
         .with_id(format!("sse-host-{statically_linked}"))
         .build()
         .await?;
@@ -311,7 +315,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         };
         let source = source_plugin.factories()[0].clone();
         let reaction = sse_plugin.factories()[0].clone();
-        core.create_components(move |ids| {
+        crate::management_support::create_components(&core, move |ids| {
             (|| -> Result<ComponentBatch> {
                 let source_id = ids.allocate()?;
                 let query_id = ids.allocate()?;
@@ -434,17 +438,20 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let report = core.reconcile_desired_state().await?;
         assert!(report.applied && report.error.is_none(), "{report:?}");
         let source_id = core
-            .component_by_name(&ComponentName::try_new("facilities-db")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("facilities-db")?)?
             .id()
             .clone();
         let query_id = core
-            .component_by_name(&ComponentName::try_new(QUERY)?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(QUERY)?)?
             .id()
             .clone();
         for name in ["facilities-db", QUERY, "ui"] {
             tokio::time::timeout(
                 DEADLINE,
-                core.component_by_name(&ComponentName::try_new(name)?)?
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -576,7 +583,9 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             }
         })
         .await??;
-        let ui = core.component_by_name(&ComponentName::try_new("ui")?)?;
+        let ui = core
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("ui")?)?;
         tokio::time::timeout(DEADLINE, ui.stop()).await??;
         assert!(
             client.get(&snapshots).send().await.is_err(),
@@ -588,7 +597,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())
@@ -663,7 +672,11 @@ async fn post_event(
 /// an untouched reaction on the old producer keeps its instance.
 async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result<()> {
     let core = drasi_lib::DrasiLib::builder()
-        .with_query_factory(crate::query_factory())
+        .with_component_factories(crate::management_support::query_factories(
+            crate::query_factory(),
+        )?)
+        // The program allocates the IDs of the components it provides.
+        .with_allow_external_component_ids(true)
         .with_id(format!("sse-rebind-{statically_linked}"))
         .build()
         .await?;
@@ -685,7 +698,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let source = source_plugin.factories()[0].clone();
         let reaction = reaction_plugin.factories()[0].clone();
         let initial_source = source.clone();
-        core.create_components(move |ids| {
+        crate::management_support::create_components(&core, move |ids| {
             (|| -> Result<ComponentBatch> {
                 let facilities_id = ids.allocate()?;
                 let ui_id = ids.allocate()?;
@@ -753,7 +766,8 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         .await?;
         let id = |name: &str| -> Result<ComponentId> {
             Ok(core
-                .component_by_name(&ComponentName::try_new(name)?)?
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new(name)?)?
                 .id()
                 .clone())
         };
@@ -763,7 +777,8 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         for name in ["facilities-db", "ui", "mirror"] {
             tokio::time::timeout(
                 DEADLINE,
-                core.component_by_name(&ComponentName::try_new(name)?)?
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -791,7 +806,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let (ui_generation, mirror_generation) = (generation("ui")?, generation("mirror")?);
         let rooms_source = source.clone();
         let graph_id = core.graph_control()?.desired_snapshot().id.to_string();
-        core.create_components(move |ids| {
+        crate::management_support::create_components(&core, move |ids| {
             (|| -> Result<ComponentBatch> {
                 let rooms_id = ids.allocate()?;
                 Graph::builder(graph_id)
@@ -838,7 +853,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
             .await?;
         assert!(preview.replaced().contains(&id("ui")?));
         assert!(!preview.replaced().contains(&id("mirror")?));
-        let current = core.desired_configuration()?;
+        let current = core.configuration()?;
         let mut desired = current.desired.clone();
         let old_edge =
             EdgeDefinition::new(endpoint("facilities-db", "out")?, endpoint("ui", "in")?);
@@ -851,14 +866,16 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
             policy: RelationshipPolicy::default(),
             pipe: DesiredPipe::Bounded { capacity: 16 },
         });
-        let accepted = core
-            .apply_desired_state(current.revision, "rebind-ui", desired)
-            .await?;
+        let accepted =
+            crate::management_support::apply_desired(&core, current.revision, "rebind-ui", desired)
+                .await?;
         assert!(accepted.revision > current.revision);
         let report = core.reconcile_desired_state().await?;
         assert!(report.converged(), "{report:?}");
         for name in ["rooms-db", "ui", "mirror"] {
-            let handle = core.component_by_name(&ComponentName::try_new(name)?)?;
+            let handle = core
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new(name)?)?;
             tokio::time::timeout(DEADLINE, handle.wait_started()).await??;
             assert!(handle.observed()?.failure.is_none());
         }
@@ -880,7 +897,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())

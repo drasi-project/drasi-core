@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::builder::QueryConfigBuilder;
 use crate::test_fixtures::creation::BuilderFixtures;
 use crate::ComponentRole;
-use crate::{DrasiLib, Query};
+use crate::DrasiLib;
 
 // ========================================================================
 // graph
@@ -23,7 +24,7 @@ use crate::{DrasiLib, Query};
 #[tokio::test]
 async fn get_graph_empty_has_instance_root() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("empty-graph")
         .build()
         .await
@@ -51,16 +52,16 @@ async fn get_graph_empty_has_instance_root() {
         .nodes
         .iter()
         .any(|n| n.role == Some(ComponentRole::Reaction)));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
 async fn get_graph_with_components() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("graph-test")
         .with_graph_source("src1")
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -94,17 +95,17 @@ async fn get_graph_with_components() {
 }
 
 // ========================================================================
-// get_dependents
+// dependents
 // ========================================================================
 
 #[tokio::test]
 async fn get_dependents_source_with_query() {
     let (builder, _source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("dep-test")
         .with_application_source("src1");
     let core = builder
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -116,40 +117,39 @@ async fn get_dependents_source_with_query() {
         .await
         .unwrap();
 
-    let dependents = core
-        .get_dependents_by_name(
-            &drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let dependents = core.component("src1").await.unwrap().dependents;
 
     assert_eq!(dependents.len(), 1);
     assert_eq!(
-        dependents[0].id,
-        crate::graph::GraphEntityId::Component(
-            core.component_by_name(
+        dependents[0],
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
             )
             .unwrap()
             .id()
             .clone()
-        )
     );
-    assert_eq!(dependents[0].role, Some(ComponentRole::ContinuousModel));
+    let graph = core.graph().await.unwrap();
+    let dependent = graph
+        .get_component_by_id(&dependents[0])
+        .expect("the dependent's node");
+    assert_eq!(dependent.role, Some(ComponentRole::ContinuousModel));
     assert_eq!(
-        dependents[0].kind.as_deref(),
+        dependent.kind.as_deref(),
         Some(crate::graph::TEST_QUERY_KIND)
     );
-    assert!(dependents[0].metadata.contains_key("query"));
+    assert!(dependent.metadata.contains_key("query"));
 }
 
 #[tokio::test]
 async fn get_dependents_leaf_returns_empty() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("leaf-test")
         .with_graph_source("src1")
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -162,27 +162,22 @@ async fn get_dependents_leaf_returns_empty() {
         .unwrap();
 
     // q1 is a leaf — nothing depends on it
-    let dependents = core
-        .get_dependents_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let dependents = core.component("q1").await.unwrap().dependents;
     assert!(dependents.is_empty());
 }
 
 // ========================================================================
-// get_dependencies
+// dependencies
 // ========================================================================
 
 #[tokio::test]
 async fn get_dependencies_query_depends_on_source() {
     let (builder, _source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("deps-test")
         .with_application_source("src1");
     let core = builder
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -194,58 +189,51 @@ async fn get_dependencies_query_depends_on_source() {
         .await
         .unwrap();
 
-    let deps = core
-        .get_dependencies_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let deps = core.component("q1").await.unwrap().dependencies;
 
     assert_eq!(deps.len(), 1);
     assert_eq!(
-        deps[0].id,
-        crate::graph::GraphEntityId::Component(
-            core.component_by_name(
+        deps[0],
+        core.graph_control()
+            .unwrap()
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("src1").expect("fixture component name")
             )
             .unwrap()
             .id()
             .clone()
-        )
     );
-    assert_eq!(deps[0].role, Some(ComponentRole::Source));
+    assert_eq!(
+        core.component("src1").await.unwrap().role,
+        ComponentRole::Source
+    );
 }
 
 #[tokio::test]
 async fn get_dependencies_source_has_none() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("no-deps-test")
         .with_graph_source("src1")
         .build()
         .await
         .unwrap();
 
-    let deps = core
-        .get_dependencies_by_name(
-            &drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let deps = core.component("src1").await.unwrap().dependencies;
     assert!(deps.is_empty());
 }
 
 // ========================================================================
-// can_remove_component
+// removal preview
 // ========================================================================
 
 #[tokio::test]
 async fn can_remove_component_safe() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("remove-safe")
         .with_graph_source("src1")
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -259,9 +247,7 @@ async fn can_remove_component_safe() {
 
     // q1 is a leaf — safe to remove
     assert!(core
-        .can_remove_component_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
-        )
+        .preview(crate::management::Request::removal("q1"))
         .await
         .is_ok());
 }
@@ -269,11 +255,11 @@ async fn can_remove_component_safe() {
 #[tokio::test]
 async fn can_remove_component_unsafe_has_dependents() {
     let (builder, _source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("remove-unsafe")
         .with_application_source("src1");
     let core = builder
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
         .query("MATCH (n:Test) RETURN n")
@@ -285,71 +271,15 @@ async fn can_remove_component_unsafe_has_dependents() {
         .await
         .unwrap();
 
-    let source_id = core
-        .component_by_name(
-            &drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .to_string();
-    let query_id = core
-        .component_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .to_string();
-
     // src1 has q1 depending on it — cannot remove
     let result = core
-        .can_remove_component_by_name(
-            &drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-        )
+        .preview(crate::management::Request::removal("src1"))
         .await;
     assert!(result.is_err());
 
-    let err_msg = result.unwrap_err().to_string();
+    let err_msg = format!("{:#}", result.unwrap_err());
     assert!(
-        err_msg.contains(&source_id),
-        "Error should mention the component ID"
+        err_msg.contains("q1"),
+        "Error should mention the dependent: {err_msg}"
     );
-    assert!(
-        err_msg.contains(&query_id),
-        "Error should mention the dependent ID"
-    );
-}
-
-#[tokio::test]
-async fn can_remove_component_refuses_an_unknown_uuid_as_the_removal_does() {
-    let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
-        .with_id("remove-unknown")
-        .build()
-        .await
-        .unwrap();
-    let unknown = drasi_core_types::ComponentId::generate();
-
-    let checked = core
-        .can_remove_component_by_id(&unknown)
-        .await
-        .expect_err("no component has this UUID");
-    assert!(
-        matches!(
-            checked.classification(),
-            crate::DrasiError::ComponentNotFound { .. }
-        ),
-        "{checked:?}"
-    );
-    let removed = core
-        .remove_source_by_id(&unknown)
-        .await
-        .expect_err("no source has this UUID");
-    assert!(
-        matches!(
-            removed.classification(),
-            crate::DrasiError::ComponentNotFound { .. }
-        ),
-        "{removed:?}"
-    );
-    core.shutdown().await.unwrap();
 }

@@ -519,7 +519,6 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
         let bootstrap_plugin = family_plugin(drasi_bootstrap_provider_http::HTTP_KIND, linked)?;
         assert!(bootstrap_plugin.factories().is_empty());
         let core = drasi_lib::DrasiLib::builder()
-            .with_query_factory(crate::query_factory())
             .with_id("http-family")
             .with_allow_external_component_ids(true)
             .build()
@@ -537,12 +536,10 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             let source_id = source.descriptor().id().clone();
             let query_id = ComponentId::try_new(RESULT_QUERY_ID)?;
             let output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
-            core.add_components(
-                ComponentBatch::builder()
+            crate::management_support::provide(&core, ComponentBatch::builder()
                     .source(drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"), Box::new(source))
                     .bind_stream(output.clone(), stream("source/out"))
-                    .build()?,
-            )
+                    .build()?)
             .await?;
             let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_provider(
                 ComponentId::try_new(RESULT_QUERY_ID)?,
@@ -561,17 +558,18 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             )?;
             let pipeline = core
                 .pipeline()?
+                .query_factory(crate::query_factory())
                 .graph_source(output)?
                 .query_bootstrap(&query_id, snapshot)?
                 .query(
-                    drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
+                    drasi_lib::builder::QueryConfigBuilder::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                         .query("MATCH (r:Room) RETURN elementId(r) AS id,r.value AS value")
                         .with_input_by_id(source_id.clone())
                         .enable_bootstrap(true)
                         .build()
                         .with_assigned_id(query_id.clone()),
                 );
-            core.add_components(pipeline.build()?).await?;
+            crate::management_support::provide(&core, pipeline.build()?).await?;
             let query_port = PortId::try_new("out")?;
             let query_stream = core.graph_control()?.desired_snapshot().nodes.iter()
                 .find(|node| node.descriptor.id() == &query_id)
@@ -590,8 +588,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 }],
             )?;
             let reaction_id = reaction.descriptor().id().clone();
-            core.add_components(
-                ComponentBatch::builder()
+            crate::management_support::provide(&core, ComponentBatch::builder()
                     .reaction(drasi_lib::graph::ComponentName::try_new("reaction").expect("fixture component name"), Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
@@ -600,11 +597,10 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                         ),
                         Box::new(BoundedPipeConfig { capacity: 2 }),
                     )
-                    .build()?,
-            )
+                    .build()?)
             .await?;
             core.start().await?;
-            tokio::time::timeout(DEADLINE, core.component_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))?.wait_started())
+            tokio::time::timeout(DEADLINE, core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))?.wait_started())
                 .await??;
             let snapshot = drasi_lib::test_support::results::query_rows_by_name(&core, "q", DEADLINE).await?;
             assert_eq!(snapshot.len(), 2);
@@ -639,14 +635,14 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             })
             .await??;
             assert_eq!(
-                core.component_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.observed()?.lifecycle,
+                core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.observed()?.lifecycle,
                 ComponentLifecycle::Running
             );
-            assert!(core.component_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.observed()?.failure.is_none());
+            assert!(core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.observed()?.failure.is_none());
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = core.shutdown().await;
+        let cleanup = core.shutdown().await.result;
         result?;
         cleanup?;
     }

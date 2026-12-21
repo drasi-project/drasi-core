@@ -29,7 +29,6 @@ use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary
 use drasi_lib::application::{ApplicationContext, ApplicationReaction};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::{ComponentName, ConstructedComponent};
-use drasi_lib::management::ApplyOptions;
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk as sdk;
 use tokio::sync::Notify;
@@ -345,7 +344,8 @@ impl Instance {
         for name in ["feed", "collector"] {
             tokio::time::timeout(
                 WAIT,
-                core.component_by_name(&ComponentName::try_new(name)?)?
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -360,17 +360,20 @@ impl Instance {
             .supply_application_component("observer", Received::default().reaction())?;
         tokio::time::timeout(
             WAIT,
-            self.core.apply_definition(
-                &GraphDefinition::from_yaml(&definition(feed, true))?,
-                ApplyOptions::default(),
-            ),
+            self.core
+                .apply(GraphDefinition::from_yaml(&definition(feed, true))?),
         )
         .await??;
         // The change is accepted, then realized.
         let observer = ComponentName::try_new("observer")?;
         tokio::time::timeout(WAIT, async {
             loop {
-                if let Ok(handle) = self.core.component_by_name(&observer) {
+                if let Some(handle) = self
+                    .core
+                    .graph_control()
+                    .ok()
+                    .and_then(|control| control.component_handle_by_name(&observer).ok())
+                {
                     return handle.wait_started().await;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -401,6 +404,8 @@ async fn a_graph_change_that_drops_an_in_flight_next_loses_nothing() -> Result<(
     feed.push(2);
     feed.push(3);
     assert_eq!(instance.collector.wait(3).await?, [1, 2, 3]);
-    tokio::time::timeout(WAIT, instance.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }

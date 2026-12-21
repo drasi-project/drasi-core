@@ -3,6 +3,9 @@
 
 //! Prepare libraries with `make build-test-plugins`, then run this Cargo test target.
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 mod bootstrap;
 mod durable;
 #[path = "../common/hooks.rs"]

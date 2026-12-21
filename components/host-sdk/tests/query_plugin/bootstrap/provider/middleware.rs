@@ -100,45 +100,44 @@ async fn transformed_bootstrap(
     )?;
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert!(!mapper.descriptor().is_continuous_query());
-    let mapper = core
-        .add_component(
-            ComponentAddition::new(
-                drasi_lib::graph::ComponentName::try_new("mapper").expect("fixture component name"),
-                ConstructedComponent::continuous_model(Box::new(mapper)),
-            )
-            .auto_start(false)
-            .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
+    let mapper = crate::management_support::add_component(
+        &core,
+        ComponentAddition::new(
+            drasi_lib::graph::ComponentName::try_new("mapper").expect("fixture component name"),
+            ConstructedComponent::continuous_model(Box::new(mapper)),
         )
-        .await?;
+        .auto_start(false)
+        .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
+    )
+    .await?;
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     drop(listener);
-    let source = core
-        .add_component(
-            source(&database, port)?
-                .auto_start(false)
-                .bind_stream(PortId::try_new("out")?, StreamId::try_new("sqlite/out")?),
-        )
-        .await?;
+    let source = crate::management_support::add_component(
+        &core,
+        source(&database, port)?
+            .auto_start(false)
+            .bind_stream(PortId::try_new("out")?, StreamId::try_new("sqlite/out")?),
+    )
+    .await?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let changed = Arc::new(Notify::new());
-    let reaction = core
-        .add_component(
-            ComponentAddition::new(
-                drasi_lib::graph::ComponentName::try_new("results")
-                    .expect("fixture component name"),
-                ConstructedComponent::reaction(Box::new(TestReaction {
-                    descriptor: ComponentDescriptor::try_new(
-                        ComponentId::try_new("cd9658eb-e648-5819-9e9a-42744e0894f0")?,
-                        vec![super::super::super::port("in", PortDirection::Input)?],
-                    )?,
-                    received: received.clone(),
-                    notification: changed.clone(),
-                })),
-            )
-            .auto_start(false),
+    let reaction = crate::management_support::add_component(
+        &core,
+        ComponentAddition::new(
+            drasi_lib::graph::ComponentName::try_new("results").expect("fixture component name"),
+            ConstructedComponent::reaction(Box::new(TestReaction {
+                descriptor: ComponentDescriptor::try_new(
+                    ComponentId::try_new("cd9658eb-e648-5819-9e9a-42744e0894f0")?,
+                    vec![super::super::super::port("in", PortDirection::Input)?],
+                )?,
+                received: received.clone(),
+                notification: changed.clone(),
+            })),
         )
-        .await?;
+        .auto_start(false),
+    )
+    .await?;
     // The mapper's SQLite snapshot resource is its seed. A normal data edge
     // must not also request the SQLite changes output's current state.
     let live = |from: &ComponentHandle, to: &ComponentHandle| -> Result<DesiredRelationship> {
@@ -221,7 +220,7 @@ async fn transformed_bootstrap(
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     exercise?;
     stopped?;
     Ok(())

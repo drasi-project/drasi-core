@@ -2269,7 +2269,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         .expect("right graph");
     let instance = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(left.auto_start(false))
         .with_components(right.auto_start(false))
         .build()
@@ -2308,18 +2308,18 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
     );
     let family_id = GraphEntityId::PluginFamily(Arc::from("postgres"));
     assert_eq!(inventory.dependents(&root.entity(family_id)).count(), 2);
-    let mut desired = instance.desired_configuration().unwrap();
+    let mut desired = instance.configuration().unwrap();
     desired.desired.topology.components.retain(|node| {
         node.descriptor.id() != &component(1023) && node.descriptor.id() != &component(1024)
     });
-    instance
-        .apply_desired_state(
-            desired.revision,
-            "remove-left-plugin-version",
-            desired.desired,
-        )
-        .await
-        .unwrap();
+    crate::support::apply_desired(
+        &instance,
+        desired.revision,
+        "remove-left-plugin-version",
+        desired.desired,
+    )
+    .await
+    .unwrap();
     let status = instance.reconcile_desired_state().await.unwrap();
     assert!(status.applied && status.error.is_none(), "{status:?}");
     let current = instance
@@ -2336,7 +2336,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         3,
         "previous view is immutable"
     );
-    instance.shutdown().await.expect("shutdown");
+    instance.shutdown().await.result.expect("shutdown");
 }
 
 #[test]

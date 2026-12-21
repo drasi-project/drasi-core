@@ -28,7 +28,8 @@ use drasi_lib::graph::{
     Component, ComponentBatch, ComponentDescriptor, GraphChangeCodec, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, Source, StartContext, StreamId,
 };
-use drasi_lib::{ComponentStatus, DrasiLib, LogLevel};
+use drasi_lib::{DrasiLib, LogLevel};
+use futures::StreamExt as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -155,6 +156,22 @@ impl Source for LogSource {
     }
 }
 
+/// The log lines kept for the component `name`: those its log stream
+/// yields before it falls quiet.
+async fn kept_lines(drasi: &DrasiLib, name: &str) -> Vec<drasi_lib::LogMessage> {
+    let mut lines = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(name.into()))
+            .await
+            .expect("Failed to read the component's logs"),
+    );
+    let mut kept = Vec::new();
+    while let Ok(Some(line)) = timeout(Duration::from_millis(200), lines.next()).await {
+        kept.push(line);
+    }
+    kept
+}
+
 fn component_id(id: &str) -> drasi_core::ComponentId {
     drasi_core::ComponentId::try_new(id).expect("fixture UUID")
 }
@@ -179,13 +196,14 @@ async fn test_logs_flow_through_channel() {
     let drasi = instance(None, source, "channel-flow-source").await;
 
     // Subscribe to logs
-    let (_history, mut log_receiver) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("channel-flow-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to source logs");
+    let mut log_receiver = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "channel-flow-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to source logs"),
+    );
 
     // Start to trigger logging
     drasi.start().await.expect("Failed to start DrasiLib");
@@ -193,7 +211,7 @@ async fn test_logs_flow_through_channel() {
     // Wait for log to arrive
     let received = timeout(Duration::from_secs(2), async {
         let mut logs = Vec::new();
-        while let Ok(log) = log_receiver.recv().await {
+        while let Some(log) = log_receiver.next().await {
             logs.push(log);
             if logs.iter().any(|l| l.message.contains("starting")) {
                 break;
@@ -224,23 +242,23 @@ async fn test_high_volume_logging() {
     let drasi = instance(None, source, "high-volume-source").await;
 
     // Subscribe to logs
-    let (_history, mut log_receiver) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("high-volume-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to source logs");
+    let mut log_receiver = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "high-volume-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to source logs"),
+    );
 
     // Start to trigger high volume logging
     drasi.start().await.expect("Failed to start DrasiLib");
 
     // Wait for source to reach Running (log emissions complete before this)
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000350")
-            .expect("fixture UUID"),
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "high-volume-source",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
@@ -250,20 +268,13 @@ async fn test_high_volume_logging() {
     // but we should get a good number
     let received = timeout(Duration::from_secs(5), async {
         let mut logs = Vec::new();
-        let mut lagged_count = 0u64;
         loop {
-            match tokio::time::timeout(Duration::from_millis(200), log_receiver.recv()).await {
-                Ok(Ok(log)) => logs.push(log),
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(n))) => {
-                    lagged_count += n;
-                    // Continue receiving after lag
-                    continue;
-                }
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => break,
+            match tokio::time::timeout(Duration::from_millis(200), log_receiver.next()).await {
+                Ok(Some(log)) => logs.push(log),
+                Ok(None) => break,
                 Err(_timeout) => break,
             }
         }
-        println!("Lagged (missed) messages: {lagged_count}");
         logs
     })
     .await
@@ -303,13 +314,14 @@ async fn test_multi_thread_runtime() {
     let drasi = instance(None, source, "multi-thread-source").await;
 
     // Subscribe to logs
-    let (_history, mut log_receiver) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("multi-thread-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to source logs");
+    let mut log_receiver = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "multi-thread-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to source logs"),
+    );
 
     // Start to trigger logging
     drasi.start().await.expect("Failed to start DrasiLib");
@@ -317,7 +329,7 @@ async fn test_multi_thread_runtime() {
     // Wait for log
     let received = timeout(Duration::from_secs(2), async {
         let mut logs = Vec::new();
-        while let Ok(log) = log_receiver.recv().await {
+        while let Some(log) = log_receiver.next().await {
             logs.push(log);
             if !logs.is_empty() {
                 break;
@@ -344,13 +356,14 @@ async fn test_current_thread_runtime() {
     let drasi = instance(None, source, "current-thread-source").await;
 
     // Subscribe to logs
-    let (_history, mut log_receiver) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("current-thread-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to source logs");
+    let mut log_receiver = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "current-thread-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to source logs"),
+    );
 
     // Start to trigger logging
     drasi.start().await.expect("Failed to start DrasiLib");
@@ -358,7 +371,7 @@ async fn test_current_thread_runtime() {
     // Wait for log
     let received = timeout(Duration::from_secs(2), async {
         let mut logs = Vec::new();
-        while let Ok(log) = log_receiver.recv().await {
+        while let Some(log) = log_receiver.next().await {
             logs.push(log);
             if !logs.is_empty() {
                 break;
@@ -394,7 +407,9 @@ async fn test_concurrent_logging_from_multiple_tasks() {
     let drasi = instance(Some(instance_id), source, "concurrent-log-source").await;
 
     let source_id = drasi
-        .component_by_name(
+        .graph_control()
+        .expect("graph control")
+        .component_handle_by_name(
             &drasi_core::ComponentName::try_new("concurrent-log-source")
                 .expect("fixture component name"),
         )
@@ -403,21 +418,22 @@ async fn test_concurrent_logging_from_multiple_tasks() {
         .clone();
 
     // Subscribe to logs
-    let (_history, mut log_receiver) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("concurrent-log-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to source logs");
+    let mut log_receiver = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "concurrent-log-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to source logs"),
+    );
 
     drasi.start().await.expect("Failed to start DrasiLib");
 
     // Wait for source to reach Running (its tasks have completed by then)
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &source_id,
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "concurrent-log-source",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
@@ -429,19 +445,13 @@ async fn test_concurrent_logging_from_multiple_tasks() {
     // Collect logs
     let received = timeout(Duration::from_secs(3), async {
         let mut logs = Vec::new();
-        let mut lagged_count = 0u64;
         loop {
-            match tokio::time::timeout(Duration::from_millis(200), log_receiver.recv()).await {
-                Ok(Ok(log)) => logs.push(log),
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(n))) => {
-                    lagged_count += n;
-                    continue;
-                }
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => break,
+            match tokio::time::timeout(Duration::from_millis(200), log_receiver.next()).await {
+                Ok(Some(log)) => logs.push(log),
+                Ok(None) => break,
                 Err(_timeout) => break,
             }
         }
-        println!("Lagged (missed) messages: {lagged_count}");
         logs
     })
     .await
@@ -482,21 +492,23 @@ async fn test_multiple_drasi_instances_logging() {
     let drasi2 = instance(Some("drasi-instance-2"), source2, "instance2-source").await;
 
     // Subscribe to logs from both instances
-    let (_h1, mut receiver1) = drasi1
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("instance1-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to instance1 logs");
+    let mut receiver1 = Box::pin(
+        drasi1
+            .logs(drasi_lib::status::LogSelector::Component(
+                "instance1-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to instance1 logs"),
+    );
 
-    let (_h2, mut receiver2) = drasi2
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("instance2-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe to instance2 logs");
+    let mut receiver2 = Box::pin(
+        drasi2
+            .logs(drasi_lib::status::LogSelector::Component(
+                "instance2-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe to instance2 logs"),
+    );
 
     // Start both instances
     drasi1.start().await.expect("Failed to start DrasiLib 1");
@@ -505,7 +517,7 @@ async fn test_multiple_drasi_instances_logging() {
     // Collect logs from both
     let logs1 = timeout(Duration::from_secs(2), async {
         let mut logs = Vec::new();
-        while let Ok(log) = receiver1.recv().await {
+        while let Some(log) = receiver1.next().await {
             logs.push(log);
             if !logs.is_empty() {
                 break;
@@ -518,7 +530,7 @@ async fn test_multiple_drasi_instances_logging() {
 
     let logs2 = timeout(Duration::from_secs(2), async {
         let mut logs = Vec::new();
-        while let Ok(log) = receiver2.recv().await {
+        while let Some(log) = receiver2.next().await {
             logs.push(log);
             if !logs.is_empty() {
                 break;
@@ -562,19 +574,19 @@ async fn test_rapid_start_stop_cycles() {
         let drasi = instance(None, LogSource::new(source_id), &source_name).await;
 
         // Subscribe
-        let (_history, mut receiver) = drasi
-            .subscribe_source_logs_by_name(
-                &drasi_core::ComponentName::try_new(source_name).expect("fixture component name"),
-            )
-            .await
-            .expect("Failed to subscribe");
+        let mut receiver = Box::pin(
+            drasi
+                .logs(drasi_lib::status::LogSelector::Component(source_name))
+                .await
+                .expect("Failed to subscribe"),
+        );
 
         // Rapid start
         drasi.start().await.expect("Failed to start");
 
         // Try to get at least one log
         let _ = timeout(Duration::from_millis(200), async {
-            let _ = receiver.recv().await;
+            let _ = receiver.next().await;
         })
         .await;
 
@@ -594,29 +606,24 @@ async fn test_log_level_filtering_through_channel() {
     let drasi = instance(None, source, "level-filter-source").await;
 
     // Subscribe to logs before starting to detect log arrival
-    let (_, mut log_rx) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("level-filter-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe");
+    let mut log_rx = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "level-filter-source".into(),
+            ))
+            .await
+            .expect("Failed to subscribe"),
+    );
 
     drasi.start().await.expect("Failed to start DrasiLib");
 
     // Wait for at least one log to arrive (event-based instead of sleep)
-    let _ = timeout(Duration::from_secs(5), log_rx.recv())
+    let _ = timeout(Duration::from_secs(5), log_rx.next())
         .await
         .expect("Timed out waiting for logs");
 
     // Get log history
-    let (history, _) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("level-filter-source")
-                .expect("fixture component name"),
-        )
-        .await
-        .expect("Failed to subscribe");
+    let history = kept_lines(&drasi, "level-filter-source").await;
 
     // By default (INFO level), we should have INFO logs
     let has_info = history.iter().any(|l| l.level == LogLevel::Info);

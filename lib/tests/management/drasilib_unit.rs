@@ -11,12 +11,13 @@
 //! The running example is the source `orders`, the continuous model
 //! `big-orders` reading it and the reaction `email` reading the model.
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::time::Duration;
 
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt};
+use drasi_lib::graph::LifecycleState;
 use drasi_lib::graph::{DisposeReason, StateIntent};
 use drasi_lib::management::ApplyOptions;
-use drasi_lib::{ComponentStatus, DrasiLib};
+use drasi_lib::{DrasiError, DrasiLib};
 
 use crate::support::scripted::{
     status, wait_status, Call, Hook, Script, UpdateAnswer, MODEL, REACTION, SOURCE,
@@ -79,15 +80,13 @@ async fn running(script: &Script, graph: &Graph) -> DrasiLib {
         .expect("the instance builds");
     core.start().await.expect("the instance starts");
     for name in ALL {
-        wait_status(&core, name, ComponentStatus::Running).await;
+        wait_status(&core, name, LifecycleState::Running).await;
     }
     core
 }
 
 fn revision(core: &DrasiLib) -> u64 {
-    core.desired_configuration()
-        .expect("the configuration")
-        .revision
+    core.configuration().expect("the configuration").revision
 }
 
 async fn exported(core: &DrasiLib) -> GraphDefinition {
@@ -137,7 +136,7 @@ fn setting(value: u32) -> String {
 async fn u1_start_runs_every_component_that_is_to_run() {
     let script = Script::default();
     let core = running(&script, &Graph::default()).await;
-    assert!(core.is_running().await);
+    assert!(core.status().await.expect("status").running);
     for name in ALL {
         let object = script.objects_of(name);
         assert_eq!(object.len(), 1, "{name}");
@@ -151,7 +150,7 @@ async fn u1_start_runs_every_component_that_is_to_run() {
             "{name}"
         );
     }
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1: a stop stops every component and keeps the objects; the next start
@@ -161,15 +160,15 @@ async fn u1_stop_keeps_the_objects_and_a_second_start_reuses_them() {
     let script = Script::default();
     let core = running(&script, &Graph::default()).await;
     core.stop().await.expect("stop");
-    assert!(!core.is_running().await);
+    assert!(!core.status().await.is_ok_and(|status| status.running));
     for name in ALL {
-        wait_status(&core, name, ComponentStatus::Stopped).await;
+        wait_status(&core, name, LifecycleState::Stopped).await;
         assert_eq!(script.count(name, Hook::Stop), 1, "{name}");
         assert_eq!(script.count(name, Hook::Dispose), 0, "{name}");
     }
     core.start().await.expect("the second start");
     for name in ALL {
-        wait_status(&core, name, ComponentStatus::Running).await;
+        wait_status(&core, name, LifecycleState::Running).await;
         let object = script.objects_of(name);
         assert_eq!(object.len(), 1, "{name} keeps its object");
         assert_eq!(script.count(name, Hook::Initialize), 1, "{name}");
@@ -181,7 +180,7 @@ async fn u1_stop_keeps_the_objects_and_a_second_start_reuses_them() {
             .collect();
         assert_eq!(starts, vec![object[0], object[0]], "{name}");
     }
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1: a shutdown stops and disposes every object, keeping its state, and
@@ -190,7 +189,7 @@ async fn u1_stop_keeps_the_objects_and_a_second_start_reuses_them() {
 async fn u1_shutdown_disposes_every_object_and_a_later_start_is_refused() {
     let script = Script::default();
     let core = running(&script, &Graph::default()).await;
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
     for name in ALL {
         let calls = script.calls_of(name);
         let stop = calls.iter().position(|call| call.hook == Hook::Stop);
@@ -206,7 +205,10 @@ async fn u1_shutdown_disposes_every_object_and_a_later_start_is_refused() {
         );
     }
     assert!(core.start().await.is_err(), "a start after shutdown");
-    assert!(!core.is_running().await);
+    assert!(
+        matches!(core.status().await, Err(DrasiError::ShutDown)),
+        "a shut-down instance does not run"
+    );
 }
 
 /// U1: a start that leaves a component failed returns an error carrying
@@ -231,21 +233,18 @@ async fn u1_a_start_that_leaves_a_component_failed_is_a_partial_start() {
             .is_some(),
         "{error:#}"
     );
-    let email = core
-        .get_reaction_info_by_name(&drasi_lib::ComponentName::try_new("email").expect("name"))
-        .await
-        .expect("email");
+    let email = core.component("email").await.expect("email");
     let message = format!("{error:#}");
     assert!(
         message.contains("email") || message.contains(email.id.as_str()),
         "the error names email: {message}"
     );
-    assert!(core.is_running().await);
-    wait_status(&core, "email", ComponentStatus::Error).await;
+    assert!(core.status().await.expect("status").running);
+    wait_status(&core, "email", LifecycleState::Failed).await;
     for name in ["orders", "big-orders"] {
-        wait_status(&core, name, ComponentStatus::Running).await;
+        wait_status(&core, name, LifecycleState::Running).await;
     }
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1, U2: a component that waits for an absent producer is a wait, not an
@@ -267,11 +266,11 @@ async fn u1_a_component_waiting_for_an_absent_producer_is_a_wait() {
     assert!(
         !matches!(
             big_orders,
-            ComponentStatus::Error | ComponentStatus::Running
+            LifecycleState::Failed | LifecycleState::CreationFailed | LifecycleState::Running
         ),
         "{big_orders:?}"
     );
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1: a component that is not to run (`autoStart: false`) is not started
@@ -286,13 +285,13 @@ async fn u1_a_component_with_auto_start_off_is_not_started() {
     let core = script.builder(&graph.yaml()).build().await.expect("build");
     core.start().await.expect("start");
     for name in ["orders", "big-orders"] {
-        wait_status(&core, name, ComponentStatus::Running).await;
+        wait_status(&core, name, LifecycleState::Running).await;
     }
     converged(&core).await;
     assert_eq!(script.count("email", Hook::Start), 0);
     let (email, _) = status(&core, "email").await.expect("email");
-    assert_ne!(email, ComponentStatus::Running);
-    core.shutdown().await.expect("shutdown");
+    assert_ne!(email, LifecycleState::Running);
+    core.shutdown().await.result.expect("shutdown");
 }
 
 // ---------------------------------------------------------------------
@@ -314,10 +313,7 @@ async fn u2_a_definition_with_a_fault_is_refused_whole() {
         audit: true,
         ..Graph::default()
     };
-    assert!(core
-        .apply_definition(&faulty.definition(), ApplyOptions::default())
-        .await
-        .is_err());
+    assert!(core.apply(faulty.definition()).await.is_err());
     assert_eq!(revision(&core), before);
     assert_eq!(exported(&core).await, export);
     converged(&core).await;
@@ -326,7 +322,7 @@ async fn u2_a_definition_with_a_fault_is_refused_whole() {
         "{:?}",
         script.calls_since(mark)
     );
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U2: a request that is sent twice is accepted one time.
@@ -344,19 +340,21 @@ async fn u2_the_same_request_id_twice_is_accepted_once() {
         ..ApplyOptions::default()
     };
     let first = core
-        .apply_definition(&with_audit.definition(), options())
+        .apply(with_audit.definition())
+        .options(options())
         .await
         .expect("the first request");
     let second = core
-        .apply_definition(&with_audit.definition(), options())
+        .apply(with_audit.definition())
+        .options(options())
         .await
         .expect("the replayed request");
     assert_eq!(first, second);
     assert_eq!(revision(&core), before + 1);
-    wait_status(&core, "audit", ComponentStatus::Running).await;
+    wait_status(&core, "audit", LifecycleState::Running).await;
     converged(&core).await;
     assert_eq!(script.objects_of("audit").len(), 1);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U2: a definition that changes nothing gets no revision.
@@ -367,16 +365,13 @@ async fn u2_an_identical_definition_gets_no_revision() {
     let core = running(&script, &graph).await;
     let before = revision(&core);
     let mark = script.mark();
-    let outcome = core
-        .apply_definition(&graph.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
+    let outcome = core.apply(graph.definition()).await.expect("accepted");
     assert!(outcome.change.operations.is_empty(), "{:?}", outcome.change);
     assert_eq!(outcome.receipt.revision, before);
     assert_eq!(revision(&core), before);
     converged(&core).await;
     assert!(script.calls_since(mark).is_empty());
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U2: a request for a revision that the configuration has left is
@@ -395,19 +390,17 @@ async fn u2_a_wrong_expected_revision_is_refused() {
             continue;
         }
         let refused = core
-            .apply_definition(
-                &with_audit.definition(),
-                ApplyOptions {
-                    expected_revision: Some(wrong),
-                    ..ApplyOptions::default()
-                },
-            )
+            .apply(with_audit.definition())
+            .options(ApplyOptions {
+                expected_revision: Some(wrong),
+                ..ApplyOptions::default()
+            })
             .await;
         assert!(refused.is_err(), "expected revision {wrong}");
     }
     assert_eq!(revision(&core), before);
     assert!(status(&core, "audit").await.is_none());
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U2: a preview is the plan without the store: it stores nothing and
@@ -424,8 +417,9 @@ async fn u2_a_preview_stores_nothing() {
         ..Graph::default()
     };
     let change = core
-        .preview_definition(&with_audit.definition(), &ApplyOptions::default())
+        .preview(with_audit.definition())
         .await
+        .map(|preview| preview.change)
         .expect("a preview");
     assert!(!change.operations.is_empty());
     assert_eq!(revision(&core), before);
@@ -433,7 +427,7 @@ async fn u2_a_preview_stores_nothing() {
     converged(&core).await;
     assert!(status(&core, "audit").await.is_none());
     assert!(script.calls_since(mark).is_empty());
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U2: a start and a stop are operations: they get no revision.
@@ -445,7 +439,7 @@ async fn u2_start_and_stop_get_no_revision() {
     core.stop().await.expect("stop");
     core.start().await.expect("start");
     assert_eq!(revision(&core), before);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 // ---------------------------------------------------------------------
@@ -461,10 +455,8 @@ async fn u3_an_added_component_is_built_and_started() {
         audit: true,
         ..Graph::default()
     };
-    core.apply_definition(&with_audit.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
-    wait_status(&core, "audit", ComponentStatus::Running).await;
+    core.apply(with_audit.definition()).await.expect("accepted");
+    wait_status(&core, "audit", LifecycleState::Running).await;
     let object = script.objects_of("audit");
     assert_eq!(
         script.hooks_of("audit"),
@@ -474,7 +466,7 @@ async fn u3_an_added_component_is_built_and_started() {
             (Hook::Start, object[0])
         ]
     );
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U3: a removed component is stopped, then disposed with its state
@@ -489,7 +481,7 @@ async fn u3_a_removed_component_is_stopped_then_disposed_with_erase() {
         email: None,
         ..Graph::default()
     };
-    core.apply_definition(&without_email.definition(), ApplyOptions::default())
+    core.apply(without_email.definition())
         .await
         .expect("accepted");
     script.wait_count("email", Hook::Dispose, 1).await;
@@ -508,7 +500,7 @@ async fn u3_a_removed_component_is_stopped_then_disposed_with_erase() {
     );
     converged(&core).await;
     assert!(status(&core, "email").await.is_none());
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U3: an update that the object takes in place is made on the same
@@ -524,9 +516,7 @@ async fn u3_an_update_taken_in_place_calls_no_stop() {
         big_orders: format!("    inputs: [orders]\n{}", setting(2)),
         ..Graph::default()
     };
-    core.apply_definition(&changed.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
+    core.apply(changed.definition()).await.expect("accepted");
     script.wait_count("big-orders", Hook::Update, 1).await;
     converged(&core).await;
     let calls = hooks(&script.calls_since(mark), "big-orders");
@@ -537,9 +527,9 @@ async fn u3_an_update_taken_in_place_calls_no_stop() {
             .any(|(hook, _)| matches!(hook, Hook::Stop | Hook::Dispose | Hook::Build)),
         "{calls:?}"
     );
-    wait_status(&core, "big-orders", ComponentStatus::Running).await;
+    wait_status(&core, "big-orders", LifecycleState::Running).await;
     assert_eq!(exported(&core).await, changed_export(&core, &changed));
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// The normal form of `graph`, as the export writes it.
@@ -562,9 +552,7 @@ async fn u3_an_update_that_needs_a_new_object_replaces_the_object() {
         email: Some(setting(2)),
         ..Graph::default()
     };
-    core.apply_definition(&changed.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
+    core.apply(changed.definition()).await.expect("accepted");
     script.wait_count("email", Hook::Start, 2).await;
     let calls: Vec<Call> = script
         .calls_since(mark)
@@ -587,8 +575,8 @@ async fn u3_an_update_that_needs_a_new_object_replaces_the_object() {
         calls[1].dispose,
         Some((DisposeReason::Replacement, StateIntent::Preserve))
     );
-    wait_status(&core, "email", ComponentStatus::Running).await;
-    core.shutdown().await.expect("shutdown");
+    wait_status(&core, "email", LifecycleState::Running).await;
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1, U3: a definition accepted while the instance is stopped starts
@@ -603,9 +591,7 @@ async fn u3_a_definition_accepted_while_stopped_starts_nothing_until_the_instanc
         audit: true,
         ..Graph::default()
     };
-    core.apply_definition(&with_audit.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
+    core.apply(with_audit.definition()).await.expect("accepted");
     converged(&core).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let starts: Vec<Call> = script
@@ -615,9 +601,9 @@ async fn u3_a_definition_accepted_while_stopped_starts_nothing_until_the_instanc
         .collect();
     assert!(starts.is_empty(), "{starts:?}");
     core.start().await.expect("start");
-    wait_status(&core, "audit", ComponentStatus::Running).await;
+    wait_status(&core, "audit", LifecycleState::Running).await;
     assert_eq!(script.count("audit", Hook::Start), 1);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 // ---------------------------------------------------------------------
@@ -633,7 +619,7 @@ async fn refused_update(script: &Script) -> (DrasiLib, Graph) {
         big_orders: format!("    inputs: [orders]\n{}", setting(2)),
         ..Graph::default()
     };
-    core.apply_definition(&changed.definition(), ApplyOptions::default())
+    core.apply(changed.definition())
         .await
         .expect("the change is accepted");
     script.wait_count("big-orders", Hook::Update, 1).await;
@@ -647,7 +633,7 @@ async fn refused_update(script: &Script) -> (DrasiLib, Graph) {
 async fn u4_a_refused_update_fails_the_component_and_keeps_the_configuration() {
     let script = Script::default();
     let (core, changed) = refused_update(&script).await;
-    let message = wait_status(&core, "big-orders", ComponentStatus::Error).await;
+    let message = wait_status(&core, "big-orders", LifecycleState::Failed).await;
     assert!(
         message
             .as_deref()
@@ -655,14 +641,14 @@ async fn u4_a_refused_update_fails_the_component_and_keeps_the_configuration() {
         "{message:?}"
     );
     for name in ["orders", "email"] {
-        wait_status(&core, name, ComponentStatus::Running).await;
+        wait_status(&core, name, LifecycleState::Running).await;
     }
     assert_eq!(exported(&core).await, changed_export(&core, &changed));
     // The object is not started again.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(script.count("big-orders", Hook::Start), 1);
     assert_eq!(script.objects_of("big-orders").len(), 1);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U4: the object that did not take its update is not started again: a
@@ -671,11 +657,9 @@ async fn u4_a_refused_update_fails_the_component_and_keeps_the_configuration() {
 async fn u4_a_start_request_for_the_failed_component_fails_with_the_update_failure() {
     let script = Script::default();
     let (core, _) = refused_update(&script).await;
-    wait_status(&core, "big-orders", ComponentStatus::Error).await;
+    wait_status(&core, "big-orders", LifecycleState::Failed).await;
     let error = core
-        .start_continuous_model_by_name(
-            &drasi_lib::ComponentName::try_new("big-orders").expect("name"),
-        )
+        .start_component("big-orders")
         .await
         .expect_err("the start request fails");
     assert!(
@@ -683,7 +667,7 @@ async fn u4_a_start_request_for_the_failed_component_fails_with_the_update_failu
         "{error:#}"
     );
     assert_eq!(script.count("big-orders", Hook::Start), 1);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U4: the rest goes on: the next definition, which changes another
@@ -692,18 +676,18 @@ async fn u4_a_start_request_for_the_failed_component_fails_with_the_update_failu
 async fn u4_the_next_definition_for_another_component_is_not_held_back() {
     let script = Script::default();
     let (core, changed) = refused_update(&script).await;
-    wait_status(&core, "big-orders", ComponentStatus::Error).await;
+    wait_status(&core, "big-orders", LifecycleState::Failed).await;
     let next = Graph {
         email: Some(setting(3)),
         ..changed
     };
-    core.apply_definition(&next.definition(), ApplyOptions::default())
+    core.apply(next.definition())
         .await
         .expect("the next definition is accepted");
     script.wait_count("email", Hook::Start, 2).await;
     assert_eq!(script.objects_of("email").len(), 2);
-    wait_status(&core, "email", ComponentStatus::Running).await;
-    core.shutdown().await.expect("shutdown");
+    wait_status(&core, "email", LifecycleState::Running).await;
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U4: a later definition that changes the failed component builds it
@@ -738,7 +722,7 @@ async fn u4_a_later_definition_that_changes_the_failed_component_builds_it_anew(
         disposal,
         Some((DisposeReason::Replacement, StateIntent::Preserve))
     );
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U1, U4: the component built anew in a running instance runs, as each
@@ -747,14 +731,14 @@ async fn u4_a_later_definition_that_changes_the_failed_component_builds_it_anew(
 async fn u4_the_component_built_anew_in_a_running_instance_runs() {
     let script = Script::default();
     let (core, _, new) = later_definition(&script, UpdateAnswer::NewObject).await;
-    wait_status(&core, "big-orders", ComponentStatus::Running).await;
+    wait_status(&core, "big-orders", LifecycleState::Running).await;
     let starts = script
         .calls_of("big-orders")
         .into_iter()
         .filter(|call| call.hook == Hook::Start && call.object == new)
         .count();
     assert_eq!(starts, 1);
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U4: a later definition that changes the failed component builds it
@@ -766,7 +750,7 @@ async fn u4_a_later_definition_builds_the_failed_component_anew_even_if_it_would
 ) {
     let script = Script::default();
     let (core, _, _) = later_definition(&script, UpdateAnswer::InPlace).await;
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// After a refused update of `big-orders`, applies a later definition that
@@ -774,14 +758,14 @@ async fn u4_a_later_definition_builds_the_failed_component_anew_even_if_it_would
 /// for a second object. Returns the instance, the old and the new object.
 async fn later_definition(script: &Script, answer: UpdateAnswer) -> (DrasiLib, u64, u64) {
     let (core, _) = refused_update(script).await;
-    wait_status(&core, "big-orders", ComponentStatus::Error).await;
+    wait_status(&core, "big-orders", LifecycleState::Failed).await;
     let old = script.objects_of("big-orders")[0];
     script.update("big-orders", answer);
     let later = Graph {
         big_orders: format!("    inputs: [orders]\n{}", setting(3)),
         ..Graph::default()
     };
-    core.apply_definition(&later.definition(), ApplyOptions::default())
+    core.apply(later.definition())
         .await
         .expect("the later definition is accepted");
     script.wait_count("big-orders", Hook::Initialize, 2).await;
@@ -802,7 +786,7 @@ async fn u8_a_snapshot_is_taken_listed_restored_and_deleted() {
     let core = running(&script, &Graph::default()).await;
     let export = exported(&core).await;
     let taken = core
-        .snapshot_desired_configuration("before-audit")
+        .save_snapshot("before-audit")
         .await
         .expect("a snapshot");
     assert_eq!(taken.revision, revision(&core));
@@ -810,15 +794,9 @@ async fn u8_a_snapshot_is_taken_listed_restored_and_deleted() {
         audit: true,
         ..Graph::default()
     };
-    core.apply_definition(&with_audit.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
-    wait_status(&core, "audit", ComponentStatus::Running).await;
-    let limit = NonZeroUsize::new(10).expect("limit");
-    let listed = core
-        .list_configuration_snapshots(None, limit)
-        .await
-        .expect("a list");
+    core.apply(with_audit.definition()).await.expect("accepted");
+    wait_status(&core, "audit", LifecycleState::Running).await;
+    let listed = core.snapshots().await.expect("a list");
     assert_eq!(
         listed
             .iter()
@@ -828,24 +806,20 @@ async fn u8_a_snapshot_is_taken_listed_restored_and_deleted() {
     );
     let before = revision(&core);
     let receipt = core
-        .restore_configuration_snapshot("before-audit", before, "restore-1")
+        .apply_snapshot("before-audit")
+        .expected_revision(before)
+        .request_id("restore-1")
         .await
-        .expect("restored");
+        .expect("restored")
+        .receipt;
     assert_eq!(receipt.revision, before + 1);
     script.wait_count("audit", Hook::Dispose, 1).await;
     converged(&core).await;
     assert!(status(&core, "audit").await.is_none());
     assert_eq!(exported(&core).await, export);
-    assert!(core
-        .delete_configuration_snapshot("before-audit", taken.revision)
-        .await
-        .expect("deleted"));
-    assert!(core
-        .list_configuration_snapshots(None, limit)
-        .await
-        .expect("a list")
-        .is_empty());
-    core.shutdown().await.expect("shutdown");
+    core.delete_snapshot("before-audit").await.expect("deleted");
+    assert!(core.snapshots().await.expect("a list").is_empty());
+    core.shutdown().await.result.expect("shutdown");
 }
 
 /// U8: an export is the accepted configuration: it equals what was applied.
@@ -863,9 +837,7 @@ async fn u8_the_export_equals_what_was_applied() {
         audit: true,
         ..Graph::default()
     };
-    core.apply_definition(&applied.definition(), ApplyOptions::default())
-        .await
-        .expect("accepted");
+    core.apply(applied.definition()).await.expect("accepted");
     assert_eq!(exported(&core).await, changed_export(&core, &applied));
-    core.shutdown().await.expect("shutdown");
+    core.shutdown().await.result.expect("shutdown");
 }

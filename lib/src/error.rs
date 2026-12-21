@@ -171,7 +171,15 @@ pub struct DependencyStoppedError {
 /// with the public category attached as context, so match
 /// [`Self::classification`] rather than the outer variant, and use
 /// [`Self::downcast_ref`] to reach typed causes.
+///
+/// The requests of the change API ([`crate::DrasiLib::apply`], its
+/// shortcuts, the operations on one component and the reads beside them)
+/// return the answer itself as the outer variant, so that a caller matches
+/// it directly: [`Self::Refused`], [`Self::RevisionConflict`],
+/// [`Self::RequestConflict`], [`Self::NotFound`], [`Self::NameTaken`],
+/// [`Self::RequestRefused`], [`Self::ShutDown`] and [`Self::Store`].
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum DrasiError {
     /// No component (source, query, reaction or other) has the requested name or ID.
     #[error("{} '{subject}' not found", component_noun(.role))]
@@ -231,6 +239,79 @@ pub enum DrasiError {
     /// [`DrasiError::with_cause`]; use `.source()` to walk the chain.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
+
+    /// A definition is refused, with every fault at its place in the
+    /// definition (for example `reactions.email.config.recipent`). Nothing is
+    /// stored.
+    #[error("the definition is refused: {0}")]
+    Refused(crate::definition::DefinitionError),
+
+    /// The request names a revision that is no longer the current one.
+    /// Nothing is stored: read the configuration again and retry.
+    #[error("configuration revision conflict: expected {expected}, current {actual}")]
+    RevisionConflict {
+        /// The revision the request expected.
+        expected: u64,
+        /// The current revision.
+        actual: u64,
+    },
+
+    /// The request ID was used for another request.
+    #[error("request ID '{request_id}' was already used for another request")]
+    RequestConflict {
+        /// The request ID.
+        request_id: String,
+    },
+
+    /// No component, or no snapshot, has this name.
+    #[error("nothing is named '{name}'")]
+    NotFound {
+        /// The name.
+        name: String,
+    },
+
+    /// A component of the instance already has this name, or a snapshot
+    /// already has it.
+    #[error("the name '{name}' is taken")]
+    NameTaken {
+        /// The name.
+        name: String,
+    },
+
+    /// A start, stop or retry that the component's state does not allow,
+    /// with the request that does.
+    #[error("{component} is {state}, which refuses this request; {fix}")]
+    RequestRefused {
+        /// The component's name.
+        component: String,
+        /// The component's state.
+        state: crate::graph::LifecycleState,
+        /// What fixes it.
+        fix: crate::status::Fix,
+    },
+
+    /// The instance started, but these components did not: each one's
+    /// failure is in [`crate::DrasiLib::needs_fixing`]. The components that
+    /// started run, and [`crate::DrasiLib::stop`] and
+    /// [`crate::DrasiLib::shutdown`] stay available.
+    #[error("the instance started without {}: {cause}", .failed.join(", "))]
+    PartialStart {
+        /// The names of the components that failed to start.
+        failed: Vec<String>,
+        /// The failure, with one cause per component or resource.
+        #[source]
+        cause: anyhow::Error,
+    },
+
+    /// The instance is shut down: it takes no request any more.
+    #[error("the instance is shut down")]
+    ShutDown,
+
+    /// The configuration store failed or could not confirm a write. The
+    /// cause is a [`crate::management::ManagementError`] or the store's own
+    /// error.
+    #[error("the configuration store failed: {}", drasi_contracts::ErrorChain(.0))]
+    Store(anyhow::Error),
 }
 
 // ============================================================================
@@ -266,7 +347,7 @@ impl DrasiError {
     /// chain alone represents only its primary failure.
     pub fn downcast_ref<E: std::error::Error + Send + Sync + 'static>(&self) -> Option<&E> {
         match self {
-            Self::Internal(error) => error
+            Self::Internal(error) | Self::PartialStart { cause: error, .. } => error
                 .downcast_ref::<E>()
                 .or_else(|| {
                     error
@@ -418,6 +499,58 @@ impl DrasiError {
 
 /// The result type of DrasiLib's public operations.
 pub type Result<T> = std::result::Result<T, DrasiError>;
+
+impl DrasiError {
+    /// The answer an error of the older operation API gives, as the variant
+    /// of the change API that names it: a refused definition, a revision or
+    /// request conflict, a store failure or a missing component. Any other
+    /// error is returned as it is.
+    pub(crate) fn answer(self) -> Self {
+        if let Some(refused) = self.downcast_ref::<crate::definition::DefinitionError>() {
+            return Self::Refused(refused.clone());
+        }
+        if let Some(store) = self.downcast_ref::<crate::management::ManagementError>() {
+            return match store {
+                crate::management::ManagementError::RevisionConflict { expected, actual } => {
+                    Self::RevisionConflict {
+                        expected: *expected,
+                        actual: *actual,
+                    }
+                }
+                crate::management::ManagementError::RequestConflict => Self::RequestConflict {
+                    request_id: String::new(),
+                },
+                crate::management::ManagementError::SnapshotExists(name) => {
+                    Self::NameTaken { name: name.clone() }
+                }
+                crate::management::ManagementError::Closed => Self::ShutDown,
+                _ => match self {
+                    Self::Internal(error) => Self::Store(error),
+                    other => other,
+                },
+            };
+        }
+        match self.classification() {
+            Self::ComponentNotFound {
+                subject: OperationSubject::Name(name),
+                ..
+            } => Self::NotFound {
+                name: name.to_string(),
+            },
+            _ => self,
+        }
+    }
+
+    /// [`Self::answer`], with the request ID of a request conflict filled in.
+    pub(crate) fn answer_for(self, request_id: Option<&str>) -> Self {
+        match self.answer() {
+            Self::RequestConflict { .. } => Self::RequestConflict {
+                request_id: request_id.unwrap_or_default().to_owned(),
+            },
+            other => other,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct RetainedError(std::sync::Arc<anyhow::Error>);

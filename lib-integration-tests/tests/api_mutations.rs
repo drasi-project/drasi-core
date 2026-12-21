@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationReaction, PropertyMapBuilder};
-use drasi_lib::{channels::QueryResult, graph::*, ComponentStatus, DrasiLib, Query};
+use drasi_lib::{channels::QueryResult, graph::*, DrasiLib};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -37,12 +37,16 @@ fn graph_source(
 }
 
 fn named_id(core: &DrasiLib, name: &drasi_core::ComponentName) -> Result<ComponentId> {
-    Ok(core.component_by_name(name)?.id().clone())
+    Ok(core
+        .graph_control()?
+        .component_handle_by_name(name)?
+        .id()
+        .clone())
 }
 
 fn named_component(core: &DrasiLib, name: &drasi_core::ComponentName) -> Result<ComponentHandle> {
     let id = named_id(core, name)?;
-    Ok(core.component_by_id(&id)?)
+    Ok(core.graph_control()?.component_handle_by_id(&id)?)
 }
 
 /// Query results reaching an application reaction connected to a query's output.
@@ -78,8 +82,9 @@ async fn add_application_reaction(
         pipe: DesiredPipe::Bounded { capacity: 16 },
         policy: RelationshipPolicy::default(),
     });
-    core.add_components(batch).await?;
-    core.component_by_id(&input.component)?
+    lib_integration_tests::provide(core, batch).await?;
+    core.graph_control()?
+        .component_handle_by_id(&input.component)?
         .wait_created()
         .await?;
     Ok(ResultReceiver(receiver))
@@ -92,7 +97,7 @@ async fn settle_managed(core: &DrasiLib) -> Result<()> {
             if let Some(error) = status.error {
                 anyhow::bail!("managed reconciliation failed: {error}");
             }
-            if core.desired_configuration()?.pending_updates.is_empty() {
+            if core.configuration()?.pending_updates.is_empty() {
                 return Ok(());
             }
             tokio::task::yield_now().await;
@@ -103,7 +108,7 @@ async fn settle_managed(core: &DrasiLib) -> Result<()> {
 }
 
 async fn accept_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> Result<()> {
-    let saved = core.desired_configuration()?;
+    let saved = core.configuration()?;
     let mut desired = saved.desired;
     let topology = &mut desired.topology;
     topology
@@ -135,9 +140,10 @@ async fn accept_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> 
     topology
         .component_plugins
         .retain(|component, _| !components.contains(component));
-    core.apply_desired_state(
+    lib_integration_tests::apply_desired(
+        core,
         saved.revision,
-        core.new_configuration_request_id().await?,
+        &format!("remove-at-{}", saved.revision),
         desired,
     )
     .await?;
@@ -167,23 +173,13 @@ async fn query_mutations(plugin: bool) -> Result<()> {
             .wait_created()
             .await?;
     }
-    let config =
-        Query::cypher(drasi_core::ComponentName::try_new("items").expect("fixture component name"))
-            .query("MATCH (n:Item) RETURN n.value AS value")
-            .with_input_by_name(
-                drasi_core::ComponentName::try_new("left").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build();
-    let sibling = Query::cypher(
-        drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
-    )
-    .query("MATCH (n:Item) RETURN n.value AS value")
-    .with_input_by_name(drasi_core::ComponentName::try_new("left").expect("fixture component name"))
-    .enable_bootstrap(false)
-    .build();
-    core.add_continuous_model(config).await?;
-    core.add_continuous_model(sibling).await?;
+    let query = || {
+        drasi_lib::Query::cypher("MATCH (n:Item) RETURN n.value AS value")
+            .input("left")
+            .bootstrap(false)
+    };
+    lib_integration_tests::add_continuous_model(&core, "items", query()).await?;
+    lib_integration_tests::add_continuous_model(&core, "sibling", query()).await?;
     let graph_items: Option<BTreeSet<ComponentId>> = None;
     let mut received = add_application_reaction(
         &core,
@@ -234,71 +230,47 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     // A change the factory refuses (the query does not parse) leaves the
     // query, its inputs and its dependents as they were; a valid change of
     // its inputs would be planned from its fingerprints and rebuild it (7.3).
-    let replacement =
-        Query::cypher(drasi_core::ComponentName::try_new("items").expect("fixture component name"))
-            .query("MATCH (n:Item RETURN n.value * 2 AS value")
-            .with_input_by_name(
-                drasi_core::ComponentName::try_new("right").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build();
     let error = core
-        .update_continuous_model_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
-            replacement,
-        )
+        .update_component("items", |entry| {
+            entry
+                .setting("query", "MATCH (n:Item RETURN n.value * 2 AS value")
+                .edit(|entry| {
+                    entry.inputs = vec![drasi_lib::definition::InputEntry::Name("right".into())]
+                })
+        })
         .await
         .expect_err("the query factory refuses an unparsable query");
     assert!(
-        format!("{error:#}").contains("validation failed"),
+        format!("{error:#}").contains("the query does not parse"),
         "unexpected replacement failure: {error:#}"
     );
-    let current = core
-        .get_continuous_model_config_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
-        )
-        .await?
-        .into_query()
-        .expect("query form");
+    let (_, current) = core.component_entry("items")?;
     assert_eq!(
-        current.name,
-        drasi_core::ComponentName::try_new("items").expect("fixture component name")
-    );
-    assert_eq!(current.query, "MATCH (n:Item) RETURN n.value AS value");
-    assert_eq!(
-        current.inputs[0].component.as_id(),
-        Some(&named_id(
-            &core,
-            &drasi_core::ComponentName::try_new("left").expect("fixture component name")
-        )?)
+        current
+            .config
+            .as_ref()
+            .and_then(|config| config.get("query")),
+        Some(&json!("MATCH (n:Item) RETURN n.value AS value"))
     );
     assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        current.inputs,
+        [drasi_lib::definition::InputEntry::Name("left".into())]
     );
     assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core::ComponentName::try_new("sibling").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        core.component("items").await?.state,
+        drasi_lib::graph::LifecycleState::Running
     );
     assert_eq!(
-        core.get_source_status_by_name(
-            &drasi_core::ComponentName::try_new("left").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        core.component("sibling").await?.state,
+        drasi_lib::graph::LifecycleState::Running
     );
     assert_eq!(
-        core.get_source_status_by_name(
-            &drasi_core::ComponentName::try_new("right").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        core.component("left").await?.state,
+        drasi_lib::graph::LifecycleState::Running
+    );
+    assert_eq!(
+        core.component("right").await?.state,
+        drasi_lib::graph::LifecycleState::Running
     );
     assert_eq!(
         drasi_lib::test_support::results::query_rows_by_name(
@@ -355,25 +327,16 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         );
     } else {
         assert!(
-            core.remove_continuous_model_by_name(
-                &drasi_core::ComponentName::try_new("items").expect("fixture component name")
-            )
-            .await
-            .is_err(),
+            core.remove_component("items").await.is_err(),
             "live dependents must protect their query"
         );
     }
     assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        core.component("items").await?.state,
+        drasi_lib::graph::LifecycleState::Running
     );
-    core.remove_reaction_by_name(
-        &drasi_core::ComponentName::try_new("capture").expect("fixture component name"),
-    )
-    .await?;
+    let removed = core.remove_component("capture").await?;
+    core.settled(removed.revision()).await?;
     let items_id = named_id(
         &core,
         &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
@@ -381,25 +344,18 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     if plugin {
         remove_graph_components(&core, graph_items.as_ref().expect("query component set")).await?;
     } else {
-        core.remove_continuous_model_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
-        )
-        .await?;
+        let removed = core.remove_component("items").await?;
+        core.settled(removed.revision()).await?;
     }
+    assert!(core.component_entry("items").is_err());
     assert!(core
-        .get_continuous_model_config_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
-        )
-        .await
+        .graph_control()?
+        .component_handle_by_id(&items_id)
         .is_err());
-    assert!(core.component_by_id(&items_id).is_err());
     assert_eq!(core.graph_info().await?.id, root);
     assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core::ComponentName::try_new("sibling").expect("fixture component name")
-        )
-        .await?,
-        ComponentStatus::Running
+        core.component("sibling").await?.state,
+        drasi_lib::graph::LifecycleState::Running
     );
     left_input
         .send_node_insert(
@@ -415,7 +371,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         &event.results[..],
         [drasi_lib::channels::ResultDiff::Add { data, .. }] if data == &json!({"value":13})
     ));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

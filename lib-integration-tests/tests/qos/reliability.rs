@@ -66,7 +66,7 @@ async fn skip_notification_worker() -> Result<()> {
     let recovered = persistent(&root, desired).await?;
     assert_eq!(recovered.progress().await?.processed["cancelled"], 0);
     recovered.shutdown().await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

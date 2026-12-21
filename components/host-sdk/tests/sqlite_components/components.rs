@@ -388,7 +388,7 @@ async fn plain_graph(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()
@@ -485,7 +485,10 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
         let result = tokio::time::timeout(DEADLINE, async {
             core.start().await?;
             for component in ["source", "provider"] {
-                core.component_by_id(&id(component))?.wait_started().await?;
+                core.graph_control()?
+                    .component_handle_by_id(&id(component))?
+                    .wait_started()
+                    .await?;
             }
             let catalogue = core.output_catalogue()?;
             let output = OutputEndpoint::new(id("source"), PortId::try_new("out")?);
@@ -525,7 +528,10 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
                 observed.relationships.keys().collect::<Vec<_>>(),
                 [&seed_edge]
             );
-            core.component_by_id(&id("provider"))?.stop().await?;
+            core.graph_control()?
+                .component_handle_by_id(&id("provider"))?
+                .stop()
+                .await?;
             assert!(matches!(
                 stalled.next_batch().await,
                 Err(OutputReadError::Retired)
@@ -533,7 +539,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             Ok::<_, anyhow::Error>(())
         })
         .await;
-        let cleanup = core.shutdown().await;
+        let cleanup = core.shutdown().await.result;
         result??;
         cleanup?;
     }
@@ -572,23 +578,25 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                     drasi_core_types::ComponentName::try_new(name).expect("fixture component name");
                 tokio::time::timeout(
                     DEADLINE,
-                    core.component_by_name(&component_name)?.wait_started(),
+                    core.graph_control()?
+                        .component_handle_by_name(&component_name)?
+                        .wait_started(),
                 )
                 .await
                 .with_context(|| {
                     format!(
                         "SQLite {name} startup (dynamic={dynamic}): {:?}",
-                        core.component_by_name(&component_name)
-                            .map(|component| component.observed())
+                        core.graph_control().map(|control| {
+                            control
+                                .component_handle_by_name(&component_name)
+                                .map(|component| component.observed())
+                        })
                     )
                 })??;
             }
             wait_values(&results, &[json!({"id":1,"value":"snapshot"})]).await?;
             let schema = core
-                .get_source_schema_by_name(
-                    &drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
+                .component_schema("source")
                 .await?
                 .context("public source schema")?;
             anyhow::ensure!(
@@ -604,7 +612,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                     == ["id", "value"],
                 "source configuration fields were exposed as data columns"
             );
-            let merged = core.graph_schema().await?;
+            let merged = core.graph().await?.schema;
             anyhow::ensure!(
                 merged
                     .nodes
@@ -722,7 +730,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = core.shutdown().await;
+        let cleanup = core.shutdown().await.result;
         result?;
         cleanup?;
         drop(core);
@@ -735,19 +743,13 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
             restarted.start().await?;
             wait_values(&results, &[json!({"id":20,"value":"rekey"})]).await?;
             anyhow::ensure!(
-                restarted
-                    .get_source_schema_by_name(
-                        &drasi_core_types::ComponentName::try_new("source")
-                            .expect("fixture component name")
-                    )
-                    .await?
-                    .is_some(),
+                restarted.component_schema("source").await?.is_some(),
                 "restarted source schema was not available"
             );
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = restarted.shutdown().await;
+        let cleanup = restarted.shutdown().await.result;
         result?;
         cleanup?;
     }
@@ -805,7 +807,8 @@ async fn identity_parity() -> Result<()> {
                     DEADLINE,
                     graph
                         .core
-                        .component_by_name(
+                        .graph_control()?
+                        .component_handle_by_name(
                             &drasi_core_types::ComponentName::try_new("source")
                                 .expect("fixture component name"),
                         )?
@@ -838,7 +841,7 @@ async fn identity_parity() -> Result<()> {
                 Ok::<_, anyhow::Error>(())
             }
             .await;
-            let cleanup = graph.core.shutdown().await;
+            let cleanup = graph.core.shutdown().await.result;
             result?;
             cleanup?;
         }
@@ -1057,7 +1060,7 @@ async fn transaction_graph(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()
@@ -1098,7 +1101,8 @@ async fn persistent_replay() -> Result<()> {
                 DEADLINE,
                 graph
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -1171,7 +1175,7 @@ async fn persistent_replay() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = graph.core.shutdown().await;
+        let cleanup = graph.core.shutdown().await.result;
         result?;
         cleanup.with_context(|| format!("SQLite replay shutdown (dynamic={dynamic})"))?;
         drop(graph);
@@ -1189,7 +1193,8 @@ async fn persistent_replay() -> Result<()> {
                 DEADLINE,
                 restarted
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -1206,7 +1211,7 @@ async fn persistent_replay() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = restarted.core.shutdown().await;
+        let cleanup = restarted.core.shutdown().await.result;
         result?;
         cleanup?;
         drop(restarted);
@@ -1477,7 +1482,7 @@ async fn replay_stop_drains_accepted_sql() -> Result<()> {
         .await?;
         let result = async {
             graph.core.start().await?;
-            tokio::time::timeout(DEADLINE, graph.core.component_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.wait_started()).await??;
+            tokio::time::timeout(DEADLINE, graph.core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.wait_started()).await??;
             let mut request = tokio::net::TcpStream::connect(&address).await?;
             let body = r#"{"id":1,"value":"accepted-during-stop"}"#;
             request.write_all(format!(
@@ -1517,7 +1522,7 @@ async fn replay_stop_drains_accepted_sql() -> Result<()> {
             wait_values(&graph.results, &[json!({"id":1,"value":"accepted-during-stop"})]).await?;
             Ok::<_, anyhow::Error>(())
         }.await;
-        let cleanup = graph.core.shutdown().await;
+        let cleanup = graph.core.shutdown().await.result;
         result?;
         cleanup?;
     }
@@ -1556,7 +1561,8 @@ async fn volatile_transactions() -> Result<()> {
                 DEADLINE,
                 graph
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("source")
                             .expect("fixture component name"),
                     )?
@@ -1601,7 +1607,7 @@ async fn volatile_transactions() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = graph.core.shutdown().await;
+        let cleanup = graph.core.shutdown().await.result;
         result?;
         cleanup?;
         let journals: i64 = rusqlite::Connection::open(&path)?.query_row(

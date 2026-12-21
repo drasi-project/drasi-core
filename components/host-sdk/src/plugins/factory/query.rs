@@ -28,8 +28,8 @@ pub(crate) fn select_query_factory<'a>(
 }
 
 impl PluginLibrary {
-    /// Returns this plugin's query factory, for
-    /// [`drasi_lib::DrasiLibBuilder::with_query_factory`].
+    /// Returns this plugin's query factory: the component factory of the
+    /// query kind.
     ///
     /// # Errors
     ///

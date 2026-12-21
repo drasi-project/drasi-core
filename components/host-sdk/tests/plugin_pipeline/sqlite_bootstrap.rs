@@ -310,7 +310,6 @@ async fn hosted_file_snapshot() -> Result<()> {
     )?;
     let core = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(super::query_factory())
         .with_component_factories(factories)
         .with_id(INSTANCE)
         .build()
@@ -336,7 +335,8 @@ async fn hosted_file_snapshot() -> Result<()> {
         let provider = id("provider");
         let specification =
             node.specification_from_config(provider.clone(), configuration(&path).into())?;
-        core.add_components(
+        crate::management_support::provide(
+            &core,
             bind_rest_token(ComponentBatch::builder(), &mut source)?
                 .component(name("source"), source, source_factory)
                 .bind_stream(output.clone(), stream("source/out"))
@@ -344,12 +344,15 @@ async fn hosted_file_snapshot() -> Result<()> {
                 .build()?,
         )
         .await?;
-        let mut pipeline = core.pipeline()?.graph_source(output.clone())?;
+        let mut pipeline = core
+            .pipeline()?
+            .query_factory(super::query_factory())
+            .graph_source(output.clone())?;
         for query in ["query", "observer"] {
             let query_name =
                 drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
             pipeline = pipeline.query(
-                drasi_lib::Query::cypher(query_name)
+                drasi_lib::builder::QueryConfigBuilder::cypher(query_name)
                     .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
                     .with_input_port_by_id(output.component.clone(), output.port.clone())
                     .enable_bootstrap(true)
@@ -360,7 +363,7 @@ async fn hosted_file_snapshot() -> Result<()> {
                     .with_assigned_id(id(query)),
             );
         }
-        core.add_components(pipeline.build()?).await?;
+        crate::management_support::provide(&core, pipeline.build()?).await?;
         core.start().await?;
         // The local provider is exclusive: no query bootstraps from its input.
         let observed = core.graph_control()?.observed();
@@ -382,7 +385,13 @@ async fn hosted_file_snapshot() -> Result<()> {
         for query in ["query", "observer"] {
             let query =
                 drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
-            tokio::time::timeout(TIMEOUT, core.component_by_name(&query)?.wait_started()).await??;
+            tokio::time::timeout(
+                TIMEOUT,
+                core.graph_control()?
+                    .component_handle_by_name(&query)?
+                    .wait_started(),
+            )
+            .await??;
             let mut initial = drasi_lib::test_support::results::query_rows_by_name(
                 &core,
                 query.as_str(),
@@ -415,11 +424,7 @@ async fn hosted_file_snapshot() -> Result<()> {
             ),
         ] {
             if remove_primary {
-                core.remove_continuous_model_by_name(
-                    &drasi_core_types::ComponentName::try_new("query")
-                        .expect("fixture component name"),
-                )
-                .await?;
+                core.remove_component("query").await?;
                 let removed = drasi_core_types::ComponentName::try_new("query")
                     .expect("fixture component name");
                 queries.retain(|query| query != &removed);
@@ -445,18 +450,19 @@ async fn hosted_file_snapshot() -> Result<()> {
             }
         }
         assert_eq!(
-            core.component_by_name(
-                &drasi_core_types::ComponentName::try_new("source")
-                    .expect("fixture component name")
-            )?
-            .observed()?
-            .lifecycle,
+            core.graph_control()?
+                .component_handle_by_name(
+                    &drasi_core_types::ComponentName::try_new("source")
+                        .expect("fixture component name")
+                )?
+                .observed()?
+                .lifecycle,
             ComponentLifecycle::Running
         );
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let cleanup = core.shutdown().await;
+    let cleanup = core.shutdown().await.result;
     result?;
     cleanup?;
     Ok(())

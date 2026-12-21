@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::{
-    config::{ComponentId, ComponentName, DrasiLibConfig, RuntimeConfig},
+    config::{ComponentName, DrasiLibConfig, RuntimeConfig},
     DrasiLib,
 };
 use std::sync::Arc;
@@ -52,24 +52,4 @@ pub(crate) async fn query_instance(
         "queries must execute through the graph runtime"
     );
     Ok(query)
-}
-
-/// Starts the query with this name and waits until it has started.
-pub(crate) async fn start_query_and_wait_by_name(
-    core: &DrasiLib,
-    name: &ComponentName,
-) -> anyhow::Result<()> {
-    let handle = core.component_by_name(name)?;
-    start_query_and_wait_by_id(core, handle.id()).await
-}
-
-/// Starts the query with this UUID and waits until it has started.
-pub(crate) async fn start_query_and_wait_by_id(
-    core: &DrasiLib,
-    id: &ComponentId,
-) -> anyhow::Result<()> {
-    core.start_continuous_model_by_id(id).await?;
-    let handle = core.component_by_id(id)?;
-    tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_started()).await??;
-    Ok(())
 }

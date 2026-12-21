@@ -17,7 +17,6 @@ mod input;
 mod recovery;
 pub(crate) mod runtime;
 pub(crate) mod schema;
-pub(crate) mod snapshot;
 pub use continuous_model::{
     AssignedContinuousModelConfig, ContinuousModelConfig, ContinuousModelEntry,
     ContinuousModelRuntime,
@@ -29,7 +28,7 @@ pub use recovery::RecoveryPolicy;
 mod tests;
 
 // Re-export runtime types
-pub use runtime::{ComponentListEntry, ReactionRuntime, RuntimeConfig, SourceRuntime};
+pub use runtime::RuntimeConfig;
 
 // Re-export schema types
 pub use schema::{
@@ -39,7 +38,3 @@ pub use schema::{
 };
 
 // Re-export snapshot types
-pub use snapshot::{
-    ComponentConfigurationUnavailable, ConfigurationSnapshot, ContinuousModelSnapshot,
-    ReactionSnapshot, SourceSnapshot,
-};

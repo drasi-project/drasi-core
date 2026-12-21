@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "common/management.rs"]
+mod management_support;
+
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -668,7 +671,7 @@ async fn declare_definition(
             assignment.id == *component.descriptor.id() && assignment.name == component.name
         }));
     }
-    assert_eq!(core.desired_configuration()?.desired, desired);
+    assert_eq!(core.configuration()?.desired, desired);
     Ok(desired)
 }
 
@@ -710,8 +713,15 @@ async fn declared_component(
         }
     })
     .await??;
-    let handle = core.component_by_id(&assignment.id)?;
-    assert_eq!(core.component_by_name(&assignment.name)?.id(), handle.id());
+    let handle = core
+        .graph_control()?
+        .component_handle_by_id(&assignment.id)?;
+    assert_eq!(
+        core.graph_control()?
+            .component_handle_by_name(&assignment.name)?
+            .id(),
+        handle.id()
+    );
     Ok(handle)
 }
 
@@ -786,7 +796,7 @@ async fn prepare(
     secrets: MemorySecrets,
 ) -> Result<ComponentBatch> {
     let resolver = Arc::new(host_resources(secrets).await?);
-    let instance = core.current_config().await?.id;
+    let instance = core.id().to_owned();
     let mut bindings = TopologyBindings {
         factories,
         ..Default::default()
@@ -830,15 +840,13 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         ResourcePurpose::SecretStore,
         json!({"kind":"secretStore","provider":"secrets"}),
     );
-    core.add_components(
-        prepare(
+    crate::management_support::provide(&core, prepare(
             &core,
             resources.topology,
             FactoryRegistry::default(),
             secrets.clone(),
         )
-        .await?,
-    )
+        .await?)
     .await?;
     phase = "declaring a source without its factory";
     let receipt = core.create_components({
@@ -886,7 +894,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     declared.wait_created().await?;
     let reaction_id = declared.id().clone();
     phase = "connecting the declared source and reaction";
-    let mut configuration = core.desired_configuration()?;
+    let mut configuration = core.configuration()?;
     let edge = EdgeDefinition::new(
         Endpoint::new(source_id.clone(), port("out")),
         Endpoint::new(reaction_id.clone(), port("in")),
@@ -896,7 +904,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         pipe: DesiredPipe::Bounded { capacity: 8 },
         policy: RelationshipPolicy::default(),
     });
-    core.apply_desired_state(
+    crate::management_support::apply_desired(&core,
         configuration.revision,
         "connect-source-reaction",
         configuration.desired,
@@ -916,35 +924,33 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         waiting.observed()?.realization,
         RealizationState::CreationFailed
     );
-    assert!(core.list_sources().await?.iter().any(|entry| {
-        entry.name == drasi_lib::ComponentName::try_new("source").unwrap()
-            && entry.status == drasi_lib::ComponentStatus::Error
+    assert!(core.components(drasi_lib::status::ComponentFilter::role(drasi_lib::ComponentRole::Source)).await?.iter().any(|entry| {
+        entry.name == "source"
+            && entry.state == drasi_lib::graph::LifecycleState::CreationFailed
     }));
     assert_eq!(declared.observed()?.realization, RealizationState::Created);
     assert_ne!(core.graph_control()?.observed().relationships[&edge].binding, BindingState::Bound);
     assert!(core
-        .list_reactions()
+        .components(drasi_lib::status::ComponentFilter::role(drasi_lib::ComponentRole::Reaction))
         .await?
         .iter()
-        .any(|entry| entry.name == drasi_lib::ComponentName::try_new("reaction").unwrap()));
+        .any(|entry| entry.name == "reaction"));
 
     fixtures.fail.store(false, Ordering::Release);
     phase = "retrying source construction through start_source";
-    core.start_source_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name")).await?;
+    core.start_component("source").await?;
     phase = "observing reaction construction after its source is available";
     declared.wait_created().await?;
     phase = "starting the reaction";
-    core.start_reaction_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name")).await?;
+    core.start_component("reaction").await?;
     phase = "delivering an event";
     sender.send(event(1, 100)?).await?;
     assert_eq!(output(&fixtures, 1).await?[0].0, reaction_id.to_string());
     let count = fixtures.creates.load(Ordering::SeqCst);
     phase = "exporting reconstructible configuration";
     let exported = core
-        .snapshot_graph_configuration()
-        .await?
-        .graph_components
-        .context("recipes")?
+        .graph_control()?
+        .configuration_snapshot()?
         .reconstructible_topology()?;
     assert_eq!(
         fixtures.creates.load(Ordering::SeqCst),
@@ -955,7 +961,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     assert_eq!(exported.relationships.len(), 1);
     assert!(!serde_json::to_string(&exported)?.contains("resolved-token"));
     phase = "shutting down the first instance";
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     phase = "constructing a clean instance";
     let core = DrasiLib::builder()
@@ -963,21 +969,18 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         .with_allow_external_component_ids(true)
         .build()
         .await?;
-    let report = core
-        .add_components(
-            prepare(&core, exported, factories(Some(source), reaction)?, secrets).await?,
-        )
+    let report = crate::management_support::provide(&core, prepare(&core, exported, factories(Some(source), reaction)?, secrets).await?)
         .await?;
-    assert!(report.revision > 0);
+    assert!(report.revision() > 0);
     phase = "starting the restored instance";
     core.start().await?;
-    assert_eq!(core.component_by_name(&name("source"))?.id(), &source_id);
-    assert_eq!(core.component_by_name(&name("reaction"))?.id(), &reaction_id);
+    assert_eq!(core.graph_control()?.component_handle_by_name(&name("source"))?.id(), &source_id);
+    assert_eq!(core.graph_control()?.component_handle_by_name(&name("reaction"))?.id(), &reaction_id);
     phase = "delivering a restored event";
     sender.send(event(2, 200)?).await?;
     assert_eq!(output(&fixtures, 2).await?[1].0, reaction_id.to_string());
     phase = "shutting down the restored instance";
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
     }).await;
     result.with_context(|| {
@@ -988,44 +991,49 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     })?
 }
 
-async fn reconcile_created_recipes(
-    core: &DrasiLib,
-    open: &AtomicUsize,
-) -> Result<drasi_lib::management::ManagementStatus> {
-    let target = core.desired_configuration()?;
+async fn reconcile_created_recipes(core: &DrasiLib, open: &AtomicUsize) -> Result<bool> {
+    let target = core.configuration()?;
     let control = core.graph_control()?;
     let mut changes = control.subscribe_observed();
     let mut latest = None;
     let result: Result<_> = async {
         let pass = core.reconcile_desired_state().await?;
-        latest = Some(pass.clone());
+        latest = Some(format!("{pass:?}"));
         anyhow::ensure!(
             pass.revision == target.revision && pass.applied && pass.error.is_none(),
             "recipe reconciliation was not applied: {pass:?}"
         );
         tokio::time::timeout(DEFAULT_CONSTRUCTION_TIMEOUT, async {
             for node in &target.desired.topology.components {
-                core.component_by_id(node.descriptor.id())?
+                core.graph_control()?
+                    .component_handle_by_id(node.descriptor.id())?
                     .wait_created()
                     .await?;
             }
             loop {
                 changes.borrow_and_update();
-                let status = core.management_status().await?;
-                latest = Some(status.clone());
-                let current = core.desired_configuration()?;
+                let status = core.status().await?;
+                latest = Some(format!("{status:?}"));
+                let current = core.configuration()?;
                 anyhow::ensure!(
                     current.revision == target.revision
                         && current.desired == target.desired
-                        && status.revision == target.revision,
+                        && status.accepted_revision == target.revision,
                     "configuration changed while awaiting recipe completion"
                 );
+                let resource_failed = control
+                    .observed()
+                    .resources
+                    .values()
+                    .any(|resource| resource.failure.is_some());
                 anyhow::ensure!(
-                    status.applied && status.error.is_none() && status.resource_errors.is_empty(),
+                    status.applied_revision == Some(status.accepted_revision)
+                        && status.error.is_none()
+                        && !resource_failed,
                     "recipe completion failed: {status:?}"
                 );
-                if status.converged() {
-                    return Ok::<_, anyhow::Error>(status);
+                if crate::management_support::converged(core).await? {
+                    return Ok::<_, anyhow::Error>(true);
                 }
                 let observed = control.observed();
                 anyhow::ensure!(
@@ -1082,21 +1090,28 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             |_| Ok(()),
         )
         .await?;
-        assert!(reconcile_created_recipes(&core, &open).await?.converged());
-        let main_id = core.component_by_name(&name("main"))?.id().clone();
-        let late_id = core.component_by_name(&name("late"))?.id().clone();
+        assert!(reconcile_created_recipes(&core, &open).await?);
+        let main_id = core
+            .graph_control()?
+            .component_handle_by_name(&name("main"))?
+            .id()
+            .clone();
+        let late_id = core
+            .graph_control()?
+            .component_handle_by_name(&name("late"))?
+            .id()
+            .clone();
         core.start().await?;
         sender.send(event(1, 100)?).await?;
         let first = output(&fixtures, 1).await?;
         assert_eq!(first[0].0, main_id.to_string());
         let progress = GraphProducerProgress::from_envelope(&first[0].1)?.context("producer")?;
         assert_eq!(progress.identity().construction_scope(), "recipe-instance");
-        let snapshot = core.snapshot_graph_configuration().await?;
-        let exported = snapshot
-            .graph_components
-            .context("recipes")?
+        let exported = core
+            .graph_control()?
+            .configuration_snapshot()?
             .reconstructible_topology()?;
-        let saved = core.desired_configuration()?.desired;
+        let saved = core.configuration()?.desired;
         assert_eq!(exported.relationships, saved.topology.relationships);
         assert_eq!(
             exported.resource_configurations,
@@ -1104,7 +1119,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         );
         assert!(!serde_json::to_string(&exported)?.contains("resolved-token"));
         assert!(serde_json::to_string(&exported)?.contains("secret:token"));
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(core);
         assert_eq!(
             open.load(Ordering::SeqCst),
@@ -1117,10 +1132,9 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             .with_allow_external_component_ids(true)
             .build()
             .await?;
-        core.apply_desired_state(0, "restore", saved.clone())
-            .await?;
-        let status = reconcile_created_recipes(&core, &open).await?;
-        let failure = if status.converged() {
+        crate::management_support::apply_desired(&core, 0, "restore", saved.clone()).await?;
+        let converged = reconcile_created_recipes(&core, &open).await?;
+        let failure = if converged {
             None
         } else {
             let observed = core.graph_control().map(|control| control.observed());
@@ -1128,10 +1142,10 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             Some((observed, cleanup, open.load(Ordering::SeqCst)))
         };
         assert!(
-            status.converged(),
-            "persistent={persistent}: {status:?}; failure (observation, cleanup, open bundles): {failure:?}"
+            converged,
+            "persistent={persistent}: failure (observation, cleanup, open bundles): {failure:?}"
         );
-        assert_eq!(core.desired_configuration()?.desired, saved);
+        assert_eq!(core.configuration()?.desired, saved);
         core.start().await?;
         sender.send(event(2, 50)?).await?;
         let restored = output(&fixtures, 2).await?;
@@ -1149,7 +1163,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             restored_progress.identity().construction_scope(),
             "recipe-instance"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         assert_eq!(open.load(Ordering::SeqCst), 0);
         if persistent {
             let core = instance_for("different-instance", registry, secrets, storage)
@@ -1157,8 +1171,8 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
                 .with_allow_external_component_ids(true)
                 .build()
                 .await?;
-            core.apply_desired_state(0, "isolated", saved).await?;
-            assert!(reconcile_created_recipes(&core, &open).await?.converged());
+            crate::management_support::apply_desired(&core, 0, "isolated", saved).await?;
+            assert!(reconcile_created_recipes(&core, &open).await?);
             core.start().await?;
             sender.send(event(1, 25)?).await?;
             let isolated = output(&fixtures, 3).await?;
@@ -1173,7 +1187,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
                 progress.identity().construction_scope(),
                 "different-instance"
             );
-            core.shutdown().await?;
+            core.shutdown().await.result?;
             assert_eq!(open.load(Ordering::SeqCst), 0);
         }
     }
@@ -1237,15 +1251,16 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
             status.resource_errors.contains_key(&resource(name)),
             "{status:?}"
         );
-        assert_eq!(core.desired_configuration()?.desired, desired);
+        assert_eq!(core.configuration()?.desired, desired);
         assert!(!core
-            .component_by_name(
+            .graph_control()?
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("merge").expect("fixture component name")
             )?
             .observed()?
             .waiting_for
             .is_empty());
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         assert_eq!(open.load(Ordering::SeqCst), 0);
     }
     Ok(())
@@ -1329,11 +1344,12 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
     .await?;
     assert!(!core.reconcile_desired_state().await?.converged());
     assert_eq!(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("merge").expect("fixture component name")
-        )?
-        .observed()?
-        .realization,
+        core.graph_control()?
+            .component_handle_by_name(
+                &drasi_core_types::ComponentName::try_new("merge").expect("fixture component name")
+            )?
+            .observed()?
+            .realization,
         RealizationState::CreationFailed
     );
     assert_eq!(
@@ -1341,7 +1357,7 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
         1,
         "failed bundle is retained, not repeatedly opened"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(
         invalid_open.load(Ordering::SeqCst),
         0,
@@ -1411,9 +1427,10 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
             !core.reconcile_desired_state().await?.converged(),
             "{failure}"
         );
-        assert_eq!(core.desired_configuration()?.desired, saved);
+        assert_eq!(core.configuration()?.desired, saved);
         let observed = core
-            .component_by_name(
+            .graph_control()?
+            .component_handle_by_name(
                 &drasi_core_types::ComponentName::try_new("source")
                     .expect("fixture component name"),
             )?
@@ -1423,7 +1440,7 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
                 || !observed.waiting_for.is_empty(),
             "{failure}: {observed:?}"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(core);
         assert_eq!(
             open.load(Ordering::SeqCst),
@@ -1438,9 +1455,9 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
             .with_allow_external_component_ids(true)
             .build()
             .await?;
-        core.apply_desired_state(0, "retry", saved).await?;
-        let status = reconcile_created_recipes(&core, &open).await?;
-        let failed_retry = if status.converged() {
+        crate::management_support::apply_desired(&core, 0, "retry", saved).await?;
+        let converged = reconcile_created_recipes(&core, &open).await?;
+        let failed_retry = if converged {
             None
         } else {
             let observed = core.graph_control().map(|control| control.observed());
@@ -1448,10 +1465,10 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
             Some((observed, cleanup, open.load(Ordering::SeqCst)))
         };
         assert!(
-            status.converged(),
-            "{failure}: {status:?}; failure (observation, cleanup, open bundles): {failed_retry:?}"
+            converged,
+            "{failure}: failure (observation, cleanup, open bundles): {failed_retry:?}"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         assert_eq!(open.load(Ordering::SeqCst), 0);
     }
     Ok(())
@@ -1480,16 +1497,20 @@ async fn cancelled_restoration_wait_keeps_declarations_and_cleanup_owned() -> Re
     });
     waiter.abort();
     assert!(waiter.await.expect_err("cancelled waiter").is_cancelled());
-    assert_eq!(core.desired_configuration()?.desired, saved);
+    assert_eq!(core.configuration()?.desired, saved);
     assert_eq!(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("source").expect("fixture component name")
-        )?
-        .observed()?
-        .realization,
+        core.graph_control()?
+            .component_handle_by_name(
+                &drasi_core_types::ComponentName::try_new("source")
+                    .expect("fixture component name")
+            )?
+            .observed()?
+            .realization,
         RealizationState::Creating
     );
-    tokio::time::timeout(Duration::from_secs(5), core.shutdown()).await??;
+    tokio::time::timeout(Duration::from_secs(5), core.shutdown())
+        .await?
+        .result?;
     drop(core);
     assert_eq!(open.load(Ordering::SeqCst), 0);
 
@@ -1499,9 +1520,9 @@ async fn cancelled_restoration_wait_keeps_declarations_and_cleanup_owned() -> Re
         .with_allow_external_component_ids(true)
         .build()
         .await?;
-    core.apply_desired_state(0, "retry", saved).await?;
-    assert!(reconcile_created_recipes(&core, &open).await?.converged());
-    core.shutdown().await?;
+    crate::management_support::apply_desired(&core, 0, "retry", saved).await?;
+    assert!(reconcile_created_recipes(&core, &open).await?);
+    core.shutdown().await.result?;
     assert_eq!(open.load(Ordering::SeqCst), 0);
     Ok(())
 }

@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use crate::support::query::BuildWithModels as _;
 use crate::support::{query as query_support, results};
-use drasi_lib::test_support::BuildWithQueries as _;
 
 use std::{sync::Arc, time::Duration};
 
@@ -162,13 +162,12 @@ impl Input {
     }
 }
 
-fn query(id: drasi_core_types::ComponentName, text: &str) -> Query {
-    Query::cypher(id)
-        .query(text)
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-        )
-        .enable_bootstrap(false)
+/// A definition that declares the store `store`, which the builder's
+/// `with_state_store` supplies.
+const STORE: &str = "version: 1\nstateStores:\n  store: {kind: drasi.state-store/application}\n";
+
+fn query(text: &str) -> Query {
+    Query::cypher(text).input("input").bootstrap(false)
 }
 
 async fn subscribe(
@@ -184,7 +183,11 @@ async fn subscribe_with_capacity(
     capacity: usize,
 ) -> Result<results::Subscription> {
     let inspector = core.inspect_graph()?;
-    let query_id = core.component_by_name(id)?.id().clone();
+    let query_id = core
+        .graph_control()?
+        .component_handle_by_name(id)?
+        .id()
+        .clone();
     let mut changes = inspector.subscribe();
     tokio::time::timeout(WAIT, async {
         loop {
@@ -221,15 +224,10 @@ async fn rows(
 #[tokio::test]
 async fn production_default_scheduler_uses_wall_clock_without_test_controls() -> Result<()> {
     let source = Input::new();
-    let core = DrasiLib::builder()
+    let core = query_support::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_components(source.component())
-        .build_with_queries([query(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            EXPIRY,
-        )
-        .build()])
+        .build_with_models([("query", query(EXPIRY))])
         .await?;
     core.start().await?;
     let mut output = subscribe(
@@ -249,7 +247,7 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
     assert_eq!(rows[0]["expired"], true);
     assert_eq!(rows[0]["logicalTime"], 2000);
     assert_eq!(source.state.lock().await.history.len(), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -262,9 +260,7 @@ mod controlled {
             FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
         },
     };
-    use drasi_lib::{
-        graph::QueryPublicationMode, test_support::ContinuousModelTestControl, StateStoreRef,
-    };
+    use drasi_lib::{graph::QueryPublicationMode, test_support::ContinuousModelTestControl};
     use drasi_state_store_rocksdb::{
         provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
     };
@@ -283,33 +279,30 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         provider: Option<Arc<dyn StateStore>>,
         small_output: bool,
     ) -> Result<(DrasiLib, results::Subscription)> {
-        let mut query = query(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            text,
-        );
         // A fixed identity keeps the query's persistent storage across reopenings.
-        query = query.with_id(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000072")
-                .expect("fixture UUID"),
-        );
+        let mut query = query(text).id(drasi_core_types::ComponentId::try_new(
+            "00000000-0000-0000-0000-000000000072",
+        )
+        .expect("fixture UUID"));
         if small_output {
-            query = query.with_outbox_capacity(2);
+            query = query.outbox_capacity(2);
         }
-        let mut builder = DrasiLib::builder()
+        let mut builder = query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
             .with_id("timing-tests")
             .with_components(source.component());
         if let Some(provider) = provider {
-            query = query.with_state_store(StateStoreRef::Named("store".into()));
-            builder = builder.with_state_store("store", provider);
+            query = query.state_store("store");
+            builder = builder
+                .with_state_store("store", provider)
+                .with_definition_yaml(STORE);
         }
         let core = builder
             .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
             )
-            .build_with_queries([query.build()])
+            .build_with_models([("query", query)])
             .await?;
         core.start().await?;
         let output = subscribe_with_capacity(
@@ -389,22 +382,16 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         assert!(control.advance_to(8999, WAIT).await.is_err());
         assert!(control.advance_to(u64::MAX, WAIT).await.is_err());
         assert_eq!(control.now(), 9000);
-        core.stop_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await?;
+        core.stop_component("query").await?;
         assert!(control.wake(WAIT).await.is_err());
-        core.start_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await?;
+        core.start_component("query").await?;
         subscribe(
             &core,
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .await?;
         assert_eq!(control.wake(WAIT).await?.output_sequence, 4);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         assert!(control.wake(WAIT).await.is_err());
         Ok(())
     }
@@ -415,9 +402,8 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         let source = Input::new();
         let check = ContinuousModelTestControl::new(1000);
         let deadline = ContinuousModelTestControl::new(1000);
-        let core = DrasiLib::builder()
+        let core = query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
             .with_components(source.component())
             .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("check").expect("fixture component name"),
@@ -428,25 +414,10 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
                     .expect("fixture component name"),
                 deadline.clone(),
             )
-            .build_with_queries([
-                query(
-                    drasi_core_types::ComponentName::try_new("check")
-                        .expect("fixture component name"),
-                    EXPIRY,
-                )
-                .build(),
-                query(
-                    drasi_core_types::ComponentName::try_new("deadline")
-                        .expect("fixture component name"),
-                    EXPIRY,
-                )
-                .build(),
-                query(
-                    drasi_core_types::ComponentName::try_new("uncontrolled")
-                        .expect("fixture component name"),
-                    EXPIRY,
-                )
-                .build(),
+            .build_with_models([
+                ("check", query(EXPIRY)),
+                ("deadline", query(EXPIRY)),
+                ("uncontrolled", query(EXPIRY)),
             ])
             .await?;
         core.start().await?;
@@ -476,7 +447,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         assert_eq!(deadline.now(), 1000);
         assert_eq!(deadline.wake(WAIT).await?.output_sequence, 1);
         assert_eq!(deadline.advance_to(2000, WAIT).await?.output_sequence, 2);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -502,7 +473,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         assert_eq!(control.advance_to(1999, WAIT).await?.output_sequence, 10);
         assert_eq!(control.advance_to(2000, WAIT).await?.output_sequence, 11);
         assert_expired(&core, "a", true).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -523,7 +494,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         assert_eq!(control.advance_to(4999, WAIT).await?.output_sequence, 2);
         assert_eq!(control.advance_to(5000, WAIT).await?.output_sequence, 3);
         assert_expired(&core, "a", true).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -562,7 +533,7 @@ datetime.realtime().epochMillis AS logicalTime";
             assert_eq!(control.wake(WAIT).await?, report);
         }
         assert_eq!(source.state.lock().await.history.len(), 3);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -606,7 +577,7 @@ datetime.realtime().epochMillis AS logicalTime";
             (report.physical_time_ms, report.output_sequence),
             (2000, 16)
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -623,7 +594,7 @@ datetime.realtime().epochMillis AS logicalTime";
         // A graceful stop waits for the blocked reaction. A test clock must
         // not bypass it; release the deliberately blocked reaction.
         drop(output);
-        tokio::time::timeout(WAIT, &mut shutdown).await??;
+        tokio::time::timeout(WAIT, &mut shutdown).await?.result?;
         let error = waiting.await.unwrap_err();
         assert!(!error.to_string().contains("timed out"), "{error}");
         Ok(())
@@ -808,21 +779,15 @@ datetime.realtime().epochMillis AS logicalTime";
             assert!(!error.to_string().contains("timed out"));
             let repeated = control.wake(WAIT).await.unwrap_err();
             assert!(format!("{repeated:#}").contains(message), "{repeated:#}");
-            core.stop_continuous_model_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .await?;
-            core.start_continuous_model_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .await?;
+            core.stop_component("query").await?;
+            core.start_component("query").await?;
             subscribe(
                 &core,
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .await?;
             assert_eq!(control.wake(WAIT).await?.output_sequence, 2);
-            core.shutdown().await?;
+            core.shutdown().await.result?;
         }
         Ok(())
     }
@@ -835,11 +800,11 @@ datetime.realtime().epochMillis AS logicalTime";
         let source = Input::new();
         let failed = ContinuousModelTestControl::new(1000);
         let healthy = ContinuousModelTestControl::new(1000);
-        let core = DrasiLib::builder()
+        let core = query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
             .with_components(source.component())
             .with_state_store("store", Storage::new(directory.path(), fault.clone())?)
+            .with_definition_yaml(super::STORE)
             .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("failed").expect("fixture component name"),
                 failed.clone(),
@@ -849,20 +814,19 @@ datetime.realtime().epochMillis AS logicalTime";
                     .expect("fixture component name"),
                 healthy.clone(),
             )
-            .build_with_queries([
-                query(
-                    drasi_core_types::ComponentName::try_new("failed")
-                        .expect("fixture component name"),
-                    EXPIRY,
-                )
-                .with_state_store(StateStoreRef::Named("store".into()))
-                .build(),
-                query(
-                    drasi_core_types::ComponentName::try_new("healthy")
-                        .expect("fixture component name"),
-                    EXPIRY,
-                )
-                .build(),
+            .build_with_models([
+                // A query that keeps data in a persistent store needs a
+                // stable ID.
+                (
+                    "failed",
+                    query(EXPIRY)
+                        .state_store("store")
+                        .id(drasi_core_types::ComponentId::try_new(
+                            "00000000-0000-0000-0000-000000000073",
+                        )
+                        .expect("fixture UUID")),
+                ),
+                ("healthy", query(EXPIRY)),
             ])
             .await?;
         core.start().await?;
@@ -898,7 +862,7 @@ datetime.realtime().epochMillis AS logicalTime";
         assert_eq!(rows[0]["expired"], true);
         assert_eq!(rows[0]["logicalTime"], 2000);
         assert!(failed.wake(WAIT).await.is_err());
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -941,7 +905,7 @@ datetime.realtime().epochMillis AS logicalTime";
         assert_eq!(report.output_sequence, 2);
         assert!(report.output_persistent);
         assert_eq!(report.publication, QueryPublicationMode::Atomic);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -962,7 +926,7 @@ datetime.realtime().epochMillis AS logicalTime";
         source.send("a", 1000, 2000, 0).await?;
         receive(&mut output, 1).await?;
         let before = control.advance_to(1999, WAIT).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(output);
         drop(core);
 
@@ -1009,7 +973,7 @@ datetime.realtime().epochMillis AS logicalTime";
                 },
             }
             fault.release.notify_one();
-            tokio::time::timeout(WAIT, &mut shutdown).await??;
+            tokio::time::timeout(WAIT, &mut shutdown).await?.result?;
         }
         drop(output);
         drop(core);
@@ -1032,7 +996,7 @@ datetime.realtime().epochMillis AS logicalTime";
             recovered,
             "no recomputation or duplicate output"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 
@@ -1040,9 +1004,8 @@ datetime.realtime().epochMillis AS logicalTime";
     async fn invalid_bindings_and_initial_times_are_rejected() -> Result<()> {
         let control = ContinuousModelTestControl::new(1000);
         assert!(control.wake(WAIT).await.is_err());
-        assert!(DrasiLib::builder()
+        assert!(query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
             .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
@@ -1051,25 +1014,16 @@ datetime.realtime().epochMillis AS logicalTime";
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
             )
-            .build_with_queries([query(
-                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-                EXPIRY
-            )
-            .build()])
+            .build_with_models([("query", query(EXPIRY))])
             .await
             .is_err());
-        assert!(DrasiLib::builder()
+        assert!(query_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
             .with_continuous_model_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 ContinuousModelTestControl::new(u64::MAX),
             )
-            .build_with_queries([query(
-                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-                EXPIRY
-            )
-            .build()])
+            .build_with_models([("query", query(EXPIRY))])
             .await
             .is_err());
         let source = Input::new();
@@ -1077,7 +1031,7 @@ datetime.realtime().epochMillis AS logicalTime";
         assert!(open(&Input::new(), &control, EXPIRY, None, false)
             .await
             .is_err());
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 }

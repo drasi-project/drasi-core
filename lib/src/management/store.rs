@@ -177,7 +177,7 @@ pub enum ManagementError {
     #[error("configuration request has expired; inspect current configuration before creating a new request")]
     RequestExpired,
     /// The store requires an ID generated through its current request batch.
-    #[error("this store requires an ID from new_configuration_request_id or ConfigurationSession::new_request_id")]
+    #[error("this store requires a request ID it generated; send the request without an ID and DrasiLib obtains one from the store")]
     GeneratedRequestIdRequired,
     /// The journal no longer holds every change after the requested revision.
     #[error("configuration changes after revision {requested} are no longer retained; the journal holds every change after revision {retained_after}")]

@@ -133,7 +133,8 @@ impl Harness {
             tokio::time::timeout(
                 Duration::from_secs(30),
                 self.core
-                    .component_by_name(&drasi_core_types::ComponentName::try_new(name)?)?
+                    .graph_control()?
+                    .component_handle_by_name(&drasi_core_types::ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -142,7 +143,7 @@ impl Harness {
     }
     async fn shutdown(&self) -> Result<()> {
         self.gate.release();
-        self.core.shutdown().await?;
+        self.core.shutdown().await.result?;
         Ok(())
     }
     async fn failure(&self, expected: &[&str]) -> Result<()> {
@@ -150,7 +151,8 @@ impl Harness {
             loop {
                 let state = self
                     .core
-                    .component_by_name(
+                    .graph_control()?
+                    .component_handle_by_name(
                         &drasi_core_types::ComponentName::try_new("items")
                             .expect("fixture component name"),
                     )?

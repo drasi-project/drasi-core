@@ -39,43 +39,37 @@ use tokio::sync::broadcast;
 ///
 /// # Usage
 ///
-/// Status is available through runtime information methods on [`DrasiLib`](crate::DrasiLib):
-///
-/// - [`get_source_status_by_name()`](crate::DrasiLib::get_source_status_by_name)
-/// - [`get_continuous_model_status_by_name()`](crate::DrasiLib::get_continuous_model_status_by_name)
-/// - [`get_reaction_status_by_name()`](crate::DrasiLib::get_reaction_status_by_name)
-///
-/// And through runtime info structs:
-///
-/// - [`SourceRuntime`](crate::SourceRuntime)
-/// - [`ContinuousModelRuntime`](crate::ContinuousModelRuntime)
-/// - [`ReactionRuntime`](crate::ReactionRuntime)
-///
-/// # Examples
-///
-/// ## Monitoring Component Status
+/// The graph view ([`ComponentGraphView`](crate::ComponentGraphView)) and the
+/// component events report this status. [`DrasiLib`](crate::DrasiLib) itself
+/// reports a component's one state ([`crate::graph::LifecycleState`]) in
+/// [`DrasiLib::component`](crate::DrasiLib::component) and
+/// [`DrasiLib::components`](crate::DrasiLib::components):
 ///
 /// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
+/// use drasi_lib::graph::LifecycleState;
+/// use drasi_lib::status::ComponentFilter;
+/// use drasi_lib::{ComponentRole, DrasiLib};
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder().with_id("my-server").build().await?;
 /// core.start().await?;
 ///
-/// // Check source status
-/// let source_status = core.get_source_status_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-/// match source_status {
-///     ComponentStatus::Running => println!("Source is running"),
-///     ComponentStatus::Error => println!("Source has errors"),
-///     ComponentStatus::Starting => println!("Source is starting up"),
-///     _ => println!("Source status: {:?}", source_status),
+/// // Check source state
+/// let source = core.component("orders_db").await?;
+/// match source.state {
+///     LifecycleState::Running => println!("Source is running"),
+///     LifecycleState::Failed => println!("Source failed: {:?}", source.failure),
+///     state => println!("Source state: {state:?}"),
 /// }
 ///
-/// // Get detailed info with status
-/// let source_info = core.get_source_info_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-/// if source_info.status == ComponentStatus::Error {
-///     if let Some(error) = source_info.error_message {
-///         eprintln!("Error: {}", error);
+/// // Check every source, query and reaction
+/// for role in [
+///     ComponentRole::Source,
+///     ComponentRole::ContinuousModel,
+///     ComponentRole::Reaction,
+/// ] {
+///     for component in core.components(ComponentFilter::role(role)).await? {
+///         println!("{role:?} {}: {:?}", component.name, component.state);
 ///     }
 /// }
 /// # Ok(())
@@ -84,38 +78,8 @@ use tokio::sync::broadcast;
 ///
 /// ## Waiting for Component to Start
 ///
-/// [`wait_for_status_by_name`](crate::wait_for_status_by_name) waits on the
-/// graph's publications instead of polling.
-///
-/// ## Checking All Components
-///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start().await?;
-///
-/// // Check all sources
-/// let sources = core.list_sources().await?;
-/// for component in sources {
-///     println!("Source {}: {:?}", component.id, component.status);
-/// }
-///
-/// // Check all queries
-/// let queries = core.list_continuous_models().await?;
-/// for component in queries {
-///     println!("Query {}: {:?}", component.id, component.status);
-/// }
-///
-/// // Check all reactions
-/// let reactions = core.list_reactions().await?;
-/// for component in reactions {
-///     println!("Reaction {}: {:?}", component.id, component.status);
-/// }
-/// # Ok(())
-/// # }
-/// ```
+/// [`DrasiLib::watch`](crate::DrasiLib::watch) follows the instance's status
+/// without polling.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum ComponentStatus {
     /// Component has been registered in the graph but not yet started.
@@ -139,9 +103,9 @@ pub enum ComponentStatus {
 /// An event reporting a component's status change, addition or removal.
 ///
 /// Events are translated from the graph's registry publications as they
-/// happen and broadcast to every subscriber
-/// ([`crate::DrasiLib::subscribe_all_component_events`]); each component's
-/// recent events are also kept in a bounded history.
+/// happen and broadcast to every subscriber of the graph view
+/// ([`crate::ComponentGraphView`]); each component's recent events are also
+/// kept in a bounded history.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentEvent {
     /// The component's UUID.

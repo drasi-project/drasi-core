@@ -1,8 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! An application reaction that holds the current results of its inputs,
-//! for tests that read what a query or another producer holds.
+//! Helpers for tests that read what a query or another producer holds:
+//! results views ([`crate::application::ResultsView`]) added by merging a
+//! definition, reactions that hand each input to the test, and direct reads
+//! of a component's output.
 //!
 //! Results leave a graph only through a reaction. A [`ResultsView`] is the
 //! state of an application reaction whose input is a snapshot input
@@ -17,248 +19,15 @@
 //! [`add_output`] adds a reaction that hands each change it receives to the
 //! test, and [`add_reaction`] any application reaction.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::time::Duration;
 
 use anyhow::Context as _;
-use drasi_contracts::sync::MutexExt as _;
-use drasi_core::models::{ElementMetadata, SourceChange};
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
+use crate::application::ResultsView;
 use crate::application::{ApplicationConstructor, ApplicationContext, ApplicationReaction};
-use crate::graph::{ConstructedComponent, GraphChangeCodec, InputEnvelope};
-
-/// The elements of one input, by namespace and ID.
-pub type Elements = BTreeMap<(String, String), Value>;
-
-/// One change a [`ResultsView`] applied, in order.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ViewEvent {
-    /// The input's results were replaced by its starting state.
-    Replaced {
-        /// The input stream.
-        input: String,
-        /// Its results now.
-        results: Elements,
-    },
-    /// One element of the input changed.
-    Changed {
-        /// The input stream.
-        input: String,
-        /// The element's namespace and ID.
-        element: (String, String),
-        /// The element's properties before the change.
-        before: Option<Value>,
-        /// Its properties after the change; none when it was removed.
-        after: Option<Value>,
-    },
-}
-
-#[derive(Default)]
-struct State {
-    results: BTreeMap<String, Elements>,
-    events: Vec<ViewEvent>,
-    subscribers: Vec<mpsc::UnboundedSender<ViewEvent>>,
-}
-
-struct Shared {
-    state: std::sync::Mutex<State>,
-    version: watch::Sender<u64>,
-}
-
-/// The current results an application results view holds. Clones share
-/// them.
-#[derive(Clone)]
-pub struct ResultsView(Arc<Shared>);
-
-impl Default for ResultsView {
-    fn default() -> Self {
-        Self(Arc::new(Shared {
-            state: std::sync::Mutex::default(),
-            version: watch::Sender::new(0),
-        }))
-    }
-}
-
-impl ResultsView {
-    /// A view that holds nothing yet.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The constructor of the application reaction that keeps this view,
-    /// with a snapshot input. Every object it builds updates this view.
-    pub fn constructor(&self) -> impl ApplicationConstructor {
-        let view = self.clone();
-        crate::application::snapshot_input(move |context: ApplicationContext| {
-            let view = view.clone();
-            let reaction = ApplicationReaction::callback_for(&context, move |input| {
-                let view = view.clone();
-                async move { view.apply(input) }
-            })?;
-            Ok(ConstructedComponent::reaction(Box::new(reaction)))
-        })
-    }
-
-    /// The current results of every input stream.
-    pub fn results(&self) -> BTreeMap<String, Elements> {
-        self.0.state.lock_recover().results.clone()
-    }
-
-    /// The current results of the inputs whose stream is the default stream
-    /// of an output of the component `producer` (by ID), as rows in element
-    /// order.
-    pub fn rows(&self, producer: &str) -> Vec<Value> {
-        let prefix = format!("{producer}/");
-        self.0
-            .state
-            .lock_recover()
-            .results
-            .iter()
-            .filter(|(input, _)| input.starts_with(&prefix))
-            .flat_map(|(_, elements)| elements.values().cloned())
-            .collect()
-    }
-
-    /// How many events the view has applied.
-    pub fn version(&self) -> u64 {
-        *self.0.version.borrow()
-    }
-
-    /// Every event the view has applied, in order.
-    pub fn events(&self) -> Vec<ViewEvent> {
-        self.0.state.lock_recover().events.clone()
-    }
-
-    /// Every later event, in order, from now on.
-    pub fn subscribe(&self) -> mpsc::UnboundedReceiver<ViewEvent> {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        self.0.state.lock_recover().subscribers.push(sender);
-        receiver
-    }
-
-    /// Waits until `condition` holds for the rows of `producer` (by ID)
-    /// and returns them.
-    ///
-    /// # Errors
-    ///
-    /// When it does not within `timeout`, naming the rows the view holds.
-    pub async fn wait_rows(
-        &self,
-        producer: &str,
-        mut condition: impl FnMut(&[Value]) -> bool,
-        timeout: Duration,
-    ) -> anyhow::Result<Vec<Value>> {
-        let mut version = self.0.version.subscribe();
-        let reached = tokio::time::timeout(timeout, async {
-            loop {
-                let rows = self.rows(producer);
-                if condition(&rows) {
-                    return Ok::<_, anyhow::Error>(rows);
-                }
-                version
-                    .changed()
-                    .await
-                    .map_err(|_| anyhow::anyhow!("the results view closed"))?;
-            }
-        })
-        .await;
-        match reached {
-            Ok(rows) => rows,
-            Err(_) => anyhow::bail!(
-                "the results view did not reach the expected rows of {producer}; it holds {:?}",
-                self.rows(producer)
-            ),
-        }
-    }
-
-    /// Applies one input: a starting state (on the bootstrap input port)
-    /// replaces what the view holds for its stream; a change updates it.
-    fn apply(&self, input: InputEnvelope) -> anyhow::Result<()> {
-        let stream = input.envelope.system().stream().to_string();
-        let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
-        let starting = input.port.as_str() != "in";
-        let mut state = self.0.state.lock_checked("results view")?;
-        let held = state.results.entry(stream.clone()).or_default();
-        let mut events = Vec::new();
-        if starting {
-            held.clear();
-        }
-        for change in changes {
-            let (element, after) = applied(change, held)?;
-            let before = match &after {
-                Some(after) => held.insert(element.clone(), after.clone()),
-                None => held.remove(&element),
-            };
-            if !starting {
-                events.push(ViewEvent::Changed {
-                    input: stream.clone(),
-                    element,
-                    before,
-                    after,
-                });
-            }
-        }
-        if starting {
-            events.push(ViewEvent::Replaced {
-                input: stream,
-                results: held.clone(),
-            });
-        }
-        for event in &events {
-            state
-                .subscribers
-                .retain(|subscriber| subscriber.send(event.clone()).is_ok());
-        }
-        let applied = events.len() as u64;
-        state.events.extend(events);
-        drop(state);
-        self.0.version.send_modify(|version| *version += applied);
-        Ok(())
-    }
-}
-
-/// The element `change` is about and its properties after it (none when it
-/// is removed), given the elements `held`.
-fn applied(
-    change: SourceChange,
-    held: &Elements,
-) -> anyhow::Result<((String, String), Option<Value>)> {
-    let key = |metadata: &ElementMetadata| {
-        (
-            metadata.reference.namespace.to_string(),
-            metadata.reference.element_id.to_string(),
-        )
-    };
-    let properties = |element: &drasi_core::models::Element| {
-        Value::Object(serde_json::Map::from(element.properties()))
-    };
-    Ok(match change {
-        SourceChange::Insert { element } | SourceChange::Replace { element } => {
-            (key(element.metadata()), Some(properties(&element)))
-        }
-        SourceChange::Update {
-            element,
-            removed_properties,
-        } => {
-            let element_key = key(element.metadata());
-            let mut after = held
-                .get(&element_key)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            after.retain(|name, _| !removed_properties.contains(name));
-            if let Value::Object(changed) = properties(&element) {
-                after.extend(changed);
-            }
-            (element_key, Some(Value::Object(after)))
-        }
-        SourceChange::Delete { metadata } => (key(&metadata), None),
-        SourceChange::Future { .. } => {
-            anyhow::bail!("a results view takes no scheduled re-evaluations")
-        }
-    })
-}
+use crate::graph::{ConstructedComponent, InputEnvelope};
 
 /// Adds an application results view named `name`, reading `inputs` by
 /// name, to the instance `core` ([`add_reaction`]), and returns its view
@@ -372,25 +141,19 @@ async fn add_reaction_with(
         "version: 1\nreactions:\n  {name}:\n    kind: drasi.reaction/application\n    completion: {completion}\n    inputs: [{}]\n",
         inputs.join(", ")
     ))?;
-    core.apply_definition(
-        &definition,
-        crate::management::ApplyOptions {
-            mode: crate::management::ApplyMode::Merge,
-            ..Default::default()
-        },
-    )
-    .await?;
+    core.apply(crate::management::Request::merge(definition))
+        .await?;
     let component = crate::ComponentName::try_new(name)?;
     tokio::time::timeout(Duration::from_secs(10), async {
         let handle = loop {
-            if let Ok(handle) = core.component_by_name(&component) {
+            if let Ok(handle) = core.graph_control()?.component_handle_by_name(&component) {
                 break handle;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        if !core.is_running().await {
+        if !core.status().await?.running {
             handle.wait_created().await?;
-            core.start_reaction_by_name(&component).await?;
+            core.start_component(name).await?;
         }
         handle.wait_started().await?;
         Ok::<_, anyhow::Error>(())
@@ -532,10 +295,7 @@ pub async fn query_snapshot_by_name(
     name: &str,
     timeout: Duration,
 ) -> anyhow::Result<crate::graph::OutputSnapshot> {
-    let id = core
-        .component_by_name(&crate::ComponentName::try_new(name)?)?
-        .id()
-        .clone();
+    let id = core.component(name).await?.id;
     query_snapshot(&core.graph_control()?, &id, timeout).await
 }
 
@@ -600,16 +360,13 @@ pub async fn query_results_by_name(
     name: &str,
     timeout: Duration,
 ) -> anyhow::Result<QueryResults> {
-    let id = core
-        .component_by_name(&crate::ComponentName::try_new(name)?)?
-        .id()
-        .clone();
+    let id = core.component(name).await?.id;
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         let snapshot = query_snapshot(&core.graph_control()?, &id, remaining).await?;
         let progress = core
-            .continuous_model_progress_metrics()?
+            .progress_metrics()?
             .into_iter()
             .find(|progress| progress.component_id == id);
         if let Some(progress) = progress {

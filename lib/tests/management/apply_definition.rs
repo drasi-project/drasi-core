@@ -4,6 +4,7 @@
 //! Applying, previewing and merging definitions on a memory instance, the
 //! directives a request carries and making values permanent (7, 8.2).
 
+use drasi_lib::management::Request;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -74,7 +75,7 @@ async fn converged(core: &DrasiLib) -> anyhow::Result<()> {
         Ok(result) => result,
         Err(_) => anyhow::bail!(
             "the instance did not converge: {last:?}; pending {:?}",
-            core.desired_configuration()?.pending_updates
+            core.configuration()?.pending_updates
         ),
     }
 }
@@ -349,9 +350,12 @@ fn components(change: &ConfigurationChange) -> Vec<(&'static str, String)> {
 
 /// The locations of a refused request's problems.
 fn locations(error: &drasi_lib::DrasiError) -> Vec<String> {
-    let cause = std::error::Error::source(error)
-        .and_then(|source| source.downcast_ref::<DefinitionError>())
-        .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}"));
+    let cause = match error {
+        drasi_lib::DrasiError::Refused(cause) => cause,
+        _ => std::error::Error::source(error)
+            .and_then(|source| source.downcast_ref::<DefinitionError>())
+            .unwrap_or_else(|| panic!("a refusal located in the definition: {error:#}")),
+    };
     cause
         .issues
         .iter()
@@ -394,12 +398,12 @@ fn without_ids(desired: &DesiredInstance) -> serde_json::Value {
 async fn a_second_definition_adds_updates_removes_and_renames() -> anyhow::Result<()> {
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
-    assert!(!core.allow_external_component_ids());
+    assert!(!core.settings().allow_external_component_ids);
     core.start().await?;
     converged(&core).await?;
     let late = id(&core, "late");
     let totals = id(&core, "totals");
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     // `late` is renamed `overdue` with its ID and its query changes;
     // `totals` is removed; `count` is new.
     let second = format!(
@@ -424,8 +428,9 @@ reactions:
 "#
     );
     let preview = core
-        .preview_definition(&definition(&second), &ApplyOptions::default())
-        .await?;
+        .preview(definition(&second))
+        .await
+        .map(|preview| preview.change)?;
     assert_eq!(preview.from_revision, revision);
     let mut changed = components(&preview);
     changed.sort();
@@ -442,14 +447,12 @@ reactions:
         "{changed:?}"
     );
     assert_eq!(
-        core.desired_configuration()?.revision,
+        core.configuration()?.revision,
         revision,
         "a preview commits nothing"
     );
 
-    let outcome = core
-        .apply_definition(&definition(&second), ApplyOptions::default())
-        .await?;
+    let outcome = core.apply(definition(&second)).await?;
     assert_eq!(outcome.receipt.revision, revision + 1);
     // The new component gets a fresh ID when it is applied.
     let mut applied = components(&outcome.change);
@@ -464,7 +467,9 @@ reactions:
         "a rename with `id` keeps the ID"
     );
     assert!(core
-        .component_by_name(&drasi_lib::ComponentName::try_new("totals")?)
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new("totals")?)
         .is_err());
     assert_ne!(id(&core, "count"), totals);
     assert_eq!(
@@ -480,7 +485,7 @@ reactions:
         &Application::default(),
     )
     .await?;
-    let mut applied = core.desired_configuration()?.desired;
+    let mut applied = core.configuration()?.desired;
     let authored = applied
         .configuration
         .components
@@ -499,10 +504,10 @@ reactions:
     );
     assert_eq!(
         without_ids(&applied),
-        without_ids(&fresh.desired_configuration()?.desired)
+        without_ids(&fresh.configuration()?.desired)
     );
-    fresh.shutdown().await?;
-    core.shutdown().await?;
+    fresh.shutdown().await.result?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -512,15 +517,16 @@ async fn a_rename_without_id_previews_as_a_removal_and_an_addition() -> anyhow::
     let core = instance(FIRST, &application).await?;
     let renamed = FIRST.replace("  totals:", "  sums:");
     let preview = core
-        .preview_definition(&definition(&renamed), &ApplyOptions::default())
-        .await?;
+        .preview(definition(&renamed))
+        .await
+        .map(|preview| preview.change)?;
     let mut changed = components(&preview);
     changed.sort();
     assert_eq!(
         changed,
         [("added", "sums".to_owned()), ("deleted", "totals".to_owned())]
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -528,7 +534,7 @@ async fn a_rename_without_id_previews_as_a_removal_and_an_addition() -> anyhow::
 async fn applying_the_export_of_an_instance_changes_nothing() -> anyhow::Result<()> {
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let export = exported(&core).await?;
     for mode in [ApplyMode::Replace, ApplyMode::Merge] {
         let options = ApplyOptions {
@@ -536,17 +542,19 @@ async fn applying_the_export_of_an_instance_changes_nothing() -> anyhow::Result<
             ..ApplyOptions::default()
         };
         assert!(core
-            .preview_definition(&export, &options)
-            .await?
+            .preview(export.clone())
+            .options(options.clone())
+            .await
+            .map(|preview| preview.change)?
             .operations
             .is_empty());
-        let outcome = core.apply_definition(&export, options).await?;
+        let outcome = core.apply(export.clone()).options(options).await?;
         assert_eq!(outcome.receipt.revision, revision, "{mode:?}");
         assert!(outcome.change.operations.is_empty(), "{mode:?}");
         assert_eq!(outcome.change.revision, revision);
     }
     assert!(core.configuration_changes(revision).await?.is_empty());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -554,7 +562,7 @@ async fn applying_the_export_of_an_instance_changes_nothing() -> anyhow::Result<
 async fn a_merge_adds_and_updates_and_removes_nothing() -> anyhow::Result<()> {
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     // `totals` is replaced as a whole: written without its description, it
     // has none. `count` reads `orders`, which only the instance has.
     let merge = definition(
@@ -574,13 +582,11 @@ continuousModels:
 "#,
     );
     let outcome = core
-        .apply_definition(
-            &merge,
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(merge.clone())
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..ApplyOptions::default()
+        })
         .await?;
     let mut changed = components(&outcome.change);
     changed.sort();
@@ -593,7 +599,7 @@ continuousModels:
         .operations
         .iter()
         .all(|operation| !matches!(operation, ConfigurationOperation::Deleted { .. })));
-    let after = core.desired_configuration()?.desired;
+    let after = core.configuration()?.desired;
     for name in ["orders", "late", "alerts", "totals", "count"] {
         id(&core, name);
     }
@@ -610,7 +616,7 @@ continuousModels:
         totals.descriptor.id().clone()
     });
     assert_ne!(after, before.desired);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -619,20 +625,18 @@ async fn a_merge_refuses_instance_and_defaults() -> anyhow::Result<()> {
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
     let error = core
-        .apply_definition(
-            &definition(
-                "version: 1\ninstance: {feedbackShutdown: true}\ndefaults: {autoStart: false}\n",
-            ),
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(definition(
+            "version: 1\ninstance: {feedbackShutdown: true}\ndefaults: {autoStart: false}\n",
+        ))
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..ApplyOptions::default()
+        })
         .await
         .err()
         .context("refused")?;
     assert_eq!(locations(&error), ["instance", "defaults"]);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -665,14 +669,14 @@ async fn an_application_constructor_runs_again_after_replace() -> anyhow::Result
     let built = calls.load(Ordering::SeqCst);
     assert!(built >= 1);
     let alerts = id(&core, "alerts");
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let export = exported(&core).await?;
     let replace = ApplyOptions {
         request_id: Some("replace".into()),
         directives: vec![Directive::Replace(vec!["alerts".into()])],
         ..ApplyOptions::default()
     };
-    let outcome = core.apply_definition(&export, replace.clone()).await?;
+    let outcome = core.apply(export.clone()).options(replace.clone()).await?;
     // A directive with no difference is still a change.
     assert_eq!(outcome.receipt.revision, revision + 1);
     assert!(outcome.change.operations.is_empty());
@@ -684,19 +688,17 @@ async fn an_application_constructor_runs_again_after_replace() -> anyhow::Result
     assert_eq!(calls.load(Ordering::SeqCst), built + 1, "built again once");
     // Its completion is recorded, and it does not run again, even when the
     // request is replayed.
-    assert!(core.desired_configuration()?.pending_directives.is_empty());
-    assert_eq!(core.apply_definition(&export, replace).await?, outcome);
+    assert!(core.configuration()?.pending_directives.is_empty());
+    assert_eq!(core.apply(export.clone()).options(replace).await?, outcome);
     assert_eq!(
         core.configuration_changes(revision).await?,
         std::slice::from_ref(&outcome.change)
     );
-    let again = core
-        .apply_definition(&export, ApplyOptions::default())
-        .await?;
+    let again = core.apply(export.clone()).await?;
     assert_eq!(again.receipt.revision, revision + 1);
     converged(&core).await?;
     assert_eq!(calls.load(Ordering::SeqCst), built + 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -707,16 +709,15 @@ async fn restart_runs_once_and_its_completion_is_recorded() -> anyhow::Result<()
     core.start().await?;
     converged(&core).await?;
     let late = id(&core, "late");
-    let mut events = core.subscribe_all_component_events();
+    let inspector = core.inspect_graph()?;
+    let before = inspector.snapshot().sequence;
     let export = exported(&core).await?;
     let outcome = core
-        .apply_definition(
-            &export,
-            ApplyOptions {
-                directives: vec![Directive::Restart(vec!["late".into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(export.clone())
+        .options(ApplyOptions {
+            directives: vec![Directive::Restart(vec!["late".into()])],
+            ..ApplyOptions::default()
+        })
         .await?;
     assert!(outcome.change.operations.is_empty());
     assert_eq!(
@@ -724,16 +725,23 @@ async fn restart_runs_once_and_its_completion_is_recorded() -> anyhow::Result<()
         [ChangeDirective::Restart(vec![late.clone()])]
     );
     converged(&core).await?;
-    assert!(core.desired_configuration()?.pending_directives.is_empty());
-    let mut stopped = false;
-    while let Ok(event) = events.try_recv() {
-        if event.component_id == late && event.status == drasi_lib::ComponentStatus::Stopped {
-            stopped = true;
-        }
-    }
+    assert!(core.configuration()?.pending_directives.is_empty());
+    let stopped = inspector.history(before)?.iter().any(|publication| {
+        publication
+            .observed
+            .components
+            .get(&late)
+            .is_some_and(|component| {
+                component.lifecycle == drasi_lib::graph::ComponentLifecycle::Stopped
+            })
+    });
     assert!(stopped, "the query was stopped and started again");
-    core.component_by_id(&late)?.wait_started().await?;
-    core.shutdown().await?;
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_id(&late)?
+        .wait_started()
+        .await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -741,30 +749,29 @@ async fn restart_runs_once_and_its_completion_is_recorded() -> anyhow::Result<()
 async fn idempotent_requests_and_revision_conflicts() -> anyhow::Result<()> {
     let application = Application::default();
     let core = instance(FIRST, &application).await?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let second = definition(&FIRST.replace("count(o) AS total", "count(o) AS all"));
     let options = ApplyOptions {
         request_id: Some("one".into()),
         expected_revision: Some(revision),
         ..ApplyOptions::default()
     };
-    let first = core.apply_definition(&second, options.clone()).await?;
-    let replay = core.apply_definition(&second, options.clone()).await?;
+    let first = core.apply(second.clone()).options(options.clone()).await?;
+    let replay = core.apply(second.clone()).options(options.clone()).await?;
     assert_eq!(replay, first);
     assert!(
-        core.apply_definition(&definition(FIRST), options)
+        core.apply(definition(FIRST))
+            .options(options)
             .await
             .is_err(),
         "another request under the same ID conflicts"
     );
     let stale = core
-        .apply_definition(
-            &definition(FIRST),
-            ApplyOptions {
-                expected_revision: Some(revision),
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(definition(FIRST))
+        .options(ApplyOptions {
+            expected_revision: Some(revision),
+            ..ApplyOptions::default()
+        })
         .await
         .err()
         .context("a stale revision is refused")?;
@@ -772,7 +779,7 @@ async fn idempotent_requests_and_revision_conflicts() -> anyhow::Result<()> {
         format!("{stale:#}").contains("revision conflict"),
         "{stale:#}"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -784,7 +791,7 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
     let refused = |yaml: String| {
         let core = core.clone();
         async move {
-            core.apply_definition(&definition(&yaml), ApplyOptions::default())
+            core.apply(definition(&yaml))
                 .await
                 .err()
                 .map(|error| locations(&error))
@@ -820,18 +827,16 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
     );
     // A directive naming what it cannot apply to.
     let error = core
-        .apply_definition(
-            &definition(FIRST),
-            ApplyOptions {
-                directives: vec![Directive::Replace(vec!["nothing".into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(definition(FIRST))
+        .options(ApplyOptions {
+            directives: vec![Directive::Replace(vec!["nothing".into()])],
+            ..ApplyOptions::default()
+        })
         .await
         .err()
         .context("refused")?;
     assert_eq!(locations(&error), ["directives[0].replace[0]"]);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -850,12 +855,13 @@ async fn a_reference_to_a_value_the_plugin_refuses_is_refused_at_its_setting() -
     );
     let changed = definition(&yaml);
     let previewed = core
-        .preview_definition(&changed, &ApplyOptions::default())
+        .preview(changed.clone())
         .await
+        .map(|preview| preview.change)
         .err()
         .context("the preview is refused")?;
     let applied = core
-        .apply_definition(&changed, ApplyOptions::default())
+        .apply(changed.clone())
         .await
         .err()
         .context("the apply is refused")?;
@@ -867,14 +873,15 @@ async fn a_reference_to_a_value_the_plugin_refuses_is_refused_at_its_setting() -
         );
     }
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     // A value the plugin takes is accepted.
     std::env::set_var("TOTALS_JOINS", "[]");
     instance(&yaml, &Application::default())
         .await?
         .shutdown()
-        .await?;
+        .await
+        .result?;
     Ok(())
 }
 
@@ -885,7 +892,7 @@ async fn a_missing_application_constructor_is_refused_until_supplied() -> anyhow
     let added =
         format!("{FIRST}  audit: {{kind: drasi.reaction/application, completion: accepted, inputs: [totals]}}\n");
     let error = core
-        .apply_definition(&definition(&added), ApplyOptions::default())
+        .apply(definition(&added))
         .await
         .err()
         .context("no constructor")?;
@@ -906,12 +913,11 @@ async fn a_missing_application_constructor_is_refused_until_supplied() -> anyhow
             Ok(ConstructedComponent::reaction(Box::new(reaction)))
         },
     )?;
-    core.apply_definition(&definition(&added), ApplyOptions::default())
-        .await?;
+    core.apply(definition(&added)).await?;
     core.start().await?;
     converged(&core).await?;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -930,17 +936,15 @@ async fn removing_components_erases_everything_they_hold() -> anyhow::Result<()>
         id(&core, "journal"),
         id(&core, "scratch"),
     );
-    let outcome = core
-        .apply_definition(&definition("version: 1\n"), ApplyOptions::default())
-        .await?;
+    let outcome = core.apply(definition("version: 1\n")).await?;
     assert!(outcome.change.directives.is_empty());
     converged(&core).await?;
     for removed in [&ledger, &journal, &scratch] {
         assert_eq!(erasure(&disposals, removed), Some(true));
     }
     // Each erasure ran once, and its completion is recorded.
-    assert!(core.desired_configuration()?.pending_directives.is_empty());
-    core.shutdown().await?;
+    assert!(core.configuration()?.pending_directives.is_empty());
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -948,18 +952,15 @@ async fn removing_components_erases_everything_they_hold() -> anyhow::Result<()>
 async fn a_version_only_change_is_refused() -> anyhow::Result<()> {
     let Keepers { core, .. } = keepers(KEEPERS).await?;
     let error = core
-        .apply_definition(
-            &definition(&KEEPERS.replace(
-                "  scratch:\n    kind: test.service/keeper\n    version: \"1\"",
-                "  scratch:\n    kind: test.service/keeper\n    version: \"2\"",
-            )),
-            ApplyOptions::default(),
-        )
+        .apply(definition(&KEEPERS.replace(
+            "  scratch:\n    kind: test.service/keeper\n    version: \"1\"",
+            "  scratch:\n    kind: test.service/keeper\n    version: \"2\"",
+        )))
         .await
         .err()
         .context("refused")?;
     assert_eq!(locations(&error), ["services.scratch.version"]);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -967,10 +968,10 @@ async fn a_version_only_change_is_refused() -> anyhow::Result<()> {
 async fn values_made_permanent_become_literals() -> anyhow::Result<()> {
     let Keepers { core, .. } = keepers(KEEPERS).await?;
     let ledger = id(&core, "ledger");
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let configuration =
         |core: &DrasiLib| -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
-            let desired = core.desired_configuration()?.desired;
+            let desired = core.configuration()?.desired;
             let component = desired
                 .topology
                 .components
@@ -984,26 +985,26 @@ async fn values_made_permanent_become_literals() -> anyhow::Result<()> {
         };
     // A secret is never selected.
     let error = core
-        .make_values_permanent(
-            PermanentValues::Environment(vec!["KEEPER_TOKEN".into()]),
-            ApplyOptions::default(),
-        )
+        .apply(Request::make_permanent(PermanentValues::Environment(vec![
+            "KEEPER_TOKEN".into(),
+        ])))
+        .options(ApplyOptions::default())
         .await
         .err()
         .context("a secret is never made permanent")?;
     assert!(format!("{error:#}").contains("KEEPER_TOKEN"), "{error:#}");
     let outcome = core
-        .make_values_permanent(
-            PermanentValues::Parameters(vec!["LIMIT".into()]),
-            ApplyOptions::default(),
-        )
+        .apply(Request::make_permanent(PermanentValues::Parameters(vec![
+            "LIMIT".into(),
+        ])))
+        .options(ApplyOptions::default())
         .await?;
     assert_eq!(outcome.receipt.revision, revision + 1);
     assert_eq!(
         core.configuration_changes(revision).await?,
         [outcome.change]
     );
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     assert!(
         desired.configuration.references.is_empty(),
         "the site is gone"
@@ -1034,28 +1035,29 @@ async fn values_made_permanent_become_literals() -> anyhow::Result<()> {
     );
     // `All` leaves the secret too, and there is nothing else to make permanent.
     let again = core
-        .make_values_permanent(PermanentValues::All, ApplyOptions::default())
+        .apply(Request::make_permanent(PermanentValues::All))
+        .options(ApplyOptions::default())
         .await?;
     assert_eq!(again.receipt.revision, revision + 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 /// A merge compiles only its entries, so it works on an instance whose
-/// state cannot be exported: here one with a query the query adapter
-/// declared, which a merged entry reads by name.
+/// state cannot be exported: here one with a source the program supplied
+/// as an object, which a merged entry reads by name.
 #[tokio::test]
 async fn a_merge_into_an_instance_that_cannot_be_exported() -> anyhow::Result<()> {
     let application = Application::default();
     let core = application
         .reaction(
             application.source(
-                // The adapter's process-local resources have no entry for the
-                // host's protection of recovery domains to read.
+                // The supplied source has no entry for the host's
+                // protection of recovery domains to read.
                 DrasiLib::builder()
                     .with_component_factories(crate::support::query::registry())
                     .with_management_resources(Arc::new(Unprotected(definition::host_resources())))
-                    .with_query_factory(crate::support::query::query_factory())
+                    .with_allow_external_component_ids(true)
                     .with_definition_yaml(FIRST),
                 "orders",
             ),
@@ -1063,24 +1065,16 @@ async fn a_merge_into_an_instance_that_cannot_be_exported() -> anyhow::Result<()
         )
         .build()
         .await?;
-    core.add_continuous_model(
-        drasi_lib::Query::cypher(drasi_lib::ComponentName::try_new("adapted")?)
-            .query("MATCH (o:Order) RETURN o.id AS id")
-            .with_input_by_name(drasi_lib::ComponentName::try_new("orders")?)
-            .enable_bootstrap(false)
-            .build(),
-    )
-    .await?;
+    crate::support::add_application_source(&core, "adapted", true).await?;
     assert!(
         exported(&core).await.is_err(),
-        "the adapter's query cannot be exported"
+        "the supplied source cannot be exported"
     );
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     let adapted = id(&core, "adapted");
     let outcome = core
-        .apply_definition(
-            &definition(
-                r#"
+        .apply(definition(
+            r#"
 version: 1
 continuousModels:
   downstream:
@@ -1089,18 +1083,17 @@ continuousModels:
     inputs: [adapted]
     config: {query: "MATCH (o) RETURN count(o) AS n"}
 "#,
-            ),
-            ApplyOptions {
-                mode: ApplyMode::Merge,
-                ..ApplyOptions::default()
-            },
-        )
+        ))
+        .options(ApplyOptions {
+            mode: ApplyMode::Merge,
+            ..ApplyOptions::default()
+        })
         .await?;
     assert_eq!(
         components(&outcome.change),
         [("added", "downstream".to_owned())]
     );
-    let after = core.desired_configuration()?.desired;
+    let after = core.configuration()?.desired;
     let downstream = id(&core, "downstream");
     assert!(after.topology.relationships.iter().any(|edge| {
         edge.definition.from.component == adapted && edge.definition.to.component == downstream
@@ -1115,7 +1108,7 @@ continuousModels:
     }
     core.start().await?;
     converged(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1138,23 +1131,23 @@ async fn a_partial_edit_reads_an_existing_query() -> anyhow::Result<()> {
             Ok(ConstructedComponent::reaction(Box::new(reaction)))
         },
     )?;
-    let revision = core.desired_configuration()?.revision;
+    let revision = core.configuration()?.revision;
     let entry: drasi_lib::definition::ComponentEntry = serde_json::from_value(serde_json::json!({
         "kind": "drasi.reaction/application",
         "completion": "accepted",
         "inputs": ["totals"],
     }))?;
-    core.create_managed_component(
-        revision,
-        "audit",
-        drasi_lib::management::ComponentDefinition {
-            section: drasi_lib::definition::RoleSection::Reactions,
-            name: drasi_lib::ComponentName::try_new("audit")?,
+    core.apply(drasi_lib::management::Request::merge(
+        crate::support::one_entry(
+            drasi_lib::definition::RoleSection::Reactions,
+            "audit",
             entry,
-        },
-    )
+        ),
+    ))
+    .expected_revision(revision)
+    .request_id("audit")
     .await?;
-    let desired = core.desired_configuration()?.desired;
+    let desired = core.configuration()?.desired;
     let (totals, audit) = (id(&core, "totals"), id(&core, "audit"));
     assert!(desired.topology.relationships.iter().any(|edge| {
         edge.definition.from.component == totals && edge.definition.to.component == audit
@@ -1162,7 +1155,7 @@ async fn a_partial_edit_reads_an_existing_query() -> anyhow::Result<()> {
     core.start().await?;
     converged(&core).await?;
     assert_eq!(receivers.lock().expect("receivers").len(), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1176,15 +1169,17 @@ async fn a_preview_lists_the_unread_changes_a_stopped_reader_loses() -> anyhow::
     // deleted while it stays.
     let moved = definition(&FIRST.replace("inputs: [late]", "inputs: [totals]"));
     let running = core
-        .preview_definition(&moved, &ApplyOptions::default())
-        .await?;
+        .preview(moved.clone())
+        .await
+        .map(|preview| preview.change)?;
     assert!(running.erased_unread.is_empty(), "{running:?}");
 
     let alerts = id(&core, "alerts");
-    core.stop_reaction_by_id(&alerts).await?;
+    core.stop_component("alerts").await?;
     let stopped = core
-        .preview_definition(&moved, &ApplyOptions::default())
-        .await?;
+        .preview(moved.clone())
+        .await
+        .map(|preview| preview.change)?;
     assert_eq!(
         stopped
             .erased_unread
@@ -1193,9 +1188,7 @@ async fn a_preview_lists_the_unread_changes_a_stopped_reader_loses() -> anyhow::
             .collect::<Vec<_>>(),
         vec![(alerts, id(&core, "late"))]
     );
-    let outcome = core
-        .apply_definition(&moved, ApplyOptions::default())
-        .await?;
+    let outcome = core.apply(moved.clone()).await?;
     assert!(
         outcome.change.erased_unread.is_empty(),
         "an accepted change lists no loss"

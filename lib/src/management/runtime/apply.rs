@@ -33,12 +33,18 @@ impl Driver {
         let providers = &self.temporary.providers;
         let (proposed, mut directives) = match request {
             DefinitionRequest::Apply {
-                definition, mode, ..
+                definition,
+                mode,
+                removals,
+                ..
             } => {
                 // The author's definition is compiled against the author's
                 // part of the configuration; the host's own components are
                 // laid over the result again (4.7).
-                let authored = hosted::authored(current);
+                let mut authored = hosted::authored(current);
+                if !removals.is_empty() {
+                    authored = without_removals(&authored, definition, *mode, removals)?;
+                }
                 let proposed = self.compile_definition(
                     definition,
                     &authored,
@@ -359,5 +365,115 @@ fn erased_unread(
                     .is_some_and(|reader| reader.lifecycle != ComponentLifecycle::Running)
         })
         .map(|connection| connection.key())
+        .collect()
+}
+
+/// `authored` without the components a merge removes, by name, with what
+/// they hold and their connections. Refused at `remove[i]`: a name no
+/// component of `authored` has, a name the merge also puts, a removal from a
+/// request that is not a merge, and a component that reads a removed one
+/// and that the merge does not put again.
+fn without_removals(
+    authored: &DesiredInstance,
+    definition: &crate::definition::GraphDefinition,
+    mode: ApplyMode,
+    removals: &[String],
+) -> Result<DesiredInstance> {
+    let mut issues = Vec::new();
+    if mode != ApplyMode::Merge {
+        issues.push(DefinitionIssue::new(
+            "remove",
+            "only a partial definition (a merge) names removals",
+        ));
+        return Err(DefinitionError { issues }.into());
+    }
+    let putting: BTreeSet<&str> = definition
+        .components()
+        .map(|(_, name, _)| name.as_str())
+        .collect();
+    let mut removed = BTreeSet::new();
+    for (index, name) in removals.iter().enumerate() {
+        if putting.contains(name.as_str()) {
+            issues.push(DefinitionIssue::new(
+                format!("remove[{index}]"),
+                format!("the request both puts and removes `{name}`"),
+            ));
+            continue;
+        }
+        match authored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+        {
+            Some(component) => {
+                removed.insert(component.descriptor.id().clone());
+            }
+            None => issues.push(DefinitionIssue::new(
+                format!("remove[{index}]"),
+                format!("no component of the configuration is named `{name}`"),
+            )),
+        }
+    }
+    for relationship in &authored.topology.relationships {
+        let edge = &relationship.definition;
+        if !removed.contains(&edge.from.component) || removed.contains(&edge.to.component) {
+            continue;
+        }
+        if let Some(reader) = authored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.descriptor.id() == &edge.to.component)
+            .filter(|reader| !putting.contains(reader.name.as_str()))
+        {
+            issues.push(DefinitionIssue::new(
+                "remove",
+                format!(
+                    "component `{}` reads a component the request removes; remove it or put it without that input",
+                    reader.name
+                ),
+            ));
+        }
+    }
+    if !issues.is_empty() {
+        issues.dedup_by(|a, b| a.location == b.location && a.message == b.message);
+        return Err(DefinitionError { issues }.into());
+    }
+    removed.extend(own_helpers(authored, &removed));
+    Ok(requests::without(authored, &removed))
+}
+
+/// The scheduled sources that only the components `removed` read: a query
+/// built directly brings its own, and it goes with the query.
+fn own_helpers(authored: &DesiredInstance, removed: &BTreeSet<ComponentId>) -> Vec<ComponentId> {
+    use crate::graph::ComponentFactory as _;
+    let timer = crate::graph::QueryScheduledSourceFactory::default()
+        .descriptor()
+        .implementation
+        .clone();
+    let topology = &authored.topology;
+    topology
+        .components
+        .iter()
+        .filter(|component| {
+            matches!(
+                &component.construction,
+                crate::graph::ComponentConstruction::Factory(specification)
+                    if specification.implementation == timer
+            )
+        })
+        .map(|component| component.descriptor.id())
+        .filter(|helper| !removed.contains(*helper))
+        .filter(|helper| {
+            let mut readers = topology
+                .relationships
+                .iter()
+                .filter(|relationship| &relationship.definition.from.component == *helper)
+                .map(|relationship| &relationship.definition.to.component)
+                .peekable();
+            readers.peek().is_some() && readers.all(|reader| removed.contains(reader))
+        })
+        .cloned()
         .collect()
 }

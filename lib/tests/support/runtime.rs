@@ -16,6 +16,10 @@ use drasi_lib::{DrasiLib, DrasiLibBuilder};
 
 use super::query as query_support;
 
+/// A builder as a host writes it: the query plugin given with
+/// `with_plugins`, so Continuous Query entries run, and so does a graph a
+/// test builds directly with the low-level pipeline (`DrasiLib::pipeline`)
+/// or `build_with_queries`, which take the plugin's query factory.
 pub fn builder() -> DrasiLibBuilder {
-    DrasiLib::builder().with_query_factory(query_support::query_factory())
+    DrasiLib::builder().with_plugins(&query_support::plugins())
 }

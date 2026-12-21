@@ -9,6 +9,9 @@
 //! fixture to pre-create `<schema>.drasi_delivery_progress` (and its dead-letter table) and grant the
 //! application login SELECT, INSERT, UPDATE and DELETE on it.
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 mod coverage;
 mod credentials;
 mod database;
@@ -390,7 +393,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         }
         wait_rows(&all,json!([{"id":1,"value":10},{"id":2,"value":20}])).await?;
         wait_rows(&high,json!([{"id":2,"value":20}])).await?;
-        let schema = tokio::time::timeout(Duration::from_secs(5),core.get_source_schema_by_name(&drasi_core_types::ComponentName::try_new("items").expect("fixture component name"))).await??
+        let schema = tokio::time::timeout(Duration::from_secs(5),core.component_schema("items")).await??
             .context("Host did not retain SQL Server schema capability at factory creation")?;
         ensure!(schema.nodes.iter().any(|node| node.label == "Items" &&
             node.properties.iter().any(|property| property.name == "value")),"public inspection did not return SQL Server catalog");
@@ -419,7 +422,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         wait_rows(&high,json!([{"id":4,"value":45}])).await?;
         Ok::<_,anyhow::Error>(())
     }.await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     let removed = db.remove();
     proof?;
     stopped?;
@@ -548,7 +551,7 @@ async fn subscribed_graph(dynamic: bool) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     proof?;
     stopped?;
     Ok(())
@@ -622,7 +625,7 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id("plugin-mssql-unpaired")
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
@@ -637,7 +640,8 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
             "the unpaired subscriber was not refused at bind: {refused}"
         );
         let observed = core
-            .component_by_name(&drasi_core_types::ComponentName::try_new("items")?)?
+            .graph_control()?
+            .component_handle_by_name(&drasi_core_types::ComponentName::try_new("items")?)?
             .observed()?;
         ensure!(
             observed.failure.as_ref().is_none_or(|failure| {
@@ -650,7 +654,7 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = core.shutdown().await;
+    let stopped = core.shutdown().await.result;
     proof?;
     stopped?;
     Ok(())

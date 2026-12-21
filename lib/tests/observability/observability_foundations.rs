@@ -98,13 +98,13 @@ fn automatic_default_logging_and_shared_shutdown() {
                 assert_eq!(history[0].instance_id, instance);
             }
             assert!(metrics::set_global_recorder(metrics::NoopRecorder).is_ok());
-            one.shutdown().await.unwrap();
+            one.shutdown().await.result.unwrap();
             assert!(!logging.is_closed());
             log_component("two");
             logging.flush().await.unwrap();
             let key = ComponentLogKey::new("two", ComponentRole::Source, shared_component());
             assert_eq!(logging.registry().log_count_by_key(&key).await, 4);
-            two.shutdown().await.unwrap();
+            two.shutdown().await.result.unwrap();
             logging.shutdown(Duration::from_secs(2)).await.unwrap();
             assert!(matches!(
                 drasi_lib::init_default_subscriber(),
@@ -228,7 +228,7 @@ fn custom_capture_can_disable_logs_without_disabling_traces() {
                 assert!(drasi_lib::observability::default_log_level()
                     .unwrap()
                     .is_none());
-                core.shutdown().await.unwrap();
+                core.shutdown().await.result.unwrap();
                 assert!(!logging.is_closed());
                 logging.shutdown(Duration::from_secs(2)).await.unwrap();
             })

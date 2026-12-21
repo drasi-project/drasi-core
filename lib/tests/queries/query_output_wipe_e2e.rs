@@ -15,13 +15,15 @@
 //! In-process wipe tests for #823 using a persistent RocksDB index.
 
 use crate::support::{query as query_support, results};
-use drasi_lib::test_support::BuildWithQueries as _;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use drasi_core::graph::StateStore;
 use drasi_lib::application::PropertyMapBuilder;
-use drasi_lib::ComponentStatus;
-use drasi_lib::{DrasiLib, Query, StateStoreRef};
+use drasi_lib::builder::QueryConfigBuilder;
+use drasi_lib::graph::LifecycleState;
+use drasi_lib::state_stores::StateStoreRef;
+use drasi_lib::test_support::BuildWithQueries as _;
+use drasi_lib::{DrasiLib, Query};
 use drasi_state_store_rocksdb::{
     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -154,24 +156,17 @@ fn feed_source(name: &str, id: &str) -> (drasi_lib::graph::ComponentBatch, FeedH
     )
 }
 
-fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
-    let mut query = Query::cypher(
-        drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .query(text)
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
-    )
-    .auto_start(true)
-    .enable_bootstrap(false)
-    .with_outbox_capacity(100)
-    .with_state_store(StateStoreRef::Named("rocks".to_string()))
-    .build();
-    query.id = Some(
-        drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("explicit persistent owner UUID"),
-    );
-    query
+fn persistent_query(text: &str) -> Query {
+    Query::cypher(text)
+        .input("test-source")
+        .auto_start(true)
+        .bootstrap(false)
+        .outbox_capacity(100)
+        .state_store("rocks")
+        .id(
+            drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
+                .expect("explicit persistent owner UUID"),
+        )
 }
 
 async fn insert_person(handle: &FeedHandle, id: &str, name: &str, age: i64) -> Result<()> {
@@ -185,15 +180,9 @@ async fn insert_person(handle: &FeedHandle, id: &str, name: &str, age: i64) -> R
 async fn wait_for_status(
     core: &DrasiLib,
     id: &drasi_core_types::ComponentName,
-    expected: ComponentStatus,
+    expected: LifecycleState,
 ) -> Result<()> {
-    drasi_lib::wait_for_status_by_name(
-        &core.component_graph(),
-        id,
-        &[expected],
-        Duration::from_secs(10),
-    )
-    .await?;
+    crate::support::wait_state(core, id.as_str(), &[expected], Duration::from_secs(10)).await?;
     Ok(())
 }
 
@@ -224,19 +213,21 @@ async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHa
             RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
         ),
     ));
-    let core = DrasiLib::builder()
+    let core = query_support::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-e2e")
         .with_components(mock_source)
         .with_state_store("rocks", rocks)
-        .build_with_queries([persistent_query(query_text)])
+        .build()
+        .await?;
+    query_support::declare_application_store(&core, "rocks").await?;
+    core.add_continuous_model("q1", persistent_query(query_text))
         .await?;
     core.start().await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     Ok((core, handle))
@@ -264,20 +255,19 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
     let hash_v1 = results::snapshot(&core, "q1").await?.config_hash;
 
     let error = core
-        .update_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            persistent_query(QUERY_REJECTED),
-        )
+        .update_component("q1", |entry| entry.setting("query", QUERY_REJECTED))
         .await
         .expect_err("the query factory rejects an unparsable update");
+    // A definition the plugin refuses is refused at the query's entry.
     assert!(
-        format!("{error:#}").contains("Failed to update continuous model"),
+        matches!(&error, drasi_lib::DrasiError::Refused(refused)
+            if refused.issues.iter().any(|issue| issue.location.starts_with("continuousModels.q1"))),
         "{error:#}"
     );
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
 
@@ -301,29 +291,91 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
         snapshot.config_hash
     );
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// [`persistent_query`] in the query form. The delete-and-recreate tests
+/// stay on it, and on the old by-ID removal: removing the only user of an
+/// entry's persistent store retires the store's recovery domain, which needs
+/// a stopped instance, the `retire` directive and the store's own removal
+/// (7.5), and this fixture's supplied source cannot be built again after a
+/// stop.
+fn persistent_query_config(text: &str) -> drasi_lib::config::QueryConfig {
+    let mut query = QueryConfigBuilder::cypher(
+        drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
+    )
+    .query(text)
+    .with_input_by_name(
+        drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
+    )
+    .auto_start(true)
+    .enable_bootstrap(false)
+    .with_outbox_capacity(100)
+    .with_state_store(StateStoreRef::Named("rocks".to_string()))
+    .build();
+    query.id = Some(
+        drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
+            .expect("explicit persistent owner UUID"),
+    );
+    query
+}
+
+/// [`build_core`] with the query in the query form.
+async fn build_query_form_core(tmp: &TempDir) -> Result<(DrasiLib, FeedHandle)> {
+    let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
+    let rocks: Arc<dyn StateStore> = Arc::new(RocksDbGraphStateStore::new(
+        tmp.path(),
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
+        ),
+    ));
+    let core = DrasiLib::builder()
+        .with_allow_external_component_ids(true)
+        .with_query_factory(query_support::query_factory())
+        .with_id("query-output-wipe-e2e")
+        .with_components(mock_source)
+        .with_state_store("rocks", rocks)
+        .build_with_queries([persistent_query_config(QUERY_V1)])
+        .await?;
+    core.start().await?;
+    wait_for_status(
+        &core,
+        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
+        LifecycleState::Running,
+    )
+    .await?;
+    Ok((core, handle))
+}
+
+/// Deletes `q1` by ID and adds it again, in the query form.
+async fn recreate(core: &DrasiLib) -> Result<()> {
+    let id = drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")?;
+    core.remove_component_by_id(&id, Default::default())
+        .await
+        .context("remove q1")?;
+    core.add_continuous_model_config(persistent_query_config(QUERY_V1))
+        .await
+        .context("add q1 again")?;
     Ok(())
 }
 
 #[tokio::test]
 async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (core, handle) = build_core(&tmp, QUERY_V1).await?;
+    let (core, handle) = build_query_form_core(&tmp).await?;
 
     insert_person(&handle, "p1", "Alice", 30).await?;
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    core.add_continuous_model(persistent_query(QUERY_V1))
-        .await?;
+    recreate(&core).await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     let snapshot = results::snapshot(&core, "q1").await?;
@@ -335,29 +387,24 @@ async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<(
     insert_person(&handle, "p3", "Carol", 40).await?;
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
 #[tokio::test]
 async fn delete_and_recreate_advances_output_generation() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (core, handle) = build_core(&tmp, QUERY_V1).await?;
+    let (core, handle) = build_query_form_core(&tmp).await?;
 
     insert_person(&handle, "p1", "Alice", 30).await?;
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
     let gen_before = results::snapshot(&core, "q1").await?.output_generation;
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    core.add_continuous_model(persistent_query(QUERY_V1))
-        .await?;
+    recreate(&core).await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     let snapshot = results::snapshot(&core, "q1").await?;
@@ -367,7 +414,7 @@ async fn delete_and_recreate_advances_output_generation() -> Result<()> {
         snapshot.output_generation
     );
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -380,24 +427,18 @@ async fn stop_query_same_config_preserves_output() -> Result<()> {
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.stop_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
+    core.stop_component("q1").await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Stopped,
+        LifecycleState::Stopped,
     )
     .await?;
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
+    core.start_component("q1").await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     let snapshot = results::snapshot(&core, "q1").await?;
@@ -416,7 +457,7 @@ async fn stop_query_same_config_preserves_output() -> Result<()> {
     insert_person(&handle, "p3", "Carol", 40).await?;
     assert_eq!(wait_for_seq(&core, 3).await?, 3);
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -429,75 +470,60 @@ async fn rejected_change_followed_by_unchanged_query_does_not_lock() -> Result<(
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
 
     let error = core
-        .update_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            persistent_query(QUERY_REJECTED),
-        )
+        .update_component("q1", |entry| entry.setting("query", QUERY_REJECTED))
         .await
         .expect_err("the query factory rejects an unparsable update");
+    // A definition the plugin refuses is refused at the query's entry.
     assert!(
-        format!("{error:#}").contains("Failed to update continuous model"),
+        matches!(&error, drasi_lib::DrasiError::Refused(refused)
+            if refused.issues.iter().any(|issue| issue.location.starts_with("continuousModels.q1"))),
         "{error:#}"
     );
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
-    let unchanged = core
-        .get_continuous_model_config_by_name(&drasi_lib::ComponentName::try_new("q1")?)
-        .await?
-        .into_query()
-        .expect("query form")
-        .into_authoring();
-    core.update_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        unchanged,
-    )
-    .await?;
+    core.update_component("q1", |entry| entry).await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
 
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
-fn volatile_query(text: &str) -> drasi_lib::config::QueryConfig {
-    Query::cypher(drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"))
-        .query(text)
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("test-source")
-                .expect("fixture component name"),
-        )
+fn volatile_query(text: &str) -> Query {
+    Query::cypher(text)
+        .input("test-source")
         .auto_start(true)
-        .enable_bootstrap(false)
-        .with_outbox_capacity(100)
-        .build()
+        .bootstrap(false)
+        .outbox_capacity(100)
 }
 
 #[tokio::test]
 async fn volatile_recreation_and_removal_succeed() -> Result<()> {
     let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
-    let core = DrasiLib::builder()
+    let core = query_support::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-volatile")
         .with_components(mock_source)
-        .build_with_queries([volatile_query(QUERY_V1)])
+        .build()
+        .await?;
+    core.add_continuous_model("q1", volatile_query(QUERY_V1))
         .await?;
     core.start().await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
 
@@ -505,35 +531,31 @@ async fn volatile_recreation_and_removal_succeed() -> Result<()> {
     insert_person(&handle, "p2", "Bob", 25).await?;
     assert_eq!(wait_for_seq(&core, 2).await?, 2);
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    core.add_continuous_model(volatile_query(QUERY_V2)).await?;
+    crate::support::remove(&core, "q1").await?;
+    core.add_continuous_model("q1", volatile_query(QUERY_V2))
+        .await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     let snapshot = results::snapshot(&core, "q1").await?;
     assert_eq!(snapshot.as_of_sequence, 0);
     assert!(snapshot.is_empty());
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .await?;
-    core.add_continuous_model(volatile_query(QUERY_V1)).await?;
+    crate::support::remove(&core, "q1").await?;
+    core.add_continuous_model("q1", volatile_query(QUERY_V1))
+        .await?;
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        ComponentStatus::Running,
+        LifecycleState::Running,
     )
     .await?;
     insert_person(&handle, "p3", "Carol", 40).await?;
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
 
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

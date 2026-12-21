@@ -779,8 +779,9 @@ async fn erasing_removal_contract() -> Result<()> {
             admit(&admission, &session, sequence, &event(sequence)?).await?;
         }
         assert_eq!(channel.progress().await?.accepted, 2);
-        core.remove_source_by_name(&name).await?;
-        core.shutdown().await?;
+        let removal = core.remove_component(name.as_str()).await?;
+        tokio::time::timeout(Duration::from_secs(10), core.settled(removal.revision())).await??;
+        core.shutdown().await.result?;
         drop((core, admission));
         channel.shutdown().await?;
         drop(channel);
@@ -869,7 +870,7 @@ async fn removed_subscriber_contract() -> Result<()> {
         .await?;
     core.start().await?;
     tokio::time::timeout(Duration::from_secs(10), admission.wait_active()).await??;
-    core.stop_reaction_by_id(&subscriber)
+    core.stop_component("capture")
         .await
         .context("stopping the subscriber")?;
     let session = admission
@@ -886,7 +887,7 @@ async fn removed_subscriber_contract() -> Result<()> {
             if error.downcast_ref::<AdmissionRejection>()
                 == Some(&AdmissionRejection::PendingObligations)
     ));
-    let configuration = core.desired_configuration()?;
+    let configuration = core.configuration()?;
     let mut desired = configuration.desired.clone();
     let topology = &mut desired.topology;
     topology.components.clear();
@@ -901,7 +902,7 @@ async fn removed_subscriber_contract() -> Result<()> {
     desired.configuration.components.clear();
     desired.configuration.references.clear();
     let began = std::time::Instant::now();
-    core.apply_desired_state(configuration.revision, "remove-both", desired)
+    lib_integration_tests::apply_desired(&core, configuration.revision, "remove-both", desired)
         .await
         .context("removing both")?;
     let status = core.reconcile_desired_state().await?;
@@ -915,7 +916,7 @@ async fn removed_subscriber_contract() -> Result<()> {
         delivered.try_recv().is_err(),
         "the stopped subscriber read nothing"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop((core, admission));
     channel.shutdown().await?;
     drop(channel);

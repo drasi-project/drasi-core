@@ -102,7 +102,7 @@ fn service() -> TestService {
 async fn instance(component: TestService) -> DrasiLib {
     DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_components(
             ComponentBatch::builder()
                 .service(
@@ -124,12 +124,20 @@ fn group(core: &DrasiLib, ids: &[&str]) -> ComponentHandle {
         .iter()
         .map(|id| {
             let name = crate::ComponentName::try_new(*id).expect("fixture component name");
-            let handle = core.component_by_name(&name).unwrap();
+            let handle = core
+                .graph_control()
+                .unwrap()
+                .component_handle_by_name(&name)
+                .unwrap();
             (handle.id().clone(), handle.generation())
         })
         .collect();
     let anchor_name = crate::ComponentName::try_new(ids[0]).expect("fixture component name");
-    let anchor = core.component_by_name(&anchor_name).unwrap();
+    let anchor = core
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(&anchor_name)
+        .unwrap();
     control
         .component_handle_by_id(anchor.id())
         .unwrap()
@@ -164,7 +172,7 @@ async fn root_group_progress_and_restart_do_not_require_an_api_waiter() {
         assert_eq!(stops.load(Ordering::SeqCst), expected);
         assert_eq!(running.load(Ordering::SeqCst), 0);
     }
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -173,7 +181,7 @@ async fn root_shutdown_before_component_activation_does_not_start_it() {
     let starts = component.starts.clone();
     let stops = component.stops.clone();
     let core = instance(component).await;
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     assert_eq!(starts.load(Ordering::SeqCst), 0);
     assert_eq!(stops.load(Ordering::SeqCst), 0);
 }
@@ -203,7 +211,7 @@ async fn root_quiescence_preserves_component_instances() {
         assert_eq!(starts.load(Ordering::SeqCst), 1);
         assert_eq!(stops.load(Ordering::SeqCst), 0);
     }
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
     assert_eq!(stops.load(Ordering::SeqCst), 1);
 }
 
@@ -234,7 +242,7 @@ async fn cancelled_stop_waiter_retains_the_actual_cleanup_owner() {
     handle.stop().await.unwrap();
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     assert_eq!(running.load(Ordering::SeqCst), 0);
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 async fn stop_during_startup() {
@@ -257,7 +265,7 @@ async fn stop_during_startup() {
     assert!(activation.await.unwrap().is_err());
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     assert_eq!(running.load(Ordering::SeqCst), 0);
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 async fn stop_during_failure_cleanup() {
@@ -325,7 +333,7 @@ async fn stop_during_failure_cleanup() {
         .auto_start(false);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_components(batch)
         .build()
         .await
@@ -353,7 +361,7 @@ async fn stop_during_failure_cleanup() {
     }
     assert_eq!(stops.load(Ordering::SeqCst), 1);
     assert_eq!(running.load(Ordering::SeqCst), 0);
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]

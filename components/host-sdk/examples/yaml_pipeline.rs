@@ -67,27 +67,28 @@ async fn main() -> Result<()> {
 
     let run: Result<()> = async {
         instance.start().await?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        loop {
-            let status = instance.management_status().await?;
-            if status.converged() {
-                break;
-            }
-            if let Some(error) = status.error {
-                anyhow::bail!("the pipeline did not start: {error}");
-            }
-            anyhow::ensure!(
-                tokio::time::Instant::now() < deadline,
-                "the pipeline did not become ready within 30s"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        let revision = instance.status().await?.accepted_revision;
+        let settled = tokio::time::timeout(Duration::from_secs(30), instance.settled(revision))
+            .await
+            .map_err(|_| anyhow::anyhow!("the pipeline did not become ready within 30s"))??;
+        if let Some(error) = instance.status().await?.error {
+            anyhow::bail!("the pipeline did not start: {error}");
         }
+        anyhow::ensure!(
+            settled.needs_fixing.is_empty(),
+            "the pipeline did not start: {:?}",
+            settled.needs_fixing
+        );
         println!("pipeline running for {}s", run_for.as_secs());
         tokio::time::sleep(run_for).await;
         Ok(())
     }
     .await;
-    let shutdown = instance.shutdown().await.map_err(anyhow::Error::from);
+    let shutdown = instance
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     match (run, shutdown) {
         (Ok(()), result) | (result, Ok(())) => result,
         (Err(error), Err(cleanup)) => {

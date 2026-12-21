@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useDrasiClient, useDrasiConnectionStatus, useDrasiOutput } from '@drasi/react/react';
-import { graphRowKey, type ResultRow } from '@drasi/react/client';
+import { useDrasiClient, useDrasiConnectionStatus, useDrasiQuery } from '@drasi/react/react';
+import type { ResultRow } from '@drasi/react/client';
+import { graphRowKey } from './drasi/graph';
 import { rowKey, validateRow, text, number, boolean, strings, type QueryId } from './rows';
 import { DecisionEvidence, PlacementEvidence, PolicyEvidence, ResilienceEvidence, StatusEvidence,
   TimelineEvidence, clusterReplicaCounts, count, currentFeeds, latestFirst, newestFirst, policyCurrent } from './Evidence';
@@ -17,7 +18,7 @@ import { DataPolicyPanel, dataPolicyState, editorRules, ruleWorkloads, RuleCrite
 
 function useView(id: QueryId) {
   // Rows arrive as graph changes keyed by canonical identity; rowKey remains the React display key.
-  return useDrasiOutput(id, { getKey: graphRowKey, transform: row => validateRow(id, row) });
+  return useDrasiQuery(id, { getKey: graphRowKey, transform: row => validateRow(id, row) });
 }
 
 export type Command = (path: string, method: string, body?: unknown, idempotencyKey?: string, expectedRevision?: string) => Promise<void>;
@@ -88,7 +89,7 @@ export function LiveApp() {
     };
   }, [connection.retry]);
   const command = useCommand(connection.retry);
-  // Component health comes from the runtime's own listing, not from a query.
+  // Component health comes from the lab's /graph listing, not from a query.
   const runtime = useInstanceRuntime();
   return <Lab runtime={runtime} views={{
     'ui-gpus': gpus, 'ui-workloads': workloads, 'ui-placements': placements, 'ui-resilience': resilience,
@@ -485,7 +486,7 @@ function SystemStatusDialog({ query, feeds, runtime, close }: { query: View; fee
   const refresh = useRef(runtime.refresh);
   useEffect(() => { refresh.current(); }, []);
   const components = runtime.data?.components ?? [], stale = !!runtime.error;
-  const roles = [...new Set(components.map(component => component.role ?? ''))];
+  const roles = [...new Set(components.map(component => component.role))];
   return <dialog ref={dialog} aria-label="System status" className="modal system-status-dialog"
     onCancel={event => { event.preventDefault(); close(); }}>
     <Panel title="System status" queryId="ui-status" query={query} feeds={feeds}
@@ -496,13 +497,13 @@ function SystemStatusDialog({ query, feeds, runtime, close }: { query: View; fee
         : !runtime.data ? <p className="muted">Waiting for component states…</p>
           : !components.length && <p className="warning">The runtime lists no components.</p>}
       {roles.map(role => <div className="component-group" key={role}>
-        <h5>{role ? label('role', role) : 'Other components'}</h5>
-        {components.filter(component => (component.role ?? '') === role).map(component => {
-          const name = label('component', component.name);
+        <h5>{label('role', role)}</h5>
+        {components.filter(component => component.role === role).map(component => {
+          const name = label('component', component.name), tone = lifecycleTone(component, stale);
           return <div className="component" key={component.name}>
             <span>{name !== component.name && `${name} · `}<code>{component.name}</code></span>
-            <b className={`status-text ${lifecycleTone(component, stale)}`}>{component.status === null ? 'Not reported' : label('lifecycle', component.status)}{stale && ' (last reported)'}</b>
-            {!!component.error && <p className={stale ? 'warning' : 'danger'}>{component.error}</p>}
+            <b className={`status-text ${tone}`}>{label('lifecycle', component.state)}{stale && ' (last reported)'}</b>
+            {!!component.problem && <p className={tone === 'danger' ? 'danger' : 'warning'}>{component.problem}</p>}
           </div>;
         })}
       </div>)}

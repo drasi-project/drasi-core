@@ -667,7 +667,7 @@ impl Graph {
         }
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_factory()?)
+            .with_component_factories(crate::management_support::query_factories(query_factory()?)?)
             .with_id(INSTANCE)
             .with_components(builder.build()?)
             .build()
@@ -698,7 +698,7 @@ impl Graph {
             &subscriber,
         )?
         .build()?;
-        self.core.add_components(batch).await?;
+        crate::management_support::provide(&self.core, batch).await?;
         let status = tokio::time::timeout(DEADLINE, self.core.reconcile_desired_state()).await??;
         anyhow::ensure!(
             status.applied && status.error.is_none(),
@@ -709,7 +709,8 @@ impl Graph {
         tokio::time::timeout(
             DEADLINE,
             self.core
-                .component_by_name(&name(spec.label))?
+                .graph_control()?
+                .component_handle_by_name(&name(spec.label))?
                 .wait_started(),
         )
         .await??;
@@ -727,7 +728,7 @@ impl Graph {
             &subscriber,
         )?
         .build()?;
-        self.core.add_components(batch).await?;
+        crate::management_support::provide(&self.core, batch).await?;
         let status = tokio::time::timeout(DEADLINE, self.core.reconcile_desired_state()).await??;
         anyhow::ensure!(
             status.applied && status.error.is_none(),
@@ -744,7 +745,7 @@ impl Graph {
         let subscriber = self.subscribers.remove(label).context("subscriber")?;
         let removed = [subscriber.spec.query(), subscriber.spec.capture()];
         let gone = |id: &ComponentId| removed.contains(id);
-        let current = self.core.desired_configuration()?;
+        let current = self.core.configuration()?;
         let mut desired = current.desired;
         let topology = &mut desired.topology;
         topology
@@ -769,9 +770,13 @@ impl Graph {
             topology.component_plugins.remove(id);
             topology.readiness_required.remove(id);
         }
-        self.core
-            .apply_desired_state(current.revision, format!("unsubscribe-{label}"), desired)
-            .await?;
+        crate::management_support::apply_desired(
+            &self.core,
+            current.revision,
+            &format!("unsubscribe-{label}"),
+            desired,
+        )
+        .await?;
         let status = tokio::time::timeout(DEADLINE, self.core.reconcile_desired_state()).await??;
         anyhow::ensure!(
             status.applied && status.error.is_none(),
@@ -779,7 +784,10 @@ impl Graph {
         );
         for id in &removed {
             anyhow::ensure!(
-                self.core.component_by_id(id).is_err(),
+                self.core
+                    .graph_control()?
+                    .component_handle_by_id(id)
+                    .is_err(),
                 "{id} is still present"
             );
         }
@@ -787,7 +795,14 @@ impl Graph {
     }
 
     pub async fn stop(&self, label: &str) -> Result<()> {
-        tokio::time::timeout(DEADLINE, self.core.component_by_name(&name(label))?.stop()).await??;
+        tokio::time::timeout(
+            DEADLINE,
+            self.core
+                .graph_control()?
+                .component_handle_by_name(&name(label))?
+                .stop(),
+        )
+        .await??;
         self.stopped
             .lock()
             .expect("stopped")
@@ -796,8 +811,14 @@ impl Graph {
     }
 
     pub async fn start(&self, label: &str) -> Result<()> {
-        tokio::time::timeout(DEADLINE, self.core.component_by_name(&name(label))?.start())
-            .await??;
+        tokio::time::timeout(
+            DEADLINE,
+            self.core
+                .graph_control()?
+                .component_handle_by_name(&name(label))?
+                .start(),
+        )
+        .await??;
         self.stopped.lock().expect("stopped").remove(label);
         Ok(())
     }
@@ -847,7 +868,9 @@ impl Graph {
         for subscriber in self.subscribers.values() {
             subscriber.release();
         }
-        tokio::time::timeout(DEADLINE, self.core.shutdown()).await??;
+        tokio::time::timeout(DEADLINE, self.core.shutdown())
+            .await?
+            .result?;
         Ok(self.subscribers.into_values().collect())
     }
 }

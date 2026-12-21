@@ -54,6 +54,9 @@
 //! needs its documented explicit fixture (`fixtures/mssql/README.md`)
 //! and is not part of this matrix.
 
+#[path = "common/management.rs"]
+mod management_support;
+
 #[allow(dead_code)]
 #[path = "fixtures/mysql/database.rs"]
 mod mysql;
@@ -1283,7 +1286,9 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory_for_builder()?)
+        .with_component_factories(crate::management_support::query_factories(
+            query_factory_for_builder()?,
+        )?)
         .with_id(INSTANCE)
         .with_components(batch)
         .build()
@@ -1291,7 +1296,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     Ok(Graph { core, owner })
 }
 
-/// The statically linked continuous query plugin's `QueryConfig` factory,
+/// The statically linked continuous query plugin's query factory,
 /// defined once so that the graph and the instance use the same factory.
 fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
     static FACTORY: std::sync::OnceLock<Arc<dyn ComponentFactory>> = std::sync::OnceLock::new();
@@ -1508,7 +1513,7 @@ async fn qualify(kind: Kind, point: Point) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = restarted.core.shutdown().await;
+    let stopped = restarted.core.shutdown().await.result;
     proof?;
     stopped?;
 

@@ -3,6 +3,9 @@
 
 //! Requires Podman and the three separately rebuilt native MySQL libraries.
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 #[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
@@ -577,7 +580,7 @@ async fn tracked_graph(
         )?;
     }
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
@@ -685,7 +688,12 @@ async fn transactions(dynamic: bool) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(graph);
     combine("first MySQL transaction graph", [proof, cleanup])?;
     database
@@ -723,7 +731,12 @@ async fn transactions(dynamic: bool) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    let cleanup = recovered.core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = recovered
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(recovered);
     let sessions = database.expect_count(
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()", "0",
@@ -759,7 +772,12 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(graph);
     combine("MySQL checkpoint before history change", [proof, cleanup])?;
     if schema_change {
@@ -793,7 +811,10 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     let start = tokio::time::timeout(Duration::from_secs(30), recovered.core.start()).await;
     let proof = async {
         anyhow::ensure!(start.is_ok(), "the instance start hung");
-        let query = recovered.core.component_by_id(&id("left"))?;
+        let query = recovered
+            .core
+            .graph_control()?
+            .component_handle_by_id(&id("left"))?;
         let failure = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 if let Some(failure) = query.observed()?.failure {
@@ -818,7 +839,12 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
         Ok(())
     }
     .await;
-    let cleanup = recovered.core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = recovered
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(recovered);
     let sessions = database.expect_count(
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()","0",
@@ -935,7 +961,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         )?;
     }
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
@@ -981,7 +1007,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         }
         Result::<()>::Ok(())
     }.await;
-    let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = core.shutdown().await.result.map_err(anyhow::Error::from);
     let sessions = database.expect_count(
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()","0",
     ).await;

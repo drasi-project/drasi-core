@@ -7,7 +7,7 @@ use drasi_lib::config::{QueryJoinConfig, QueryJoinKeyConfig};
 async fn joined_query(root: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
     let query_id = ComponentId::try_new("cb395b4e-0cc9-5f81-82f5-b8aa1f76909b")?;
     // Inputs below arrive directly as streams, not named graph components.
-    let config = drasi_lib::Query::cypher(drasi_core::ComponentName::try_new("query").expect("fixture component name"))
+    let config = drasi_lib::builder::QueryConfigBuilder::cypher(drasi_core::ComponentName::try_new("query").expect("fixture component name"))
         .query("MATCH (o:Order)-[:CUSTOMER]->(c:Customer) RETURN c.region AS region, sum(o.amount) AS total")
         .with_joins(vec![QueryJoinConfig {
             id: "CUSTOMER".into(),

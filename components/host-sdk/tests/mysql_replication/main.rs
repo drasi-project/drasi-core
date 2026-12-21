@@ -9,6 +9,9 @@
 // The suite was written as unit tests, where the workspace permits unwrap.
 #![allow(clippy::unwrap_used)]
 
+#[path = "../common/management.rs"]
+mod management_support;
+
 use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
 use drasi_lib::graph::{

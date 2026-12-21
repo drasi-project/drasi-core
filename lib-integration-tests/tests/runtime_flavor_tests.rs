@@ -15,7 +15,6 @@
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{ComponentBatch, ComponentLifecycle, StreamId};
-use drasi_lib::{ComponentStatus, Query};
 use lib_integration_tests::BuildWithQueries as _;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -96,28 +95,27 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
     let (app_source, app_handle) =
         application_source("flavor-source", "00000000-0000-0000-0000-00000000013b");
 
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("flavor-query").expect("fixture component name"),
-    )
-    .query("MATCH (i:Item) RETURN i.name AS name")
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("flavor-source").expect("fixture component name"),
-    )
-    .auto_start(true)
-    .enable_bootstrap(false)
-    .build();
+    let query = drasi_lib::Query::cypher("MATCH (i:Item) RETURN i.name AS name")
+        .input("flavor-source")
+        .auto_start(true)
+        .bootstrap(false);
 
     let drasi = Arc::new(
         lib_integration_tests::query_builder()
             .with_id(instance_id)
             .with_components(app_source)
-            .build_with_queries([query])
+            .build()
             .await
             .expect("build DrasiLib"),
     );
+    lib_integration_tests::add_continuous_model(&drasi, "flavor-query", query)
+        .await
+        .expect("add query");
 
     let query_id = drasi
-        .component_by_name(
+        .graph_control()
+        .expect("graph control")
+        .component_handle_by_name(
             &drasi_core::ComponentName::try_new("flavor-query").expect("fixture component name"),
         )
         .expect("declared query")
@@ -125,19 +123,18 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
         .clone();
     drasi.start().await.expect("start DrasiLib");
 
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013b")
-            .expect("fixture UUID"),
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "flavor-source",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
     .expect("component reaches Running");
-    drasi_lib::wait_for_status_by_id(
-        &drasi.component_graph(),
-        &query_id,
-        &[ComponentStatus::Running],
+    lib_integration_tests::wait_state(
+        &drasi,
+        "flavor-query",
+        &[drasi_lib::graph::LifecycleState::Running],
         Duration::from_secs(5),
     )
     .await
@@ -197,8 +194,10 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
     for operation in ["query", "instance"] {
         let (source, source_handle) =
             application_source("source", "00000000-0000-0000-0000-00000000004d");
+        // The query form builds the helpers whose stop this test checks; a
+        // query entry has none.
         let query = |id| {
-            Query::cypher(id)
+            drasi_lib::builder::QueryConfigBuilder::cypher(id)
                 .query("MATCH (i:Item) RETURN i.name AS name")
                 .with_input_by_name(
                     drasi_core::ComponentName::try_new("source").expect("fixture component name"),
@@ -218,14 +217,15 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
             ])
             .await?;
         drasi.start().await?;
-        let sibling = drasi.component_by_name(
+        let sibling = drasi.graph_control()?.component_handle_by_name(
             &drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
         )?;
         sibling.wait_started().await?;
         let sibling_id = sibling.id().clone();
         let control = drasi.graph_control()?;
         let id = drasi
-            .component_by_name(
+            .graph_control()?
+            .component_handle_by_name(
                 &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
             )?
             .id()
@@ -265,14 +265,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
             .any(|member| { stopped.components[member].lifecycle == ComponentLifecycle::Running }));
 
         match operation {
-            "query" => {
-                drasi
-                    .stop_continuous_model_by_name(
-                        &drasi_core::ComponentName::try_new("query")
-                            .expect("fixture component name"),
-                    )
-                    .await?
-            }
+            "query" => drasi.stop_component("query").await?,
             "instance" => drasi.stop().await?,
             _ => unreachable!(),
         }
@@ -286,13 +279,8 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         }
         if operation == "query" {
             assert_eq!(
-                drasi
-                    .get_continuous_model_status_by_name(
-                        &drasi_core::ComponentName::try_new("sibling")
-                            .expect("fixture component name")
-                    )
-                    .await?,
-                ComponentStatus::Running
+                drasi.component("sibling").await?.state,
+                drasi_lib::graph::LifecycleState::Running
             );
             let mut results = lib_integration_tests::subscribe(&drasi, "sibling").await?;
             source_handle
@@ -311,25 +299,18 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         }
         if operation != "instance" {
             assert_eq!(
-                drasi
-                    .get_source_status_by_name(
-                        &drasi_core::ComponentName::try_new("source")
-                            .expect("fixture component name")
-                    )
-                    .await?,
-                ComponentStatus::Running
+                drasi.component("source").await?.state,
+                drasi_lib::graph::LifecycleState::Running
             );
         }
         if operation == "query" {
             let error = drasi
-                .stop_continuous_model_by_name(
-                    &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-                )
+                .stop_component("query")
                 .await
                 .expect_err("a fully stopped query must retain the already-stopped error");
             assert!(format!("{error:#}").contains("already stopped"));
         }
-        drasi.shutdown().await?;
+        drasi.shutdown().await.result?;
     }
     Ok(())
 }

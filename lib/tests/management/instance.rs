@@ -15,13 +15,16 @@
 #![cfg(test)]
 
 use crate::support::query as query_support;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use drasi_lib::test_support::BuildWithQueries as _;
 
 use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
 use drasi_core_types::ComponentName;
-use drasi_lib::{graph::*, DrasiError, DrasiLib};
+use drasi_lib::{graph::*, status::LogSelector, DrasiError, DrasiLib};
+use futures::StreamExt as _;
 use graph_support::*;
 use std::{
     sync::{
@@ -229,21 +232,25 @@ async fn instance_lifecycle() {
     let (components, input, mut output_rx) = components(calls.clone());
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_id("managed-instance")
         .with_components(components)
         .build()
         .await
         .expect("instance");
     let handle = drasi.graph_control().expect("instance controller");
-    let graph_source_name =
-        drasi_core_types::ComponentName::try_new("plugin-source").expect("fixture component name");
-    let (_, mut logs) = drasi
-        .subscribe_component_logs_by_name(drasi_lib::ComponentRole::Source, &graph_source_name)
-        .await
-        .expect("scoped logs");
+    let mut logs = Box::pin(
+        drasi
+            .logs(drasi_lib::status::LogSelector::Component(
+                "plugin-source".into(),
+            ))
+            .await
+            .expect("scoped logs"),
+    );
     drasi
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("plugin-source")
                 .expect("fixture component name"),
         )
@@ -258,13 +265,13 @@ async fn instance_lifecycle() {
         .iter()
         .any(|node| node.descriptor.id() == &component(433)));
     drasi.start().await.expect("start instance");
-    let message = tokio::time::timeout(Duration::from_secs(5), logs.recv())
+    let message = tokio::time::timeout(Duration::from_secs(5), logs.next())
         .await
         .expect("missing log")
         .expect("log");
     assert_eq!(message.instance_id, "managed-instance");
     roundtrip(&input, &mut output_rx, 1).await;
-    let mut instance_events = drasi.subscribe_all_component_events();
+    let mut instance_status = Box::pin(drasi.watch());
     drasi.stop().await.expect("soft stop");
     loop {
         if drasi
@@ -277,8 +284,8 @@ async fn instance_lifecycle() {
         {
             break;
         }
-        instance_events
-            .recv()
+        instance_status
+            .next()
             .await
             .expect("instance stop observations");
     }
@@ -290,7 +297,7 @@ async fn instance_lifecycle() {
     drasi.start().await.expect("restart instance");
     roundtrip(&input, &mut output_rx, 2).await;
     assert_eq!(calls.starts.load(Ordering::SeqCst), 2);
-    drasi.shutdown().await.expect("await all drivers");
+    drasi.shutdown().await.result.expect("await all drivers");
     assert_eq!(calls.disposals.load(Ordering::SeqCst), 1);
     assert!(handle
         .start_requested(handle.desired_snapshot().revision, GraphSelection::All)
@@ -475,7 +482,7 @@ async fn role_logs(instance_id: &str) {
         .unwrap();
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_id(instance_id)
         .with_components(batch)
         .build()
@@ -487,70 +494,50 @@ async fn role_logs(instance_id: &str) {
         // A Continuous Query's logs are kept under its role.
         ("query", ComponentRole::ContinuousModel),
         ("reaction", ComponentRole::Reaction),
-        ("service", ComponentRole::Service),
+        // A service has no public role: `logs` does not reach it.
     ];
     let mut receivers = Vec::new();
     for (id, category) in categories {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
-        let component_id = core.component_by_name(&name).unwrap().id().clone();
-        let (_, receiver) = core
-            .subscribe_component_logs_by_name(category, &name)
-            .await
-            .unwrap();
+        let component_id = core
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(&name)
+            .unwrap()
+            .id()
+            .clone();
+        let receiver = Box::pin(
+            core.logs(LogSelector::Component(name.to_string()))
+                .await
+                .unwrap(),
+        );
         receivers.push((component_id, category, receiver));
     }
-    for (id, role) in [
-        ("model", ComponentRole::ContinuousModel),
-        ("reaction", ComponentRole::Reaction),
-        ("service", ComponentRole::Service),
-    ] {
+    for (id, role) in
+        [("model", ComponentRole::ContinuousModel), ("reaction", ComponentRole::Reaction)]
+    {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
-        let component_id = core.component_by_name(&name).unwrap().id().clone();
-        let (_, receiver) = core
-            .subscribe_component_logs_by_name(role, &name)
-            .await
-            .unwrap();
+        let component_id = core
+            .graph_control()
+            .unwrap()
+            .component_handle_by_name(&name)
+            .unwrap()
+            .id()
+            .clone();
+        let receiver = Box::pin(
+            core.logs(LogSelector::Component(name.to_string()))
+                .await
+                .unwrap(),
+        );
         receivers.push((component_id, role, receiver));
     }
-    let Err(mismatch) = core
-        .subscribe_component_logs_by_name(
-            ComponentRole::Reaction,
-            &drasi_core_types::ComponentName::try_new("model").expect("fixture component name"),
-        )
-        .await
-    else {
-        panic!("a continuous model's logs are not a reaction's");
-    };
-    assert!(
-        format!("{mismatch:#}").contains("is a 'continuousModel', not a 'reaction'"),
-        "{mismatch:#}"
-    );
-    let (_, reaction_api) = core
-        .subscribe_reaction_logs_by_name(
-            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-    receivers.push((
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone(),
-        ComponentRole::Reaction,
-        reaction_api,
-    ));
     assert!(core
-        .subscribe_component_logs_by_name(
-            ComponentRole::Source,
-            &drasi_core_types::ComponentName::try_new("service").expect("fixture component name"),
-        )
+        .logs(LogSelector::Component("absent".into()))
         .await
         .is_err());
     core.start().await.unwrap();
     for (id, category, mut receiver) in receivers {
-        let message = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+        let message = tokio::time::timeout(Duration::from_secs(5), receiver.next())
             .await
             .unwrap_or_else(|_| {
                 panic!(
@@ -565,19 +552,17 @@ async fn role_logs(instance_id: &str) {
         assert_eq!(message.message, "role started");
     }
     for (id, category) in categories {
-        let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
-        let (history, _) = core
-            .subscribe_component_logs_by_name(category, &name)
-            .await
-            .unwrap();
-        assert_eq!(history.len(), 1);
-        assert_eq!(history[0].role, category);
+        let mut lines = Box::pin(core.logs(LogSelector::Component(id.into())).await.unwrap());
+        let kept = lines.next().await.expect("the kept line");
+        assert_eq!(kept.role, category);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), lines.next())
+                .await
+                .is_err(),
+            "{id} keeps one line"
+        );
     }
-    core.remove_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    crate::support::remove(&core, "reaction").await.unwrap();
     let key = ComponentLogKey::new(
         instance_id,
         ComponentRole::Reaction,
@@ -589,7 +574,7 @@ async fn role_logs(instance_id: &str) {
         0,
         "removal must clear the actual role's log history"
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -612,7 +597,7 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
     let (batch, _input, _output) = components(calls.clone());
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(batch)
         .build()
         .await
@@ -640,6 +625,7 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
     tokio::time::timeout(Duration::from_secs(5), drasi.shutdown())
         .await
         .expect("cleanup retry must finish")
+        .result
         .unwrap();
     assert_eq!(calls.disposals.load(Ordering::SeqCst), 1);
 }
@@ -648,12 +634,12 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
 async fn component_batches_share_identity_and_preserve_existing_instance_members() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .build()
         .await
         .expect("instance");
     let control = drasi.graph_control().unwrap();
-    let original_configuration = drasi.desired_configuration().unwrap().desired;
+    let original_configuration = drasi.configuration().unwrap().desired;
     let original: Vec<_> = control
         .desired_snapshot()
         .nodes
@@ -663,13 +649,18 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
     let calls = Arc::new(Calls::default());
     let (batch, input, mut output_rx) = components(calls.clone());
     drasi
-        .add_components(batch.auto_start(false))
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(batch.auto_start(false))
         .await
         .expect("register");
     drasi.start().await.expect("instance");
     assert_eq!(calls.starts.load(Ordering::SeqCst), 0);
     let (duplicate, _, _) = components(Arc::new(Calls::default()));
-    let Err(error) = drasi.add_components(duplicate).await else {
+    let Err(error) = drasi
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(duplicate)
+        .await
+    else {
         panic!("duplicate IDs must reject");
     };
     assert!(
@@ -689,19 +680,21 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
         .await
         .expect("manual activation");
     roundtrip(&input, &mut output_rx, 1).await;
-    drasi
-        .apply_desired_state(
-            drasi.desired_configuration().unwrap().revision,
-            "remove-plugin-batch",
-            original_configuration,
-        )
-        .await
-        .unwrap();
+    crate::support::apply_desired(
+        &drasi,
+        drasi.configuration().unwrap().revision,
+        "remove-plugin-batch",
+        original_configuration,
+    )
+    .await
+    .unwrap();
     let status = drasi.reconcile_desired_state().await.unwrap();
     assert!(status.applied && status.error.is_none(), "{status:?}");
-    assert!(drasi.is_running().await);
+    assert!(drasi.status().await.expect("status").running);
     assert!(drasi
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("plugin-source")
                 .expect("fixture component name")
         )
@@ -715,14 +708,14 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
             .collect::<Vec<_>>(),
         original
     );
-    drasi.shutdown().await.expect("shutdown");
+    drasi.shutdown().await.result.expect("shutdown");
 }
 
 #[tokio::test]
 async fn cancelled_shutdown_retains_the_driver_and_actual_async_cleanup_owner() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .build()
         .await
         .expect("instance");
@@ -730,7 +723,8 @@ async fn cancelled_shutdown_retains_the_driver_and_actual_async_cleanup_owner() 
     calls.hold_stop.store(true, Ordering::Release);
     let (batch, _input, _) = components(calls.clone());
     drasi
-        .add_components(batch.auto_start(false))
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(batch.auto_start(false))
         .await
         .expect("register");
     let handle = drasi.graph_control().unwrap();
@@ -752,6 +746,7 @@ async fn cancelled_shutdown_retains_the_driver_and_actual_async_cleanup_owner() 
     tokio::time::timeout(Duration::from_secs(5), drasi.shutdown())
         .await
         .expect("cleanup deadlock")
+        .result
         .expect("retry shutdown");
     assert_eq!(calls.stops.load(Ordering::SeqCst), 1);
 }
@@ -764,7 +759,7 @@ async fn builder_rejection_awaits_all_owned_resources_without_starting_component
     let (two, _, _) = components(second.clone());
     let result = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(one)
         .with_components(two)
         .build()
@@ -780,7 +775,9 @@ async fn builder_rejection_awaits_all_owned_resources_without_starting_component
 async fn query_creation_failure_retains_component_resources_until_explicit_cleanup() {
     let calls = Arc::new(Calls::default());
     let (batch, _, _) = components(calls.clone());
-    let mut query = drasi_lib::Query::cypher(
+    // The query form: a query whose store is missing fails when it is
+    // built, which a definition refuses before that.
+    let mut query = drasi_lib::builder::QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -790,13 +787,15 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
     ));
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_plugins(&query_support::plugins())
         .with_components(batch)
         .build_with_queries([query])
         .await
         .expect("node-first builder retains failed query declarations");
     let query = drasi
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
         )
         .expect("query handle");
@@ -810,6 +809,7 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
     drasi
         .shutdown()
         .await
+        .result
         .expect("dispose transferred resources");
     assert_eq!(calls.disposals.load(Ordering::SeqCst), 1);
 }
@@ -823,7 +823,7 @@ async fn failed_builder_rollback_returns_the_actual_retryable_cleanup_owner() {
     let (two, _, _) = components(second.clone());
     let error = match DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(one)
         .with_components(two)
         .build()
@@ -865,7 +865,7 @@ async fn failed_builder_rollback_returns_the_actual_retryable_cleanup_owner() {
 async fn rejected_registration_keeps_failed_cleanup_separate_from_the_live_graph() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .build()
         .await
         .expect("instance");
@@ -873,9 +873,17 @@ async fn rejected_registration_keeps_failed_cleanup_separate_from_the_live_graph
     let rejected = Arc::new(Calls::default());
     rejected.fail_dispose.store(true, Ordering::Release);
     let (original, _, _) = components(live.clone());
-    drasi.add_components(original).await.expect("original");
+    drasi
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(original)
+        .await
+        .expect("original");
     let (duplicate, _, _) = components(rejected.clone());
-    let error = match drasi.add_components(duplicate).await {
+    let error = match drasi
+        .apply(Request::merge(GraphDefinition::new()))
+        .provide(duplicate)
+        .await
+    {
         Ok(_) => panic!("duplicate registration succeeded"),
         Err(error) => error,
     };
@@ -895,6 +903,6 @@ async fn rejected_registration_keeps_failed_cleanup_separate_from_the_live_graph
         )
         .await
         .expect("original starts");
-    drasi.shutdown().await.expect("shutdown");
+    drasi.shutdown().await.result.expect("shutdown");
     assert_eq!(live.disposals.load(Ordering::SeqCst), 1);
 }

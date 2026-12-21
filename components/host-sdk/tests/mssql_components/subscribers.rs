@@ -175,7 +175,7 @@ pub(crate) async fn graph(
         owners.insert(subscriber.name, owner);
     }
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory())
+        .with_component_factories(crate::management_support::query_factories(query_factory())?)
         .with_id(instance)
         .with_allow_external_component_ids(true)
         .with_components(extend(builder)?.build()?)
@@ -191,7 +191,8 @@ pub(crate) async fn graph(
 pub(crate) fn failure(core: &DrasiLib, name: &str) -> Result<String> {
     Ok(format!(
         "{:?}",
-        core.component_by_name(&drasi_core_types::ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&drasi_core_types::ComponentName::try_new(name)?)?
             .observed()?
             .failure
     ))
@@ -202,7 +203,9 @@ pub(crate) async fn wait_started(core: &DrasiLib, name: &str) -> Result<()> {
     let name = drasi_core_types::ComponentName::try_new(name)?;
     tokio::time::timeout(
         Duration::from_secs(30),
-        core.component_by_name(&name)?.wait_started(),
+        core.graph_control()?
+            .component_handle_by_name(&name)?
+            .wait_started(),
     )
     .await??;
     Ok(())
@@ -210,15 +213,13 @@ pub(crate) async fn wait_started(core: &DrasiLib, name: &str) -> Result<()> {
 
 /// Starts query `name` and waits until it runs.
 pub(crate) async fn start_query(core: &DrasiLib, name: &str) -> Result<()> {
-    core.start_continuous_model_by_name(&drasi_core_types::ComponentName::try_new(name)?)
-        .await?;
+    core.start_component(name).await?;
     wait_started(core, name).await
 }
 
 /// Stops query `name`.
 pub(crate) async fn stop_query(core: &DrasiLib, name: &str) -> Result<()> {
-    core.stop_continuous_model_by_name(&drasi_core_types::ComponentName::try_new(name)?)
-        .await?;
+    core.stop_component(name).await?;
     Ok(())
 }
 
@@ -226,7 +227,8 @@ pub(crate) async fn stop_query(core: &DrasiLib, name: &str) -> Result<()> {
 /// while it runs without a stop or restart.
 pub(crate) fn activation(core: &DrasiLib) -> Result<String> {
     let observed = core
-        .component_by_name(&drasi_core_types::ComponentName::try_new("items")?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_core_types::ComponentName::try_new("items")?)?
         .observed()?;
     ensure!(
         observed.lifecycle == ComponentLifecycle::Running,

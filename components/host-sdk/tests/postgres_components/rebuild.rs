@@ -20,7 +20,8 @@ const WAIT: Duration = Duration::from_secs(60);
 
 fn observed(core: &DrasiLib, name: &str) -> Result<ObservedComponent> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .observed()?)
 }
 
@@ -106,11 +107,13 @@ async fn a_coordinated_source_rebuilt_with_its_state_runs_again() -> Result<()> 
     core.start().await?;
     let outcome = async {
         let query = core
-            .component_by_name(&ComponentName::try_new("names")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("names")?)?
             .id()
             .to_string();
         let view = core
-            .component_by_name(&ComponentName::try_new("view")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("view")?)?
             .id()
             .to_string();
         control::results_view(&view)?
@@ -122,15 +125,15 @@ async fn a_coordinated_source_rebuilt_with_its_state_runs_again() -> Result<()> 
             .await
             .context("the query's starting state")?;
         let generation = observed(&core, "people")?.generation;
-        core.apply_definition(
-            &GraphDefinition::from_yaml(&serde_json::to_string(&definition)?)?,
-            ApplyOptions {
-                mode: ApplyMode::Replace,
-                expected_revision: Some(core.desired_configuration()?.revision),
-                directives: vec![Directive::Replace(vec!["people".into()])],
-                ..Default::default()
-            },
-        )
+        core.apply(GraphDefinition::from_yaml(&serde_json::to_string(
+            &definition,
+        )?)?)
+        .options(ApplyOptions {
+            mode: ApplyMode::Replace,
+            expected_revision: Some(core.configuration()?.revision),
+            directives: vec![Directive::Replace(vec!["people".into()])],
+            ..Default::default()
+        })
         .await?;
         tokio::time::timeout(WAIT, async {
             loop {
@@ -173,6 +176,6 @@ async fn a_coordinated_source_rebuilt_with_its_state_runs_again() -> Result<()> 
         Result::<()>::Ok(())
     }
     .await;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     outcome
 }

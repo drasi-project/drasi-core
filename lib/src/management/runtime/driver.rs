@@ -834,6 +834,7 @@ impl Driver {
             status.resource_errors = resource_errors(&control.observed(), desired);
             if report.committed {
                 status.applied = true;
+                self.runtime.forget_removed_logs(&current_bindings).await?;
             } else {
                 anyhow::bail!("component transition did not commit: {:?}", report.failures);
             }
@@ -1106,6 +1107,13 @@ impl Driver {
                 } => {
                     let previous = self.current.revision;
                     let result = async {
+                        // Obtaining an ID may expire older receipts: a
+                        // request without one waits until acceptance is
+                        // confirmed, as the store's IDs do.
+                        anyhow::ensure!(
+                            request.is_some() || self.confirmed.load(Ordering::Acquire),
+                            ManagementError::ConfigurationUnconfirmed
+                        );
                         self.refresh_committed().await?;
                         let request = match request {
                             Some(request) => request,

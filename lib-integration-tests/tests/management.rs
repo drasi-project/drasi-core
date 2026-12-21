@@ -335,7 +335,8 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         let core = core.clone();
         async move {
             for name in ["source", "query", "watch"] {
-                core.component_by_name(&component_name(name))?
+                core.graph_control()?
+                    .component_handle_by_name(&component_name(name))?
                     .wait_started()
                     .await?;
             }
@@ -350,7 +351,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
                     let status = core.reconcile_desired_state().await?;
                     if status.error.is_none()
                         && status.applied
-                        && core.desired_configuration()?.pending_updates.is_empty()
+                        && core.configuration()?.pending_updates.is_empty()
                     {
                         return Ok::<_, anyhow::Error>(());
                     }
@@ -361,7 +362,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         }
     };
     let with_query = |query: &str| {
-        drasi_lib::definition::GraphDefinitionExt::from_yaml(
+        <drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(
             &DURABLE_QUERY.replace("MATCH (n:Item) RETURN n.value AS value", query),
         )
         .expect("a definition")
@@ -388,10 +389,9 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
 
     // While the instance runs.
     let outcome = core
-        .apply_definition(
-            &with_query("MATCH (n:Item) WHERE n.value > 1 RETURN n.value AS value"),
-            drasi_lib::management::ApplyOptions::default(),
-        )
+        .apply(with_query(
+            "MATCH (n:Item) WHERE n.value > 1 RETURN n.value AS value",
+        ))
         .await?;
     assert!(
         planned(&outcome.change).is_some_and(|data| data != ComponentUpdateData::Preserve),
@@ -404,12 +404,12 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
     let (reset, reset_generation, reset_sequence) = next_output(&mut output).await?;
     assert_ne!(reset.configuration_hash(), seeded.configuration_hash());
     assert!(reset_generation > seeded_generation);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(output);
 
     // A reopened instance continues the reset output.
     let reopened = open(&outputs)?.build().await?;
-    assert!(reopened.desired_configuration()?.pending_updates.is_empty());
+    assert!(reopened.configuration()?.pending_updates.is_empty());
     reopened.start().await?;
     started(&reopened).await?;
     let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
@@ -418,16 +418,15 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
     assert_eq!(recovered.configuration_hash(), reset.configuration_hash());
     assert_eq!(recovered_generation, reset_generation);
     assert_eq!(recovered_sequence, reset_sequence + 1);
-    reopened.shutdown().await?;
+    reopened.shutdown().await.result?;
     drop(output);
 
     // While the instance is stopped.
     let stopped = open(&outputs)?.build().await?;
     let outcome = stopped
-        .apply_definition(
-            &with_query("MATCH (n:Item) WHERE n.value > 2 RETURN n.value AS value"),
-            drasi_lib::management::ApplyOptions::default(),
-        )
+        .apply(with_query(
+            "MATCH (n:Item) WHERE n.value > 2 RETURN n.value AS value",
+        ))
         .await?;
     assert!(planned(&outcome.change).is_some_and(|data| data != ComponentUpdateData::Preserve));
     settled(&stopped).await?;
@@ -438,7 +437,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
     let (again, again_generation, _) = next_output(&mut output).await?;
     assert_ne!(again.configuration_hash(), recovered.configuration_hash());
     assert!(again_generation > recovered_generation);
-    stopped.shutdown().await?;
+    stopped.shutdown().await.result?;
     Ok(())
 }
 
@@ -564,7 +563,8 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
         let core = core.clone();
         async move {
             for name in names {
-                core.component_by_name(&component_name(name))?
+                core.graph_control()?
+                    .component_handle_by_name(&component_name(name))?
                     .wait_started()
                     .await?;
             }
@@ -580,7 +580,7 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
     input.send(1).await?;
     let held = tokio::time::timeout(Duration::from_secs(15), next_held(&mut output)).await??;
     assert_ne!(held, json!(true), "the wait has begun");
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(output);
     tokio::time::sleep(DOWN).await;
 
@@ -601,7 +601,7 @@ async fn keeps_pending_wait(definition: &str, names: &[&str]) -> Result<()> {
         "the wait ended {:?} after the restart and {waited:?} after the change: it was counted again from the restart",
         restarted.elapsed()
     );
-    reopened.shutdown().await?;
+    reopened.shutdown().await.result?;
     Ok(())
 }
 
@@ -722,7 +722,8 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
         for name in ["source", "items", "query", "seen", "watch"] {
             tokio::time::timeout(
                 Duration::from_secs(15),
-                core.component_by_name(&component_name(name))?
+                core.graph_control()?
+                    .component_handle_by_name(&component_name(name))?
                     .wait_started(),
             )
             .await??;
@@ -747,22 +748,19 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
     let first = first.context("the query numbered its output")?;
 
     let outcome = core
-        .apply_definition(
-            &drasi_lib::definition::GraphDefinitionExt::from_yaml(
+        .apply(<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(
                 &DURABLE_QUERY_OF_A_QUERY.replace(
                     "    stateStore: main\n    bootstrap: none",
                     "    stateStore: other\n    bootstrap: none",
                 ),
-            )?,
-            drasi_lib::management::ApplyOptions::default(),
-        )
+            )?)
         .await?;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let status = core.reconcile_desired_state().await?;
             if status.error.is_none()
                 && status.applied
-                && core.desired_configuration()?.pending_updates.is_empty()
+                && core.configuration()?.pending_updates.is_empty()
             {
                 return Ok::<_, anyhow::Error>(());
             }
@@ -795,7 +793,7 @@ async fn a_durable_query_on_a_new_store_takes_a_higher_incarnation_and_rebuilds_
     );
     // Its rebuilt subscriber takes that numbering as new output.
     assert_eq!(next_numbered(&mut query).await?.2, json!(4));
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -889,7 +887,7 @@ reactions:
             tokio::time::timeout(Duration::from_secs(30), async {
                 loop {
                     let status = core.reconcile_desired_state().await?;
-                    let committed = core.desired_configuration()?;
+                    let committed = core.configuration()?;
                     if status.converged() && committed.pending_directives.is_empty() {
                         return Ok::<_, anyhow::Error>(());
                     }
@@ -902,13 +900,15 @@ reactions:
     let core = open(true)?.build().await?;
     core.start().await?;
     settled(&core).await?;
-    let seeded = core.desired_configuration()?.revision;
+    let seeded = core.configuration()?.revision;
     let watch = core
-        .component_by_name(&component_name("watch"))?
+        .graph_control()?
+        .component_handle_by_name(&component_name("watch"))?
         .id()
         .clone();
     let spare = core
-        .component_by_name(&component_name("spare"))?
+        .graph_control()?
+        .component_handle_by_name(&component_name("spare"))?
         .id()
         .clone();
     let before = built.load(Ordering::SeqCst);
@@ -917,13 +917,11 @@ reactions:
         .await?;
     definition.sources.remove("spare");
     let outcome = core
-        .apply_definition(
-            &definition,
-            ApplyOptions {
-                directives: vec![Directive::Replace(vec!["watch".into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(definition.clone())
+        .options(ApplyOptions {
+            directives: vec![Directive::Replace(vec!["watch".into()])],
+            ..ApplyOptions::default()
+        })
         .await?;
     assert_eq!(
         outcome.change.directives,
@@ -939,18 +937,17 @@ reactions:
     settled(&core).await?;
     assert_eq!(built.load(Ordering::SeqCst), before + 1, "replaced once");
     let permanent = core
-        .make_values_permanent(
-            PermanentValues::Parameters(vec!["LIMIT".into()]),
-            ApplyOptions::default(),
-        )
+        .apply(Request::make_permanent(PermanentValues::Parameters(vec![
+            "LIMIT".into(),
+        ])))
         .await?;
     assert_eq!(permanent.receipt.revision, outcome.receipt.revision + 1);
     settled(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
 
     let rebuilt = built.load(Ordering::SeqCst);
     let reopened = open(false)?.build().await?;
-    let committed = reopened.desired_configuration()?;
+    let committed = reopened.configuration()?;
     assert!(committed.pending_directives.is_empty());
     assert!(committed.pending_updates.is_empty());
     assert!(committed.desired.parameters.is_empty());
@@ -965,7 +962,7 @@ reactions:
         rebuilt + 1,
         "a reopened instance builds `watch` once, and does not replace it again"
     );
-    reopened.shutdown().await?;
+    reopened.shutdown().await.result?;
     Ok(())
 }
 
@@ -1131,7 +1128,7 @@ async fn converged(core: &DrasiLib) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let status = core.reconcile_desired_state().await?;
-            let committed = core.desired_configuration()?;
+            let committed = core.configuration()?;
             if status.converged()
                 && committed.pending_directives.is_empty()
                 && committed.pending_updates.is_empty()
@@ -1148,7 +1145,8 @@ async fn converged(core: &DrasiLib) -> Result<()> {
 async fn start_all(core: &DrasiLib, names: &[&str]) -> Result<()> {
     core.start().await?;
     for name in names {
-        core.component_by_name(&component_name(name))?
+        core.graph_control()?
+            .component_handle_by_name(&component_name(name))?
             .wait_started()
             .await?;
     }
@@ -1163,7 +1161,7 @@ fn added(rows: &[drasi_lib::query_results::ResultDiff], value: i64) -> bool {
 /// [`TWO_QUERIES`] without `gone`.
 fn without_gone() -> Result<drasi_lib::definition::GraphDefinition> {
     let mut definition: drasi_lib::definition::GraphDefinition =
-        drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?;
+        <drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(TWO_QUERIES)?;
     definition.continuous_models.remove("gone");
     Ok(definition)
 }
@@ -1190,22 +1188,23 @@ async fn removing_a_durable_query_erases_everything_it_holds() -> Result<()> {
         input.send(1).await?;
         let (rows, first) = next_rows(&mut output).await?;
         assert!(added(&rows, 1), "{rows:?}");
-        let graph = core.desired_configuration()?.desired.topology.graph_id;
+        let graph = core.configuration()?.desired.topology.graph_id;
         let gone = core
-            .component_by_name(&component_name("gone"))?
+            .graph_control()?
+            .component_handle_by_name(&component_name("gone"))?
             .id()
             .clone();
 
         if !running {
             core.stop().await?;
         }
-        let outcome = core
-            .apply_definition(&without_gone()?, ApplyOptions::default())
-            .await
-            .context("the removal")?;
+        let outcome = core.apply(without_gone()?).await.context("the removal")?;
         assert!(outcome.change.directives.is_empty());
         converged(&core).await?;
-        assert!(core.component_by_name(&component_name("gone")).is_err());
+        assert!(core
+            .graph_control()?
+            .component_handle_by_name(&component_name("gone"))
+            .is_err());
         if !running {
             start_all(&core, &["source", "kept", "watch"]).await?;
         }
@@ -1219,14 +1218,13 @@ async fn removing_a_durable_query_erases_everything_it_holds() -> Result<()> {
         );
 
         // The name added again is a new component.
-        core.apply_definition(
-            &drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?,
-            ApplyOptions::default(),
-        )
+        core.apply(<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(TWO_QUERIES)?)
         .await
         .context("the addition")?;
         converged(&core).await?;
-        let again = core.component_by_name(&component_name("gone"))?;
+        let again = core
+            .graph_control()?
+            .component_handle_by_name(&component_name("gone"))?;
         assert_ne!(again.id(), &gone);
         again.wait_started().await?;
         input.send(3).await?;
@@ -1234,7 +1232,7 @@ async fn removing_a_durable_query_erases_everything_it_holds() -> Result<()> {
         assert!(added(&rows, 3), "{rows:?}");
         assert_eq!(third, second + 1);
         let again = again.id().clone();
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(output);
 
         assert_eq!(
@@ -1273,9 +1271,9 @@ async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
     input.send(1).await?;
     let (_, first) = next_rows(&mut output).await?;
     let mut definition: drasi_lib::definition::GraphDefinition =
-        drasi_lib::definition::GraphDefinitionExt::from_yaml(&yaml)?;
+        <drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(&yaml)?;
     definition.continuous_models.remove("gone");
-    core.apply_definition(&definition, ApplyOptions::default())
+    core.apply(definition.clone())
         .await
         .context("the removal")?;
     converged(&core).await?;
@@ -1285,7 +1283,7 @@ async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
         assert!(added(&rows, value), "{rows:?}");
         assert_eq!(received, sequence);
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1312,26 +1310,26 @@ async fn remove_component_of_a_component_that_owns_nothing_is_a_no_op_erase() ->
     let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
     input.send(1).await?;
     let (_, first) = next_rows(&mut output).await?;
-    let spare = core
-        .component_by_name(&component_name("spare"))?
-        .id()
-        .clone();
     let receipt = core
-        .remove_component(&spare, ComponentRemoval::default())
+        .remove_component("spare")
         .await
-        .context("the removal")?;
+        .context("the removal")?
+        .receipt;
     assert!(receipt
         .change
         .as_ref()
         .is_some_and(|change| change.directives.is_empty()));
     converged(&core).await?;
-    assert!(core.component_by_name(&component_name("spare")).is_err());
-    assert!(core.desired_configuration()?.pending_directives.is_empty());
+    assert!(core
+        .graph_control()?
+        .component_handle_by_name(&component_name("spare"))
+        .is_err());
+    assert!(core.configuration()?.pending_directives.is_empty());
     input.send(2).await?;
     let (rows, second) = next_rows(&mut output).await?;
     assert!(added(&rows, 2), "{rows:?}");
     assert_eq!(second, first + 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1360,8 +1358,7 @@ async fn removal_crash_worker() -> Result<()> {
     input.send(1).await?;
     next_rows(&mut output).await?;
     fault.store(phase, Ordering::SeqCst);
-    core.apply_definition(&without_gone()?, ApplyOptions::default())
-        .await?;
+    core.apply(without_gone()?).await?;
     converged(&core).await?;
     anyhow::bail!("removal crash worker unexpectedly completed")
 }
@@ -1420,15 +1417,18 @@ fn a_crash_during_a_durable_query_removal_converges_on_reopen() -> Result<()> {
                         _ => None,
                     })
                     .context("the removal is committed")?;
-                let graph = core.desired_configuration()?.desired.topology.graph_id;
+                let graph = core.configuration()?.desired.topology.graph_id;
                 start_all(&core, &["source", "kept", "watch"]).await?;
                 converged(&core).await?;
-                assert!(core.component_by_name(&component_name("gone")).is_err());
+                assert!(core
+                    .graph_control()?
+                    .component_handle_by_name(&component_name("gone"))
+                    .is_err());
                 let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
                 input.send(2).await?;
                 let (rows, _) = next_rows(&mut output).await?;
                 assert!(added(&rows, 2), "{rows:?}");
-                core.shutdown().await?;
+                core.shutdown().await.result?;
                 drop(output);
                 // Erased on reopen; orphan pruning may since have removed
                 // its emptied database too.
@@ -1548,6 +1548,32 @@ impl ComponentFactory for Factory {
     fn validate(&self, _: &ComponentSpecification) -> Result<()> {
         Ok(())
     }
+    /// A service named by kind in a definition, with its `config` as its
+    /// configuration.
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> Result<ComponentSpecification> {
+        let configuration = match configuration {
+            ConfigurationValue::Object(members) => members,
+            ConfigurationValue::Literal(Value::Object(members)) => members
+                .into_iter()
+                .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+                .collect(),
+            ConfigurationValue::Literal(Value::Null) => BTreeMap::new(),
+            other => anyhow::bail!("a managed service's configuration is an object, not {other:?}"),
+        };
+        Ok(ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
+            role: ComponentRole::Service,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: 1,
+            configuration,
+            dependencies: BTreeMap::new(),
+        })
+    }
     async fn create(
         &self,
         context: ConstructionContext,
@@ -1579,6 +1605,18 @@ fn registry(created: Arc<AtomicUsize>) -> FactoryRegistry {
         .register(Arc::new(Factory::new(created)))
         .expect("unique factory");
     factories
+}
+
+/// A definition of the services `names`, each made by the managed service
+/// factory.
+fn services(names: &[&str]) -> Result<drasi_lib::definition::GraphDefinition> {
+    let mut yaml = String::from("version: 1\nservices:\n");
+    for name in names {
+        yaml.push_str(&format!(
+            "  {name}: {{kind: test.service/managed, config: {{fail: false}}}}\n"
+        ));
+    }
+    Ok(<drasi_lib::definition::GraphDefinition as drasi_lib::definition::GraphDefinitionExt>::from_yaml(&yaml)?)
 }
 
 fn desired(values: &[(&str, u128, bool)]) -> DesiredInstance {
@@ -1654,94 +1692,75 @@ async fn managed_housekeeping_preserves_nonexpiring_defaults_and_rejects_expired
             builder = builder.with_configuration_store(store.clone());
         }
         let core = builder.build().await?;
-        let first = core.new_configuration_request_id().await?;
-        let first_receipt = core
-            .apply_desired_state(0, &first, desired(&[("a", 1, false)]))
-            .await?;
-        core.snapshot_desired_configuration("first").await?;
-        let second = core.new_configuration_request_id().await?;
-        let second_receipt = core
-            .apply_desired_state(first_receipt.revision, &second, desired(&[("b", 2, false)]))
-            .await?;
-        core.snapshot_desired_configuration("second").await?;
-        let page = core
-            .list_configuration_snapshots(None, std::num::NonZeroUsize::new(1).unwrap())
-            .await?;
+        // Requests sent without an ID get theirs from the store inside
+        // DrasiLib; the outcome carries it, and this test checks its expiry.
+        let first_outcome = core.apply(Request::replace(services(&["a"])?)).await?;
+        core.settled(first_outcome.revision()).await?;
+        let first = first_outcome.request_id().to_owned();
+        let first_receipt = first_outcome.receipt;
+        core.save_snapshot("first").await?;
+        let second_outcome = core.apply(Request::replace(services(&["b"])?)).await?;
+        core.settled(second_outcome.revision()).await?;
+        let second_receipt = second_outcome.receipt;
+        core.save_snapshot("second").await?;
+        let page = core.snapshots().await?;
         assert_eq!(
             page,
-            [ConfigurationSnapshotSummary {
-                name: "first".into(),
-                revision: first_receipt.revision
-            }]
+            [
+                ConfigurationSnapshotSummary {
+                    name: "first".into(),
+                    revision: first_receipt.revision
+                },
+                ConfigurationSnapshotSummary {
+                    name: "second".into(),
+                    revision: second_receipt.revision
+                }
+            ]
         );
-        let page = core
-            .list_configuration_snapshots(
-                Some("first".into()),
-                std::num::NonZeroUsize::new(1).unwrap(),
-            )
-            .await?;
-        assert_eq!(page[0].name, "second");
-        assert!(core
-            .delete_configuration_snapshot("first", first_receipt.revision + 1)
-            .await
-            .is_err());
-        assert!(
-            core.delete_configuration_snapshot("first", first_receipt.revision)
-                .await?
-        );
-        assert!(core.load_configuration_snapshot("first").await?.is_none());
-        let third = core.new_configuration_request_id().await?;
+        core.delete_snapshot("first").await?;
+        assert!(matches!(
+            core.snapshot("first").await,
+            Err(drasi_lib::DrasiError::NotFound { .. })
+        ));
+        assert!(matches!(
+            core.delete_snapshot("first").await,
+            Err(drasi_lib::DrasiError::NotFound { .. })
+        ));
+        // The third request's ID starts a new batch of two and expires the
+        // first's.
+        let third_outcome = core.apply(Request::replace(services(&["c"])?)).await?;
+        core.settled(third_outcome.revision()).await?;
+        let third = third_outcome.request_id().to_owned();
+        let third_receipt = third_outcome.receipt;
         if persistent {
             let before = count.load(Ordering::SeqCst);
-            assert!(core.configuration_receipt(&first).await.is_err());
+            assert!(core.receipt(&first).await.is_err());
             assert!(core
-                .apply_desired_state(
-                    second_receipt.revision,
-                    &first,
-                    desired(&[("forbidden", 4, false)])
-                )
+                .apply(Request::replace(services(&["forbidden"])?))
+                .request_id(first.clone())
                 .await
                 .is_err());
             assert_eq!(count.load(Ordering::SeqCst), before);
-            assert_eq!(
-                core.desired_configuration()?.revision,
-                second_receipt.revision
-            );
+            assert_eq!(core.configuration()?.revision, third_receipt.revision);
         } else {
-            assert_eq!(
-                core.configuration_receipt(&first).await?,
-                Some(first_receipt)
-            );
+            assert_eq!(core.receipt(&first).await?, Some(first_receipt));
         }
-        let third_receipt = core
-            .apply_desired_state(second_receipt.revision, &third, desired(&[("c", 3, false)]))
-            .await?;
-        core.shutdown().await?;
-        assert!(core.new_configuration_request_id().await.is_err());
+        core.shutdown().await.result?;
+        assert!(core.status().await.is_err());
         if let Some(store) = store {
             let restored = open(store, "housekeeping", count).await?;
+            assert_eq!(restored.configuration()?.revision, third_receipt.revision);
+            assert_eq!(restored.receipt(&third).await?, Some(third_receipt));
+            assert!(restored.receipt(&first).await.is_err());
+            assert!(matches!(
+                restored.snapshot("first").await,
+                Err(drasi_lib::DrasiError::NotFound { .. })
+            ));
             assert_eq!(
-                restored.desired_configuration()?.revision,
-                third_receipt.revision
-            );
-            assert_eq!(
-                restored.configuration_receipt(&third).await?,
-                Some(third_receipt)
-            );
-            assert!(restored.configuration_receipt(&first).await.is_err());
-            assert!(restored
-                .load_configuration_snapshot("first")
-                .await?
-                .is_none());
-            assert_eq!(
-                restored
-                    .load_configuration_snapshot("second")
-                    .await?
-                    .unwrap()
-                    .revision,
+                restored.snapshot("second").await?.revision,
                 second_receipt.revision
             );
-            restored.shutdown().await?;
+            restored.shutdown().await.result?;
         }
     }
     Ok(())
@@ -1750,16 +1769,20 @@ async fn managed_housekeeping_preserves_nonexpiring_defaults_and_rejects_expired
 #[tokio::test]
 async fn persistence_is_optional_and_object_injection_remains_lightweight() -> Result<()> {
     let core = lib_integration_tests::query_builder().build().await?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     assert_eq!(before.revision, 0);
-    assert!(!core.management_status().await?.persistent);
-    assert!(core.allow_external_component_ids());
+    assert_eq!(
+        core.status().await?.persistence,
+        drasi_lib::status::Persistence::Memory
+    );
+    assert!(core.settings().allow_external_component_ids);
     let descriptor = ComponentDescriptor::try_new(
         ComponentId::try_new("fa84ff1a-4350-5d0d-af4e-97a871e8afee")?,
         vec![],
     )?;
-    let injected = core
-        .add_component(ComponentAddition::new(
+    let injected = lib_integration_tests::add_component(
+        &core,
+        ComponentAddition::new(
             drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
             ConstructedComponent::service(Box::new(TestService {
@@ -1767,10 +1790,11 @@ async fn persistence_is_optional_and_object_injection_remains_lightweight() -> R
                 config: json!({}),
                 start_gate: None,
             })),
-        ))
-        .await?;
+        ),
+    )
+    .await?;
     injected.wait_created().await?;
-    let accepted = core.desired_configuration()?;
+    let accepted = core.configuration()?;
     assert_eq!(accepted.revision, before.revision + 1);
     assert_eq!(accepted.desired.topology.components.len(), 1);
     assert_eq!(
@@ -1781,10 +1805,10 @@ async fn persistence_is_optional_and_object_injection_remains_lightweight() -> R
         &accepted.desired.topology.components[0].construction,
         ComponentConstruction::External { .. }
     ));
-    let status = core.management_status().await?;
-    assert!(!status.persistent);
-    assert!(status.converged(), "{status:?}");
-    core.shutdown().await?;
+    let status = core.status().await?;
+    assert_eq!(status.persistence, drasi_lib::status::Persistence::Memory);
+    assert!(lib_integration_tests::converged(&core).await?, "{status:?}");
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1796,26 +1820,34 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         .with_component_factories(registry(count.clone()))
         .build()
         .await?;
-    let first = core
-        .apply_desired_state(0, "first", desired(&[("a", 1, false), ("b", 2, false)]))
-        .await?;
+    let first = lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "first",
+        desired(&[("a", 1, false), ("b", 2, false)]),
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     let handle = core.graph_control()?;
     let before = handle.observed();
     assert_eq!(count.load(Ordering::SeqCst), 2);
-    let repeated = core
-        .apply_desired_state(0, "first", desired(&[("a", 1, false), ("b", 2, false)]))
-        .await?;
+    let repeated = lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "first",
+        desired(&[("a", 1, false), ("b", 2, false)]),
+    )
+    .await?;
     assert_eq!(first, repeated);
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(count.load(Ordering::SeqCst), 2);
-    let second = core
-        .apply_desired_state(
-            first.revision,
-            "second",
-            desired(&[("a", 1, false), ("c", 3, false)]),
-        )
-        .await?;
+    let second = lib_integration_tests::apply_desired(
+        &core,
+        first.revision,
+        "second",
+        desired(&[("a", 1, false), ("c", 3, false)]),
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(count.load(Ordering::SeqCst), 3);
     assert_eq!(
@@ -1823,14 +1855,19 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         before.components[&component_id(1)].generation
     );
     assert!(!handle.observed().components.contains_key(&component_id(2)));
-    assert!(core
-        .apply_desired_state(0, "stale", DesiredInstance::default())
-        .await
-        .is_err());
-    assert!(core
-        .apply_desired_state(second.revision, "first", DesiredInstance::default())
-        .await
-        .is_err());
+    assert!(
+        lib_integration_tests::apply_desired(&core, 0, "stale", DesiredInstance::default())
+            .await
+            .is_err()
+    );
+    assert!(lib_integration_tests::apply_desired(
+        &core,
+        second.revision,
+        "first",
+        DesiredInstance::default()
+    )
+    .await
+    .is_err());
     assert!(
         handle
             .set_lifecycle_policy(
@@ -1844,12 +1881,17 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
     );
     core.start().await?;
     core.stop().await?;
-    core.apply_desired_state(second.revision, "remove-all", DesiredInstance::default())
-        .await?;
+    lib_integration_tests::apply_desired(
+        &core,
+        second.revision,
+        "remove-all",
+        DesiredInstance::default(),
+    )
+    .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     let remaining = core.graph_control()?.desired_snapshot();
     assert!(remaining.nodes.is_empty());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1863,7 +1905,8 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
     let a = open(store.clone(), "a", count.clone()).await?;
     let b = open(store.clone(), "b", count.clone()).await?;
     assert!(open(store.clone(), "a", count.clone()).await.is_err());
-    a.apply_desired_state(
+    lib_integration_tests::apply_desired(
+        &a,
         0,
         "request",
         desired(&[("good", 5, false), ("bad", 6, true)]),
@@ -1877,32 +1920,16 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
         RealizationState::CreationFailed
     );
     assert!(observed.components[&component_id(6)].failure.is_some());
-    assert_eq!(
-        a.desired_configuration()?.desired.topology.components.len(),
-        2
-    );
-    assert_eq!(
-        a.snapshot_desired_configuration("before").await?.revision,
-        1
-    );
-    b.apply_desired_state(0, "request", desired(&[("only-b", 7, false)]))
+    assert_eq!(a.configuration()?.desired.topology.components.len(), 2);
+    assert_eq!(a.save_snapshot("before").await?.revision, 1);
+    lib_integration_tests::apply_desired(&b, 0, "request", desired(&[("only-b", 7, false)]))
         .await?;
     b.reconcile_desired_state().await?;
-    assert_eq!(
-        b.desired_configuration()?.desired.topology.components.len(),
-        1
-    );
-    a.shutdown().await?;
+    assert_eq!(b.configuration()?.desired.topology.components.len(), 1);
+    a.shutdown().await.result?;
     let restored = open(store.clone(), "a", count.clone()).await?;
-    assert_eq!(restored.desired_configuration()?.revision, 1);
-    assert_eq!(
-        restored
-            .configuration_receipt("request")
-            .await?
-            .unwrap()
-            .revision,
-        1
-    );
+    assert_eq!(restored.configuration()?.revision, 1);
+    assert_eq!(restored.receipt("request").await?.unwrap().revision, 1);
     assert_eq!(
         restored
             .graph_control()?
@@ -1913,22 +1940,28 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
             .collect::<Vec<_>>(),
         vec![component_id(5), component_id(6)]
     );
-    restored
-        .apply_desired_state(1, "fix", desired(&[("good", 5, false), ("bad", 6, false)]))
-        .await?;
+    lib_integration_tests::apply_desired(
+        &restored,
+        1,
+        "fix",
+        desired(&[("good", 5, false), ("bad", 6, false)]),
+    )
+    .await?;
     assert!(restored.reconcile_desired_state().await?.converged());
     restored
-        .restore_configuration_snapshot("before", 2, "restore")
+        .apply_snapshot("before")
+        .expected_revision(2)
+        .request_id("restore")
         .await?;
     assert!(!restored.reconcile_desired_state().await?.converged());
-    assert_eq!(restored.desired_configuration()?.revision, 3);
-    restored.shutdown().await?;
-    b.shutdown().await?;
+    assert_eq!(restored.configuration()?.revision, 3);
+    restored.shutdown().await.result?;
+    b.shutdown().await.result?;
     drop((a, b, restored, store));
     let reopened = Arc::new(RedbConfigurationStore::new(&path, [42; 32])?);
     let a = open(reopened, "a", count).await?;
-    assert_eq!(a.desired_configuration()?.revision, 3);
-    a.shutdown().await?;
+    assert_eq!(a.configuration()?.revision, 3);
+    a.shutdown().await.result?;
     Ok(())
 }
 
@@ -1944,7 +1977,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
         .with_configuration_store(store.clone())
         .build()
         .await?;
-    core.apply_desired_state(0, "add", desired(&[("missing", 8, false)]))
+    lib_integration_tests::apply_desired(&core, 0, "add", desired(&[("missing", 8, false)]))
         .await?;
     assert!(!core.reconcile_desired_state().await?.converged());
     assert!(core
@@ -1952,7 +1985,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
         .observed()
         .components
         .contains_key(&component_id(8)));
-    let waiting = core.component_by_name(
+    let waiting = core.graph_control()?.component_handle_by_name(
         &drasi_core::ComponentName::try_new("missing").expect("fixture component name"),
     )?;
     assert!(waiting
@@ -1964,24 +1997,19 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
     core.register_component_factory(Arc::new(Factory::new(count.clone())))
         .await?;
     tokio::time::timeout(Duration::from_secs(3), waiting.wait_created()).await??;
-    assert!(core.management_status().await?.converged());
+    assert!(lib_integration_tests::converged(&core).await?);
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    let accepted = core.desired_configuration()?;
+    let accepted = core.configuration()?;
     let error = core
-        .add_continuous_model(
-            drasi_lib::Query::cypher(
-                drasi_core::ComponentName::try_new("opaque-query").expect("fixture component name"),
-            )
-            .query("RETURN 1")
-            .build(),
-        )
+        .add_continuous_model("opaque-query", drasi_lib::Query::cypher("RETURN 1"))
         .await
-        .expect_err("query creation must require an explicitly installed query factory");
+        .expect_err("query creation must require an explicitly installed query plugin");
     assert!(
-        error.downcast_ref::<QueryFactoryNotRegistered>().is_some(),
+        matches!(&error, drasi_lib::DrasiError::Refused(_))
+            && error.to_string().contains("is not registered"),
         "{error:#}"
     );
-    assert_eq!(core.desired_configuration()?, accepted);
+    assert_eq!(core.configuration()?, accepted);
     let opaque = ComponentBatch::builder()
         .service(
             component_name("opaque-service"),
@@ -1993,7 +2021,8 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
         )
         .build()?;
     let error = core
-        .add_components(opaque)
+        .apply(Request::merge(drasi_lib::definition::GraphDefinition::new()))
+        .provide(opaque)
         .await
         .expect_err("durable admission must reject actual process-local bindings");
     assert!(
@@ -2001,9 +2030,9 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
             .contains("process-local bindings are not persistently reconstructible"),
         "{error:#}"
     );
-    assert_eq!(core.desired_configuration()?, accepted);
+    assert_eq!(core.configuration()?, accepted);
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -2116,7 +2145,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             .build()
             .await?;
         assert!(
-            !core.management_status().await?.converged(),
+            !lib_integration_tests::converged(&core).await?,
             "{unavailable}"
         );
         let observed = core.graph_control()?.observed();
@@ -2126,15 +2155,9 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             "{unavailable}: {dependent:?}"
         );
         assert_eq!(created.load(Ordering::Acquire), 0, "{unavailable}");
-        assert_eq!(core.desired_configuration()?.desired, target);
-        assert_eq!(
-            core.configuration_receipt("original")
-                .await?
-                .unwrap()
-                .revision,
-            1
-        );
-        core.shutdown().await?;
+        assert_eq!(core.configuration()?.desired, target);
+        assert_eq!(core.receipt("original").await?.unwrap().revision, 1);
+        core.shutdown().await.result?;
         let recovered = lib_integration_tests::query_builder()
             .with_id("restore")
             .with_configuration_store(store.clone())
@@ -2150,8 +2173,8 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             "{unavailable}"
         );
         assert_eq!(created.load(Ordering::Acquire), 1);
-        assert_eq!(recovered.desired_configuration()?.desired, target);
-        recovered.shutdown().await?;
+        assert_eq!(recovered.configuration()?.desired, target);
+        recovered.shutdown().await.result?;
         let session = store.open("restore").await?;
         assert_eq!(
             session.load_snapshot("original").await?.unwrap().desired,
@@ -2201,7 +2224,9 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
     tokio::time::timeout(Duration::from_secs(3), entered.notified()).await?;
     // Opening publishes declarations; cancel readiness, not the completed builder.
     let restored = restoring.await??;
-    let held = restored.component_by_name(&component_name("restoring"))?;
+    let held = restored
+        .graph_control()?
+        .component_handle_by_name(&component_name("restoring"))?;
     assert_eq!(held.id(), &component_id(10));
     let mut readiness = Box::pin(held.wait_created());
     tokio::select! {
@@ -2235,7 +2260,7 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
                 .downcast_ref(),
             Some(ManagementError::AlreadyOwned(_))
         ));
-        restored.shutdown().await?;
+        restored.shutdown().await.result?;
         loop {
             match store.open("restore").await {
                 Ok(session) => return Ok::<_, anyhow::Error>(session),
@@ -2255,7 +2280,7 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
     let reopened = open(store, "restore", created.clone()).await?;
     assert!(reopened.reconcile_desired_state().await?.converged());
     assert_eq!(created.load(Ordering::Acquire), 2);
-    reopened.shutdown().await?;
+    reopened.shutdown().await.result?;
     Ok(())
 }
 
@@ -2276,14 +2301,19 @@ async fn instance_stop_retains_pending_managed_construction(
         .build()
         .await?;
     core.start().await?;
-    core.apply_desired_state(0, "held-definition", desired(&[("held", 11, false)]))
-        .await?;
+    lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "held-definition",
+        desired(&[("held", 11, false)]),
+    )
+    .await?;
     tokio::time::timeout(Duration::from_secs(3), entered.notified()).await?;
-    assert_eq!(core.desired_configuration()?.revision, 1);
+    assert_eq!(core.configuration()?.revision, 1);
     tokio::time::timeout(Duration::from_secs(3), core.stop()).await??;
-    assert!(!core.is_running().await);
+    assert!(!core.status().await.is_ok_and(|status| status.running));
     assert_eq!(
-        core.configuration_receipt("held-definition")
+        core.receipt("held-definition")
             .await?
             .expect("accepted receipt")
             .revision,
@@ -2298,7 +2328,7 @@ async fn instance_stop_retains_pending_managed_construction(
     }
     let restart = async {
         core.start().await?;
-        let held = core.component_by_name(
+        let held = core.graph_control()?.component_handle_by_name(
             &drasi_core::ComponentName::try_new("held").expect("fixture component name"),
         )?;
         tokio::time::timeout(Duration::from_secs(3), held.wait_started())
@@ -2322,7 +2352,7 @@ async fn instance_stop_retains_pending_managed_construction(
     if let Err(error) = restart {
         failures.push(error);
     }
-    if let Err(error) = core.shutdown().await {
+    if let Err(error) = core.shutdown().await.result {
         failures.push(error.into());
     }
     if !failures.is_empty() {
@@ -2363,7 +2393,7 @@ async fn instance_start_joins_managed_activation() -> Result<()> {
         .with_startup_timeout_ms(3_000)
         .build()
         .await?;
-    core.apply_desired_state(0, "create", desired(&[("held", 11, false)]))
+    lib_integration_tests::apply_desired(&core, 0, "create", desired(&[("held", 11, false)]))
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     let control = core.graph_control()?;
@@ -2388,7 +2418,7 @@ async fn instance_start_joins_managed_activation() -> Result<()> {
         Ok(result) => result,
         Err(_) => tokio::time::timeout(Duration::from_secs(3), startup).await?,
     };
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     result?;
     assert!(
         waited,
@@ -2643,7 +2673,7 @@ mod close_cancellation {
                     .build()
                     .await?,
             );
-            let expected = core.desired_configuration()?;
+            let expected = core.configuration()?;
             let shutdown = tokio::spawn({
                 let core = core.clone();
                 async move { core.shutdown().await }
@@ -2661,12 +2691,16 @@ mod close_cancellation {
 
             let created = Arc::new(AtomicUsize::new(0));
             let sibling = open(inner.clone(), "sibling", created.clone()).await?;
-            sibling
-                .apply_desired_state(0, "add", desired(&[("unrelated", 15, false)]))
-                .await?;
+            lib_integration_tests::apply_desired(
+                &sibling,
+                0,
+                "add",
+                desired(&[("unrelated", 15, false)]),
+            )
+            .await?;
             assert!(sibling.reconcile_desired_state().await?.converged());
             assert_eq!(created.load(Ordering::SeqCst), 1);
-            sibling.shutdown().await?;
+            sibling.shutdown().await.result?;
 
             shutdown.abort();
             assert!(shutdown
@@ -2676,7 +2710,7 @@ mod close_cancellation {
             gate.release.notify_one();
             tokio::time::timeout(Duration::from_secs(5), gate.finished.notified()).await?;
 
-            let retry = core.shutdown().await;
+            let retry = core.shutdown().await.result;
             assert_eq!(gate.calls.load(Ordering::SeqCst), 1);
             if fail_first {
                 assert!(
@@ -2695,12 +2729,12 @@ mod close_cancellation {
                         .downcast_ref(),
                     Some(ManagementError::AlreadyOwned(_))
                 ));
-                core.shutdown().await?;
+                core.shutdown().await.result?;
                 assert_eq!(gate.calls.load(Ordering::SeqCst), 2);
             } else {
                 retry?;
             }
-            core.shutdown().await?;
+            core.shutdown().await.result?;
             let reopened = inner.open("closing").await?;
             assert_eq!(reopened.load().await?, expected);
             reopened.close().await?;
@@ -3075,24 +3109,28 @@ async fn inconsistent_store_receipts_do_not_report_acceptance_or_start_construct
             .build()
             .await?;
         fault.store(fault_value, Ordering::SeqCst);
-        let outcome = core
-            .apply_desired_state(0, "requested", desired(&[("saved", 16, false)]))
-            .await;
+        let outcome = lib_integration_tests::apply_desired(
+            &core,
+            0,
+            "requested",
+            desired(&[("saved", 16, false)]),
+        )
+        .await;
         assert!(
             outcome.is_err(),
             "invalid receipt {fault_value} was accepted: {outcome:?}"
         );
-        assert!(core.desired_configuration().is_err());
-        assert!(!core.management_status().await?.converged());
+        assert!(core.configuration().is_err());
+        assert!(!lib_integration_tests::converged(&core).await?);
         assert_eq!(count.load(Ordering::SeqCst), 0);
-        let receipt = core.configuration_receipt("requested").await?.unwrap();
+        let receipt = core.receipt("requested").await?.unwrap();
         assert_eq!(receipt.request_id, "requested");
         assert_eq!(receipt.revision, 1);
         assert!(receipt.durable);
         assert!(core.reconcile_desired_state().await?.converged());
-        assert_eq!(core.desired_configuration()?.revision, 1);
+        assert_eq!(core.configuration()?.revision, 1);
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     Ok(())
 }
@@ -3118,24 +3156,22 @@ async fn regressed_changed_and_invalid_store_reads_cannot_replace_confirmed_stat
             }))
             .build()
             .await?;
-        core.apply_desired_state(0, "initial", desired(&[("saved", 16, false)]))
+        lib_integration_tests::apply_desired(&core, 0, "initial", desired(&[("saved", 16, false)]))
             .await?;
         assert!(core.reconcile_desired_state().await?.converged());
-        let confirmed = core.desired_configuration()?;
+        let confirmed = core.configuration()?;
         fault.store(fault_value, Ordering::SeqCst);
         let error = core.reconcile_desired_state().await.unwrap_err();
         assert!(error.to_string().contains(reason), "{error}");
-        assert!(core.desired_configuration().is_err());
-        assert!(!core.management_status().await?.converged());
-        assert_eq!(
-            core.snapshot_desired_configuration("authoritative").await?,
-            confirmed
-        );
+        assert!(core.configuration().is_err());
+        assert!(!lib_integration_tests::converged(&core).await?);
+        core.save_snapshot("authoritative").await?;
+        assert_eq!(core.snapshot("authoritative").await?, confirmed);
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert!(core.reconcile_desired_state().await?.converged());
-        assert_eq!(core.desired_configuration()?, confirmed);
+        assert_eq!(core.configuration()?, confirmed);
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     Ok(())
 }
@@ -3159,38 +3195,47 @@ async fn commit_failure_prevents_construction_and_lost_response_is_resolved_by_r
         }))
         .build()
         .await?;
-    assert!(core
-        .apply_desired_state(0, "before", desired(&[("saved", 16, false)]))
-        .await
-        .is_err());
-    assert_eq!(core.desired_configuration()?.revision, 0);
-    assert!(core.configuration_receipt("before").await?.is_none());
+    assert!(lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "before",
+        desired(&[("saved", 16, false)])
+    )
+    .await
+    .is_err());
+    assert_eq!(core.configuration()?.revision, 0);
+    assert!(core.receipt("before").await?.is_none());
     assert_eq!(count.load(Ordering::SeqCst), 0);
     fault.store(2, Ordering::SeqCst);
-    assert!(core
-        .apply_desired_state(0, "after", desired(&[("saved", 16, false)]))
-        .await
-        .is_err());
-    assert_eq!(
-        core.configuration_receipt("after").await?.unwrap().revision,
-        1
-    );
-    assert_eq!(core.desired_configuration()?.revision, 1);
-    let live = core.management_status().await?;
-    assert_eq!(live.revision, 1);
-    assert!(live.converged(), "{live:?}");
+    assert!(lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "after",
+        desired(&[("saved", 16, false)])
+    )
+    .await
+    .is_err());
+    assert_eq!(core.receipt("after").await?.unwrap().revision, 1);
+    assert_eq!(core.configuration()?.revision, 1);
+    let live = core.status().await?;
+    assert_eq!(live.accepted_revision, 1);
+    assert!(lib_integration_tests::converged(&core).await?, "{live:?}");
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     let restored = open(store, "fault", count.clone()).await?;
     assert_eq!(count.load(Ordering::SeqCst), 2);
-    let receipt = restored
-        .apply_desired_state(0, "after", desired(&[("saved", 16, false)]))
-        .await?;
+    let receipt = lib_integration_tests::apply_desired(
+        &restored,
+        0,
+        "after",
+        desired(&[("saved", 16, false)]),
+    )
+    .await?;
     assert_eq!(receipt.revision, 1);
     assert!(receipt.durable);
     assert!(restored.reconcile_desired_state().await?.converged());
     assert_eq!(count.load(Ordering::SeqCst), 2);
-    restored.shutdown().await?;
+    restored.shutdown().await.result?;
     Ok(())
 }
 
@@ -3214,39 +3259,41 @@ async fn unavailable_commit_confirmation_is_explicit_and_reconcile_reloads_autho
         .build()
         .await?;
     fault.store(5, Ordering::SeqCst);
-    let error = core
-        .apply_desired_state(0, "uncertain", desired(&[("saved", 16, false)]))
-        .await
-        .expect_err("the response and its confirmation are unavailable");
+    let error = lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "uncertain",
+        desired(&[("saved", 16, false)]),
+    )
+    .await
+    .expect_err("the response and its confirmation are unavailable");
     assert!(
         error.to_string().contains("could not be confirmed"),
         "{error}"
     );
     assert!(
-        core.desired_configuration().is_err(),
+        core.configuration().is_err(),
         "unconfirmed cached state must not appear authoritative"
     );
+    // A request without an ID would take one from the store, which may
+    // expire receipts: it is refused while acceptance is unconfirmed.
     assert!(
-        core.new_configuration_request_id().await.is_err(),
+        matches!(
+            core.apply(Request::replace(services(&["unconfirmed"])?)).await,
+            Err(error) if error.to_string().contains("could not be confirmed")
+        ),
         "do not expire receipts while configuration acceptance is unconfirmed"
     );
-    let status = core.management_status().await?;
-    assert!(!status.converged());
-    assert!(status.error.is_some());
+    assert!(!lib_integration_tests::converged(&core).await?);
+    assert!(core.status().await?.error.is_some());
     assert_eq!(count.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        core.configuration_receipt("uncertain")
-            .await?
-            .unwrap()
-            .revision,
-        1
-    );
+    assert_eq!(core.receipt("uncertain").await?.unwrap().revision, 1);
     let recovered = core.reconcile_desired_state().await?;
     assert_eq!(recovered.revision, 1);
     assert!(recovered.converged(), "{recovered:?}");
-    assert_eq!(core.desired_configuration()?.revision, 1);
+    assert_eq!(core.configuration()?.revision, 1);
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -3265,7 +3312,8 @@ async fn management_crash_worker() -> Result<()> {
         }))
         .build()
         .await?;
-    core.apply_desired_state(
+    lib_integration_tests::apply_desired(
+        &core,
         0,
         "crash-request",
         desired(&[("retained", 17, false), ("failed", 18, true)]),
@@ -3309,17 +3357,11 @@ fn process_crashes_before_commit_after_commit_and_during_creation_recover_exact_
                 let count = Arc::new(AtomicUsize::new(0));
                 let core = open(store, "crash", count.clone()).await?;
                 assert_eq!(
-                    core.desired_configuration()?.revision,
+                    core.configuration()?.revision,
                     if phase == 4 { 0 } else { 1 }
                 );
                 if phase != 4 {
-                    assert_eq!(
-                        core.configuration_receipt("crash-request")
-                            .await?
-                            .unwrap()
-                            .revision,
-                        1
-                    );
+                    assert_eq!(core.receipt("crash-request").await?.unwrap().revision, 1);
                     let graph = core.graph_control()?;
                     let retained = graph.component_handle_by_id(&component_id(17))?;
                     tokio::time::timeout(Duration::from_secs(3), retained.wait_created()).await??;
@@ -3352,10 +3394,10 @@ fn process_crashes_before_commit_after_commit_and_during_creation_recover_exact_
                     assert_eq!(count.load(Ordering::Acquire), 2);
                 } else {
                     assert!(core.graph_control()?.observed().components.is_empty());
-                    assert!(core.configuration_receipt("crash-request").await?.is_none());
+                    assert!(core.receipt("crash-request").await?.is_none());
                     assert_eq!(count.load(Ordering::Acquire), 0);
                 }
-                core.shutdown().await?;
+                core.shutdown().await.result?;
                 anyhow::Ok(())
             })?;
     }
@@ -3418,12 +3460,17 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
         .await?;
     let receipt = tokio::time::timeout(
         Duration::from_secs(2),
-        core.apply_desired_state(0, "pending", desired(&[("pending", 19, false)])),
+        lib_integration_tests::apply_desired(
+            &core,
+            0,
+            "pending",
+            desired(&[("pending", 19, false)]),
+        ),
     )
     .await??;
     assert!(receipt.durable);
     tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
-    assert!(!core.management_status().await?.converged());
+    assert!(!lib_integration_tests::converged(&core).await?);
     assert_eq!(
         core.graph_control()?.observed().components[&component_id(19)].realization,
         RealizationState::Creating
@@ -3433,7 +3480,9 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     assert!(requested.applied, "{requested:?}");
     assert!(!requested.converged(), "{requested:?}");
     assert!(requested.error.is_none(), "{requested:?}");
-    let pending = core.component_by_name(&component_name("pending"))?;
+    let pending = core
+        .graph_control()?
+        .component_handle_by_name(&component_name("pending"))?;
     assert_eq!(pending.id(), &component_id(19));
     let generation = pending.generation();
     assert!(
@@ -3443,10 +3492,7 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     );
     assert_eq!(created.load(Ordering::Acquire), 0);
     assert_eq!(pending.observed()?.realization, RealizationState::Creating);
-    assert_eq!(
-        core.configuration_receipt("pending").await?,
-        Some(receipt.clone())
-    );
+    assert_eq!(core.receipt("pending").await?, Some(receipt.clone()));
     assert!(matches!(
         store
             .open("pending")
@@ -3460,17 +3506,15 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     tokio::time::timeout(Duration::from_secs(2), pending.wait_created()).await??;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(
-        core.component_by_name(&component_name("pending"))?
+        core.graph_control()?
+            .component_handle_by_name(&component_name("pending"))?
             .generation(),
         generation
     );
     assert_eq!(created.load(Ordering::Acquire), 1);
-    assert_eq!(core.desired_configuration()?.revision, receipt.revision);
-    assert_eq!(
-        core.configuration_receipt("pending").await?,
-        Some(receipt.clone())
-    );
-    core.shutdown().await?;
+    assert_eq!(core.configuration()?.revision, receipt.revision);
+    assert_eq!(core.receipt("pending").await?, Some(receipt.clone()));
+    core.shutdown().await.result?;
     let released = store.open("pending").await?;
     assert_eq!(released.load().await?.revision, receipt.revision);
     assert_eq!(released.receipt("pending").await?, Some(receipt));
@@ -3592,10 +3636,10 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
     };
     spec.dependencies
         .insert(Arc::from("provider"), vec![resource.clone()]);
-    core.apply_desired_state(0, "one", first.clone()).await?;
+    lib_integration_tests::apply_desired(&core, 0, "one", first.clone()).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(created.load(Ordering::SeqCst), 1);
-    core.apply_desired_state(1, "same", first.clone()).await?;
+    lib_integration_tests::apply_desired(&core, 1, "same", first.clone()).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(created.load(Ordering::SeqCst), 1);
     fail.store(true, Ordering::SeqCst);
@@ -3603,13 +3647,13 @@ async fn resource_recipe_changes_preserve_cleanup_ownership_and_retry_the_commit
         resource,
         ResourceEntry::custom("test.integration/provider", json!({"value":2}))?,
     );
-    core.apply_desired_state(1, "two", first).await?;
+    lib_integration_tests::apply_desired(&core, 1, "two", first).await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    assert_eq!(core.desired_configuration()?.revision, 2);
+    assert_eq!(core.configuration()?.revision, 2);
     assert_eq!(created.load(Ordering::SeqCst), 2);
     assert_eq!(cleaned.load(Ordering::SeqCst), 1);
     assert_eq!(count.load(Ordering::SeqCst), 2);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     assert_eq!(cleaned.load(Ordering::SeqCst), 2);
     Ok(())
 }
@@ -3637,7 +3681,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
         .with_components(batch)
         .build()
         .await?;
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     assert_eq!(before.desired.topology.components.len(), 1);
     assert_eq!(before.desired.topology.components[0].descriptor, descriptor);
     let mut adoption = desired(&[("fixture-service-1", 21, false)]);
@@ -3648,8 +3692,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
         unreachable!()
     };
     specification.descriptor = descriptor;
-    let error = core
-        .apply_desired_state(before.revision, "adopt", adoption)
+    let error = lib_integration_tests::apply_desired(&core, before.revision, "adopt", adoption)
         .await
         .expect_err("a factory recipe must not adopt a preconstructed object");
     assert!(
@@ -3658,10 +3701,12 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
             .contains("external objects require explicit removal and addition"),
         "{error:#}"
     );
-    assert_eq!(core.desired_configuration()?, before);
-    assert!(core.configuration_receipt("adopt").await?.is_none());
+    assert_eq!(core.configuration()?, before);
+    assert!(core.receipt("adopt").await?.is_none());
     assert_eq!(count.load(Ordering::Acquire), 0);
-    let direct = core.component_by_name(&component_name("fixture-service-1"))?;
+    let direct = core
+        .graph_control()?
+        .component_handle_by_name(&component_name("fixture-service-1"))?;
     direct.start().await?;
     let generation = direct.generation();
     let mut managed = before.desired.clone();
@@ -3669,29 +3714,34 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
         .topology
         .components
         .extend(desired(&[("managed", 22, false)]).topology.components);
-    let accepted = core
-        .apply_desired_state(before.revision, "managed", managed)
-        .await?;
+    let accepted =
+        lib_integration_tests::apply_desired(&core, before.revision, "managed", managed).await?;
     assert_eq!(accepted.revision, before.revision + 1);
     assert!(core.reconcile_desired_state().await?.converged());
-    let removed = core
-        .apply_desired_state(accepted.revision, "remove-managed", before.desired)
-        .await?;
+    let removed = lib_integration_tests::apply_desired(
+        &core,
+        accepted.revision,
+        "remove-managed",
+        before.desired,
+    )
+    .await?;
     assert_eq!(removed.revision, accepted.revision + 1);
     assert!(core.reconcile_desired_state().await?.converged());
     assert_eq!(
-        core.component_by_name(&component_name("fixture-service-1"))?
+        core.graph_control()?
+            .component_handle_by_name(&component_name("fixture-service-1"))?
             .generation(),
         generation
     );
     assert_eq!(direct.observed()?.lifecycle, ComponentLifecycle::Running);
     assert_eq!(count.load(Ordering::Acquire), 1);
     assert!(core
-        .component_by_name(
+        .graph_control()?
+        .component_handle_by_name(
             &drasi_core::ComponentName::try_new("managed").expect("fixture component name")
         )
         .is_err());
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -3742,27 +3792,34 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
         .build()
         .await?;
     core.start().await?;
-    let accepted = core
-        .apply_desired_state(0, "pending", desired(&[("pending", 19, false)]))
-        .await?;
+    let accepted = lib_integration_tests::apply_desired(
+        &core,
+        0,
+        "pending",
+        desired(&[("pending", 19, false)]),
+    )
+    .await?;
     tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
     let unrelated = tokio::time::timeout(
         Duration::from_secs(2),
-        core.add_component(ComponentAddition::new(
-            drasi_lib::graph::ComponentName::try_new("fixture-addition-2")
-                .expect("fixture component name"),
-            ConstructedComponent::service(Box::new(TestService {
-                descriptor: ComponentDescriptor::try_new(
-                    ComponentId::try_new("34477fb3-de45-50e4-adb1-60b10b895741")?,
-                    Vec::new(),
-                )?,
-                config: json!({"unrelated":true}),
-                start_gate: None,
-            })),
-        )),
+        lib_integration_tests::add_component(
+            &core,
+            ComponentAddition::new(
+                drasi_lib::graph::ComponentName::try_new("fixture-addition-2")
+                    .expect("fixture component name"),
+                ConstructedComponent::service(Box::new(TestService {
+                    descriptor: ComponentDescriptor::try_new(
+                        ComponentId::try_new("34477fb3-de45-50e4-adb1-60b10b895741")?,
+                        Vec::new(),
+                    )?,
+                    config: json!({"unrelated":true}),
+                    start_gate: None,
+                })),
+            ),
+        ),
     )
     .await??;
-    let after_addition = core.desired_configuration()?;
+    let after_addition = core.configuration()?;
     assert_eq!(after_addition.revision, accepted.revision + 1);
     assert!(after_addition
         .desired
@@ -3770,9 +3827,9 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
         .components
         .iter()
         .any(|node| node.descriptor.id() == unrelated.id()));
-    assert_eq!(core.configuration_receipt("pending").await?, Some(accepted));
+    assert_eq!(core.receipt("pending").await?, Some(accepted));
     tokio::time::timeout(Duration::from_secs(2), unrelated.wait_started()).await??;
-    let pending = core.component_by_name(
+    let pending = core.graph_control()?.component_handle_by_name(
         &drasi_core::ComponentName::try_new("pending").expect("fixture component name"),
     )?;
     tokio::time::timeout(Duration::from_secs(2), pending.stop()).await??;
@@ -3782,16 +3839,16 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
         "cancelled construction must not complete"
     );
     assert_eq!(unrelated.observed()?.lifecycle, ComponentLifecycle::Running);
-    assert_eq!(
-        core.desired_configuration()?.revision,
-        after_addition.revision
-    );
+    assert_eq!(core.configuration()?.revision, after_addition.revision);
     assert!(core
-        .component_by_name(
+        .graph_control()?
+        .component_handle_by_name(
             &drasi_core::ComponentName::try_new("pending").expect("fixture component name")
         )
         .is_ok());
-    tokio::time::timeout(Duration::from_secs(2), core.shutdown()).await??;
+    tokio::time::timeout(Duration::from_secs(2), core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -3928,28 +3985,24 @@ reactions:
             Stop::Shutdown => {
                 tokio::time::timeout(bound, core.shutdown())
                     .await
-                    .context("shutdown waited for the unread reaction")??;
+                    .context("shutdown waited for the unread reaction")?
+                    .result?;
                 drop(input);
                 let (core, _input) = instance(&yaml, directory.path(), &outputs).await?;
                 core
             }
             Stop::Reaction => {
-                tokio::time::timeout(bound, core.stop_reaction_by_name(&component_name("watch")))
+                tokio::time::timeout(bound, core.stop_component("watch"))
                     .await
                     .context("the reaction's stop waited for its application")??;
-                core.start_reaction_by_name(&component_name("watch"))
-                    .await?;
+                core.start_component("watch").await?;
                 core
             }
             Stop::Query => {
-                tokio::time::timeout(
-                    bound,
-                    core.stop_continuous_model_by_name(&component_name("kept")),
-                )
-                .await
-                .context("the query's stop waited for the unread reaction")??;
-                core.start_continuous_model_by_name(&component_name("kept"))
-                    .await?;
+                tokio::time::timeout(bound, core.stop_component("kept"))
+                    .await
+                    .context("the query's stop waited for the unread reaction")??;
+                core.start_component("kept").await?;
                 core
             }
         };
@@ -3963,7 +4016,7 @@ reactions:
             values.extend(read);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        restarted.shutdown().await?;
+        restarted.shutdown().await.result?;
         Ok(values)
     }
 

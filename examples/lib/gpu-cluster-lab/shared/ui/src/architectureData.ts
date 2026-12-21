@@ -1,5 +1,5 @@
 import { queryIds } from './rows';
-import { runtimePath } from './runtime';
+import { graphPath } from './labGraph';
 
 // The architecture page's content. architectureData.test.ts checks it against the lab's graph definition
 // (shared/gpu-demo.yaml): every component a node names, every connection an edge names and every query text
@@ -109,7 +109,7 @@ export const architectureNodes: ArchitectureNode[] = [
     summary: 'Workloads, GPUs and allocations.', x: 135, y: 95, components: [],
     implementation: 'React 18 · @drasi/react · server-sent events and HTTP through the control service',
     detail: 'Shows the nine dashboard queries and sends edits as commands. Every row is validated before it is shown, and the page derives nothing the queries did not return. A row is current when its config_revision equals the status row\'s; the plan is current when the saved plan\'s version equals the status row\'s plan_version.',
-    input: `One snapshot and a stream of changes per ui-* query; the component listing from ${runtimePath} while the page is visible.`,
+    input: `One snapshot and a stream of changes per ui-* query; the component listing from ${graphPath} while the page is visible.`,
     output: 'Commands that name the revision they were based on; a create carries an idempotency key.',
     example: 'Editing a workload sends PATCH /api/workloads/{id} with the revision the form was opened with; if the row changed meanwhile, the command is refused.',
     note: 'The dashboard never writes a plan and never calls the optimizer. System status shows each component\'s lifecycle state as the runtime lists it.',
@@ -120,10 +120,10 @@ export const architectureNodes: ArchitectureNode[] = [
     implementation: 'Rust · axum · sqlx · the only writer of the database',
     detail: 'Validates commands and commits each as one PostgreSQL transaction. It receives every plan proposal and decides what it means: save it as the next plan version, record that no complete plan fits or that the solver could not tell, wait for the next proposal when this one names a workload or GPU the database does not have, or ignore it because the configuration or the plan has moved on. It also proxies the dashboard\'s read routes, so the browser talks to one origin.',
     input: 'Commands from the browser; plan proposals from the plan-proposals reaction at POST /internal/placement-proposals.',
-    output: `SQL transactions; proxied snapshots (/snapshot/{query}), events (/events/gpu-demo) and the component listing (${runtimePath}).`,
+    output: `SQL transactions; proxied snapshots (/snapshot/{query}), events (/events/gpu-demo) and the component listing (${graphPath}).`,
     example: 'A proposal solved against config_revision 7 arrives after revision 8 was committed: it is superseded, and nothing is recorded.',
     note: 'A proposal becomes the saved plan only here, in one transaction that also records the decision, its moves and a timeline event. The graph never writes to the database.',
-    schema: 'POST   /api/{kind}                    create\nPATCH  /api/{kind}/{id}               edit (expected_revision)\nDELETE /api/{kind}/{id}               remove (If-Match: revision)\nPATCH  /api/gpus/{id}/telemetry       simulated load, power, reporting\nPOST   /api/demo/presets/{name}       load a starting scenario\nPOST   /internal/placement-proposals  from the plan-proposals reaction\nGET    /events/gpu-demo               proxied event stream\nGET    /snapshot/{query}              proxied snapshot\nGET    /api/v1/instances/gpu-demo/runtime  proxied component listing',
+    schema: 'POST   /api/{kind}                    create\nPATCH  /api/{kind}/{id}               edit (expected_revision)\nDELETE /api/{kind}/{id}               remove (If-Match: revision)\nPATCH  /api/gpus/{id}/telemetry       simulated load, power, reporting\nPOST   /api/demo/presets/{name}       load a starting scenario\nPOST   /internal/placement-proposals  from the plan-proposals reaction\nGET    /events/gpu-demo               proxied event stream\nGET    /snapshot/{query}              proxied snapshot\nGET    /graph                         component listing',
   },
   {
     id: 'database', kind: 'service', label: 'DURABLE STATE', title: 'PostgreSQL',
@@ -273,7 +273,7 @@ export const architectureEdges: ArchitectureEdge[] = [
     title: 'Control service → dashboard: proxied reads',
     implementation: 'HTTP · server-sent events · same origin',
     detail: 'The control service passes the dashboard\'s read routes through unchanged: each query\'s snapshot, the event stream, and the runtime\'s component listing that System status shows.',
-    schema: `GET /snapshot/{query}   → the query's current rows\nGET /events/gpu-demo    → text/event-stream of row changes\nGET ${runtimePath}\n  → { success, data: { running, converged, components: [{ name, role, status, errorMessage? }] } }`,
+    schema: `GET /snapshot/{query}   → the query's current rows\nGET /events/gpu-demo    → text/event-stream of row changes\nGET ${graphPath}\n  → { running, settled, components: [{ name, role, kind, state, problem }] }`,
     changes: 'A dashboard query\'s result changes, or the page asks for the component listing (every few seconds while visible).',
     note: 'Only these read routes are exposed; the rest of the Drasi management API is not reachable from the browser.',
   },

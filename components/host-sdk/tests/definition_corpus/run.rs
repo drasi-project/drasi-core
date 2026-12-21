@@ -312,7 +312,8 @@ async fn started(core: &DrasiLib, definition: &GraphDefinition) -> anyhow::Resul
         let mut states = String::new();
         for name in &names {
             let observed = core
-                .component_by_name(&ComponentName::try_new(name.as_str())?)?
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new(name.as_str())?)?
                 .observed()?;
             states.push_str(&format!(
                 "\n  {name}: {:?} {:?} waiting for {:?} failure {:?}",
@@ -326,7 +327,9 @@ async fn started(core: &DrasiLib, definition: &GraphDefinition) -> anyhow::Resul
         Err(_) => anyhow::bail!("the instance did not start:{}", states()?),
     }
     for name in &names {
-        let handle = core.component_by_name(&ComponentName::try_new(name.as_str())?)?;
+        let handle = core
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name.as_str())?)?;
         if tokio::time::timeout(Duration::from_secs(60), handle.wait_started())
             .await
             .is_err()
@@ -426,7 +429,8 @@ async fn carries(
 
 fn id(core: &DrasiLib, name: &str) -> anyhow::Result<ComponentId> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .id()
         .clone())
 }
@@ -467,7 +471,7 @@ async fn the_builder_example_runs() -> anyhow::Result<()> {
         );
         let rows = results(&core, "all-prices", 2).await?;
         assert_eq!(rows.len(), 2, "{rows:?}");
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -499,7 +503,7 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
             let exact = core
                 .export_definition(drasi_lib::definition::ExportOptions::exact())
                 .await?;
-            let desired = core.desired_configuration()?.desired;
+            let desired = core.configuration()?.desired;
             for component in &desired.topology.components {
                 if desired
                     .configuration
@@ -523,7 +527,7 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
                     .instance
                     .as_ref()
                     .and_then(|instance| instance.id.as_deref())
-                    == Some(core.config().id.as_str()),
+                    == Some(core.id()),
                 "{document}: the exact export names another instance"
             );
             let schema = core.definition_schema();
@@ -536,7 +540,7 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
                     })),
                 "{document}: the schema has no branch for the query kind"
             );
-            core.shutdown().await?;
+            core.shutdown().await.result?;
         }
         Ok(())
     })
@@ -556,7 +560,7 @@ async fn the_rocksdb_example_runs() -> anyhow::Result<()> {
         started(&core, &run.definition).await?;
         let rows = results(&core, "all-prices", 2).await?;
         assert_eq!(rows.len(), 2, "{rows:?}");
-        let desired = core.desired_configuration()?.desired;
+        let desired = core.configuration()?.desired;
         anyhow::ensure!(
             desired
                 .topology
@@ -565,7 +569,7 @@ async fn the_rocksdb_example_runs() -> anyhow::Result<()> {
                 .any(|entry| entry.kind_name() == "qos"),
             "the source's admission journal has its own entry"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -604,7 +608,7 @@ async fn the_stockroom_state_example_runs() -> anyhow::Result<()> {
             run.program.storage("alerts").is_some(),
             "the reaction received its delivery store"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -623,7 +627,7 @@ async fn a_topology_source_publishes_the_graph_it_runs_in() -> anyhow::Result<()
             received.envelope.system().stream().as_str(),
             format!("{}/out", id(&core, "graph")?)
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -642,7 +646,7 @@ async fn a_configuration_changes_source_publishes_the_configuration() -> anyhow:
             rows,
             vec![serde_json::json!({"name": "audit", "kind": "drasi.reaction/application"})]
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -659,7 +663,7 @@ async fn a_time_merge_orders_its_inputs() -> anyhow::Result<()> {
             received.envelope.system().stream().as_str(),
             format!("{}/out", id(&core, "ordered")?)
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -674,7 +678,7 @@ async fn a_durable_time_merge_keeps_its_buffer_on_its_store() -> anyhow::Result<
         let run = Run::new("built-ins/source-time-merge.durable.yaml");
         let core = run.build().await?;
         started(&core, &run.definition).await?;
-        let desired = core.desired_configuration()?.desired;
+        let desired = core.configuration()?.desired;
         anyhow::ensure!(
             desired
                 .topology
@@ -684,7 +688,7 @@ async fn a_durable_time_merge_keeps_its_buffer_on_its_store() -> anyhow::Result<
             "the buffer has its own entry"
         );
         carries(&run.program, &["orders", "shipments"], "sorted").await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -701,7 +705,7 @@ async fn a_durable_middleware_model_runs_on_its_store() -> anyhow::Result<()> {
             received.envelope.system().stream().as_str(),
             format!("{}/out", id(&core, "cleaned")?)
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -735,7 +739,7 @@ async fn a_store_is_built_from_a_path_the_environment_holds() -> anyhow::Result<
         let _directory = run.enter().await?;
         let core = run.build().await?;
         started(&core, &run.definition).await?;
-        let desired = core.desired_configuration()?.desired;
+        let desired = core.configuration()?.desired;
         let store = ResourceId::try_new("state-store/main")?;
         let resolver = ResourceId::try_new("configuration")?;
         anyhow::ensure!(
@@ -751,7 +755,7 @@ async fn a_store_is_built_from_a_path_the_environment_holds() -> anyhow::Result<
             directory_below(&directory.join("storage"), "data/store-from-environment")?,
             "the store is at the path the environment holds"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -764,7 +768,7 @@ async fn a_volatile_middleware_model_runs_in_memory() -> anyhow::Result<()> {
         let core = run.build().await?;
         started(&core, &run.definition).await?;
         carries(&run.program, &["orders"], "audit").await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -781,7 +785,7 @@ async fn a_transaction_runs_its_steps_in_one_commit() -> anyhow::Result<()> {
             received.envelope.system().stream().as_str(),
             format!("{}/out", id(&core, "normalize")?)
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -854,7 +858,10 @@ async fn the_standard_models_start_from_their_inputs_state() -> anyhow::Result<(
         // and publish what it changes.
         let mut models = Vec::new();
         for name in ["weighed", "packed"] {
-            models.push(core.component_by_name(&ComponentName::try_new(name)?)?);
+            models.push(
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?,
+            );
         }
         for model in &models {
             model.stop().await?;
@@ -872,7 +879,7 @@ async fn the_standard_models_start_from_their_inputs_state() -> anyhow::Result<(
             names(&results(&core, "taken-items", 4).await?),
             ["b", "d", "e", "f"]
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await
@@ -889,7 +896,7 @@ async fn the_gpu_cluster_lab_runs() -> anyhow::Result<()> {
         let _directory = run.enter().await?;
         let core = run.build().await?;
         started(&core, &run.definition).await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     })
     .await

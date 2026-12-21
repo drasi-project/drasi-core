@@ -302,7 +302,8 @@ impl Instance {
         for name in ["schedules", "scheduler", "writer"] {
             tokio::time::timeout(
                 WAIT,
-                core.component_by_name(&ComponentName::try_new(name)?)?
+                core.graph_control()?
+                    .component_handle_by_name(&ComponentName::try_new(name)?)?
                     .wait_started(),
             )
             .await??;
@@ -428,7 +429,9 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
         ]
     );
     let generation = report.output_generation;
-    tokio::time::timeout(WAIT, first.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, first.core.shutdown())
+        .await?
+        .result?;
     drop(first);
 
     // A day later, on the same storage: the weekday schedule fires again,
@@ -450,7 +453,9 @@ async fn schedules_fire_on_the_test_clock_and_after_a_restart() -> Result<()> {
     assert_eq!(fires[3], "weekdays@2026-12-09T17:00:00Z");
     let fire = writer.fire("weekdays@2026-12-09T17:00:00Z");
     assert_eq!(integer(&fire, "missed"), 0);
-    tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, second.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -476,7 +481,9 @@ async fn a_new_default_zone_publishes_each_changed_status_at_once() -> Result<()
         )])
         .await?;
     writer.wait(statuses(1)).await?;
-    tokio::time::timeout(WAIT, first.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, first.core.shutdown())
+        .await?
+        .result?;
     drop(first);
 
     let second = Instance::start(
@@ -512,7 +519,9 @@ async fn a_new_default_zone_publishes_each_changed_status_at_once() -> Result<()
         status.properties().get("timeZone"),
         Some(&ElementValue::String(Arc::from("America/New_York")))
     );
-    tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, second.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -572,7 +581,9 @@ async fn a_slow_writer_holds_back_the_next_fire() -> Result<()> {
             "c@2026-12-08T09:00:00Z"
         ]
     );
-    tokio::time::timeout(WAIT, instance.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, instance.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -607,7 +618,9 @@ async fn a_restart_after_hours_follows_each_catch_up_policy() -> Result<()> {
     writer.wait(statuses(3)).await?;
     first.advance("2026-12-08T08:10:00Z").await?;
     assert_eq!(writer.fires().len(), 3);
-    tokio::time::timeout(WAIT, first.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, first.core.shutdown())
+        .await?
+        .result?;
     drop(first);
 
     let second = Instance::start(
@@ -648,7 +661,9 @@ async fn a_restart_after_hours_follows_each_catch_up_policy() -> Result<()> {
         integer(&writer.fire("none@2026-12-08T11:10:00Z"), "missed"),
         17
     );
-    tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, second.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 
@@ -712,7 +727,9 @@ async fn an_unconfirmed_fire_replays_with_its_id_after_a_restart() -> Result<()>
         writer.fires(),
         ["s@2026-12-08T09:00:00Z", "s@2026-12-09T09:00:00Z"]
     );
-    tokio::time::timeout(WAIT, second.core.shutdown()).await??;
+    tokio::time::timeout(WAIT, second.core.shutdown())
+        .await?
+        .result?;
     Ok(())
 }
 

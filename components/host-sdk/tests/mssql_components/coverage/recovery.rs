@@ -116,7 +116,7 @@ pub(super) async fn partial_persistent(dynamic: bool) -> Result<()> {
             }
         }).await??;
         ensure!(harness.owner.snapshot().persistent,"test is not using actual persistent query progress");
-        let source=harness.core.component_by_name(&drasi_core_types::ComponentName::try_new("items").expect("fixture component name"))?;
+        let source=harness.core.graph_control()?.component_handle_by_name(&drasi_core_types::ComponentName::try_new("items").expect("fixture component name"))?;
         let mut stopping=Box::pin(source.stop());
         let finished=tokio::select! {
             result=&mut stopping=>{result?;true},
@@ -340,7 +340,7 @@ pub(super) async fn subscribers(dynamic: bool) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = first.core.shutdown().await;
+    let stopped = first.core.shutdown().await.result;
     proof?;
     stopped?;
     drop(first);
@@ -394,7 +394,7 @@ pub(super) async fn subscribers(dynamic: bool) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let stopped = second.core.shutdown().await;
+    let stopped = second.core.shutdown().await.result;
     proof?;
     stopped?;
     drop(second);

@@ -116,8 +116,9 @@ impl PluginRegistry {
     /// Returns the query factory of the registered plugins, if one
     /// provides it.
     ///
-    /// Pass it to [`drasi_lib::DrasiLibBuilder::with_query_factory`]; DrasiLib
-    /// has no built-in query evaluator.
+    /// It is one of the component factories of
+    /// [`factory_registry`](Self::factory_registry); DrasiLib has no built-in
+    /// query evaluator.
     ///
     /// # Errors
     ///

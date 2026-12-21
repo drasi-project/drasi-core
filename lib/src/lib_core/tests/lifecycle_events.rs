@@ -15,7 +15,7 @@
 //! End-to-end lifecycle event tests.
 //!
 //! These tests exercise the full component lifecycle through the `DrasiLib` public API
-//! while subscribing to `subscribe_all_component_events()` to validate that all expected
+//! while subscribing to the instance's component event channel to validate that all expected
 //! `ComponentEvent`s are correctly generated, propagated, and received.
 
 use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use tokio::sync::broadcast;
 
-use crate::builder::Query;
+use crate::builder::QueryConfigBuilder;
 use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::lib_core::DrasiLib;
 use crate::ComponentRole;
@@ -34,7 +34,7 @@ const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Build a minimal DrasiLib instance for testing.
 async fn create_test_core() -> DrasiLib {
     DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("lifecycle-event-test")
         .with_allow_external_component_ids(true)
         .build()
@@ -146,7 +146,7 @@ fn assert_event_sequence(
 #[tokio::test]
 async fn test_source_full_lifecycle_events() {
     let core = create_test_core().await;
-    let mut event_rx = core.subscribe_all_component_events();
+    let mut event_rx = core.component_graph().subscribe().unwrap();
 
     let source_id = core
         .add_graph_source("test-src")
@@ -172,11 +172,7 @@ async fn test_source_full_lifecycle_events() {
     );
 
     // Start
-    core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("test-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("test-src").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         source_id.clone(),
@@ -194,11 +190,7 @@ async fn test_source_full_lifecycle_events() {
     );
 
     // Stop
-    core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("test-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("test-src").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         source_id.clone(),
@@ -220,11 +212,7 @@ async fn test_source_full_lifecycle_events() {
     );
 
     // Remove
-    core.remove_source_by_name(
-        &drasi_core_types::ComponentName::try_new("test-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("test-src").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         source_id.clone(),
@@ -242,7 +230,7 @@ async fn test_source_full_lifecycle_events() {
         None,
         &[(ComponentStatus::Removed, "removed")],
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 // ========================================================================
@@ -253,14 +241,14 @@ async fn test_source_full_lifecycle_events() {
 async fn test_query_full_lifecycle_events() {
     // Queries depend on sources, so add a source first.
     let (builder, _source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("query-lifecycle-test")
         .with_application_source("q-src");
     let core = builder.build().await.unwrap();
 
-    let mut event_rx = core.subscribe_all_component_events();
+    let mut event_rx = core.component_graph().subscribe().unwrap();
 
-    let query_config = Query::cypher(
+    let query_config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -271,12 +259,7 @@ async fn test_query_full_lifecycle_events() {
     .auto_start(false)
     .build();
 
-    let query_id = core
-        .add_continuous_model_with_handle(query_config)
-        .await
-        .unwrap()
-        .id()
-        .clone();
+    let query_id = core.declare_query(query_config).await.unwrap().id().clone();
 
     // Collect the "added" event
     let events = collect_events_until(
@@ -297,11 +280,7 @@ async fn test_query_full_lifecycle_events() {
     // The query start activates its graph source.
 
     // Start query
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("test-query").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -319,11 +298,7 @@ async fn test_query_full_lifecycle_events() {
     );
 
     // Stop query
-    core.stop_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("test-query").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -341,11 +316,7 @@ async fn test_query_full_lifecycle_events() {
     );
 
     // Remove query
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("test-query").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -363,7 +334,7 @@ async fn test_query_full_lifecycle_events() {
         Some(crate::graph::TEST_QUERY_KIND),
         &[(ComponentStatus::Removed, "removed")],
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 // ========================================================================
@@ -374,11 +345,11 @@ async fn test_query_full_lifecycle_events() {
 async fn test_reaction_full_lifecycle_events() {
     // Reactions depend on queries, which depend on sources.
     let (builder, _source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("reaction-lifecycle-test")
         .with_application_source("r-src");
     let core = builder
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
@@ -391,7 +362,7 @@ async fn test_reaction_full_lifecycle_events() {
         .await
         .unwrap();
 
-    let mut event_rx = core.subscribe_all_component_events();
+    let mut event_rx = core.component_graph().subscribe().unwrap();
 
     let (reaction, _reaction_output) = core
         .add_application_reaction("test-rxn", &["r-query"], false)
@@ -414,18 +385,10 @@ async fn test_reaction_full_lifecycle_events() {
         None,
         &[(ComponentStatus::Added, "added")],
     );
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("r-query").await.unwrap();
 
     // Start reaction
-    core.start_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("test-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("test-rxn").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         reaction_id.clone(),
@@ -443,11 +406,7 @@ async fn test_reaction_full_lifecycle_events() {
     );
 
     // Stop reaction
-    core.stop_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("test-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("test-rxn").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         reaction_id.clone(),
@@ -470,11 +429,7 @@ async fn test_reaction_full_lifecycle_events() {
     );
 
     // Remove reaction
-    core.remove_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("test-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("test-rxn").await.unwrap();
     let events = collect_events_until(
         &mut event_rx,
         reaction_id.clone(),
@@ -492,7 +447,7 @@ async fn test_reaction_full_lifecycle_events() {
         None,
         &[(ComponentStatus::Removed, "removed")],
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 // ========================================================================
@@ -502,7 +457,7 @@ async fn test_reaction_full_lifecycle_events() {
 #[tokio::test]
 async fn test_multi_component_full_lifecycle_events() {
     let core = create_test_core().await;
-    let mut event_rx = core.subscribe_all_component_events();
+    let mut event_rx = core.component_graph().subscribe().unwrap();
 
     // --- Add all components ---
 
@@ -520,7 +475,7 @@ async fn test_multi_component_full_lifecycle_events() {
 
     // Add query (depends on source)
     // The application source supplies no initial state.
-    let query_config = Query::cypher(
+    let query_config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -530,12 +485,7 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .auto_start(false)
     .build();
-    let query_id = core
-        .add_continuous_model_with_handle(query_config)
-        .await
-        .unwrap()
-        .id()
-        .clone();
+    let query_id = core.declare_query(query_config).await.unwrap().id().clone();
     let qry_added = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -568,11 +518,7 @@ async fn test_multi_component_full_lifecycle_events() {
 
     // --- Start in dependency order: source → query → reaction ---
 
-    core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("mc-src").await.unwrap();
     let _ = collect_events_until(
         &mut event_rx,
         source_id.clone(),
@@ -581,11 +527,7 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .await;
 
-    core.start_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("mc-query").await.unwrap();
     let _ = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -594,11 +536,7 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .await;
 
-    core.start_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.start_component("mc-rxn").await.unwrap();
     let _ = collect_events_until(
         &mut event_rx,
         reaction_id.clone(),
@@ -609,11 +547,7 @@ async fn test_multi_component_full_lifecycle_events() {
 
     // --- Stop in reverse order: reaction → query → source ---
 
-    core.stop_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("mc-rxn").await.unwrap();
     let rxn_stop = collect_events_until(
         &mut event_rx,
         reaction_id.clone(),
@@ -630,11 +564,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .iter()
         .any(|e| e.status == ComponentStatus::Stopping));
 
-    core.stop_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("mc-query").await.unwrap();
     let qry_stop = collect_events_until(
         &mut event_rx,
         query_id.clone(),
@@ -648,11 +578,7 @@ async fn test_multi_component_full_lifecycle_events() {
     .await;
     assert!(qry_stop.last().unwrap().status == ComponentStatus::Stopped);
 
-    core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.stop_component("mc-src").await.unwrap();
     let src_stop = collect_events_until(
         &mut event_rx,
         source_id.clone(),
@@ -670,11 +596,7 @@ async fn test_multi_component_full_lifecycle_events() {
 
     // --- Remove in reverse dependency order: reaction → query → source ---
 
-    core.remove_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-rxn").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("mc-rxn").await.unwrap();
     let rxn_removed = collect_events_until(
         &mut event_rx,
         reaction_id,
@@ -693,11 +615,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .unwrap()
         .contains("removed"));
 
-    core.remove_continuous_model_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("mc-query").await.unwrap();
     let qry_removed = collect_events_until(
         &mut event_rx,
         query_id,
@@ -716,11 +634,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .unwrap()
         .contains("removed"));
 
-    core.remove_source_by_name(
-        &drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    core.remove_settled("mc-src").await.unwrap();
     let src_removed = collect_events_until(
         &mut event_rx,
         source_id,
@@ -738,7 +652,7 @@ async fn test_multi_component_full_lifecycle_events() {
         .as_deref()
         .unwrap()
         .contains("removed"));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 // ========================================================================
@@ -757,14 +671,14 @@ async fn test_add_duplicate_source_fails() {
 #[tokio::test]
 async fn test_add_duplicate_query_fails() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("dup-query-test")
         .with_graph_source("dup-q-src")
         .build()
         .await
         .unwrap();
 
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -773,9 +687,9 @@ async fn test_add_duplicate_query_fails() {
     )
     .auto_start(false)
     .build();
-    core.add_continuous_model(config.clone()).await.unwrap();
+    core.declare_query(config.clone()).await.unwrap();
 
-    let config2 = Query::cypher(
+    let config2 = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -784,7 +698,7 @@ async fn test_add_duplicate_query_fails() {
     )
     .auto_start(false)
     .build();
-    let result = core.add_continuous_model(config2).await;
+    let result = core.declare_query(config2).await;
     assert!(result.is_err(), "Adding duplicate query should fail");
 }
 
@@ -804,12 +718,8 @@ async fn test_start_already_running_source_fails() {
     let core = create_test_core().await;
     let source_id = core.add_graph_source("run-src").await.unwrap().id().clone();
 
-    let mut event_rx = core.subscribe_all_component_events();
-    core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("run-src").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
+    let mut event_rx = core.component_graph().subscribe().unwrap();
+    core.start_component("run-src").await.unwrap();
     let _ = collect_events_until(
         &mut event_rx,
         source_id,
@@ -818,16 +728,12 @@ async fn test_start_already_running_source_fails() {
     )
     .await;
 
-    let result = core
-        .start_source_by_name(
-            &drasi_core_types::ComponentName::try_new("run-src").expect("fixture component name"),
-        )
-        .await;
+    let result = core.start_component("run-src").await;
     assert!(
         result.is_err(),
         "Starting an already-running source should fail"
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -836,11 +742,7 @@ async fn test_stop_already_stopped_source_fails() {
     core.add_graph_source("stop-src").await.unwrap();
 
     // Source is in Stopped state; stopping again should fail
-    let result = core
-        .stop_source_by_name(
-            &drasi_core_types::ComponentName::try_new("stop-src").expect("fixture component name"),
-        )
-        .await;
+    let result = core.stop_component("stop-src").await;
     assert!(
         result.is_err(),
         "Stopping an already-stopped source should fail"
@@ -850,14 +752,14 @@ async fn test_stop_already_stopped_source_fails() {
 #[tokio::test]
 async fn test_remove_source_with_dependent_query_fails() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("dep-test")
         .with_graph_source("dep-src")
         .build()
         .await
         .unwrap();
 
-    let config = Query::cypher(
+    let config = QueryConfigBuilder::cypher(
         drasi_core_types::ComponentName::try_new("dep-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -866,14 +768,10 @@ async fn test_remove_source_with_dependent_query_fails() {
     )
     .auto_start(false)
     .build();
-    core.add_continuous_model(config).await.unwrap();
+    core.declare_query(config).await.unwrap();
 
     // Source has a dependent query — removal should fail
-    let result = core
-        .remove_source_by_name(
-            &drasi_core_types::ComponentName::try_new("dep-src").expect("fixture component name"),
-        )
-        .await;
+    let result = core.remove_component("dep-src").await;
     assert!(
         result.is_err(),
         "Removing a source with dependent queries should fail"
@@ -883,10 +781,10 @@ async fn test_remove_source_with_dependent_query_fails() {
 #[tokio::test]
 async fn test_remove_query_with_dependent_reaction_fails() {
     let core = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("dep2-test")
         .with_graph_source("dep2-src")
-        .build_with_queries([Query::cypher(
+        .build_with_queries([QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("dep2-query").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
@@ -904,12 +802,7 @@ async fn test_remove_query_with_dependent_reaction_fails() {
         .unwrap();
 
     // Query has a dependent reaction — removal should fail
-    let result = core
-        .remove_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("dep2-query")
-                .expect("fixture component name"),
-        )
-        .await;
+    let result = core.remove_component("dep2-query").await;
     assert!(
         result.is_err(),
         "Removing a query with dependent reactions should fail"
@@ -919,24 +812,14 @@ async fn test_remove_query_with_dependent_reaction_fails() {
 #[tokio::test]
 async fn test_start_nonexistent_source_fails() {
     let core = create_test_core().await;
-    let result = core
-        .start_source_by_name(
-            &drasi_core_types::ComponentName::try_new("no-such-source")
-                .expect("fixture component name"),
-        )
-        .await;
+    let result = core.start_component("no-such-source").await;
     assert!(result.is_err(), "Starting a nonexistent source should fail");
 }
 
 #[tokio::test]
 async fn test_stop_nonexistent_source_fails() {
     let core = create_test_core().await;
-    let result = core
-        .stop_source_by_name(
-            &drasi_core_types::ComponentName::try_new("no-such-source")
-                .expect("fixture component name"),
-        )
-        .await;
+    let result = core.stop_component("no-such-source").await;
     assert!(result.is_err(), "Stopping a nonexistent source should fail");
 }
 
@@ -945,8 +828,8 @@ async fn test_duplicate_event_subscription_receives_same_events() {
     let core = create_test_core().await;
 
     // Two independent subscriptions
-    let mut rx1 = core.subscribe_all_component_events();
-    let mut rx2 = core.subscribe_all_component_events();
+    let mut rx1 = core.component_graph().subscribe().unwrap();
+    let mut rx2 = core.component_graph().subscribe().unwrap();
 
     let source_id = core.add_graph_source("sub-src").await.unwrap().id().clone();
 
@@ -969,5 +852,5 @@ async fn test_duplicate_event_subscription_receives_same_events() {
     assert_eq!(events1[0].component_id, source_id);
     assert_eq!(events2[0].component_id, source_id);
     assert_eq!(events1[0].status, events2[0].status);
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }

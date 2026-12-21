@@ -236,7 +236,6 @@ mod test_clock;
 
 pub use instance::components::{ComponentBatch, ComponentBatchBuilder};
 pub use instance::creation::ComponentIds;
-pub use instance::ops::InstanceConfigurationSnapshot;
 pub use instance::{GraphCleanupError, GraphInfo};
 
 pub use bootstrap::output::OutputBootstrapProvider;

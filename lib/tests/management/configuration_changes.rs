@@ -14,7 +14,6 @@ use drasi_lib::application::{ApplicationContext, ApplicationReaction};
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::ComponentConstruction;
 use drasi_lib::graph::*;
-use drasi_lib::management::ApplyOptions;
 use drasi_lib::DrasiLib;
 use tokio::sync::mpsc;
 
@@ -142,7 +141,7 @@ async fn a_query_over_the_configuration_follows_its_changes() -> anyhow::Result<
     let mut changes = application.output("changes");
     let mut alerts = application.output("alerts");
     let kind = core
-        .desired_configuration()?
+        .configuration()?
         .desired
         .topology
         .components
@@ -166,7 +165,7 @@ async fn a_query_over_the_configuration_follows_its_changes() -> anyhow::Result<
     )
     .await?;
     rows(&core, "revisions", BTreeSet::new()).await?;
-    let seeded = core.desired_configuration()?.revision;
+    let seeded = core.configuration()?.revision;
 
     // A reaction is added: the query gains a row, and the reactions it
     // tells are told.
@@ -177,12 +176,7 @@ async fn a_query_over_the_configuration_follows_its_changes() -> anyhow::Result<
         drop(receiver);
         Ok(ConstructedComponent::reaction(Box::new(reaction)))
     })?;
-    let added = core
-        .apply_definition(
-            &GraphDefinition::from_yaml(&second())?,
-            ApplyOptions::default(),
-        )
-        .await?;
+    let added = core.apply(GraphDefinition::from_yaml(&second())?).await?;
     let added = added.receipt.revision;
     assert_eq!(added, seeded + 1);
     rows(
@@ -217,7 +211,7 @@ async fn a_query_over_the_configuration_follows_its_changes() -> anyhow::Result<
 
     // The reaction is removed: the query loses the row.
     let removed = core
-        .apply_definition(&GraphDefinition::from_yaml(FIRST)?, ApplyOptions::default())
+        .apply(GraphDefinition::from_yaml(FIRST)?)
         .await?
         .receipt
         .revision;
@@ -243,6 +237,6 @@ async fn a_query_over_the_configuration_follows_its_changes() -> anyhow::Result<
         .map(|change| revision(change.revision, &change.request_id))
         .collect();
     rows(&core, "revisions", requests.into_iter().collect()).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

@@ -132,7 +132,7 @@ mod tests {
             .with_plugins(&Plugins { fail: false })
             .build()
             .await?;
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(())
     }
 }

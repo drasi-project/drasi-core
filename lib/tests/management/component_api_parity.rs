@@ -4,10 +4,12 @@
 use crate::support as fixture_support;
 use crate::support::query as query_support;
 use crate::support::results;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 
 use std::{sync::Arc, time::Duration};
 
-use drasi_lib::{graph::*, ComponentStatus, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::json;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -66,7 +68,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(20), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
+            .with_component_factories(query_support::registry())
             .build()
             .await?;
         let entered = Arc::new(tokio::sync::Notify::new());
@@ -144,30 +146,25 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                 Box::new(BoundedPipeConfig { capacity: 2 }),
             )
             .build()?;
-        core.add_components(batch).await?;
+        core.apply(Request::merge(GraphDefinition::new()))
+            .provide(batch)
+            .await?;
         core.start().await?;
         let pending_name =
             drasi_core_types::ComponentName::try_new("pending").expect("fixture component name");
-        let mut starting = Box::pin(core.start_continuous_model_by_name(&pending_name));
+        let mut starting = Box::pin(core.start_component(pending_name.as_str()));
         tokio::select! {
             result = &mut starting => panic!("query start did not remain pending: {result:?}"),
             _ = entered.notified() => {}
         }
-        core.stop_continuous_model_by_name(
-            &drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
-        )
-        .await?;
+        core.stop_component("pending").await?;
         assert!(starting.await.is_err());
         assert_eq!(
-            core.get_continuous_model_status_by_name(
-                &drasi_core_types::ComponentName::try_new("pending")
-                    .expect("fixture component name")
-            )
-            .await?,
-            ComponentStatus::Stopped
+            core.component("pending").await?.state,
+            drasi_lib::graph::LifecycleState::Stopped
         );
         assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok::<_, anyhow::Error>(())
     })
     .await?
@@ -227,7 +224,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
         };
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
+            .with_component_factories(query_support::registry())
             .build()
             .await?;
         let definition = ContinuousQueryDefinition {
@@ -306,24 +303,35 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
                 Box::new(BoundedPipeConfig { capacity: 2 }),
             )
             .build()?;
-        core.add_components(batch).await?;
-        let queries = core.list_continuous_models().await?;
+        core.apply(Request::merge(GraphDefinition::new()))
+            .provide(batch)
+            .await?;
+        let queries = core
+            .components(drasi_lib::status::ComponentFilter::role(
+                drasi_lib::ComponentRole::ContinuousModel,
+            ))
+            .await?;
         assert_eq!(queries.len(), 1);
-        assert_eq!(
-            queries[0].name,
-            drasi_core_types::ComponentName::try_new("direct").expect("fixture component name")
+        assert_eq!(queries[0].name, "direct");
+        // Added, not started.
+        assert!(
+            matches!(
+                queries[0].state,
+                drasi_lib::graph::LifecycleState::Pending
+                    | drasi_lib::graph::LifecycleState::Creating
+                    | drasi_lib::graph::LifecycleState::Stopped
+            ),
+            "{:?}",
+            queries[0].state
         );
-        assert_eq!(queries[0].status, ComponentStatus::Added);
         assert_eq!(
-            core.get_continuous_model_config_by_name(
-                &drasi_core_types::ComponentName::try_new("direct")
-                    .expect("fixture component name")
-            )
-            .await?
-            .into_query()
-            .expect("query form")
-            .query,
-            "MATCH (n:Item) RETURN n.value AS value"
+            core.component_entry("direct")?
+                .1
+                .config
+                .as_ref()
+                .and_then(|config| config.get("query"))
+                .and_then(serde_json::Value::as_str),
+            Some("MATCH (n:Item) RETURN n.value AS value")
         );
         core.start().await?;
         sender
@@ -358,12 +366,10 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
         let direct =
             drasi_core_types::ComponentName::try_new("direct").expect("fixture component name");
         assert_eq!(
-            core.get_continuous_model_output_metrics_by_name(&direct)
-                .await?
-                .outbox_size,
+            core.component_metrics(direct.as_str()).await?.outbox_size,
             1
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok::<_, anyhow::Error>(())
     })
     .await?

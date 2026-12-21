@@ -75,7 +75,6 @@ async fn restart_continues_output_numbering() -> Result<()> {
     let core = drasi_lib::DrasiLib::builder()
         .with_id(RESTART_GRAPH)
         .with_allow_external_component_ids(true)
-        .with_query_factory(factory()?)
         .build()
         .await?;
     let result = async {
@@ -90,7 +89,8 @@ async fn restart_continues_output_numbering() -> Result<()> {
             NonZeroUsize::new(16).context("capacity")?,
         )?;
         let source_output = source.output();
-        core.add_components(
+        crate::management_support::provide(
+            &core,
             ComponentBatch::builder()
                 .source(name("people")?, Box::new(source))
                 .bind_stream(source_output.clone(), stream)
@@ -102,10 +102,11 @@ async fn restart_continues_output_numbering() -> Result<()> {
         let query_id = ComponentId::generate();
         let mut batch = core
             .pipeline()?
+            .query_factory(factory()?)
             .graph_source(source_output.clone())?
             .query_bootstrap(&query_id, snapshot.clone())?
             .query(
-                drasi_lib::Query::cypher(name("names")?)
+                drasi_lib::builder::QueryConfigBuilder::cypher(name("names")?)
                     .query("MATCH (p:Person) RETURN p.name AS name")
                     .with_input_port_by_id(
                         source_output.component.clone(),
@@ -128,7 +129,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
             .iter()
             .map(|component| component.descriptor.id().clone())
             .collect();
-        core.add_components(batch).await?;
+        crate::management_support::provide(&core, batch).await?;
         let (reaction, mut outputs) = ApplicationReaction::channel(
             ComponentId::generate(),
             QueryChangeCodec::schema().descriptor().clone(),
@@ -147,7 +148,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
             pipe: DesiredPipe::Bounded { capacity: 16 },
             policy: RelationshipPolicy::default(),
         });
-        core.add_components(batch).await?;
+        crate::management_support::provide(&core, batch).await?;
         members.push(source_output.component.clone());
         members.push(reaction_input.component.clone());
         let mut observed = control.subscribe_observed();
@@ -156,7 +157,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
             .await?;
         let members = members
             .iter()
-            .map(|id| core.component_by_id(id))
+            .map(|id| control.component_handle_by_id(id))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         for member in &members {
             tokio::time::timeout(Duration::from_secs(10), member.wait_created())
@@ -169,7 +170,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         {
             result.with_context(|| format!("start {}: {:?}", member.id(), member.observed()))?;
         }
-        let query = core.component_by_id(&query_id)?;
+        let query = core.graph_control()?.component_handle_by_id(&query_id)?;
         started(&query).await?;
 
         let mut seen = Vec::new();
@@ -181,12 +182,12 @@ async fn restart_continues_output_numbering() -> Result<()> {
                 .identity()
                 .clone();
 
-        core.stop_continuous_model_by_id(&query_id).await?;
+        core.stop_component("names").await?;
         // The source keeps running. The returning memory query takes a new
         // snapshot, in a new epoch, as when its unread history is gone.
         people.send(person("stopped", "Stopped")).await?;
         snapshot.reset_next_start();
-        core.start_continuous_model_by_id(&query_id).await?;
+        core.start_component("names").await?;
         started(&query).await?;
         people.send(person("after", "After")).await?;
         output_named(&mut outputs, "After", &mut seen).await?;
@@ -212,7 +213,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     Ok(())

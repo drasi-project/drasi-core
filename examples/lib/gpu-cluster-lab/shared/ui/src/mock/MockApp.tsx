@@ -5,7 +5,8 @@ import type { MockRows } from './fixtures';
 import { applyCommand } from './model';
 import { scenarios, snapshot } from './scenarios';
 import { label } from '../labels';
-import type { RuntimeComponent, RuntimeView } from '../runtime';
+import type { GraphComponent } from '../labGraph';
+import type { RuntimeView } from '../runtime';
 
 // The components of the lab's graph, as the runtime lists them.
 const graph: [role: string, names: string[]][] = [
@@ -19,13 +20,13 @@ const graph: [role: string, names: string[]][] = [
 const noRefresh = () => {};
 // A prepared listing: what the runtime would report in the example state, not a request to one.
 export function mockRuntime(scene: string): RuntimeView {
-  const components = graph.flatMap(([role, names]) => names.map((name): RuntimeComponent => ({
-    name, role, status: scene === 'bootstrap' ? 'Starting' : 'Running', error: null,
+  const components = graph.flatMap(([role, names]) => names.map((name): GraphComponent => ({
+    name, role, kind: null, state: scene === 'bootstrap' ? 'Starting' : 'Running', problem: null,
   })));
   if (scene === 'policy-unknown') Object.assign(components.find(component => component.name === 'policy')!,
-    { status: 'Error', error: 'Example failure: the policy evaluator stopped.' });
+    { state: 'Failed', problem: 'Example failure: the policy evaluator stopped.' });
   return {
-    data: { running: true, converged: scene !== 'bootstrap', components }, loading: false, refresh: noRefresh,
+    data: { running: true, settled: scene !== 'bootstrap', components }, loading: false, refresh: noRefresh,
     error: scene === 'feed-stale' ? 'Example failure: component states are not being received.' : null,
   };
 }

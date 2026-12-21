@@ -58,38 +58,36 @@ async fn a_builder_opt_in_accepts_external_ids_without_a_seed_definition() -> an
     for instance in ["", "instance: {allowExternalComponentIds: true}"] {
         let directory = tempfile::tempdir()?;
         let core = builder(directory.path())?.build().await?;
-        assert!(core.allow_external_component_ids());
-        core.apply_definition(
-            &definition(instance)?,
-            ApplyOptions {
+        assert!(core.settings().allow_external_component_ids);
+        core.apply(definition(instance)?)
+            .options(ApplyOptions {
                 mode: ApplyMode::Replace,
                 ..Default::default()
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("{instance:?}: {error:#}"))?;
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!("{instance:?}: {error:#}"))?;
         core.reconcile_desired_state().await?;
         assert_eq!(
-            core.component_by_name(&ComponentName::try_new("rows")?)?
+            core.graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("rows")?)?
                 .id()
                 .as_str(),
             SOURCE_ID
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         // The reopened instance keeps the policy and the external ID.
         let core = builder(directory.path())?.build().await?;
-        core.apply_definition(
-            &definition(instance)?,
-            ApplyOptions {
+        core.apply(definition(instance)?)
+            .options(ApplyOptions {
                 mode: ApplyMode::Replace,
                 ..Default::default()
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("reopened, {instance:?}: {error:#}"))?;
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!("reopened, {instance:?}: {error:#}"))?;
         core.reconcile_desired_state().await?;
         assert_eq!(
-            core.component_by_name(&ComponentName::try_new("rows")?)?
+            core.graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("rows")?)?
                 .id()
                 .as_str(),
             SOURCE_ID
@@ -101,20 +99,18 @@ async fn a_builder_opt_in_accepts_external_ids_without_a_seed_definition() -> an
             "instance: {allowExternalComponentIds: false}"
         };
         let error = core
-            .apply_definition(
-                &definition(changed)?,
-                ApplyOptions {
-                    mode: ApplyMode::Replace,
-                    ..Default::default()
-                },
-            )
+            .apply(definition(changed)?)
+            .options(ApplyOptions {
+                mode: ApplyMode::Replace,
+                ..Default::default()
+            })
             .await
             .expect_err("the seeded policy cannot change");
         assert!(
             format!("{error:#}").contains("instance.allowExternalComponentIds"),
             "{error:#}"
         );
-        core.shutdown().await?;
+        core.shutdown().await.result?;
     }
     Ok(())
 }

@@ -28,13 +28,22 @@ fn plugin() -> &'static Arc<PluginLibrary> {
     })
 }
 
-/// The query plugin's factory (`drasi.continuous-model/query`), which accepts
-/// `QueryConfig` declarations.
+/// The query plugin's factory (`drasi.continuous-model/query`).
 pub fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
     FACTORY
         .get_or_init(|| plugin().query_factory().expect("query factory"))
         .clone()
+}
+
+/// A host's plugin registry with the query plugin registered, as a host
+/// gives it to [`drasi_lib::DrasiLibBuilder::with_plugins`].
+pub fn plugins() -> drasi_host_sdk::PluginRegistry {
+    let mut plugins = drasi_host_sdk::PluginRegistry::new();
+    plugins
+        .register_plugin(plugin().clone())
+        .expect("query plugin registration");
+    plugins
 }
 
 /// The query factory's implementation identity.
@@ -51,9 +60,19 @@ pub fn registry() -> FactoryRegistry {
     registry
 }
 
-/// A builder whose instance runs queries through the plugin.
+/// A builder whose instance runs Continuous Query entries
+/// ([`drasi_lib::Query`]) through the plugin: the standard kinds, the query
+/// plugin's kinds and the host's resolver.
 pub fn builder() -> drasi_lib::DrasiLibBuilder {
-    drasi_lib::DrasiLib::builder().with_query_factory(query_factory())
+    drasi_lib::DrasiLib::builder()
+        .with_component_factories(registry())
+        .with_management_resources(Arc::new(
+            drasi_host_sdk::management::HostManagementResources::new(
+                &drasi_host_sdk::PluginRegistry::new(),
+                Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+            )
+            .expect("host resources"),
+        ))
 }
 
 /// The specification of a query declared directly in a graph.
@@ -126,4 +145,76 @@ pub fn add_query(
         )?
         .component(name, specification, query_factory())
         .bind_stream(output, definition.output_stream.clone()))
+}
+
+/// Builds an instance and then adds Continuous Query entries to it, each
+/// once the graph has declared the one before: the entry form of building
+/// with queries.
+#[allow(async_fn_in_trait)]
+pub trait BuildWithModels {
+    /// Builds the instance, then adds each `(name, query)` in order and
+    /// waits until the graph declares it.
+    async fn build_with_models<'a>(
+        self,
+        models: impl IntoIterator<Item = (&'a str, drasi_lib::Query)>,
+    ) -> anyhow::Result<drasi_lib::DrasiLib>;
+}
+
+impl BuildWithModels for drasi_lib::DrasiLibBuilder {
+    async fn build_with_models<'a>(
+        self,
+        models: impl IntoIterator<Item = (&'a str, drasi_lib::Query)>,
+    ) -> anyhow::Result<drasi_lib::DrasiLib> {
+        let core = self.build().await?;
+        for (name, model) in models {
+            core.add_continuous_model(name, model).await?;
+            declared(&core, name).await?;
+        }
+        Ok(core)
+    }
+}
+
+/// Waits until the graph declares the component `name` of the accepted
+/// configuration.
+pub async fn declared(core: &drasi_lib::DrasiLib, name: &str) -> anyhow::Result<()> {
+    let id = core
+        .configuration()?
+        .desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == name)
+        .map(|component| component.descriptor.id().clone())
+        .ok_or_else(|| anyhow::anyhow!("nothing is declared as {name}"))?;
+    let mut publications = core.inspect_graph()?.subscribe();
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if publications
+                .borrow_and_update()
+                .desired
+                .component_by_id(&id)
+                .is_some()
+            {
+                return Ok::<_, anyhow::Error>(());
+            }
+            publications.changed().await?;
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("the graph did not declare {name}"))?
+}
+
+/// Declares the store `name` as `kind: drasi.state-store/application`, so
+/// that a query entry names it; the builder's `with_state_store` supplies it.
+pub async fn declare_application_store(
+    core: &drasi_lib::DrasiLib,
+    name: &str,
+) -> anyhow::Result<()> {
+    use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+    let definition = GraphDefinition::from_yaml(&format!(
+        "version: 1\nstateStores:\n  {name}: {{kind: drasi.state-store/application}}\n"
+    ))?;
+    core.apply(drasi_lib::management::Request::merge(definition))
+        .await?;
+    Ok(())
 }

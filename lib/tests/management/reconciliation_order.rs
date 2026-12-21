@@ -671,7 +671,7 @@ fn render(intent: &MutationIntent, states: &[&DesiredInstance]) -> String {
 /// `name` of `core`.
 fn resolve(yaml: &str, core: &DrasiLib) -> anyhow::Result<GraphDefinition> {
     let mut text = yaml.to_owned();
-    for node in &core.desired_configuration()?.desired.topology.components {
+    for node in &core.configuration()?.desired.topology.components {
         text = text.replace(&format!("{{{}}}", node.name), node.descriptor.id().as_str());
     }
     Ok(GraphDefinition::from_yaml(&text)?)
@@ -696,7 +696,7 @@ async fn step(
     expect: &[&str],
     tally: &mut Tally,
 ) -> anyhow::Result<()> {
-    let before = instance.core.desired_configuration()?.desired;
+    let before = instance.core.configuration()?.desired;
     let checked = harness::apply(
         &instance.core,
         &instance.recording,
@@ -705,7 +705,7 @@ async fn step(
         export,
     )
     .await?;
-    let after = instance.core.desired_configuration()?.desired;
+    let after = instance.core.configuration()?.desired;
     let mut asked: Vec<String> = expected_mutations(&checked.change)
         .iter()
         .map(|intent| render(intent, &[&after, &before]))
@@ -852,7 +852,7 @@ async fn run_catalogue(running: bool) -> anyhow::Result<Tally> {
             failures.push(format!("{} ({id}): {error:#}", case.name));
         }
     }
-    if let Err(error) = instance.core.shutdown().await {
+    if let Err(error) = instance.core.shutdown().await.result {
         failures.push(format!("shutdown ({id}): {error:#}"));
     }
     anyhow::ensure!(
@@ -947,15 +947,15 @@ continuousModels:
     let instance = instance("data-order", CHAIN, true).await?;
     let mut recorded = Vec::new();
     for yaml in [EMPTY, CHAIN] {
-        let before = instance.core.desired_configuration()?;
+        let before = instance.core.configuration()?;
         let observed = instance.core.graph_control()?.observed();
         instance.recording.take();
         let outcome = instance
             .core
-            .apply_definition(&GraphDefinition::from_yaml(yaml)?, ApplyOptions::default())
+            .apply(GraphDefinition::from_yaml(yaml)?)
             .await?;
         harness::settle(&instance.core).await?;
-        let after = instance.core.desired_configuration()?;
+        let after = instance.core.configuration()?;
         let steps = instance.recording.take();
         let settled = instance.core.graph_control()?.observed();
         let transition = Transition {
@@ -1002,7 +1002,7 @@ continuousModels:
                 .collect::<Vec<_>>(),
         );
     }
-    instance.core.shutdown().await?;
+    instance.core.shutdown().await.result?;
     let [removed, added] = <[Vec<String>; 2]>::try_from(recorded).expect("two applies");
     let at = |steps: &[String], wanted: &str| {
         steps
@@ -1107,15 +1107,13 @@ async fn within_settle(
 ) -> anyhow::Result<Vec<ComponentId>> {
     let control = core.graph_control()?;
     let merged = tokio::time::timeout(harness::SETTLE, async {
-        core.apply_definition(
-            &GraphDefinition::from_yaml(added)?,
-            ApplyOptions {
+        core.apply(GraphDefinition::from_yaml(added)?)
+            .options(ApplyOptions {
                 mode: ApplyMode::Merge,
                 ..ApplyOptions::default()
-            },
-        )
-        .await?;
-        let state = core.desired_configuration()?.desired;
+            })
+            .await?;
+        let state = core.configuration()?.desired;
         let ids = names
             .iter()
             .map(|name| {
@@ -1203,7 +1201,7 @@ continuousModels:
             ComponentLifecycle::Stopped
         );
     }
-    core.start_continuous_model_by_id(&ids[0]).await?;
+    core.start_component("open").await?;
     harness::settle(&core).await?;
     let observed = core.graph_control()?.observed();
     for id in &ids {
@@ -1214,7 +1212,7 @@ continuousModels:
             observed.components[id]
         );
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -1257,7 +1255,7 @@ continuousModels:
             .all(|state| state.started && state.lifecycle == ComponentLifecycle::Running)
     })
     .await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 

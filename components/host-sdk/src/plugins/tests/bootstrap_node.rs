@@ -251,7 +251,11 @@ pub(crate) async fn run(
     let core = drasi_lib::DrasiLib::builder()
         .with_id("plugin-bootstrap")
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
+        .with_component_factories({
+            let mut factories = drasi_lib::graph::FactoryRegistry::standard();
+            factories.register(query_factory())?;
+            factories
+        })
         .with_components(batch)
         .build()
         .await?;
@@ -259,7 +263,9 @@ pub(crate) async fn run(
         core.start().await?;
         tokio::time::timeout(
             Duration::from_secs(20),
-            core.component_by_name(&name("query")?)?.wait_started(),
+            core.graph_control()?
+                .component_handle_by_name(&name("query")?)?
+                .wait_started(),
         )
         .await
         .map_err(|_| {
@@ -279,7 +285,7 @@ pub(crate) async fn run(
         )
     }
     .await;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     rows
 }
 

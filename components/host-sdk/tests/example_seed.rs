@@ -7,6 +7,9 @@
 //! statically here. After a change to the stored format, regenerate it with
 //! `cargo test -p drasi-host-sdk --test example_seed -- --ignored`.
 
+#[path = "common/management.rs"]
+mod management_support;
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
@@ -83,11 +86,10 @@ fn store(directory: &tempfile::TempDir) -> anyhow::Result<RedbConfigurationStore
 async fn converged(instance: &DrasiLib) -> anyhow::Result<()> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let status = instance.management_status().await?;
-        if status.converged() {
+        if crate::management_support::converged(instance).await? {
             return Ok(());
         }
-        if let Some(error) = status.error {
+        if let Some(error) = instance.status().await?.error {
             anyhow::bail!("the pipeline did not start: {error}");
         }
         anyhow::ensure!(
@@ -121,7 +123,7 @@ async fn the_yaml_pipeline_seed_decodes_and_runs() -> anyhow::Result<()> {
         instance.start().await?;
         converged(&instance).await?;
         let mut names: Vec<_> = instance
-            .desired_configuration()?
+            .configuration()?
             .desired
             .topology
             .components
@@ -133,7 +135,7 @@ async fn the_yaml_pipeline_seed_decodes_and_runs() -> anyhow::Result<()> {
         Ok(())
     }
     .await;
-    let stopped = instance.shutdown().await;
+    let stopped = instance.shutdown().await.result;
     run?;
     stopped?;
     Ok(())
@@ -153,10 +155,8 @@ async fn regenerate_the_yaml_pipeline_seed() -> anyhow::Result<()> {
         .with_definition_yaml(DEFINITION)
         .build()
         .await?;
-    let desired = instance
-        .desired_configuration()
-        .map(|stored| stored.desired);
-    instance.shutdown().await?;
+    let desired = instance.configuration().map(|stored| stored.desired);
+    instance.shutdown().await.result?;
     let text = format!("{HEADER}{}", yaml_serde::to_string(&desired?)?);
     std::fs::write(seed_path(), text)?;
     Ok(())
@@ -217,10 +217,8 @@ async fn settings_structs_seed_what_the_written_definition_seeds() -> anyhow::Re
             builder.with_definition_yaml(written.clone())
         };
         let instance = builder.build().await?;
-        let stored = instance
-            .desired_configuration()
-            .map(|stored| stored.desired);
-        instance.shutdown().await?;
+        let stored = instance.configuration().map(|stored| stored.desired);
+        instance.shutdown().await.result?;
         desired.push(stored?);
     }
     anyhow::ensure!(
@@ -240,7 +238,7 @@ async fn the_settings_structs_pipeline_runs() -> anyhow::Result<()> {
         converged(&instance).await
     }
     .await;
-    let stopped = instance.shutdown().await;
+    let stopped = instance.shutdown().await.result;
     run?;
     stopped?;
     Ok(())

@@ -621,7 +621,7 @@ async fn delivers_each_result_once_across_a_crash(
     assert_eq!(published.position, TOTAL, "the source resumed");
     wait_for(&received, TOTAL).await?;
     harness::settle(&core).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     server.abort();
 
     let delivered = received.all();

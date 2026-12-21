@@ -78,18 +78,26 @@ async fn plugin_rules_refuse_a_preview_and_an_apply() -> anyhow::Result<()> {
     let options = ApplyOptions::default();
     for (components, location, fragment) in CASES {
         let definition = GraphDefinition::from_yaml(&format!("version: 1\n{components}\n"))?;
-        let preview = core.preview_definition(&definition, &options).await.err();
+        let preview = core
+            .preview(definition.clone())
+            .options(options.clone())
+            .await
+            .err();
         let apply = core
-            .apply_definition(&definition, options.clone())
+            .apply(definition.clone())
+            .options(options.clone())
             .await
             .err();
         for error in [preview, apply] {
             let error =
                 error.ok_or_else(|| anyhow::anyhow!("{components}: the change is accepted"))?;
-            let issues = std::error::Error::source(&error)
-                .and_then(|source| source.downcast_ref::<DefinitionError>())
-                .map(|cause| cause.issues.clone())
-                .ok_or_else(|| anyhow::anyhow!("{components}: {error:#}"))?;
+            let issues = match &error {
+                drasi_lib::DrasiError::Refused(cause) => Some(cause),
+                other => std::error::Error::source(other)
+                    .and_then(|source| source.downcast_ref::<DefinitionError>()),
+            }
+            .map(|cause| cause.issues.clone())
+            .ok_or_else(|| anyhow::anyhow!("{components}: {error:#}"))?;
             assert_eq!(
                 issues
                     .iter()
@@ -104,6 +112,6 @@ async fn plugin_rules_refuse_a_preview_and_an_apply() -> anyhow::Result<()> {
             );
         }
     }
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

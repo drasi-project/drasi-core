@@ -180,7 +180,7 @@ impl Lab {
     /// Shuts the instance down and builds it again on the same stores,
     /// started.
     pub async fn reopen(&mut self, spec: &Spec) -> anyhow::Result<()> {
-        self.core.shutdown().await?;
+        self.core.shutdown().await.result?;
         let core = builder(&self.directory, self.configuration, &spec.definition())?
             .build()
             .await?;
@@ -191,7 +191,8 @@ impl Lab {
     pub fn id(&self, name: &str) -> anyhow::Result<String> {
         Ok(self
             .core
-            .component_by_name(&ComponentName::try_new(name)?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .id()
             .to_string())
     }
@@ -211,15 +212,16 @@ impl Lab {
 
     /// Every component's observed state, for a failure's message.
     pub fn states(&self) -> String {
-        let Ok(configuration) = self.core.desired_configuration() else {
+        let Ok(configuration) = self.core.configuration() else {
             return "no configuration".into();
         };
         let mut states = String::from("components:");
         for node in &configuration.desired.topology.components {
             match self
                 .core
-                .component_by_name(&node.name)
+                .graph_control()
                 .map_err(anyhow::Error::from)
+                .and_then(|control| Ok(control.component_handle_by_name(&node.name)?))
                 .and_then(|handle| Ok(handle.observed()?))
             {
                 Ok(observed) => states.push_str(&format!(
@@ -274,14 +276,12 @@ impl Lab {
     ) -> anyhow::Result<ConfigurationChange> {
         let outcome = self
             .core
-            .apply_definition(
-                definition,
-                ApplyOptions {
-                    mode,
-                    directives,
-                    ..ApplyOptions::default()
-                },
-            )
+            .apply(definition.clone())
+            .options(ApplyOptions {
+                mode,
+                directives,
+                ..ApplyOptions::default()
+            })
             .await?;
         harness::settle(&self.core).await?;
         Ok(outcome.change)

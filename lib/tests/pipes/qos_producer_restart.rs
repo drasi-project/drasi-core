@@ -141,7 +141,8 @@ async fn run(graph: &str, directory: &Path) -> Result<Run> {
         .await?;
     core.start().await?;
     for name in ["orders", "names", "watch"] {
-        core.component_by_name(&ComponentName::try_new(name)?)?
+        core.graph_control()?
+            .component_handle_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
     }
@@ -215,7 +216,7 @@ async fn restarted(graph: &str) -> Result<()> {
     }
     let (names, incarnation) = received(&mut first.output, 2).await?;
     assert_eq!(names, ["o1", "o2"]);
-    first.core.shutdown().await?;
+    first.core.shutdown().await.result?;
     drop(first);
 
     let mut second = run(graph, directory.path()).await?;
@@ -225,7 +226,7 @@ async fn restarted(graph: &str) -> Result<()> {
     let (names, kept) = received(&mut second.output, 3).await?;
     assert_eq!(names, ["o3", "o4", "o5"]);
     assert_eq!(kept, incarnation, "a durable output keeps its incarnation");
-    second.core.shutdown().await?;
+    second.core.shutdown().await.result?;
     Ok(())
 }
 
@@ -243,19 +244,18 @@ async fn recreated() -> Result<()> {
     assert_eq!(received(&mut run.output, 1).await?.0, ["o1"]);
     let export = run.core.export_definition(ExportOptions::default()).await?;
     run.core
-        .apply_definition(
-            &export,
-            ApplyOptions {
-                request_id: Some("replace".into()),
-                directives: vec![Directive::Replace(vec!["orders".into()])],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply(export.clone())
+        .options(ApplyOptions {
+            request_id: Some("replace".into()),
+            directives: vec![Directive::Replace(vec!["orders".into()])],
+            ..ApplyOptions::default()
+        })
         .await?;
     let orders = || -> Result<_> {
         Ok(run
             .core
-            .component_by_name(&ComponentName::try_new("orders")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("orders")?)?
             .observed()?)
     };
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -275,7 +275,7 @@ async fn recreated() -> Result<()> {
     input.insert("o2").await?;
     assert_eq!(received(&mut run.output, 1).await?.0, ["o2"]);
     assert!(orders()?.failure.is_none());
-    run.core.shutdown().await?;
+    run.core.shutdown().await.result?;
     Ok(())
 }
 

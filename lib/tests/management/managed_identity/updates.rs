@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::{load, name, FileStore, OwnedFile, Provider};
+use super::{load, FileStore, OwnedFile, Provider};
 use async_trait::async_trait;
 use drasi_lib::{graph::*, management::*, DrasiLib};
 use std::{
@@ -167,9 +167,7 @@ impl Factory {
     fn assert_accepted(&self, id: &ComponentId, operation: &str) {
         let core = self.core.lock().expect("managed update fixture").upgrade();
         let record = match core {
-            Some(core) => core
-                .desired_configuration()
-                .expect("managed update fixture"),
+            Some(core) => core.configuration().expect("managed update fixture"),
             None => load(&self.data.path.with_extension("yaml"))
                 .expect("managed update fixture")
                 .current(),
@@ -440,26 +438,23 @@ async fn instance(
 }
 
 async fn add_counter(core: &DrasiLib, factory: &Factory) -> anyhow::Result<ComponentHandle> {
-    let receipt = core
-        .create_managed_component(
-            0,
-            "counter",
-            ComponentDefinition {
-                section: drasi_lib::definition::RoleSection::Services,
-                name: name("counter"),
-                entry: drasi_lib::definition::ComponentEntry {
-                    kind: factory.descriptor.implementation.name.to_string(),
-                    version: Some(factory.descriptor.implementation.version.to_string()),
-                    config: serde_json::json!({"factor": 1}).as_object().cloned(),
-                    auto_start: Some(true),
-                    ..Default::default()
-                },
-            },
-        )
-        .await?;
-    let id = &receipt.creation.expect("managed update fixture").components[0].id;
+    core.apply(Request::merge(crate::support::one_entry(
+        drasi_lib::definition::RoleSection::Services,
+        "counter",
+        drasi_lib::definition::ComponentEntry {
+            kind: factory.descriptor.implementation.name.to_string(),
+            version: Some(factory.descriptor.implementation.version.to_string()),
+            config: serde_json::json!({"factor": 1}).as_object().cloned(),
+            auto_start: Some(true),
+            ..Default::default()
+        },
+    )))
+    .expected_revision(0)
+    .request_id("counter")
+    .await?;
+    let id = &crate::support::declared_id(core, "counter")?;
     core.reconcile_desired_state().await?;
-    let handle = core.component_by_id(id)?;
+    let handle = core.graph_control()?.component_handle_by_id(id)?;
     handle.wait_created().await?;
     core.start().await?;
     handle.wait_started().await?;
@@ -471,7 +466,7 @@ async fn change_factor(
     request: &str,
     factor: i64,
 ) -> anyhow::Result<AcceptanceReceipt> {
-    let saved = core.desired_configuration()?;
+    let saved = core.configuration()?;
     let mut desired = saved.desired;
     let ComponentConstruction::Factory(specification) =
         &mut desired.topology.components[0].construction
@@ -482,9 +477,7 @@ async fn change_factor(
         Arc::from("factor"),
         ConfigurationValue::Literal(factor.into()),
     );
-    Ok(core
-        .apply_desired_state(saved.revision, request, desired)
-        .await?)
+    Ok(crate::support::apply_desired(core, saved.revision, request, desired).await?)
 }
 
 async fn received(output: &mut mpsc::UnboundedReceiver<i64>) -> anyhow::Result<i64> {
@@ -497,7 +490,7 @@ async fn completed(core: &DrasiLib) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             core.reconcile_desired_state().await?;
-            if core.desired_configuration()?.pending_updates.is_empty() {
+            if core.configuration()?.pending_updates.is_empty() {
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::task::yield_now().await;
@@ -544,7 +537,7 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                 let data = DataFile::new(file.0.with_extension("counter"))?;
                 let (factory, input, mut output) = Factory::new(change, live, data.clone());
                 let core = instance(factory.clone(), None).await?;
-                assert!(!core.allow_external_component_ids());
+                assert!(!core.settings().allow_external_component_ids);
                 let original = add_counter(&core, &factory).await?;
                 input.send(1)?;
                 assert_eq!(received(&mut output).await?, 1);
@@ -576,12 +569,15 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                 factory.gate.store(false, Ordering::Release);
                 factory.release.notify_one();
                 completed(&core).await?;
-                let current = core.component_by_id(original.id())?;
+                let current = core
+                    .graph_control()
+                    .unwrap()
+                    .component_handle_by_id(original.id())?;
                 current.wait_started().await?;
                 assert_eq!(received(&mut output).await?, 7);
                 assert_eq!(data.value()?, 7);
                 assert_eq!(
-                    core.desired_configuration()?.revision,
+                    core.configuration()?.revision,
                     receipt.revision,
                     "execution acknowledgement must not change the desired revision"
                 );
@@ -624,7 +620,7 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                         );
                     }
                 }
-                core.shutdown().await?;
+                core.shutdown().await.result?;
                 Ok::<_, anyhow::Error>(())
             })?;
         }
@@ -659,7 +655,10 @@ async fn a_state_change_resets_the_component_whatever_its_live_object_says() -> 
         }
     );
     completed(&core).await?;
-    let current = core.component_by_id(original.id())?;
+    let current = core
+        .graph_control()
+        .unwrap()
+        .component_handle_by_id(original.id())?;
     current.wait_started().await?;
     assert_ne!(original.generation(), current.generation());
     let events = factory
@@ -694,7 +693,7 @@ async fn a_state_change_resets_the_component_whatever_its_live_object_says() -> 
         6,
         "the total before the reset is gone"
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -723,7 +722,7 @@ async fn uncertain_update_completion_is_confirmed_before_processing_resumes() ->
             .count(),
         1
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -777,7 +776,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         })
         .await?;
         assert_eq!(load(&file.0)?.current().pending_updates, receipt.updates()?);
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         drop(core);
         assert_eq!(
             load(&file.0)?.current().pending_updates,
@@ -798,7 +797,9 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         completed(&restored).await?;
         assert_eq!(
             restored
-                .component_by_name(
+                .graph_control()
+                .unwrap()
+                .component_handle_by_name(
                     &drasi_core_types::ComponentName::try_new("counter")
                         .expect("fixture component name")
                 )?
@@ -832,7 +833,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         );
         assert_eq!(created.generation, update.generation);
         assert!(load(&file.0)?.current().pending_updates.is_empty());
-        restored.shutdown().await?;
+        restored.shutdown().await.result?;
     }
     Ok(())
 }
@@ -850,7 +851,7 @@ async fn a_reset_in_a_reopened_instance_before_its_start_erases_the_state() -> a
     add_counter(&core, &factory).await?;
     input.send(4)?;
     assert_eq!(received(&mut output).await?, 4);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     drop(core);
 
     let (reopened, reopened_input, mut reopened_output) =
@@ -866,11 +867,13 @@ async fn a_reset_in_a_reopened_instance_before_its_start_erases_the_state() -> a
     );
     core.start().await?;
     completed(&core).await?;
-    core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("counter").expect("fixture component name"),
-    )?
-    .wait_started()
-    .await?;
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_name(
+            &drasi_core_types::ComponentName::try_new("counter").expect("fixture component name"),
+        )?
+        .wait_started()
+        .await?;
     reopened_input.send(3)?;
     assert_eq!(
         received(&mut reopened_output).await?,
@@ -878,6 +881,6 @@ async fn a_reset_in_a_reopened_instance_before_its_start_erases_the_state() -> a
         "the total before the reset is gone: {:?}",
         reopened.disposals.lock().expect("managed update fixture")
     );
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

@@ -79,8 +79,8 @@ pub enum QueryLanguage {
 
 /// The configuration of a DrasiLib instance: its settings and declared queries.
 ///
-/// The builder produces it; [`crate::DrasiLib::current_config`] returns the
-/// current one.
+/// The builder produces it; [`crate::DrasiLib::settings`] returns the
+/// settings in effect.
 ///
 /// # Components
 ///
@@ -98,8 +98,7 @@ pub enum QueryLanguage {
 /// 3. the timeouts, in milliseconds (`activationTimeoutMs`, `startupTimeoutMs`,
 ///    `shutdownTimeoutMs`, `constructionTimeoutMs`,
 ///    `resourceConstructionTimeoutMs`, `cleanupTimeoutMs`; optional)
-/// 4. **queries**: The instance's current queries, as
-///    [`crate::DrasiLib::current_config`] reports them
+/// 4. **queries**: The instance's queries in DrasiLib's query form
 ///
 /// Keys are camelCase; unknown keys are refused.
 ///

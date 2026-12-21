@@ -26,7 +26,7 @@ const labels = {
     'component-status': 'Component status changed', 'execution-running': 'Replica running', 'replica-moved': 'Replica moved',
     suspended: 'Processing paused by policy', fenced: 'Processing stopped by policy', applied: 'Plan applied',
   },
-  // Names of the graph's components, as the definition and the runtime listing spell them.
+  // Names of the graph's components, as the definition and /graph spell them.
   component: {
     postgres: 'Database change feed', 'postgres-bootstrap': 'Database initial load', tables: 'Current table rows',
     policy: 'Policy evaluator', simulator: 'GPU simulator', solver: 'Placement optimizer',
@@ -37,9 +37,11 @@ const labels = {
     source: 'Sources', bootstrapProvider: 'Initial load', continuousModel: 'Continuous models',
     reaction: 'Reactions', service: 'Services',
   },
+  // DrasiLib's component states, as /graph spells them.
   lifecycle: {
-    Added: 'Added, not started', Starting: 'Starting', Running: 'Running', Stopping: 'Stopping', Stopped: 'Stopped',
-    Removed: 'Removed', Reconfiguring: 'Reconfiguring', Error: 'Failed',
+    Pending: 'Pending', Creating: 'Creating', Blocked: 'Blocked', CreationFailed: 'Creation failed', Stopped: 'Stopped',
+    Starting: 'Starting', Running: 'Running', Quiescing: 'Pausing for a change', Quiesced: 'Paused for a change',
+    Stopping: 'Stopping', Failed: 'Failed', Disposing: 'Removing',
   },
   query: {
     'ui-gpus': 'GPUs', 'ui-workloads': 'Workloads', 'ui-placements': 'Placement plan', 'ui-resilience': 'Failure recovery',

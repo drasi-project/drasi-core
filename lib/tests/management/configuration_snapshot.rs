@@ -13,12 +13,10 @@
 // limitations under the License.
 
 use crate::support::graph_fixtures as graph_support;
-use crate::support::query as query_support;
 use drasi_lib::test_support::lifecycle_contexts;
-use drasi_lib::test_support::BuildWithQueries as _;
 
 use async_trait::async_trait;
-use drasi_lib::{graph::*, DrasiLib, Query};
+use drasi_lib::{graph::*, DrasiLib};
 use graph_support::component as id;
 use serde_json::json;
 use std::{
@@ -27,7 +25,6 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     },
-    time::Duration,
 };
 use tokio::sync::Notify;
 
@@ -148,131 +145,6 @@ fn values(snapshot: &GraphConfigurationSnapshot, id: &ComponentId) -> serde_json
     values.clone()
 }
 
-#[tokio::test]
-async fn instance_snapshot_covers_configured_and_graph_components_without_pausing_work() {
-    let core = DrasiLib::builder()
-        .with_query_factory(query_support::query_factory())
-        .with_id("configuration-owner")
-        .build_with_queries([Query::cypher(
-            drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
-        )
-        .query("RETURN 1")
-        .auto_start(false)
-        .build()])
-        .await
-        .expect("instance");
-    let factory = Arc::new(Factory::new(false));
-    let entered = factory.entered.clone();
-    let reads = factory.reads.clone();
-    core.register_component_factory(factory.clone())
-        .await
-        .expect("registered fixture factory");
-    let handle = core
-        .create_component(factory.definition("plugin", "private-property-value"))
-        .await
-        .expect("declaration");
-    handle.wait_created().await.expect("creation");
-    handle.start().await.expect("start");
-    tokio::time::timeout(Duration::from_secs(5), entered.notified())
-        .await
-        .expect("service is holding its processing lease");
-    let extra = core
-        .create_components(move |ids| {
-            let id = ids.allocate()?;
-            Ok(ComponentBatch::builder()
-                .component(
-                    drasi_lib::ComponentName::try_new("extra-service")
-                        .expect("fixture component name"),
-                    factory.specification_for(id, "second"),
-                    factory,
-                )
-                .build()?
-                .auto_start(false))
-        })
-        .await
-        .expect("extra component acceptance");
-    let extra_id = extra
-        .creation
-        .as_ref()
-        .expect("assigned creation")
-        .components[0]
-        .id
-        .clone();
-    assert_eq!(
-        extra.creation.as_ref().unwrap().components[0].name,
-        drasi_lib::ComponentName::try_new("extra-service").expect("fixture component name")
-    );
-    core.reconcile_desired_state()
-        .await
-        .expect("realize accepted batch");
-    core.component_by_id(&extra_id)
-        .unwrap()
-        .wait_created()
-        .await
-        .unwrap();
-
-    let before = reads.load(Ordering::SeqCst);
-    let snapshot =
-        tokio::time::timeout(Duration::from_secs(5), core.snapshot_graph_configuration())
-            .await
-            .expect("configuration export must not await a processing boundary")
-            .expect("configuration");
-    assert_eq!(snapshot.version, 2);
-    assert_eq!(snapshot.instance.instance_id, "configuration-owner");
-    assert_eq!(
-        snapshot.instance.continuous_models[0]
-            .query
-            .as_ref()
-            .unwrap()
-            .query,
-        "RETURN 1"
-    );
-    let root = snapshot.graph_components.as_ref().expect("root");
-    assert_eq!(
-        root.topology.components.len(),
-        2,
-        "configured components are not duplicated"
-    );
-    assert_eq!(
-        values(root, handle.id()),
-        json!({"setting": "private-property-value"})
-    );
-    assert!(
-        !root
-            .topology
-            .components
-            .iter()
-            .find(|component| component.descriptor.id() == &extra_id)
-            .unwrap()
-            .lifecycle
-            .auto_start
-    );
-    assert_eq!(values(root, &extra_id), json!({"setting": "second"}));
-    assert_eq!(
-        root.topology
-            .components
-            .iter()
-            .find(|node| node.descriptor.id() == handle.id())
-            .unwrap()
-            .name,
-        drasi_lib::ComponentName::try_new("plugin").expect("fixture component name")
-    );
-    assert_eq!(
-        reads.load(Ordering::SeqCst),
-        before,
-        "export reads a coherent publication"
-    );
-    let inspected = format!("{:?}", core.graph_control().unwrap().inspector().topology());
-    assert!(!inspected.contains("private-property-value"));
-    let encoded = serde_json::to_string(&snapshot).expect("encode privileged configuration");
-    let decoded: InstanceConfigurationSnapshot = serde_json::from_str(&encoded).expect("decode");
-    assert_eq!(
-        values(decoded.graph_components.as_ref().unwrap(), handle.id()),
-        values(root, handle.id())
-    );
-    core.shutdown().await.expect("shutdown");
-}
-
 struct Factory {
     descriptor: FactoryDescriptor,
     fail: bool,
@@ -323,20 +195,6 @@ impl Factory {
                 ConfigurationValue::Literal(setting.into()),
             )]),
             dependencies: BTreeMap::new(),
-        }
-    }
-
-    fn definition(&self, label: &str, setting: &str) -> drasi_lib::management::ComponentDefinition {
-        drasi_lib::management::ComponentDefinition {
-            section: drasi_lib::definition::RoleSection::Services,
-            name: drasi_lib::ComponentName::try_new(label).expect("fixture component name"),
-            entry: drasi_lib::definition::ComponentEntry {
-                kind: self.descriptor.implementation.name.to_string(),
-                version: Some(self.descriptor.implementation.version.to_string()),
-                config: json!({"setting": setting}).as_object().cloned(),
-                auto_start: Some(false),
-                ..Default::default()
-            },
         }
     }
 }
@@ -412,36 +270,43 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
     ));
     graph.dispose().await.unwrap();
     let core = DrasiLib::builder()
-        .with_query_factory(query_support::query_factory())
+        .with_allow_external_component_ids(true)
         .build()
         .await
         .unwrap();
-    let constructor = factory.clone();
-    let receipt = core
-        .create_components(move |ids| {
-            Ok(ComponentBatch::builder()
-                .component(
-                    drasi_lib::ComponentName::try_new("configured")
-                        .expect("fixture component name"),
-                    constructor.specification_for(ids.allocate()?, "retain-me"),
-                    constructor,
-                )
-                .build()?
-                .auto_start(false))
-        })
-        .await
-        .unwrap();
-    let assigned = receipt.creation.as_ref().unwrap().components[0].id.clone();
+    let assigned = ComponentId::generate();
+    let batch = ComponentBatch::builder()
+        .component(
+            drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
+            factory.specification_for(assigned.clone(), "retain-me"),
+            factory.clone(),
+        )
+        .build()
+        .unwrap()
+        .auto_start(false);
+    core.apply(drasi_lib::management::Request::merge(
+        drasi_lib::definition::GraphDefinition::new(),
+    ))
+    .provide(batch)
+    .await
+    .unwrap();
     core.reconcile_desired_state().await.unwrap();
-    let handle = core.component_by_id(&assigned).unwrap();
+    let handle = core
+        .graph_control()
+        .unwrap()
+        .component_handle_by_id(&assigned)
+        .unwrap();
     assert!(handle.wait_created().await.is_err());
     assert_eq!(
         handle.observed().unwrap().realization,
         RealizationState::CreationFailed
     );
     let definition = factory.specification_for(assigned.clone(), "retain-me");
-    let snapshot = core.snapshot_graph_configuration().await.unwrap();
-    let captured = snapshot.graph_components.as_ref().unwrap();
+    let captured = core
+        .graph_control()
+        .unwrap()
+        .configuration_snapshot()
+        .unwrap();
     assert!(matches!(
         &captured.configurations[&assigned],
         CapturedComponentConfiguration::Declared { values } if values == &definition.configuration
@@ -450,7 +315,7 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
         &captured.topology.components[0].construction,
         ComponentConstruction::Factory(spec) if spec == &definition
     ));
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]

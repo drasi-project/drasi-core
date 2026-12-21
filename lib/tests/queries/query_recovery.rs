@@ -17,6 +17,8 @@
 use crate::support as fixture_support;
 use crate::support::query as query_support;
 use crate::support::results;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::management::Request;
 use fixture_support::graph_run;
 use query_support::plugin_query;
 
@@ -554,14 +556,14 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() 
                 .connect(EdgeDefinition::new(endpoint(46,"out"),endpoint(1,"in")), Box::new(BoundedPipeConfig { capacity: 32 }))
                 .connect(EdgeDefinition::new(endpoint(754,"out"),endpoint(1,"in")), Box::new(BoundedPipeConfig { capacity: 32 }))
                 .build()?;
-            core.add_components(first).await?;
+            core.apply(Request::merge(GraphDefinition::new())).provide(first).await?;
             if start_before_binding {
                 core.start().await.map_err(|error| anyhow::Error::from(error).context(format!(
                     "first batch startup: {:?}",
                     core.graph_control().map(|control| control.observed())
                 )))?;
-                core.component_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
-                let output = core.get_continuous_model_output_metrics_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
+                core.graph_control().unwrap().component_handle_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
+                let output = core.component_metrics("query").await?;
                 assert_eq!(results::snapshot(&core, "query").await?.len(), 1);
                 assert_eq!(output.outbox_latest_seq, 0);
             }
@@ -573,14 +575,14 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() 
                     pipe: DesiredPipe::Bounded { capacity: 32 }, policy: RelationshipPolicy::default(),
                 });
             }
-            core.add_components(second).await?;
+            core.apply(Request::merge(GraphDefinition::new())).provide(second).await?;
             if !start_before_binding {
                 core.start().await.map_err(|error| anyhow::Error::from(error).context(format!(
                     "combined batch startup: {:?}",
                     core.graph_control().map(|control| control.observed())
                 )))?;
             }
-            core.component_by_name(&drasi_core_types::ComponentName::try_new("late").expect("fixture component name"))?.wait_started().await?;
+            core.graph_control().unwrap().component_handle_by_name(&drasi_core_types::ComponentName::try_new("late").expect("fixture component name"))?.wait_started().await?;
             for (sequence, name) in [(2, "Alicia"), (3, "Alice")] {
                 send_input.send(envelope(sequence, name, true))?;
                 for receiver in [&mut early_receiver, &mut late_receiver] {
@@ -595,7 +597,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_subscribers() 
                     assert_eq!(serde_json::to_value(values)?, serde_json::json!({"records":[{"name":name}]}));
                 }
             }
-            core.shutdown().await?;
+            core.shutdown().await.result?;
         }
         Ok::<_, anyhow::Error>(())
     }).await?

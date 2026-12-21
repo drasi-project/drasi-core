@@ -10,8 +10,8 @@
     "dev:mock": "vite --mode mock --host 127.0.0.1 --port 5173 --strictPort"
   },
   "dependencies": {
-    "@drasi/example-native-sse": "file:../../../../../../drasi-server/examples/native-sse-client",
-    "@drasi/react": "file:vendor/drasi-react-0.1.0.tgz",
+    "@drasi/react": "https://github.com/drasi-project/drasi-ui/releases/download/react-learning-preview-0.1.0-beta.1/drasi-react-0.1.0-beta.1.tgz",
+    "@drasi/ui-core": "https://github.com/drasi-project/drasi-ui/releases/download/react-learning-preview-0.1.0-beta.1/drasi-ui-core-0.1.0-beta.1.tgz",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
@@ -26,5 +26,8 @@
   },
   "engines": {
     "node": "22.x || 24.x"
+  },
+  "overrides": {
+    "@drasi/ui-core": "$@drasi/ui-core"
   }
 }

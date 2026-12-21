@@ -444,7 +444,8 @@ async fn scenario(
             Err(PipeError::Closed)
         ));
         release.add_permits(1);
-        let (event, result) = tokio::join!(receive.recv(), &mut shutdown);
+        let (event, outcome) = tokio::join!(receive.recv(), &mut shutdown);
+        let result = outcome.result;
         assert!(matches!(event, Some(Event::FeedbackAttempt)));
         if coordinated && capacity > 1 {
             result.expect("feedback drain shutdown");
@@ -499,7 +500,7 @@ async fn scenario(
                 2
             );
         }
-        core.shutdown().await.expect("normal shutdown");
+        core.shutdown().await.result.expect("normal shutdown");
         None
     };
 
@@ -846,6 +847,7 @@ async fn full_journal_with_independent_subscriber(batched: bool) {
     subscriber_release.add_permits(1);
     shutdown
         .await
+        .result
         .expect("independent subscriber frees capacity");
     if batched {
         assert_eq!(acknowledgements.recv().await, Some(1));

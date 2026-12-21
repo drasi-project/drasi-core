@@ -146,7 +146,9 @@ async fn graph_mode(
         )?;
     }
     let core = DrasiLib::builder()
-        .with_query_factory(crate::query_factory())
+        .with_component_factories(crate::management_support::query_factories(
+            crate::query_factory(),
+        )?)
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
@@ -170,7 +172,12 @@ fn untracked(settings: &mut Value) {
 }
 
 async fn finish(graph: Graph, database: &mut Database, proof: Result<()>) -> Result<()> {
-    let stopped = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    let stopped = graph
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     let sessions = database.expect_count(
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER IN ('root','snapshot_reader') AND ID<>CONNECTION_ID()","0",
     ).await;
@@ -211,7 +218,7 @@ async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         let schema = graph
             .core
-            .get_source_schema_by_name(&name("source"))
+            .component_schema("source")
             .await?
             .context("positional catalog schema")?;
         assert_eq!(
@@ -363,7 +370,12 @@ async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
         Ok(())
     }
     .await;
-    let cleanup = rejected.core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = rejected
+        .core
+        .shutdown()
+        .await
+        .result
+        .map_err(anyhow::Error::from);
     drop(rejected);
     combine(
         "positional historical charset/signedness/name fence",
@@ -646,7 +658,7 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
         }
         let schema = graph
             .core
-            .get_source_schema_by_name(&name("source"))
+            .component_schema("source")
             .await?
             .context("captured catalog")?;
         assert_eq!(schema.nodes[0].properties.len(), 3);
@@ -775,7 +787,7 @@ async fn database_wide(dynamic: bool) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         let before = graph
             .core
-            .get_source_schema_by_name(&name("source"))
+            .component_schema("source")
             .await?
             .context("startup catalog")?;
         assert!(!before.nodes.iter().any(|node| node.label == "fresh"));
@@ -799,7 +811,7 @@ async fn database_wide(dynamic: bool) -> Result<()> {
             .await?;
         let schema = graph
             .core
-            .get_source_schema_by_name(&name("source"))
+            .component_schema("source")
             .await?
             .context("live catalog")?;
         let node = schema

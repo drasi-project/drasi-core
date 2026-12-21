@@ -27,7 +27,9 @@ use serde_json::json;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 fn assigned_id(core: &DrasiLib, name: &str) -> crate::ComponentId {
-    core.component_by_name(&crate::ComponentName::try_new(name).unwrap())
+    core.graph_control()
+        .unwrap()
+        .component_handle_by_name(&crate::ComponentName::try_new(name).unwrap())
         .unwrap()
         .id()
         .clone()
@@ -50,12 +52,12 @@ async fn pipeline(
     tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
 ) {
     let (builder, source) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_id("runtime-parity")
         .with_application_source("source");
     let core = Arc::new(builder.build().await.unwrap());
-    core.add_continuous_model(
-        crate::Query::cypher(
+    core.declare_query(
+        crate::builder::QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .query(text)
@@ -71,7 +73,7 @@ async fn pipeline(
         .add_application_reaction("output", &["query"], true)
         .await
         .unwrap();
-    let mut events = core.subscribe_all_component_events();
+    let mut events = core.component_graph().subscribe().unwrap();
     core.start().await.unwrap();
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
@@ -304,7 +306,7 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
             .map(|result| normalized(result, &query_id, &source_id))
             .collect();
         assert_eq!(replay, emissions);
-        core.shutdown().await.unwrap();
+        core.shutdown().await.result.unwrap();
         json!({"emissions": emissions, "snapshots": snapshots, "outbox": replay})
     }
 
@@ -374,7 +376,7 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
         serde_json::to_value(&history).unwrap(),
         serde_json::to_value(vec![result.as_ref()]).unwrap()
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }
 
 #[tokio::test]
@@ -432,12 +434,12 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         .build()
         .expect("failing source batch");
     let (builder, _good) = DrasiLib::builder()
-        .with_query_factory(crate::graph::test_query_factory())
+        .with_test_query_factory()
         .with_components(bad)
         .with_application_source("good");
     let core = builder.build().await.unwrap();
-    core.add_continuous_model(
-        crate::Query::cypher(
+    core.declare_query(
+        crate::builder::QueryConfigBuilder::cypher(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .query("MATCH (n:Person) RETURN n.name AS name")
@@ -449,7 +451,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
     )
     .await
     .unwrap();
-    let mut events = core.subscribe_all_component_events();
+    let mut events = core.component_graph().subscribe().unwrap();
     assert!(core.start().await.is_err());
     crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
@@ -460,30 +462,18 @@ async fn partially_started_instance_can_stop_its_successful_components() {
     )
     .await;
     assert_eq!(
-        core.get_source_status_by_name(
-            &drasi_core_types::ComponentName::try_new("good").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
-        ComponentStatus::Running
+        core.component("good").await.unwrap().state,
+        crate::graph::LifecycleState::Running
     );
-    assert!(core.is_running().await);
+    assert!(core.status().await.expect("status").running);
     core.stop().await.unwrap();
     assert_eq!(
-        core.get_source_status_by_name(
-            &drasi_core_types::ComponentName::try_new("good").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
-        ComponentStatus::Stopped
+        core.component("good").await.unwrap().state,
+        crate::graph::LifecycleState::Stopped
     );
     assert_eq!(
-        core.get_continuous_model_status_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
-        ComponentStatus::Stopped
+        core.component("query").await.unwrap().state,
+        crate::graph::LifecycleState::Stopped
     );
-    core.shutdown().await.unwrap();
+    core.shutdown().await.result.unwrap();
 }

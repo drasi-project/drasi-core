@@ -25,10 +25,12 @@ use drasi_core::models::{
 use drasi_lib::{
     application::{ApplicationReaction, ApplicationSource},
     config::ComponentId,
+    definition::GraphDefinition,
     graph::{
-        BoundedPipeConfig, ChangeOperation, ComponentBatch, ComponentFactory, ComponentName,
-        EdgeDefinition, Endpoint, PortId, QueryChangeCodec, StreamId,
+        BoundedPipeConfig, ChangeOperation, ComponentBatch, ComponentName, EdgeDefinition,
+        Endpoint, FactoryRegistry, PortId, QueryChangeCodec, StreamId,
     },
+    management::Request,
     DrasiLib, Query,
 };
 
@@ -105,10 +107,34 @@ fn change(value: u64) -> SourceChange {
     }
 }
 
-/// The query plugin's query factory.
-fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_continuous_model_query::plugin()?)?
-        .query_factory()
+/// The standard kinds plus the query plugin's kinds.
+fn query_factories() -> Result<FactoryRegistry> {
+    let mut factories = FactoryRegistry::standard();
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_continuous_model_query::plugin()?
+    )?
+    .register_factories(&mut factories)?;
+    Ok(factories)
+}
+
+/// The host's resolver, which resolves the resources of query entries.
+fn host_resources() -> Result<drasi_host_sdk::management::HostManagementResources> {
+    drasi_host_sdk::management::HostManagementResources::new(
+        &drasi_host_sdk::PluginRegistry::new(),
+        std::sync::Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )
+}
+
+/// The ID of the component `name` in the accepted configuration.
+fn declared_id(core: &DrasiLib, name: &str) -> Result<ComponentId> {
+    core.configuration()?
+        .desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == name)
+        .map(|component| component.descriptor.id().clone())
+        .with_context(|| format!("nothing is declared as {name}"))
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -130,7 +156,8 @@ async fn main() -> Result<()> {
     )?;
     let reaction_input = reaction.input();
     let core = DrasiLib::builder()
-        .with_query_factory(query_factory()?)
+        .with_component_factories(query_factories()?)
+        .with_management_resources(std::sync::Arc::new(host_resources()?))
         .with_allow_external_component_ids(true)
         .with_id("fast-path")
         .build()
@@ -145,42 +172,36 @@ async fn main() -> Result<()> {
         std::num::NonZeroUsize::new(64).context("source capacity")?,
     )?;
     let source_output = source.output();
-    core.add_components(
-        ComponentBatch::builder()
-            .source(ComponentName::try_new("input")?, Box::new(source))
-            .bind_stream(source_output, stream)
-            .build()?,
-    )
-    .await?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(
+            ComponentBatch::builder()
+                .source(ComponentName::try_new("input")?, Box::new(source))
+                .bind_stream(source_output, stream)
+                .build()?,
+        )
+        .await?;
     core.add_continuous_model(
-        Query::cypher(
-            drasi_core_types::ComponentName::try_new("projection").expect("fixture component name"),
-        )
-        .query("MATCH (n:Bench) RETURN n.value AS value")
-        .with_input_by_name(
-            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-        )
-        .enable_bootstrap(false)
-        .build(),
+        "projection",
+        Query::cypher("MATCH (n:Bench) RETURN n.value AS value")
+            .input("input")
+            .bootstrap(false),
     )
     .await?;
-    let query_id = core
-        .component_by_name(&ComponentName::try_new("projection")?)?
-        .id()
-        .clone();
-    core.add_components(
-        ComponentBatch::builder()
-            .reaction(ComponentName::try_new("output")?, Box::new(reaction))
-            .connect(
-                EdgeDefinition::new(
-                    Endpoint::new(query_id, PortId::try_new("out")?),
-                    reaction_input,
-                ),
-                Box::new(BoundedPipeConfig { capacity: 64 }),
-            )
-            .build()?,
-    )
-    .await?;
+    let query_id = declared_id(&core, "projection")?;
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(
+            ComponentBatch::builder()
+                .reaction(ComponentName::try_new("output")?, Box::new(reaction))
+                .connect(
+                    EdgeDefinition::new(
+                        Endpoint::new(query_id, PortId::try_new("out")?),
+                        reaction_input,
+                    ),
+                    Box::new(BoundedPipeConfig { capacity: 64 }),
+                )
+                .build()?,
+        )
+        .await?;
     core.start().await?;
     let mut sequence = 0_u64;
     let mut starts = Vec::with_capacity(window);
@@ -233,7 +254,7 @@ async fn main() -> Result<()> {
     }
     let allocations = ALLOCATIONS.load(Ordering::Relaxed);
     let allocated_bytes = ALLOCATED_BYTES.load(Ordering::Relaxed);
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     latencies.sort_unstable();
     let allocation_sizes: BTreeMap<_, _> = ALLOCATION_SIZES
         .get()

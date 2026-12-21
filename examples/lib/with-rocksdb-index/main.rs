@@ -176,7 +176,7 @@ async fn main() -> Result<()> {
 
     let result = run(&core, &data_dir).await;
     println!(">>> Shutting down gracefully...");
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     result?;
     shutdown?;
     journal.shutdown().await?;

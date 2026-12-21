@@ -17,15 +17,15 @@ use log::{info, warn};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::component_events::ComponentEventBroadcastReceiver;
 use crate::component_graph::ComponentGraphView;
-use crate::config::{DrasiLibConfig, RuntimeConfig};
+use crate::config::RuntimeConfig;
 use crate::error::DrasiError;
 use crate::observability::ComponentLogRegistry;
 use drasi_core::middleware::MiddlewareTypeRegistry;
 use inspection::InspectionApi;
 use state_guard::StateGuard;
 
+pub(crate) mod api;
 pub(crate) mod component_ops;
 pub(crate) mod inspection;
 mod ops;
@@ -93,7 +93,8 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::application::{ApplicationContext, ApplicationSource};
 /// use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
 /// use drasi_lib::management::ManagementResourceResolver;
-/// use drasi_lib::DrasiLib;
+/// use drasi_lib::status::ComponentFilter;
+/// use drasi_lib::{ComponentRole, DrasiLib};
 /// use std::{num::NonZeroUsize, sync::Arc};
 ///
 /// # async fn example(
@@ -131,12 +132,16 @@ pub struct ShutdownOutcome {
 /// core.start().await?;
 ///
 /// // List and inspect components
-/// let sources = core.list_sources().await?;
-/// let queries = core.list_continuous_models().await?;
+/// let sources = core
+///     .components(ComponentFilter::role(ComponentRole::Source))
+///     .await?;
+/// let queries = core
+///     .components(ComponentFilter::role(ComponentRole::ContinuousModel))
+///     .await?;
 ///
 /// // Stop server
 /// core.stop().await?;
-/// # core.shutdown().await?;
+/// # core.shutdown().await.result?;
 /// # Ok(())
 /// # }
 /// ```
@@ -144,15 +149,16 @@ pub struct ShutdownOutcome {
 /// ## Dynamic Runtime Configuration
 ///
 /// ```no_run
-/// use drasi_lib::{DrasiLib, Query};
+/// use drasi_lib::{definition::GraphDefinition, management::Request, DrasiLib, Query};
 ///
 /// # async fn example(
-/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// #     factories: drasi_lib::graph::FactoryRegistry,
 /// #     new_source: drasi_lib::graph::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// // `factories` registers the query plugin's `drasi.continuous-model/query` kind.
 /// let core = DrasiLib::builder()
 ///     .with_id("dynamic-server")
-///     .with_query_factory(query_factory)
+///     .with_component_factories(factories)
 ///     .with_allow_external_component_ids(true)
 ///     .build()
 ///     .await?;
@@ -160,24 +166,26 @@ pub struct ShutdownOutcome {
 /// core.start().await?;
 ///
 /// // Add components at runtime; `new_source` declares a source named "new-source"
-/// core.add_components(new_source).await?;
+/// core.apply(Request::merge(GraphDefinition::new()))
+///     .provide(new_source)
+///     .await?;
 ///
 /// core.add_continuous_model(
-///     Query::cypher(drasi_lib::ComponentName::try_new("new-query")?)
-///         .query("MATCH (n) RETURN n")
-///         .with_input_by_name(drasi_lib::ComponentName::try_new("new-source")?)
-///         .auto_start(true)
-///         .build()
-/// ).await?;
+///     "new-query",
+///     Query::cypher("MATCH (n) RETURN n")
+///         .input("new-source")
+///         .auto_start(true),
+/// )
+/// .await?;
 ///
 /// // Start/stop individual components
-/// core.stop_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
-/// core.start_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
+/// core.stop_component("new-query").await?;
+/// core.start_component("new-query").await?;
 ///
 /// // Remove components
-/// core.remove_continuous_model_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
-/// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("new-source")?).await?;
-/// # core.shutdown().await?;
+/// core.remove_component("new-query").await?;
+/// core.remove_component("new-source").await?;
+/// # core.shutdown().await.result?;
 /// # Ok(())
 /// # }
 /// ```
@@ -299,32 +307,9 @@ impl DrasiLib {
         Ok(())
     }
 
-    /// Returns whether this instance accepts caller-assigned component UUIDs and
-    /// already constructed component objects.
-    ///
-    /// The policy is set with
-    /// [`DrasiLibBuilder::with_allow_external_component_ids`](crate::DrasiLibBuilder::with_allow_external_component_ids)
-    /// and cannot change after the instance is built.
-    pub fn allow_external_component_ids(&self) -> bool {
-        self.config.allow_external_component_ids
-    }
-
     // ============================================================================
     // Construction and Initialization
     // ============================================================================
-
-    /// Subscribes to every component event of this instance.
-    ///
-    /// The receiver gets a copy of each [`ComponentEvent`](crate::ComponentEvent)
-    /// (status changes, additions and removals) of every component, translated
-    /// from the graph's registry publications as they happen. It is a bounded
-    /// broadcast receiver: a receiver that falls behind gets
-    /// `RecvError::Lagged` and misses the overwritten events. Events published
-    /// before the call are not replayed; read them with
-    /// [`ComponentGraphView::all_events`].
-    pub fn subscribe_all_component_events(&self) -> ComponentEventBroadcastReceiver {
-        self.graph_runtime.event_sender().subscribe()
-    }
 
     #[cfg(test)]
     pub(crate) fn new_with_middleware(
@@ -354,8 +339,7 @@ impl DrasiLib {
         );
         let state_guard = StateGuard::new();
 
-        let inspection =
-            InspectionApi::new(graph_runtime.clone(), state_guard.clone(), config.clone());
+        let inspection = InspectionApi::new(graph_runtime.clone(), state_guard.clone());
 
         Self {
             config,
@@ -480,7 +464,7 @@ impl DrasiLib {
     ///   For managed components its cause is an
     ///   [`OperationFailures`](crate::error::OperationFailures) that keeps each
     ///   failed component's and resource's typed cause. Independent components
-    ///   may already be running: `is_running()` stays true and `stop()` and
+    ///   may already be running: `status().running` stays true and `stop()` and
     ///   `shutdown()` remain available. Stop before retrying `start()`.
     ///
     /// Valid declarations waiting for missing dependencies are not startup errors.
@@ -498,11 +482,77 @@ impl DrasiLib {
     /// // Start server and all auto-start components
     /// core.start().await?;
     ///
-    /// assert!(core.is_running().await);
+    /// assert!(core.status().await?.running);
     /// # Ok(())
     /// # }
     /// ```
     pub async fn start(&self) -> crate::error::Result<()> {
+        match self.start_instance().await {
+            Err(error) => {
+                let failed = self.failed_components(&error);
+                if failed.is_empty() {
+                    Err(error)
+                } else {
+                    Err(DrasiError::PartialStart {
+                        failed,
+                        cause: error.into(),
+                    })
+                }
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+
+    /// The names of the components that are `CreationFailed` or `Failed`,
+    /// or whose start failed in the start report that `error` carries: the
+    /// graph may publish a failure after the start returns it.
+    fn failed_components(&self, error: &DrasiError) -> Vec<String> {
+        let mut reported = std::collections::BTreeSet::new();
+        let mut next: Option<&(dyn std::error::Error + 'static)> = Some(error);
+        while let Some(current) = next {
+            if let Some(crate::graph::LifecycleReportError::Start(report)) =
+                current.downcast_ref::<crate::graph::LifecycleReportError>()
+            {
+                reported.extend(
+                    report
+                        .components
+                        .iter()
+                        .filter(|(_, outcome)| {
+                            matches!(outcome, crate::graph::StartOutcome::StartFailed(_))
+                        })
+                        .map(|(id, _)| id.clone()),
+                );
+            }
+            next = current.source();
+        }
+        let Ok(control) = self.graph_runtime.control() else {
+            return Vec::new();
+        };
+        let snapshot = control.registry_snapshot();
+        snapshot
+            .desired
+            .nodes
+            .iter()
+            .filter(|node| {
+                let failed = snapshot
+                    .observed
+                    .components
+                    .get(node.descriptor.id())
+                    .is_some_and(|component| {
+                        matches!(
+                            component.state(),
+                            crate::graph::LifecycleState::CreationFailed
+                                | crate::graph::LifecycleState::Failed
+                        )
+                    });
+                crate::graph::runtime::Runtime::public_role(&snapshot.desired, node).is_some()
+                    && (failed || reported.contains(node.descriptor.id()))
+            })
+            .map(|node| node.name.to_string())
+            .collect()
+    }
+
+    async fn start_instance(&self) -> crate::error::Result<()> {
         let mut cancellation = self.instance_graph.startup_cancellation();
         let deadline = self.lifecycle_deadline(
             "startup",
@@ -769,7 +819,7 @@ impl DrasiLib {
     /// // Stop server and all running components
     /// core.stop().await?;
     ///
-    /// assert!(!core.is_running().await);
+    /// assert!(!core.status().await?.running);
     ///
     /// // Only auto_start=true components will be restarted
     /// core.start().await?;
@@ -860,13 +910,20 @@ impl DrasiLib {
     /// reopen the same path — and recover the prior state — within the same process.
     ///
     /// Shutdown also closes the configuration store. This method is
-    /// idempotent: calling it again retries any incomplete cleanup. Use
-    /// [`shutdown_with_outcome()`](Self::shutdown_with_outcome) to distinguish
-    /// unfinished cleanup from errors remaining after cleanup completed.
+    /// idempotent: calling it again retries any incomplete cleanup.
+    ///
+    /// The outcome says whether every cleanup completed
+    /// ([`ShutdownOutcome::completion`]: actual graph and resource disposal,
+    /// adapter cleanup, worker joins, the configuration store's close and
+    /// the management driver's join; unknown or interrupted cleanup is
+    /// [`ShutdownCompletion::Incomplete`]) and what failed
+    /// ([`ShutdownOutcome::result`]). A completed cleanup does not mean
+    /// success: a driver can fail after its cleanup completed. Completed
+    /// phases are not torn down again on a retry.
     ///
     /// # Errors
     ///
-    /// Returns an error with an [`OperationFailures`](crate::error::OperationFailures)
+    /// The result holds an error with an [`OperationFailures`](crate::error::OperationFailures)
     /// cause when graph, adapter or configuration-store cleanup failed or could
     /// not be confirmed before the shutdown timeout. A failure that a retry
     /// cannot change (every cause a returned, non-retryable cleanup failure)
@@ -881,28 +938,11 @@ impl DrasiLib {
     /// let core = DrasiLib::builder().build().await?;
     /// core.start().await?;
     /// // ... use the server ...
-    /// core.shutdown().await?; // full teardown, no restart possible
+    /// core.shutdown().await.result?; // full teardown, no restart possible
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn shutdown(&self) -> crate::error::Result<()> {
-        self.shutdown_with_outcome().await.result
-    }
-
-    /// Shuts the instance down permanently and reports cleanup completion
-    /// independently of errors.
-    ///
-    /// This performs the same teardown as [`shutdown()`](Self::shutdown), with
-    /// the same overall deadline and typed failure causes. Completion requires
-    /// actual graph/resource disposal, pending-adapter cleanup, worker joins,
-    /// configuration-store close acknowledgement and the management-driver join.
-    /// Unknown or interrupted cleanup is [`ShutdownCompletion::Incomplete`].
-    ///
-    /// [`ShutdownCompletion::Complete`] does not imply success: a driver can
-    /// fail after its owned cleanup completed. Completed phases are not torn down
-    /// again on retry. Error retention follows the existing shutdown behavior;
-    /// callers needing a history across attempts should retain earlier errors.
-    pub async fn shutdown_with_outcome(&self) -> ShutdownOutcome {
+    pub async fn shutdown(&self) -> ShutdownOutcome {
         let mut completion = ShutdownCompletion::Incomplete;
         let result = self.shutdown_inner(&mut completion).await;
         ShutdownOutcome { completion, result }
@@ -1053,132 +1093,13 @@ impl DrasiLib {
     // Handle Access (for advanced usage)
     // ============================================================================
 
-    /// Returns the component log registry that captures this instance's logs.
-    ///
-    /// The registry keeps a bounded history of each component's log messages
-    /// and streams new ones to subscribers. Hosts use it to serve log streams
-    /// and to route plugin logs into the same registry as in-process
-    /// components.
-    pub fn log_registry(&self) -> Arc<ComponentLogRegistry> {
-        Arc::clone(&self.log_registry)
-    }
-
     /// Returns a read-only view of the component graph and its event history.
     ///
     /// The view holds a weak reference to the runtime. Lifecycle and membership
     /// changes go through this instance's methods or
     /// [`graph_control`](Self::graph_control), never through the view.
-    pub fn component_graph(&self) -> ComponentGraphView {
+    pub(crate) fn component_graph(&self) -> ComponentGraphView {
         ComponentGraphView::from_runtime(&self.graph_runtime, &self.running)
-    }
-
-    // ============================================================================
-    // Configuration Snapshot
-    // ============================================================================
-
-    /// Returns the instance configuration with the current continuous models.
-    ///
-    /// The result holds the instance settings and every continuous model's
-    /// configuration: a Continuous Query declared in DrasiLib's query form in
-    /// that form, and every other continuous model as the entry a definition
-    /// writes for it ([`export_definition`](Self::export_definition)). A
-    /// continuous model the program supplied as an object has no entry and
-    /// is not listed. Sources and reactions are not part of it: use
-    /// [`list_sources`](Self::list_sources),
-    /// [`list_reactions`](Self::list_reactions) or
-    /// [`snapshot_configuration`](Self::snapshot_configuration) for them.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the instance is not initialized or the graph state
-    /// or stored configuration cannot be read, and
-    /// [`DrasiError::InvalidConfig`](crate::DrasiError::InvalidConfig) when a
-    /// continuous model's stored configuration cannot be written as a
-    /// definition entry, such as one whose kind is not registered.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = core.current_config().await?;
-    /// println!("Server has {} continuous models", config.continuous_models.len());
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
-        let mut config = self.inspection.current_config().await?;
-        for model in self.list_continuous_models().await? {
-            if config
-                .continuous_models
-                .iter()
-                .any(|known| known.name() == &model.name)
-            {
-                continue;
-            }
-            // A definition has no entry for an object the program supplied
-            // or a component outside the author's configuration; any other
-            // failure to read an entry is returned.
-            if let crate::definition::ComponentExport::Entry(entry) =
-                self.export_component(&model.id)?
-            {
-                config.continuous_models.push(
-                    crate::config::ContinuousModelEntry {
-                        name: model.name,
-                        entry,
-                    }
-                    .into(),
-                );
-            }
-        }
-        Ok(config)
-    }
-
-    /// Captures a point-in-time configuration snapshot of all components.
-    ///
-    /// The snapshot is captured from a single graph registry publication,
-    /// so topology, status and properties are consistent with each other.
-    ///
-    /// # Use Cases
-    ///
-    /// - **Persistence:** Serialize the snapshot and store it for later recovery
-    /// - **Debugging:** Inspect the full configuration state of a running instance
-    /// - **Migration:** Export configuration from one instance to recreate on another
-    ///
-    /// # Important
-    ///
-    /// Captured source and reaction properties do not make them reconstructible:
-    /// rebuilding them needs the matching component factories. Configurations
-    /// may contain secrets; store snapshots as privileged data.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized,
-    /// or an error if the graph state cannot be read.
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let snapshot = core.snapshot_configuration().await?;
-    /// println!("Instance {} has {} sources, {} continuous models, {} reactions",
-    ///     snapshot.instance_id,
-    ///     snapshot.sources.len(),
-    ///     snapshot.continuous_models.len(),
-    ///     snapshot.reactions.len(),
-    /// );
-    ///
-    /// // Serialize for storage
-    /// let json = serde_json::to_string_pretty(&snapshot)?;
-    /// std::fs::write("config-snapshot.json", &json)?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn snapshot_configuration(
-        &self,
-    ) -> crate::error::Result<crate::config::snapshot::ConfigurationSnapshot> {
-        self.state_guard.require_initialized()?;
-        Ok(self.graph_runtime.configuration_snapshot().await?)
     }
 
     // ============================================================================
@@ -1236,63 +1157,6 @@ impl DrasiLib {
     /// ```
     pub fn builder() -> crate::builder::DrasiLibBuilder {
         crate::builder::DrasiLibBuilder::new()
-    }
-
-    // ============================================================================
-    // Server Status
-    // ============================================================================
-
-    /// Returns whether the instance is running.
-    ///
-    /// It is `true` from the time `start()` is accepted until `stop()` or
-    /// `shutdown()` completes, also when some components failed to start. It
-    /// does not mean every component is ready.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let core = DrasiLib::builder().build().await?;
-    ///
-    /// assert!(!core.is_running().await); // Not started yet
-    ///
-    /// core.start().await?;
-    /// assert!(core.is_running().await); // Now running
-    ///
-    /// core.stop().await?;
-    /// assert!(!core.is_running().await); // Stopped again
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn is_running(&self) -> bool {
-        *self.running.read().await
-    }
-
-    /// Returns the immutable runtime configuration the instance was built with.
-    ///
-    /// It holds the instance settings the builder was given: the instance ID,
-    /// the state stores and the deadlines. For the graph's configuration,
-    /// use [`snapshot_configuration()`](Self::snapshot_configuration).
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let core = DrasiLib::builder()
-    ///     .with_id("my-server")
-    ///     .build()
-    ///     .await?;
-    ///
-    /// let config = core.config();
-    /// println!("Server ID: {}", config.id);
-    /// println!("Startup deadline: {:?} ms", config.startup_timeout_ms);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn config(&self) -> &RuntimeConfig {
-        &self.config
     }
 }
 

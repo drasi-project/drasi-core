@@ -152,7 +152,7 @@ async fn in_flight_stop(single: bool) {
         .unwrap();
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_support::query_factory())
+        .with_component_factories(query_support::registry())
         .with_components(batch)
         .build()
         .await
@@ -163,7 +163,9 @@ async fn in_flight_stop(single: bool) {
     let control = drasi.graph_control().unwrap();
     let mut observed = control.subscribe_observed();
     let reaction = drasi
-        .component_by_name(
+        .graph_control()
+        .unwrap()
+        .component_handle_by_name(
             &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
         )
         .unwrap();
@@ -206,7 +208,7 @@ async fn in_flight_stop(single: bool) {
     gate.release.notify_one();
     assert_eq!(received.recv().await, Some(2));
     drasi.stop().await.unwrap();
-    drasi.shutdown().await.unwrap();
+    drasi.shutdown().await.result.unwrap();
 }
 fn output_event(sequence: u64) -> OutputEnvelope {
     output(root(

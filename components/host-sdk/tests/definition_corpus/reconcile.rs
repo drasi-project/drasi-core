@@ -211,7 +211,8 @@ async fn apply(
     let mut directives = Vec::new();
     let checked = loop {
         if let Err(error) = core
-            .preview_definition(definition, &options(directives.clone()))
+            .preview(definition.clone())
+            .options(options(directives.clone()))
             .await
         {
             return Ok(Applied::Refused(format!("{error:#}")));
@@ -300,7 +301,7 @@ fn with_ids(
     seeded: &drasi_lib::management::DesiredInstance,
     core: &DrasiLib,
 ) -> anyhow::Result<GraphDefinition> {
-    let current = core.desired_configuration()?.desired;
+    let current = core.configuration()?.desired;
     let mut definition = definition.clone();
     for section in RoleSection::ALL {
         for (name, entry) in definition.section_mut(section) {
@@ -354,7 +355,7 @@ async fn restore(
             directives: directives.clone(),
             ..ApplyOptions::default()
         };
-        match core.apply_definition(&annotated, options).await {
+        match core.apply(annotated.clone()).options(options).await {
             Ok(_) => break,
             Err(error) => {
                 let text = format!("{error:#}");
@@ -382,7 +383,7 @@ async fn document(document: &Document, tally: &mut Tally) -> anyhow::Result<()> 
     harness::settle(&core).await?;
     tally.documents += 1;
     let outcome = async {
-        let seeded = core.desired_configuration()?.desired;
+        let seeded = core.configuration()?.desired;
         let edits = variants(&definition, &seeded)
             .into_iter()
             .map(|variant| (variant.operator, variant.target, variant.definition))
@@ -448,7 +449,7 @@ async fn document(document: &Document, tally: &mut Tally) -> anyhow::Result<()> 
         let mut walk = Walk::new(&document.name);
         let mut current = definition.clone();
         for step in 0..WALK {
-            let stored = core.desired_configuration()?.desired;
+            let stored = core.configuration()?.desired;
             let mut candidates = variants(&current, &stored);
             if candidates.is_empty() {
                 break;
@@ -502,7 +503,7 @@ async fn document(document: &Document, tally: &mut Tally) -> anyhow::Result<()> 
         anyhow::Ok(())
     }
     .await;
-    let shutdown = core.shutdown().await;
+    let shutdown = core.shutdown().await.result;
     outcome?;
     shutdown?;
     Ok(())
@@ -727,7 +728,8 @@ async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected
     // built (Pending, with the build held).
     let blocked = |core: &DrasiLib, when: &str, built: bool| -> anyhow::Result<()> {
         let observed = core
-            .component_by_name(&ComponentName::try_new("dashboard")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("dashboard")?)?
             .observed()?;
         let waits = if built {
             observed.realization == RealizationState::Blocked
@@ -742,7 +744,7 @@ async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected
         Ok(())
     };
     blocked(&core, "seeded", true)?;
-    let seeded = core.desired_configuration()?.desired;
+    let seeded = core.configuration()?.desired;
     let variant = variants(&definition, &seeded)
         .into_iter()
         .find(|variant| {
@@ -750,17 +752,12 @@ async fn a_subscriber_of_a_producer_whose_inputs_failed_to_bind_is_not_connected
                 && variant.target == "late-orders"
         })
         .ok_or_else(|| anyhow::anyhow!("no rename of `late-orders`"))?;
-    core.apply_definition(&variant.definition, ApplyOptions::default())
-        .await?;
+    core.apply(variant.definition.clone()).await?;
     harness::settle(&core).await?;
     blocked(&core, "renamed", false)?;
-    core.apply_definition(
-        &with_ids(&definition, &seeded, &core)?,
-        ApplyOptions::default(),
-    )
-    .await?;
+    core.apply(with_ids(&definition, &seeded, &core)?).await?;
     harness::settle(&core).await?;
     blocked(&core, "renamed back", false)?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

@@ -166,7 +166,9 @@ async fn myisam_rows() -> Result<()> {
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(plugin_query_factory()?)
+        .with_component_factories(crate::management_support::query_factories(
+            plugin_query_factory()?,
+        )?)
         .with_id("mysql-nontransactional-rows")
         .with_components(builder.build()?)
         .build()
@@ -207,7 +209,7 @@ async fn myisam_rows() -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = core.shutdown().await.result.map_err(anyhow::Error::from);
     let connection_cleanup = admin.close().await;
     let failures: Vec<_> = [proof, cleanup, connection_cleanup]
         .into_iter()

@@ -70,9 +70,213 @@ pub fn results_view(core: &DrasiLib, name: &str) -> anyhow::Result<Arc<ResultsVi
 /// The ID of the component named `name` in `core`.
 pub fn component_id(core: &DrasiLib, name: &str) -> anyhow::Result<drasi_lib::graph::ComponentId> {
     Ok(core
-        .component_by_name(&drasi_lib::ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&drasi_lib::ComponentName::try_new(name)?)?
         .id()
         .clone())
+}
+
+/// Applies the desired configuration `desired` as the request `request`
+/// at the revision `expected`: the operations from the accepted
+/// configuration to `desired`, through [`DrasiLib::apply_operations`].
+/// A request ID that was accepted already, with `desired` still the
+/// accepted configuration, answers with its receipt.
+pub async fn apply_desired(
+    core: &DrasiLib,
+    expected: u64,
+    request: &str,
+    desired: drasi_lib::management::DesiredInstance,
+) -> drasi_lib::Result<drasi_lib::management::AcceptanceReceipt> {
+    let current = core.configuration()?;
+    let operations =
+        drasi_lib::management::configuration_change(&current, &desired, request, &[], Vec::new())?
+            .map(|change| change.operations)
+            .unwrap_or_default();
+    // A request already accepted, whose result is still the accepted
+    // configuration, answers with its receipt.
+    if operations.is_empty() {
+        if let Some(receipt) = core.receipt(request).await? {
+            return Ok(receipt);
+        }
+    }
+    core.apply_operations(expected, request, &operations, Vec::new())
+        .await
+}
+
+/// Adds the continuous model `name` with `add_continuous_model`, and waits
+/// until the graph settles on the change.
+pub async fn add_continuous_model(
+    core: &DrasiLib,
+    name: &str,
+    model: impl drasi_lib::IntoEntry,
+) -> drasi_lib::Result<drasi_lib::management::ApplyOutcome> {
+    let outcome = core.add_continuous_model(name, model).await?;
+    core.settled(outcome.revision()).await?;
+    Ok(outcome)
+}
+
+/// Updates the component `name` with `update_component`, and waits until
+/// the graph settles on the change.
+pub async fn update_component(
+    core: &DrasiLib,
+    name: &str,
+    edit: impl FnOnce(drasi_lib::Entry) -> drasi_lib::Entry + Send + 'static,
+) -> drasi_lib::Result<drasi_lib::status::Settled> {
+    let outcome = core.update_component(name, edit).await?;
+    core.settled(outcome.revision()).await
+}
+
+/// Supplies the objects of `batch`: `.provide(batch)` on an empty partial
+/// definition.
+pub async fn provide(
+    core: &DrasiLib,
+    batch: drasi_lib::graph::ComponentBatch,
+) -> drasi_lib::Result<drasi_lib::management::ApplyOutcome> {
+    core.apply(drasi_lib::management::Request::merge(
+        drasi_lib::definition::GraphDefinition::new(),
+    ))
+    .provide(batch)
+    .await
+}
+
+/// Supplies the object of `addition` (`.provide` on an empty partial
+/// definition) and returns its handle once the graph declares it.
+pub async fn add_component(
+    core: &DrasiLib,
+    addition: drasi_lib::graph::ComponentAddition,
+) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
+    let id = addition.definition.descriptor.id().clone();
+    let mut definition = drasi_lib::management::DesiredInstance::default().topology;
+    definition.components.push(addition.definition);
+    definition.resources = addition.resources;
+    provide(
+        core,
+        drasi_lib::graph::ComponentBatch {
+            definition,
+            bindings: addition.bindings,
+        },
+    )
+    .await?;
+    declared(core, &id).await
+}
+
+/// The handle of the component `id`, once the graph declares it.
+pub async fn declared(
+    core: &DrasiLib,
+    id: &drasi_lib::graph::ComponentId,
+) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
+    use futures::StreamExt as _;
+    let mut updates = Box::pin(core.watch());
+    loop {
+        if let Ok(handle) = core.graph_control()?.component_handle_by_id(id) {
+            return Ok(handle);
+        }
+        if updates.next().await.is_none() {
+            anyhow::bail!("the instance stopped reporting its status before {id} was declared");
+        }
+    }
+}
+
+/// Whether the instance has applied its accepted revision, is Settled,
+/// has nothing that needs fixing, no resource of the graph failed, and the
+/// graph realizes the accepted topology: every resource and component
+/// created and every relationship bound, each component running unless it
+/// was stopped on request, the instance is not running or it does not
+/// start by itself.
+pub async fn converged(core: &DrasiLib) -> drasi_lib::Result<bool> {
+    use drasi_lib::graph::{
+        BindingState, ComponentLifecycle, RealizationState, ResourceRealization,
+    };
+    let status = core.status().await?;
+    // An unconfirmed configuration is not converged.
+    let Ok(configuration) = core.configuration() else {
+        return Ok(false);
+    };
+    let desired = &configuration.desired.topology;
+    let observed = core.graph_control()?.observed();
+    let graph = desired.resources.iter().all(|resource| {
+        observed.resources.get(&resource.id).is_some_and(|state| {
+            state.realization == ResourceRealization::Created && state.failure.is_none()
+        })
+    }) && desired.components.iter().all(|node| {
+        observed
+            .components
+            .get(node.descriptor.id())
+            .is_some_and(|actual| {
+                actual.realization == RealizationState::Created
+                    && actual.failure.is_none()
+                    && match actual.lifecycle {
+                        ComponentLifecycle::Running => true,
+                        ComponentLifecycle::Stopped => {
+                            actual.lifecycle_requested
+                                || !status.running
+                                || !node.lifecycle.auto_start
+                        }
+                        _ => false,
+                    }
+            })
+    }) && desired.relationships.iter().all(|edge| {
+        observed
+            .relationships
+            .get(&edge.definition)
+            .is_some_and(|state| state.binding == BindingState::Bound)
+    });
+    Ok(status.error.is_none()
+        && status.applied_revision == Some(status.accepted_revision)
+        && status.change == drasi_lib::status::ChangeStatus::Settled
+        && status.needs_fixing.is_empty()
+        && configuration.pending_updates.is_empty()
+        && observed
+            .resources
+            .values()
+            .all(|resource| resource.failure.is_none())
+        && graph)
+}
+
+/// The failure on record of the resource `id` of the graph, if any.
+pub fn resource_error(
+    core: &DrasiLib,
+    id: &drasi_lib::graph::ResourceId,
+) -> drasi_lib::Result<Option<String>> {
+    Ok(core
+        .graph_control()?
+        .observed()
+        .resources
+        .get(id)
+        .and_then(|resource| resource.failure.as_ref())
+        .map(|failure| failure.cause.to_string()))
+}
+
+/// Waits on the instance's status stream until the component `name` is in
+/// one of the states `expected`, and returns that state. Fails after
+/// `deadline`, naming the last state seen.
+pub async fn wait_state(
+    core: &DrasiLib,
+    name: &str,
+    expected: &[drasi_lib::graph::LifecycleState],
+    deadline: Duration,
+) -> anyhow::Result<drasi_lib::graph::LifecycleState> {
+    use futures::StreamExt as _;
+    let mut updates = Box::pin(core.watch());
+    let mut last = None;
+    let waited = tokio::time::timeout(deadline, async {
+        loop {
+            if let Ok(component) = core.component(name).await {
+                if expected.contains(&component.state) {
+                    return Ok(component.state);
+                }
+                last = Some(component.state);
+            }
+            if updates.next().await.is_none() {
+                anyhow::bail!("the instance stopped reporting its status");
+            }
+        }
+    })
+    .await;
+    match waited {
+        Ok(state) => state,
+        Err(_) => anyhow::bail!("{name} did not reach {expected:?}; last {last:?}"),
+    }
 }
 
 /// Adds an application results view named `name` reading the outputs of
@@ -82,7 +286,7 @@ pub async fn add_results_view(
     core: &DrasiLib,
     name: &str,
     inputs: &[&str],
-) -> anyhow::Result<drasi_lib::test_support::results::ResultsView> {
+) -> anyhow::Result<drasi_lib::application::ResultsView> {
     drasi_lib::test_support::results::add(core, name, inputs).await
 }
 
@@ -139,14 +343,29 @@ pub fn definition_builder(yaml: &str) -> drasi_lib::DrasiLibBuilder {
         .with_definition_yaml(yaml)
 }
 
+/// The plugins a host of these tests installs: the query plugin and the
+/// test components.
+pub fn plugins() -> &'static drasi_host_sdk::PluginRegistry {
+    static PLUGINS: OnceLock<drasi_host_sdk::PluginRegistry> = OnceLock::new();
+    PLUGINS.get_or_init(|| {
+        let mut plugins = drasi_host_sdk::PluginRegistry::new();
+        for plugin in [query_plugin(), test_components()] {
+            plugins
+                .register_plugin(plugin.clone())
+                .expect("plugin registration");
+        }
+        plugins
+    })
+}
+
 /// A builder for an instance whose queries `DrasiLib::add_continuous_model` declares,
-/// and to which [`add_results_view`] can add results views.
+/// and to which [`add_results_view`] can add results views: the plugins of
+/// [`plugins`], installed with `with_plugins` as a host installs them.
 pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
     // Integration fixtures deliberately assemble preconstructed components with fixed IDs.
     drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
-        .with_component_factories(query_registry())
+        .with_plugins(plugins())
 }
 
 /// A RocksDB state store at `path`: the provider the `drasi.state-store/rocksdb`

@@ -62,15 +62,16 @@ pub async fn apply(
     options: ApplyOptions,
     expected: Option<&GraphDefinition>,
 ) -> anyhow::Result<Checked> {
-    let before = core.desired_configuration()?;
+    let before = core.configuration()?;
     let observed = core.graph_control()?.observed();
     recording.take();
     let outcome = core
-        .apply_definition(definition, options)
+        .apply(definition.clone())
+        .options(options)
         .await
         .map_err(|error| anyhow::Error::new(error).context(Refused))?;
     settle(core).await?;
-    let after = core.desired_configuration()?;
+    let after = core.configuration()?;
     let steps = recording.take();
     let settled = core.graph_control()?.observed();
     let changed = !outcome.change.operations.is_empty() || !outcome.change.directives.is_empty();
@@ -117,8 +118,8 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     let mut last = String::new();
     let settled = tokio::time::timeout(SETTLE, async {
         loop {
-            let running = core.is_running().await;
-            let before = core.desired_configuration()?;
+            let running = core.status().await?.running;
+            let before = core.configuration()?;
             last = format!(
                 "no reconciliation returned; pending updates {:?}; pending directives {:?}",
                 before
@@ -129,7 +130,7 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
                 before.pending_directives
             );
             let status = core.reconcile_desired_state().await?;
-            let committed = core.desired_configuration()?;
+            let committed = core.configuration()?;
             let observed = core.graph_control()?.observed();
             let topology = &committed.desired.topology;
             let creating = topology.components.iter().any(|node| {
@@ -229,7 +230,7 @@ pub async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
 ///
 /// What differs.
 pub async fn converged(core: &DrasiLib, expected: Option<&GraphDefinition>) -> anyhow::Result<()> {
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     anyhow::ensure!(
         committed.pending_updates.is_empty() && committed.pending_directives.is_empty(),
         "pending: {:?} {:?}",
@@ -308,7 +309,7 @@ pub async fn converged(core: &DrasiLib, expected: Option<&GraphDefinition>) -> a
 ///
 /// The components that are not.
 pub fn realized(core: &DrasiLib, running: bool) -> anyhow::Result<()> {
-    let committed = core.desired_configuration()?;
+    let committed = core.configuration()?;
     let observed = core.graph_control()?.observed();
     let mut problems = Vec::new();
     for node in &committed.desired.topology.components {

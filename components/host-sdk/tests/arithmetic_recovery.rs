@@ -96,7 +96,8 @@ fn definition() -> anyhow::Result<GraphDefinition> {
 
 fn id(core: &DrasiLib, name: &str) -> anyhow::Result<String> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .id()
         .to_string())
 }
@@ -105,7 +106,7 @@ fn id(core: &DrasiLib, name: &str) -> anyhow::Result<String> {
 /// from: the model's own when it originates its progress, its input's when
 /// it relays it.
 fn boundary(core: &DrasiLib) -> anyhow::Result<String> {
-    let configuration = core.desired_configuration()?;
+    let configuration = core.configuration()?;
     let node = |name: &str| {
         configuration
             .desired
@@ -212,19 +213,17 @@ async fn a_recreated_subscriber_resumes_where_it_was() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let core = instance(directory.path()).await?;
     emit_and_check(&core, 6, 6).await?;
-    core.apply_definition(
-        &definition()?,
-        ApplyOptions {
+    core.apply(definition()?)
+        .options(ApplyOptions {
             mode: ApplyMode::Merge,
             directives: vec![Directive::Replace(vec!["tracked".into()])],
             ..ApplyOptions::default()
-        },
-    )
-    .await?;
+        })
+        .await?;
     harness::settle(&core).await?;
     let received = emit_and_check(&core, 6, 12).await?;
     resumed(&core, &received, 2, true)?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }
 
@@ -233,11 +232,11 @@ async fn a_subscriber_resumes_where_it_was_after_its_instance_restarts() -> anyh
     let directory = tempfile::tempdir()?;
     let core = instance(directory.path()).await?;
     emit_and_check(&core, 6, 6).await?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     let core = instance(directory.path()).await?;
     let received = emit_and_check(&core, 6, 12).await?;
     // The restarted model begins a new numbering.
     resumed(&core, &received, 2, false)?;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     Ok(())
 }

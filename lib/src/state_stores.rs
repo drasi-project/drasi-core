@@ -52,29 +52,36 @@
 //! use drasi_state_store_rocksdb::{
 //!     provider::RocksDbGraphStateStore, RocksDbMemoryBudget, RocksIndexOptions,
 //! };
-//! use drasi_lib::{DrasiLib, Query, StateStoreRef};
+//! use drasi_lib::{DrasiLib, Query};
 //! use std::sync::Arc;
 //!
 //! # async fn example(
-//! #     query_factory: Arc<dyn drasi_lib::graph::ComponentFactory>,
+//! #     factories: drasi_lib::graph::FactoryRegistry,
 //! # ) -> anyhow::Result<()> {
 //! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
 //! let store = RocksDbGraphStateStore::new(
 //!     "/data/drasi",
 //!     RocksIndexOptions::new(false, false, budget),
 //! );
-//! let query = Query::cypher(drasi_lib::ComponentName::try_new("my_query")?)
-//!     .query("MATCH (n) RETURN n")
-//!     .with_input_by_name(drasi_lib::ComponentName::try_new("my_source")?)
-//!     .with_state_store(StateStoreRef::Named("rocks".to_string()))
-//!     .build();
+//! // `factories` registers the query plugin's `drasi.continuous-model/query` kind.
+//! // The definition declares the store `rocks`, and `with_state_store`
+//! // supplies it.
 //! let core = DrasiLib::builder()
-//!     .with_query_factory(query_factory)
+//!     .with_component_factories(factories)
+//!     .with_definition_yaml(
+//!         "version: 1\nstateStores:\n  rocks: {kind: drasi.state-store/application}\n",
+//!     )
 //!     .with_state_store("rocks", Arc::new(store))
 //!     .build()
 //!     .await?;
-//! core.add_continuous_model(query).await?;
-//! # core.shutdown().await?;
+//! core.add_continuous_model(
+//!     "my_query",
+//!     Query::cypher("MATCH (n) RETURN n")
+//!         .input("my_source")
+//!         .state_store("rocks"),
+//! )
+//! .await?;
+//! # core.shutdown().await.result?;
 //! # Ok(())
 //! # }
 //! ```

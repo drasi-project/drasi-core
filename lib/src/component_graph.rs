@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Read-only component inspection: graph snapshots, event history and status waits.
+//! Read-only component inspection: graph snapshots.
 //!
 //! The graph runtime owns membership, resources and lifecycle;
 //! [`ComponentGraphView`] holds only a weak reference to it, and
@@ -20,8 +20,6 @@
 
 mod graph;
 mod node;
-mod wait;
 
 pub use graph::ComponentGraphView;
-pub use node::{ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind};
-pub use wait::{wait_for_status_by_id, wait_for_status_by_name};
+pub use node::{ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind, SchemaUnavailable};

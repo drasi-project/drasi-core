@@ -19,7 +19,8 @@ const WAIT: Duration = Duration::from_secs(60);
 
 fn observed(core: &DrasiLib, name: &str) -> Result<ObservedComponent> {
     Ok(core
-        .component_by_name(&ComponentName::try_new(name)?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?
         .observed()?)
 }
 
@@ -174,11 +175,13 @@ async fn a_cold_start_before_the_database_converges_once_it_answers() -> Result<
             )
         })??;
         let query = core
-            .component_by_name(&ComponentName::try_new("names")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("names")?)?
             .id()
             .to_string();
         let view = core
-            .component_by_name(&ComponentName::try_new("view")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("view")?)?
             .id()
             .to_string();
         control::results_view(&view)?
@@ -192,6 +195,6 @@ async fn a_cold_start_before_the_database_converges_once_it_answers() -> Result<
         Result::<()>::Ok(())
     }
     .await;
-    core.shutdown().await?;
+    core.shutdown().await.result?;
     outcome
 }

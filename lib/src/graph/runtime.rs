@@ -631,13 +631,6 @@ impl Runtime {
         );
         handle.stop().await.map_err(Into::into)
     }
-    pub(crate) async fn remove_component(
-        &self,
-        id: &ComponentId,
-        kind: &str,
-    ) -> anyhow::Result<()> {
-        self.remove_owned(id, kind).await
-    }
 
     pub(crate) async fn update_query(
         self: &Arc<Self>,
@@ -950,6 +943,75 @@ impl Runtime {
             .map(|(_, snapshot)| snapshot)
             .collect())
     }
+    /// The schema of the graph for [`crate::DrasiLib::graph`], which must
+    /// work on a broken graph. It reads every source at one publication
+    /// ([`Self::graph_schema`]); when that read fails, it reads each source
+    /// on its own, merges the schemas of the sources that answer, and
+    /// returns the error of each source that did not. A change of the graph
+    /// during the read (`StaleGeneration`) is still returned as an error.
+    pub(crate) async fn graph_schema_report(
+        &self,
+    ) -> anyhow::Result<(
+        crate::schema::GraphSchema,
+        Vec<crate::component_graph::SchemaUnavailable>,
+    )> {
+        match self.graph_schema().await {
+            Ok(schema) => return Ok((schema, Vec::new())),
+            // The graph changed or closed during the read: the caller reads
+            // again; reading each source now would mix publications.
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<GraphError>(),
+                    Some(GraphError::StaleGeneration | GraphError::ControllerClosed)
+                ) =>
+            {
+                return Err(error)
+            }
+            Err(_) => {}
+        }
+        let publication = self.control()?.registry_snapshot();
+        let public = crate::lib_core::api::state::public_names(&publication.desired);
+        let sources: Vec<_> = publication
+            .desired
+            .nodes
+            .iter()
+            .filter(|node| {
+                Self::public_component_kind(&publication.desired, node) == Some("source")
+            })
+            .map(|node| node.descriptor.id().clone())
+            .collect();
+        let mut schema = crate::schema::GraphSchema::default();
+        let mut unavailable = Vec::new();
+        for id in sources {
+            match self.source_schema(&id).await {
+                Ok(Some(source_schema)) if !source_schema.is_empty() => {
+                    schema.merge_source_schema(&id, &source_schema)
+                }
+                Ok(_) => schema.record_source_without_schema(&id),
+                Err(cause) => unavailable.push(crate::component_graph::SchemaUnavailable::new(
+                    id.clone(),
+                    public.get(&id).cloned().unwrap_or_else(|| id.to_string()),
+                    cause,
+                )),
+            }
+        }
+        for query in self.query_configurations_at(&publication)? {
+            // A query whose text does not parse marks no labels; its own
+            // status carries that failure.
+            let Ok(labels) =
+                crate::queries::LabelExtractor::extract_labels(&query.query, &query.query_language)
+            else {
+                continue;
+            };
+            schema.mark_queried_nodes(labels.node_labels.iter().map(String::as_str), &query.id);
+            schema.mark_queried_relations(
+                labels.relation_labels.iter().map(String::as_str),
+                &query.id,
+            );
+        }
+        Ok((schema, unavailable))
+    }
+
     pub(crate) async fn graph_schema(&self) -> anyhow::Result<crate::schema::GraphSchema> {
         let publication = self.source_schema_publication(None).await?;
         let sources: Vec<_> = publication

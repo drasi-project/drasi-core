@@ -9,7 +9,7 @@
 //! merge or preview never matches, adds, updates or removes one; when the
 //! author's change removes or renames a component one reads, the same change
 //! drops that input. The host changes its own components with
-//! [`crate::DrasiLib::apply_host_change`], through the same configuration
+//! [`crate::DrasiLib::apply`] and [`super::Request::host`], through the same configuration
 //! change as every other request, with the owner recorded on it.
 
 use std::collections::{BTreeMap, BTreeSet};

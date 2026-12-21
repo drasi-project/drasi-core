@@ -32,14 +32,18 @@
 
 mod bootstrap;
 mod constructor;
+mod entry;
 mod handle;
 mod property_builder;
 mod reaction;
+mod results;
 mod source;
 
 pub use bootstrap::{ApplicationBootstrapProvider, ApplicationBootstrapProviderBuilder};
 pub(crate) use constructor::ApplicationComponents;
 pub use constructor::{snapshot_input, ApplicationConstructor, ApplicationContext};
+pub use entry::{input, on_change, on_input, ApplicationEntry, ApplicationInput};
+pub use results::{Elements, ResultsView, RowChange, ViewEvent};
 pub(crate) mod kinds {
     pub(crate) use super::constructor::{
         declaring_factory, implementation, is_application, ADMISSION_SLOT, IDENTITY_SLOT,

@@ -1,13 +1,12 @@
-use lib_integration_tests::BuildWithQueries as _;
 use std::{sync::Arc, time::Duration};
 
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
+use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{ComponentBatch, StreamId};
-use drasi_lib::{channels::ResultDiff, ComponentStatus};
-use drasi_lib::{test_support::ContinuousModelTestControl, Query};
+use drasi_lib::test_support::ContinuousModelTestControl;
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -77,10 +76,7 @@ async fn run_future_notification_dedup(runtime: &str) {
             .expect("fixture UUID");
         let clock = ContinuousModelTestControl::new(INITIAL_TIME);
         let (source, source_handle) = application_source(&source_name, source_component_id);
-        let query = Query::cypher(
-            drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
-        )
-        .query(
+        let query = drasi_lib::Query::cypher(
             "MATCH (item:Item)
                  RETURN item.name AS name,
                  CASE WHEN drasi.trueLater(
@@ -88,10 +84,9 @@ async fn run_future_notification_dedup(runtime: &str) {
                      datetime({epochMillis: item.deadline})
                  ) THEN true ELSE false END AS due",
         )
-        .with_input_by_name(source_name.clone())
+        .input(source_name.as_str())
         .auto_start(true)
-        .enable_bootstrap(false)
-        .build();
+        .bootstrap(false);
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("future-dedup-{runtime}-{source_id}"))
             .with_components(source)
@@ -99,23 +94,18 @@ async fn run_future_notification_dedup(runtime: &str) {
                 drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
                 clock.clone(),
             )
-            .build_with_queries([query])
+            .build()
             .await
             .expect("build timer fixture");
+        lib_integration_tests::add_continuous_model(&drasi, "deadlines", query)
+            .await
+            .expect("add timer query");
         drasi.start().await.expect("start timer fixture");
         for component_name in [source_id, "deadlines"] {
-            let component_id = drasi
-                .component_by_name(
-                    &drasi_core::ComponentName::try_new(component_name)
-                        .expect("fixture component name"),
-                )
-                .expect("fixture component")
-                .id()
-                .clone();
-            drasi_lib::wait_for_status_by_id(
-                &drasi.component_graph(),
-                &component_id,
-                &[ComponentStatus::Running],
+            lib_integration_tests::wait_state(
+                &drasi,
+                component_name,
+                &[drasi_lib::graph::LifecycleState::Running],
                 WAIT,
             )
             .await
@@ -175,6 +165,10 @@ async fn run_future_notification_dedup(runtime: &str) {
         )));
         let stale = clock.wake(WAIT).await.expect("drain a stale wake");
         assert_eq!(stale.output_sequence, due.output_sequence);
-        drasi.shutdown().await.expect("shut down timer fixture");
+        drasi
+            .shutdown()
+            .await
+            .result
+            .expect("shut down timer fixture");
     }
 }
