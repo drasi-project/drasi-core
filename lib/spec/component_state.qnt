@@ -103,46 +103,30 @@
 //   says nothing about a part that runs.
 //
 // Where DrasiLib differs today:
-// - A dispose has no state: it is published as Stopping, or as no change
-//   (`Operations::launch_guarded`, `cleanup_only`,
-//   lib/src/graph/engine/controller/launch.rs).
-// - A failure publishes Failed and does not call `stop`; the stop runs on a
-//   later stop request (`fail_operation`, controller/completion.rs;
-//   `begin_stop_reply`, controller/stop.rs). A failed stop or dispose also
-//   publishes Failed (`Operations::complete`, completion.rs).
-// - A component that cannot be built yet is published as Blocked
-//   (`defer_creation`, controller/additions.rs).
-// - A failure of a producer publishes Failed on its dependents, across the
-//   connections whose policy has `propagate_failure`; with
-//   `fence_producer_on_failure` a failure of a subscriber stops its producer
-//   (`propagate`, controller/stop.rs).
+// - A failure of a producer puts a failure on its dependents, across the
+//   connections whose policy has `propagate_failure`: each goes through
+//   Stopping and is Failed, not Blocked. With `fence_producer_on_failure` a
+//   failure of a subscriber stops its producer (`propagate`,
+//   lib/src/graph/engine/controller/stop.rs).
 // - A producer that does not run holds back a start only across a connection
 //   with `ActivationCoupling::RequiresRunning` (`decide_start_members`,
 //   controller/start.rs), and a stopped producer does not stop its
 //   subscribers.
-// - A removal of a producer that a remaining subscriber requires is refused,
-//   or removes the subscriber too (`remove_components` and `RemovalPolicy`,
+// - A removal of a producer through DrasiLib (a definition, a merge, a
+//   removal request, a host's change) leaves each subscriber that stays
+//   waiting for it; `graph_topology.qnt` lists the removals that are still
+//   refused. A removal through the graph's own interface is refused, or
+//   removes the subscriber too (`RemovalPolicy`,
 //   controller/reconcile/preview.rs).
-// - The graph's own retry has no limit (`retried_by_reconciliation`,
-//   lib/src/graph/component/lifecycle.rs), and after a processing failure it
-//   replaces the object (`DesiredMutation::Retry` in `preview`,
-//   reconcile/preview.rs).
 // - A producer can wait for its subscribers: one whose subscriber sets
 //   `waitForSubscribers` reports ready only when that subscriber is ready
 //   (`require_downstream_ready`), and one whose description has
 //   `starts_after_subscribers` starts only after they have started (`Wait`,
 //   components/contracts/src/component/compatibility.rs). In this design a
 //   producer never waits for a component that takes input from it.
-// - A stop request clears a retryable creation failure
-//   (`ComponentFailure::cleared_by_stop`, `acknowledge_stopped`,
-//   lib/src/graph/component/lifecycle.rs).
 // - A connection that does not fit is a terminal Binding failure of the
 //   subscriber (`GraphError::Incompatible`, lib/src/graph/engine/error.rs),
 //   not a wait.
-// - A component's observation lists the parts that it waits for
-//   (`ObservedComponent::waiting_for`, `DependencyWait`,
-//   lib/src/graph/component/lifecycle.rs). It does not follow the wait to
-//   the component where the problem is.
 //
 // The environment is the component, an abstract implementation of its role's
 // trait: a creation or a hook may succeed or fail, a started component may

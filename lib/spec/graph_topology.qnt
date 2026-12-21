@@ -121,7 +121,18 @@
 //   provider make the component wait, as T2 says
 //   (`ComponentRecord::awaiting`, components/contracts; `resolve_waits`,
 //   lib/src/definition/compile.rs).
-// - A removal follows a removal policy and may be refused.
+// - A removal of a component is not refused for what a reader requires: a
+//   definition, a merge, `Request::removal`, `remove_component` and a host's
+//   change leave each reader waiting for the removed name, as T3 says
+//   (`without_removals`, lib/src/management/runtime/apply.rs;
+//   `waiting_readers`, lib/src/management/runtime/hosted.rs). These
+//   removals are still refused: a host's removal of a store or provider that
+//   one of its components uses (`compile_host`, runtime/hosted.rs); a
+//   removal whose reader has no entry, which is an object that the program
+//   supplied (`without_removals`; `waiting_readers`); and a removal through
+//   the graph's own interface, which follows a removal policy
+//   (`RemovalPolicy`, lib/src/graph/component/lifecycle.rs;
+//   `remove_owned_with`, lib/src/graph/runtime/configuration.rs).
 // - A graph definition with a mismatch between present parts is refused
 //   (M1, check point 1). A mismatch found at binding does not refuse the
 //   change: the edge is `BindingState::Failed` and the subscriber carries a
@@ -150,13 +161,24 @@
 //   lists each problem at its place in the definition (`DefinitionIssue`:
 //   location, message, rule; lib/src/definition/error.rs). `validate`
 //   answers with the same list (`Validation::faults`,
-//   lib/src/management/request.rs). Each lists refusals. Neither lists what
-//   an accepted change leaves waiting.
-// - What needs fixing: each component's observation lists what it waits for
-//   (`ObservedComponent::waiting_for`, `DependencyWait`: a component, a
-//   resource, a factory, a connection or a stream; lifecycle.rs) and its
-//   failure. A wait names the part. It does not say what the part must
-//   provide.
+//   lib/src/management/request.rs). `apply` and `preview` also answer with
+//   the findings: what waits after the change, and what the change makes
+//   and clears (`Findings`, lib/src/management/findings.rs). `validate`
+//   answers with what would wait (`Validation::will_wait`). A finding is
+//   given only for a part that is absent (`Problem::NotInGraph`,
+//   `Problem::ResourceMissing`, lib/src/status.rs): a mismatch between
+//   present parts is a refusal or a failure, as said above. `validate`
+//   checks the definition as a whole apply to the instance as it is
+//   (`Request::replace`), not against the empty graph.
+// - What needs fixing: `DrasiLib::needs_fixing` (lib/src/lib_core/api.rs)
+//   lists each problem with the component that has it, the components that
+//   it holds back and the fix (`Cause`, `Problem`, lib/src/status.rs). For a
+//   part that is absent it names the part. For a connection that does not
+//   fit it gives the failure's text (`Problem::DoesNotFit`), not the part
+//   and what the part must provide. Each component's observation lists what
+//   it waits for (`ObservedComponent::waiting_for`, `DependencyWait`: a
+//   component, a resource, a factory, a connection or a stream;
+//   lifecycle.rs) and its failure.
 //
 // Abstracted away:
 // - The capability set is a part of DrasiLib's 23 entries: the ones that

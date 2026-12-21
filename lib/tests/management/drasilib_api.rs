@@ -19,7 +19,7 @@ use drasi_lib::application::{self, on_change, ApplicationInput, PropertyMapBuild
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt, RoleSection};
 use drasi_lib::graph::LifecycleState;
 use drasi_lib::management::{ApplyOutcome, Request};
-use drasi_lib::status::{Cause, ChangeEnd, ChangeStatus, Fix, Problem};
+use drasi_lib::status::{Cause, ChangeEnd, ChangeStatus, Fix, Problem, Started};
 use drasi_lib::{DrasiError, DrasiLib, Entry, PluginSet as _, Query};
 use futures::StreamExt as _;
 use tokio::sync::mpsc;
@@ -1667,18 +1667,12 @@ async fn a_merge_that_removes_a_producer_leaves_its_reader_waiting() -> anyhow::
     Ok(())
 }
 
-/// The running example with `big-orders` a Continuous Query: once `orders`
-/// is removed the query waits (Blocked). A new `orders` with other rows is
-/// then added: a results view of `big-orders` shows the rows of the new
-/// source only.
-#[ignore = "stopped: the re-added source plans `big-orders` Recreate/Reset, and its start fails \
-            (cannot replace output 'out' until its reader `view` is rebuilt to read the new starting \
-            state); the reader is not planned"]
-#[tokio::test]
-async fn a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_source(
-) -> anyhow::Result<()> {
-    let plugins = plugins()?;
-    let lib = DrasiLib::builder().with_plugins(&plugins).build().await?;
+/// `orders`, an application source that holds the order `o1`, and the
+/// Continuous Query `big-orders` reading it, settled.
+async fn orders_and_big_orders(
+    plugins: &PluginRegistry,
+) -> anyhow::Result<(DrasiLib, ApplicationInput)> {
+    let lib = DrasiLib::builder().with_plugins(plugins).build().await?;
     lib.start().await?;
     let (orders, old) = application::input(64);
     found(&lib, lib.add_source("orders", orders).await?).await?;
@@ -1689,26 +1683,26 @@ async fn a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_sourc
     )
     .await?;
     insert_order(&old, "o1", 1500).await?;
-    let view = lib.add_results_view("view", ["big-orders"]).await?;
-    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
-        .await?;
+    Ok((lib, old))
+}
 
-    let removed = found(&lib, lib.remove_component("orders").await?).await?;
-    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+/// Removes `orders`: the removal is accepted and `big-orders` waits for it
+/// (Blocked); what needs fixing names `orders`.
+async fn remove_orders(lib: &DrasiLib) -> anyhow::Result<()> {
+    let removed = found(lib, lib.remove_component("orders").await?).await?;
+    assert_eq!(state(lib, "big-orders").await?, LifecycleState::Blocked);
     assert!(
         cause(&removed.findings.will_wait, "orders", &Problem::NotInGraph)
             .is_some_and(|cause| cause.holds_back.contains(&"big-orders".to_owned())),
         "{:?}",
         removed.findings
     );
+    Ok(())
+}
 
-    let (orders, new) = application::input(64);
-    let readded = found(&lib, lib.add_source("orders", orders).await?).await?;
-    assert!(readded.findings.will_wait.is_empty());
-    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
-    insert_order(&new, "o2", 2000).await?;
-    let fresh = lib.add_results_view("fresh", ["big-orders"]).await?;
-    let rows = fresh
+/// Waits until `view` shows exactly the row of the order `o2`.
+async fn shows_only_o2(view: &drasi_lib::application::ResultsView) -> anyhow::Result<()> {
+    let rows = view
         .wait_rows(
             "big-orders",
             |rows| rows.iter().any(|row| row["id"] == "o2"),
@@ -1720,6 +1714,332 @@ async fn a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_sourc
         [serde_json::json!({"id": "o2", "total": 2000})],
         "only the rows of the new source"
     );
+    Ok(())
+}
+
+/// The plans of the components a change updates, by name, as
+/// `mode/data`: what the change journals for each rebuild it makes.
+fn plans(
+    change: &drasi_contracts::configuration_change::ConfigurationChange,
+) -> std::collections::BTreeMap<String, String> {
+    use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
+    change
+        .operations
+        .iter()
+        .filter_map(|operation| match operation {
+            ConfigurationOperation::Updated {
+                after: ChangeRecord::Component(record),
+                plan: Some(plan),
+                ..
+            } => Some((
+                record.name.clone(),
+                format!("{:?}/{:?}", plan.mode, plan.data),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn named(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, plan)| ((*name).to_owned(), (*plan).to_owned()))
+        .collect()
+}
+
+/// A partial definition that puts `orders` again by its kind: the program
+/// gave its code when it first added `orders`.
+fn orders_by_kind() -> GraphDefinition {
+    let mut part = GraphDefinition::new();
+    part.sources.insert(
+        "orders".to_owned(),
+        drasi_lib::definition::ComponentEntry {
+            kind: "drasi.source/application".to_owned(),
+            ..Default::default()
+        },
+    );
+    part
+}
+
+/// The running example with `big-orders` a Continuous Query: once `orders`
+/// is removed the query waits (Blocked). A new `orders` with other rows is
+/// then added: `big-orders` begins again from the new source, and its
+/// reader `view`, made before the removal, is made whole from the new
+/// output with no step by a person (`changing_graph.qnt`, C1;
+/// `starting_state.qnt`, S6). It and a results view added afterwards show
+/// the rows of the new source only.
+#[tokio::test]
+async fn a_query_whose_source_is_removed_waits_and_then_reads_only_the_new_source(
+) -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let (lib, _old) = orders_and_big_orders(&plugins).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+
+    remove_orders(&lib).await?;
+    // `view` does not run, and what needs fixing says that the absent
+    // `orders` holds it back, through `big-orders`.
+    assert_ne!(state(&lib, "view").await?, LifecycleState::Running);
+    let causes = lib.needs_fixing().await?;
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    assert!(
+        cause(&causes, "orders", &Problem::NotInGraph).is_some_and(|cause| {
+            cause.holds_back == ["big-orders".to_owned(), "view".to_owned()]
+        }),
+        "{causes:?}"
+    );
+
+    // The change that brings `orders` back plans `big-orders` to begin
+    // again and its reader `view` to be rebuilt with it; the preview says
+    // the same.
+    let expected = named(&[("big-orders", "Recreate/Reset"), ("view", "Recreate/Preserve")]);
+    let preview = lib.preview(Request::merge(orders_by_kind())).await?;
+    assert_eq!(plans(&preview.change), expected);
+    let (orders, new) = application::input(64);
+    let readded = found(&lib, lib.add_source("orders", orders).await?).await?;
+    assert_eq!(plans(&readded.change), expected);
+    assert!(readded.findings.will_wait.is_empty());
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    insert_order(&new, "o2", 2000).await?;
+    shows_only_o2(&view).await?;
+    assert_eq!(state(&lib, "view").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+    let fresh = lib.add_results_view("fresh", ["big-orders"]).await?;
+    shows_only_o2(&fresh).await?;
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// A reader that a person stopped before the source returns does not hold
+/// its producer back, and the graph does not start it: `big-orders` runs
+/// with nothing to fix, and `view` stays Stopped. Started again, `view`
+/// shows the rows of the new source only.
+#[tokio::test]
+async fn a_stopped_reader_of_a_query_whose_source_returns_stays_stopped_and_then_reads_the_new_source(
+) -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let (lib, _old) = orders_and_big_orders(&plugins).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+    lib.stop_component("view").await?;
+    assert_eq!(state(&lib, "view").await?, LifecycleState::Stopped);
+    remove_orders(&lib).await?;
+
+    let (orders, new) = application::input(64);
+    let readded = lib.add_source("orders", orders).await?;
+    assert_eq!(
+        plans(&readded.change),
+        named(&[("big-orders", "Recreate/Reset"), ("view", "Recreate/Preserve"),])
+    );
+    let settled = tokio::time::timeout(WAIT, lib.settled(readded.revision())).await??;
+    assert_eq!(settled.ended, ChangeEnd::Applied);
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    assert!(
+        !settled
+            .needs_fixing
+            .iter()
+            .any(|cause| cause.holds_back.contains(&"big-orders".to_owned())),
+        "{:?}",
+        settled.needs_fixing
+    );
+    assert_eq!(state(&lib, "view").await?, LifecycleState::Stopped);
+
+    insert_order(&new, "o2", 2000).await?;
+    assert_eq!(lib.start_component("view").await?, Started::Running);
+    shows_only_o2(&view).await?;
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// With no reader, `big-orders` runs again once `orders` returns, and a
+/// results view added afterwards shows the rows of the new source only.
+#[tokio::test]
+async fn a_query_with_no_reader_runs_again_when_its_source_returns() -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let (lib, _old) = orders_and_big_orders(&plugins).await?;
+    remove_orders(&lib).await?;
+
+    let (orders, new) = application::input(64);
+    let readded = found(&lib, lib.add_source("orders", orders).await?).await?;
+    assert_eq!(
+        plans(&readded.change),
+        named(&[("big-orders", "Recreate/Reset")])
+    );
+    assert!(readded.findings.will_wait.is_empty());
+    assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Running);
+    insert_order(&new, "o2", 2000).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    shows_only_o2(&view).await?;
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Two readers of `big-orders`, a results view and an `on_change` reaction
+/// that takes the starting rows, both follow the new output when `orders`
+/// returns.
+#[tokio::test]
+async fn every_reader_of_a_query_whose_source_returns_follows_the_new_output() -> anyhow::Result<()>
+{
+    let plugins = plugins()?;
+    let (lib, _old) = orders_and_big_orders(&plugins).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+    let (sent, mut emails) = mpsc::unbounded_channel();
+    found(
+        &lib,
+        lib.add_reaction(
+            "email",
+            on_change(move |change: RowChange<BigOrder>| {
+                let sent = sent.clone();
+                async move {
+                    let _ = sent.send(change);
+                    Ok(())
+                }
+            })
+            .with_starting_rows()
+            .input("big-orders"),
+        )
+        .await?,
+    )
+    .await?;
+    let first = tokio::time::timeout(WAIT, emails.recv())
+        .await?
+        .context("the reaction closed")?;
+    assert_eq!(
+        first,
+        RowChange::Added(BigOrder {
+            id: "o1".into(),
+            total: 1500.0
+        })
+    );
+    remove_orders(&lib).await?;
+
+    let (orders, new) = application::input(64);
+    let readded = found(&lib, lib.add_source("orders", orders).await?).await?;
+    assert_eq!(
+        plans(&readded.change),
+        named(&[
+            ("big-orders", "Recreate/Reset"),
+            ("email", "Recreate/Preserve"),
+            ("view", "Recreate/Preserve"),
+        ])
+    );
+    for name in ["big-orders", "view", "email"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    insert_order(&new, "o2", 2000).await?;
+    shows_only_o2(&view).await?;
+    // The reaction is made whole from the new output: its next row is that
+    // of `o2`, and no row of the old source comes again.
+    let next = tokio::time::timeout(WAIT, emails.recv())
+        .await?
+        .context("the reaction closed")?;
+    assert_eq!(
+        next,
+        RowChange::Added(BigOrder {
+            id: "o2".into(),
+            total: 2000.0
+        })
+    );
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// One merge puts `orders` again and a new text for `big-orders`: one
+/// request that settles, and `view` is made whole from the new output. The
+/// merge names `orders` by its kind only: the program gave its code when it
+/// first added `orders`, and the graph builds a new source from it, which
+/// holds nothing of the old one.
+#[tokio::test]
+async fn a_merge_that_returns_a_source_and_changes_its_query_makes_the_readers_whole(
+) -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let (lib, old) = orders_and_big_orders(&plugins).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+    remove_orders(&lib).await?;
+
+    let (_, mut query) = lib.component_entry("big-orders")?;
+    query
+        .config
+        .get_or_insert_with(Default::default)
+        .insert("query".to_owned(), serde_json::json!(BIGGER_ORDERS));
+    let mut part = orders_by_kind();
+    part.continuous_models
+        .insert("big-orders".to_owned(), query);
+    let merged = found(&lib, lib.apply(Request::merge(part)).await?).await?;
+    assert_eq!(
+        plans(&merged.change),
+        named(&[("big-orders", "Recreate/Reset"), ("view", "Recreate/Preserve"),])
+    );
+    assert!(merged.findings.will_wait.is_empty());
+    for name in ["orders", "big-orders", "view"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    insert_order(&old, "o2", 2000).await?;
+    insert_order(&old, "o3", 9000).await?;
+    let rows = view
+        .wait_rows(
+            "big-orders",
+            |rows| rows.iter().any(|row| row["id"] == "o3"),
+            WAIT,
+        )
+        .await?;
+    assert_eq!(
+        rows,
+        [serde_json::json!({"id": "o3", "total": 9000})],
+        "only the rows of the new source under the new text"
+    );
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// `orders` is renamed to `orders-v2` without its `id`: a removal and an
+/// addition (the program adds `orders-v2` with its code, and removes
+/// `orders`). `big-orders` waits for `orders`; a merge that makes it read
+/// `orders-v2` lets it begin again from the new source, and `view` is made
+/// whole from the new output.
+#[tokio::test]
+async fn a_query_moved_to_a_renamed_source_makes_its_readers_whole() -> anyhow::Result<()> {
+    let plugins = plugins()?;
+    let (lib, _old) = orders_and_big_orders(&plugins).await?;
+    let view = lib.add_results_view("view", ["big-orders"]).await?;
+    view.wait_rows("big-orders", |rows| rows.len() == 1, WAIT)
+        .await?;
+    let (orders, new) = application::input(64);
+    found(&lib, lib.add_source("orders-v2", orders).await?).await?;
+    remove_orders(&lib).await?;
+
+    let moved = found(
+        &lib,
+        lib.update_component("big-orders", |entry| {
+            entry.edit(|entry| {
+                entry.inputs =
+                    vec![drasi_lib::definition::InputEntry::Name("orders-v2".to_owned())];
+            })
+        })
+        .await?,
+    )
+    .await?;
+    assert_eq!(
+        plans(&moved.change),
+        named(&[("big-orders", "Recreate/Reset"), ("view", "Recreate/Preserve"),])
+    );
+    assert!(moved.findings.will_wait.is_empty());
+    for name in ["orders-v2", "big-orders", "view"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    insert_order(&new, "o2", 2000).await?;
+    shows_only_o2(&view).await?;
+    assert!(lib.needs_fixing().await?.is_empty());
     lib.shutdown().await.result?;
     Ok(())
 }

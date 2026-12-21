@@ -200,6 +200,7 @@ pub(super) fn handle_command<'a>(
                     | Command::StopForShutdown { .. }
                     | Command::CompletedUpdates { .. }
                     | Command::HeldUpdates { .. }
+                    | Command::ReadStartingStates { .. }
                     | Command::ConfirmUpdates { .. }
             ) && graph.pending_exclusive_commands.len() < COMMAND_CAPACITY
             {
@@ -624,6 +625,27 @@ pub(super) fn handle_command<'a>(
                             }
                         }
                         Ok(held)
+                    })();
+                    let _ = reply.send(result);
+                }
+                Some(Command::ReadStartingStates { components, reply }) => {
+                    let result = (|| {
+                        let mut read = BTreeMap::new();
+                        for id in components {
+                            let Some(&index) = graph.ids.get(&id) else { continue };
+                            // A component at work is not idle; its object
+                            // has started, which the planner sees already.
+                            let lease = match graph.components[index].take() {
+                                Ok(lease) => lease,
+                                Err(GraphError::OperationInProgress) => continue,
+                                Err(error) => return Err(error),
+                            };
+                            let producers = lease.bootstrap.read_producers();
+                            if !producers.is_empty() {
+                                read.insert(id, producers);
+                            }
+                        }
+                        Ok(read)
                     })();
                     let _ = reply.send(result);
                 }
