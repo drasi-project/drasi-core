@@ -330,7 +330,7 @@ struct Pin {
     /// The edges waiting for the re-read.
     edges: Vec<Arc<EdgeDelivery>>,
     /// The edges into running stateless relays that pass the re-read on.
-    upstream: Vec<Arc<EdgeDelivery>>,
+    upstream: Vec<(Arc<EdgeDelivery>, Option<Bytes>)>,
     /// The subscribers whose saved positions bound the re-read.
     owners: Vec<Arc<QuerySourceProgress>>,
     /// The last position each waiting edge delivered, if any.
@@ -344,7 +344,7 @@ impl Pin {
         for edge in &self.edges {
             edge.abandon_reread();
         }
-        for edge in &self.upstream {
+        for (edge, _) in &self.upstream {
             edge.close_replay(&self.switched);
         }
     }
@@ -713,7 +713,7 @@ impl PortView {
         let pin = Pin {
             switched: switched.clone(),
             edges,
-            upstream: upstream.iter().map(|(edge, _)| edge.clone()).collect(),
+            upstream,
             owners,
             delivered,
             target: None,
@@ -726,10 +726,6 @@ impl PortView {
             let mut pins = self.inner.pins();
             if let Some(previous) = pins.remove(&switched) {
                 previous.abandon();
-            }
-            // Open before the pin can settle: the re-read may begin at once.
-            for (edge, after) in upstream {
-                edge.open_replay(&switched, after);
             }
             pins.insert(switched, pin);
         }
@@ -792,6 +788,14 @@ impl Inner {
                         return false;
                     }
                     Some(target) => {
+                        // Arm this subscriber's route before publishing the request.
+                        // Opening it earlier could consume a sibling's shorter replay.
+                        for edge in &pin.edges {
+                            edge.request_reread();
+                        }
+                        for (edge, after) in &pin.upstream {
+                            edge.open_replay(switched, after.clone());
+                        }
                         pin.target = target;
                         requested = true;
                     }

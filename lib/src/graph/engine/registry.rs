@@ -18,6 +18,9 @@ use crate::graph::OperationEpoch;
 #[derive(Clone, Default)]
 pub(super) struct MetadataChanges {
     changes: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
+    // A registry refresh can run before the controller handles the notification.
+    // Only the delivery publisher may consume these pending statuses.
+    deliveries: Arc<std::sync::Mutex<BTreeSet<ComponentId>>>,
     changed: Arc<tokio::sync::Notify>,
 }
 
@@ -28,6 +31,15 @@ impl MetadataChanges {
 
     pub(super) fn notify(&self) {
         self.changed.notify_one();
+    }
+
+    pub(super) fn delivery_changed(&self, id: ComponentId) {
+        self.deliveries.lock_recover().insert(id);
+        self.notify();
+    }
+
+    pub(super) fn take_deliveries(&self) -> BTreeSet<ComponentId> {
+        std::mem::take(&mut *self.deliveries.lock_recover())
     }
 
     pub(super) async fn notified(&self) {

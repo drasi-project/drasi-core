@@ -87,5 +87,11 @@ retries = 0
 failure-output = "immediate-final"
 final-status-level = "flaky"
 
+# Both 32-query fanout variants ran concurrently in CI and exhausted their
+# 15-second lifecycle budget. Measure each without competing test processes.
+[[profile.ci.overrides]]
+filter = "package(drasi-lib) & kind(lib) & test(/::many_queries_share_one_graph_(current|multi)_thread$/)"
+threads-required = "num-test-threads"
+
 [profile.ci.junit]
 path = "junit.xml"

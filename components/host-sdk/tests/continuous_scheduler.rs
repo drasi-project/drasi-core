@@ -114,6 +114,7 @@ struct Writer {
     fail_fires: Arc<AtomicBool>,
     /// The fire IDs of the outputs it failed.
     failed: Arc<Mutex<Vec<String>>>,
+    fire_failed: Arc<Notify>,
 }
 
 fn label(element: &Element) -> String {
@@ -172,6 +173,7 @@ impl Writer {
                 .lock()
                 .expect("failed")
                 .extend(fire_ids(&changes));
+            self.fire_failed.notify_one();
             anyhow::bail!("the writer failed before handling a fire");
         }
         self.changes.lock().expect("changes").extend(changes);
@@ -676,7 +678,17 @@ async fn an_unconfirmed_fire_replays_with_its_id_after_a_restart() -> Result<()>
         .await?;
     writer.wait(statuses(1)).await?;
     writer.fail_fires.store(true, Ordering::Release);
-    assert!(first.advance("2026-12-08T09:00:00Z").await.is_err());
+    // The clock can confirm publication to the journal before the writer fails.
+    // A failure observed while the drain is still pending also fails the drain.
+    if let Err(error) = first.advance("2026-12-08T09:00:00Z").await {
+        if !format!("{error:#}").contains("the writer failed before handling a fire") {
+            return Err(error);
+        }
+    }
+    tokio::time::timeout(WAIT, writer.fire_failed.notified())
+        .await
+        .context("the writer did not attempt the unconfirmed fire")?;
+    assert!(writer.fires().is_empty());
     assert_eq!(
         writer
             .failed
@@ -687,7 +699,10 @@ async fn an_unconfirmed_fire_replays_with_its_id_after_a_restart() -> Result<()>
         Some("s@2026-12-08T09:00:00Z")
     );
     // The process ends before the writer confirms the fire.
-    let _ = tokio::time::timeout(WAIT, first.core.shutdown()).await;
+    tokio::time::timeout(WAIT, first.core.shutdown())
+        .await
+        .context("shutdown with an unconfirmed fire timed out")?
+        .expect_err("the writer has not acknowledged the fire");
     drop(first);
 
     writer.fail_fires.store(false, Ordering::Release);

@@ -129,8 +129,7 @@ impl ReactionDeliveryStatus {
         if change(&mut status) {
             status.changed = true;
             drop(status);
-            self.changes.lock_recover().insert(self.id.clone());
-            self.changes.notify();
+            self.changes.delivery_changed(self.id.clone());
         }
     }
 
@@ -174,13 +173,9 @@ impl ReactionDeliveryStatus {
 /// Publish changed component metadata, first applying changed reaction delivery
 /// statuses to the observed graph.
 pub(super) fn publish(graph: &Graph) {
-    let changed: Vec<ComponentId> = graph
+    let statuses: Vec<_> = graph
         .metadata_changes
-        .lock_recover()
-        .iter()
-        .cloned()
-        .collect();
-    let statuses: Vec<_> = changed
+        .take_deliveries()
         .iter()
         .filter_map(|id| graph.ids.get(id))
         .filter_map(|index| {

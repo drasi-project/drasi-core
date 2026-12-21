@@ -1832,6 +1832,10 @@ notification and without an extra task:
 | `health` | `Degraded` | `Healthy` |
 | `failure` | The last error, as a retryable `FailurePhase::Processing` failure | Cleared |
 
+Delivery status and registry metadata share a wake-up but track pending changes
+separately. A lifecycle update can refresh the registry before the controller
+handles the notification without losing the failure a shutdown drain needs.
+
 Reconciliation does not restart a running reaction that is retrying; it recovers by
 itself.
 
@@ -3259,8 +3263,10 @@ catches up without changing what any other subscriber receives.
   `REREAD_CHECK`), which the Host binds to its relay. At the subscriber's
   Start, each switched-on edge that skipped changes of such a producer (and,
   for a direct edge, has no catch-up-capable provider) waits for the re-read:
-  it skips the producer's new changes until a position it already skipped
-  arrives. The edge's subscriber pins the producer's port view; once it has
+  while its subscriber recovers, the edge records new skips and ignores
+  other subscribers' re-reads, which may cover only part of its missing
+  range. Once its own re-read is requested, it waits for a position it
+  already skipped. The edge's subscriber pins the producer's port view; once it has
   recovered, the view's confirmed position moves back to the older of its
   saved entries and the edges' last deliveries (the only backward move) and
   `reread_generation` increases. The producer re-reads from there, every edge
