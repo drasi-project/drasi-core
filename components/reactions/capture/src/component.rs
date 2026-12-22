@@ -35,7 +35,9 @@ impl Output {
             .create(true)
             .read(true)
             .write(true)
-            .append(append)
+            // Windows append-only handles cannot truncate a partial frame.
+            // repair() positions the writer at the end of the complete frames.
+            .append(append && !cfg!(windows))
             .truncate(!append)
             .open(path)
             .await?;

@@ -270,7 +270,14 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         total(&core, 7.0)
             .await
             .context("query did not retain its indexed state across restart")?;
-        let metrics = core.component_metrics(component_name()?.as_str()).await?;
+        // The plugin's committed row can be visible before the host records its output.
+        let name = component_name()?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut metrics = core.component_metrics(name.as_str()).await?;
+        while metrics.result_seq_advances < 2 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            metrics = core.component_metrics(name.as_str()).await?;
+        }
         assert_eq!(metrics.result_seq_advances, 2);
         assert_eq!(metrics.live_results_count, 1);
         assert_eq!(metrics.outbox_size, 2);

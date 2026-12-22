@@ -79,6 +79,10 @@ jobs:
         shell: bash
         run: make build-test-plugins
 
+      - name: Verify RocksDB paths on Windows
+        if: runner.os == 'Windows'
+        run: cargo test --locked --profile test-host -p drasi-state-store-rocksdb --test storage_path
+
       - name: Run host-sdk FFI integration tests
         shell: bash
         env:

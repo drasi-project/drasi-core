@@ -43,7 +43,12 @@ fn long_storage_identifiers_reopen_without_truncation_or_cross_component_aliases
         let db = open_unified_db(path, scope, owner, &options()).expect("reopen");
         assert_eq!(db.get(b"test-value").expect("read").as_deref(), Some(value));
     }
-    let paths = std::fs::read_dir(directory.path().join(".drasi-long-identifiers-v1"))
+    let folder = if cfg!(windows) {
+        ".h"
+    } else {
+        ".drasi-long-identifiers-v1"
+    };
+    let paths = std::fs::read_dir(directory.path().join(folder))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
@@ -53,6 +58,26 @@ fn long_storage_identifiers_reopen_without_truncation_or_cross_component_aliases
         assert_eq!(name.len(), 64);
         assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn runtime_store_reopens_below_a_deep_host_root() {
+    use std::os::windows::ffi::OsStrExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join(
+        "x".repeat(155usize.saturating_sub(directory.path().as_os_str().encode_wide().count())),
+    );
+    let scope =
+        StorageScope::new("computation").nested(&StorageScope::new("__drasi_lib_runtime__"));
+    let owner = ComponentId::generate();
+    let path = root.to_str().unwrap();
+    let db = open_unified_db(path, &scope, &owner, &options()).unwrap();
+    db.put(b"key", b"value").unwrap();
+    drop(db);
+    let reopened = open_unified_db(path, &scope, &owner, &options()).unwrap();
+    assert_eq!(reopened.get(b"key").unwrap().unwrap(), b"value");
 }
 
 #[test]
