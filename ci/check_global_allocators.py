@@ -20,7 +20,7 @@ REVIEWED = {
     "lib/benches/core_resource_soak.rs":
         "3a5ec548ae535087157468ec4aeda3e16c6a73b9fad6039e649c3946c7009116",
     "lib/benches/fast_path.rs":
-        "4b8ae2cbf62a3fe2da83542eacd26b20f77d9f3390c0387cf699801bde54982b",
+        "031259d8c18fad045bea62ef5289d49ba91d97d49c08b9d2f9deedd86e45f6a7",
 }
 DECLARATION = "static ALLOCATOR: MeasuredSystem = MeasuredSystem;"
 ATTRIBUTE = re.compile(r"#\s*\[\s*(?:cfg_attr\s*\([^]]*?,\s*)?(?:r#)?global_allocator\b")

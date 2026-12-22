@@ -191,7 +191,7 @@ async fn b_add_a_continuous_query_and_read_its_results() -> anyhow::Result<()> {
 /// (c) Change a query's text: read the entry, edit it, send it back at the
 /// revision it was read, then wait for the change to settle.
 #[tokio::test]
-async fn c_change_a_querys_text() -> anyhow::Result<()> {
+async fn c_change_query_text() -> anyhow::Result<()> {
     let plugins = plugins()?;
     let (orders, _input) = application::input(64);
     let lib = DrasiLib::builder()

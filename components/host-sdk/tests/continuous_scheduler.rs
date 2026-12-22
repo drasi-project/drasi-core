@@ -741,6 +741,7 @@ async fn an_unconfirmed_fire_replays_with_its_id_after_a_restart() -> Result<()>
     tokio::time::timeout(WAIT, first.core.shutdown())
         .await
         .context("shutdown with an unconfirmed fire timed out")?
+        .result
         .expect_err("the writer has not acknowledged the fire");
     drop(first);
 
