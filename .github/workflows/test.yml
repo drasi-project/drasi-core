@@ -70,7 +70,8 @@ jobs:
         else
           echo "::notice::Salesforce FFI tests are not present on this branch"
         fi
-        python3 lib/docs/developer-guide/check_book.py --test --network
+        # developer-guide.yml compiles and runs the guide's starter.
+        python3 lib/docs/developer-guide/check_book.py
 
   # Supported feature configurations that `make test-workspace` does not build.
   features:
