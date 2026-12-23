@@ -75,7 +75,7 @@ else:
 
 
 class BuildTestPlugins(unittest.TestCase):
-    def run_script(self, prefix="lib", ext="so", **extra):
+    def run_script(self, prefix="lib", ext="so", only=None, **extra):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -104,7 +104,8 @@ class BuildTestPlugins(unittest.TestCase):
             TEST_ROOT=str(root), TEST_PREFIX=prefix, TEST_EXT=ext, **extra,
         )
         result = subprocess.run(
-            ["bash", str(SCRIPT), prefix, ext], cwd=root,
+            ["bash", str(SCRIPT), *(["--only", only] if only is not None else []), prefix, ext],
+            cwd=root,
             env=env, text=True, capture_output=True,
         )
         return root, result
@@ -150,6 +151,34 @@ class BuildTestPlugins(unittest.TestCase):
         self.assertEqual(result.returncode, 17)
         calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
         self.assertEqual(len(calls), 3)
+
+    def test_only_builds_the_named_libraries(self):
+        host_sdk = FIXTURES - {"instance_host_fixture"}
+        cases = {
+            "drasi-reaction-capture,instance-host-fixture": (
+                {"drasi-reaction-capture"}, {"instance_host_fixture"}),
+            "drasi-reaction-capture": ({"drasi-reaction-capture"}, set()),
+            "host-sdk-fixtures": (set(), host_sdk),
+            "plugins,host-sdk-fixtures": (PLUGINS, host_sdk),
+        }
+        for only, (plugins, fixtures) in cases.items():
+            with self.subTest(only=only):
+                root, result = self.run_script(only=only)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                staged = root / "custom target/debug/plugins"
+                fresh = {p.name for p in staged.rglob("*.so") if p.read_text() == "fresh"}
+                names = {name.replace("-", "_") for name in plugins} | fixtures
+                self.assertEqual(fresh, {f"lib{name}.so" for name in names})
+
+    def test_only_refuses_a_name_that_is_not_a_plugin_before_building(self):
+        for only in ("drasi-reaction-capture,drasi-undeclared", ""):
+            with self.subTest(only=only):
+                root, result = self.run_script(only=only)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--only", result.stderr)
+                calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()] \
+                    if (root / "calls").exists() else []
+                self.assertFalse([call for call in calls if call[0] == "build"])
 
     def test_empty_inventory_fails(self):
         _, result = self.run_script(TEST_NO_PLUGINS="1")

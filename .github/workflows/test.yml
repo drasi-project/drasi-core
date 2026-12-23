@@ -62,7 +62,9 @@ jobs:
         make check-plugin-dependencies
         make check-publish-cycles
         .github/scripts/install-nextest.sh
-        NEXTEST_PROFILE=ci make test
+        # The Host SDK tests run in test-ffi.yml (Linux, macOS and Windows) and,
+        # for its other feature selections, in the `features` job below.
+        NEXTEST_PROFILE=ci make test-workspace
         if [[ "$GITHUB_BASE_REF" == main || "$GITHUB_REF" == refs/heads/main || -f components/sources/salesforce/Cargo.toml ]]; then
           make test-salesforce-ffi
         else
@@ -70,7 +72,7 @@ jobs:
         fi
         python3 lib/docs/developer-guide/check_book.py --test --network
 
-  # Supported feature configurations that `make test` does not build.
+  # Supported feature configurations that `make test-workspace` does not build.
   features:
     name: Additional feature configurations
     strategy:
@@ -99,9 +101,14 @@ jobs:
             --lib
           # Plugin unit tests with the dynamic-library exports compiled in.
           - make test-dynamic-plugins
+          # Host SDK with `otel-context`, and without default features.
+          - make test-host-sdk-features
           # Host SDK without registry, fetcher or watcher (polling watcher fallback),
-          # in the Cargo profile of the fixtures `make build-test-plugins` built.
-          - make build-test-plugins && cargo nextest run --locked --cargo-profile test-host-base -p drasi-host-sdk --lib
+          # in the Cargo profile of its fixtures. The SQLite source is the only plugin
+          # library its unit tests load.
+          - >-
+            bash .github/scripts/build-test-plugins.sh --only drasi-source-sqlite,host-sdk-fixtures
+            && cargo nextest run --locked --cargo-profile test-host-base -p drasi-host-sdk --lib
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
     with:
       runner: ubuntu-24.04

@@ -7,6 +7,7 @@ on:
       - main
       - main-cg
       - feature/*
+      - feature-lib
       - release/*
       # TEMPORARY: remove once the parallel computation graph recovery work merges.
       - agentofreality-parallel-computation-graph-recovery
@@ -77,7 +78,7 @@ jobs:
 
       - name: Build and verify test plugins (cdylib)
         shell: bash
-        run: make build-test-plugins
+        run: make build-host-sdk-test-plugins
 
       - name: Verify RocksDB paths on Windows
         if: runner.os == 'Windows'
@@ -89,6 +90,7 @@ jobs:
           RUST_BACKTRACE: full
           NEXTEST_PROFILE: ci
         run: |
-          # The Cargo profile `make test` uses for these features (Cargo.toml).
+          # The only CI run of this suite: test.yml leaves it out. The Cargo profile
+          # is the one `make test-host-sdk` uses for these features (Cargo.toml).
           cargo nextest run --locked --cargo-profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast
           cargo test --locked --profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --doc --no-fail-fast

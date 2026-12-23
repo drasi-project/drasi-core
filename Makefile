@@ -5,7 +5,8 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: test test-doc test-serial clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
+.PHONY: test test-workspace test-doc test-serial clippy clippy-fix help build-test-plugins build-workspace-test-plugins build-host-sdk-test-plugins \
+       test-host-sdk test-host-sdk-features test-dynamic-plugins check-plugin-dependencies \
        build-context-fixtures test-plugin-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
@@ -19,12 +20,14 @@ RUSTFLAGS := -Dwarnings
 # Default target
 help:
 	@echo "Available targets:"
-	@echo "  test                      - Run foundation, workspace and Host SDK tests in parallel with cargo-nextest, then doctests (same as CI)"
+	@echo "  test                      - Run foundation, workspace and Host SDK tests in parallel with cargo-nextest, then doctests"
+	@echo "  test-workspace            - The part of test without the Host SDK (the CI job Rust Unit Tests)"
 	@echo "  test-doc                  - Run the workspace and Host SDK doctests (cargo test --doc)"
 	@echo "  test-serial               - Previous serial libtest run of the same tests (--test-threads=1, one binary at a time)"
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
-	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
+	@echo "  build-test-plugins        - Build every library that tests load: all plugins and fixtures"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk tests with cargo-nextest"
+	@echo "  test-host-sdk-features    - Run the host-sdk tests of its other feature selections"
 	@echo "  test-salesforce-ffi       - Build the Salesforce plugin and run its FFI integration tests"
 	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
 	@echo "  test-plugin-context       - Build SDK-only context fixtures and qualify the plugin context ABI"
@@ -103,14 +106,18 @@ NEXTEST := cargo nextest run --locked --no-fail-fast
 HOST_OTEL_TESTS := --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability
 HOST_NO_DEFAULT_TESTS := --test metrics_telemetry --test plugin_handled_branch_latency
 
+# CI runs the parts of `test` as separate jobs: `test-workspace` and
+# `test-host-sdk-features` in test.yml, and the rest of `test-host-sdk` in
+# test-ffi.yml.
 test:
+	$(MAKE) test-workspace
+	$(MAKE) test-host-sdk
+
+test-workspace:
 	$(NEXTEST) -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
-	$(MAKE) build-test-plugins
+	$(MAKE) build-workspace-test-plugins
 	$(NEXTEST) --workspace --exclude drasi-host-sdk
-	$(NEXTEST) $(HOST_SDK)
-	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
-	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
-	$(MAKE) test-doc
+	cargo test --locked --workspace --exclude drasi-host-sdk --doc --no-fail-fast
 
 # Doctests for the same crates and features as `test`.
 test-doc:
@@ -131,14 +138,29 @@ test-serial:
 build-test-plugins: build-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
 
+# Only the libraries that tests outside the Host SDK load (those of
+# drasi-instance-host).
+build-workspace-test-plugins:
+	bash .github/scripts/build-test-plugins.sh --only drasi-secret-store-file,drasi-identity-provider-test-fixture,instance-host-fixture
+
+# Only the libraries that Host SDK tests load.
+build-host-sdk-test-plugins: build-telemetry-fixtures
+	bash .github/scripts/build-test-plugins.sh --only plugins,host-sdk-fixtures
+
 # Build test plugins, then run host-sdk integration tests.
-test-host-sdk: build-test-plugins
+test-host-sdk: build-host-sdk-test-plugins
 	@echo "=== Running host-sdk integration tests ==="
 	$(NEXTEST) $(HOST_SDK)
-	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
-	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	$(MAKE) test-host-sdk-features
 	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 	@echo "=== host-sdk integration tests passed ==="
+
+# The Host SDK tests that need `otel-context` or no default features. The
+# query plugin is the only plugin library they load.
+test-host-sdk-features: build-telemetry-fixtures
+	bash .github/scripts/build-test-plugins.sh --only drasi-continuous-model-query
+	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
+	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
 
 test-salesforce-ffi:
 	cargo build --locked --lib -p drasi-source-salesforce --features drasi-source-salesforce/dynamic-plugin

@@ -197,6 +197,7 @@ impl Run {
         held: BTreeMap<String, Image>,
     ) -> anyhow::Result<()> {
         let deadline = tokio::time::Instant::now() + WAIT;
+        self.rebuild_reached(name, deadline).await?;
         loop {
             let received = self.received(name)?;
             let current = fold(&received);
@@ -257,6 +258,7 @@ impl Run {
     /// marks it there, holding what it received.
     async fn follow_anew(&mut self, name: &str) -> anyhow::Result<()> {
         let deadline = tokio::time::Instant::now() + WAIT;
+        self.rebuild_reached(name, deadline).await?;
         let mut received = self.received(name)?;
         loop {
             tokio::time::sleep(QUIET).await;
@@ -273,6 +275,47 @@ impl Run {
         self.marks.insert(name.to_owned(), received.len());
         self.model.mark(name, fold(&received));
         Ok(())
+    }
+
+    /// Waits until recorder `name`, reading a total rebuilt (or created anew)
+    /// on a durable store, has received the rebuild's outcome: after what it received
+    /// before the rebuild, the last change of each of the total's groups is
+    /// the group the model rebuilt. Silence alone cannot tell a replay of the
+    /// source's journal that has not reached the recorder yet from one that
+    /// has finished. A rebuild on a memory store starts from its provider's
+    /// rows and sends the recorder nothing.
+    async fn rebuild_reached(
+        &self,
+        name: &str,
+        deadline: tokio::time::Instant,
+    ) -> anyhow::Result<()> {
+        let input = &self.spec().recorders[name].input;
+        if self.spec().store != crate::spec::Store::Durable
+            || !self.spec().totals.contains_key(input)
+        {
+            return Ok(());
+        }
+        let contents = self.model.contents(input);
+        let before = self.marks.get(name).copied().unwrap_or(0) + self.model.expected(name).len();
+        loop {
+            let received = self.received(name)?;
+            let since = fold(received.get(before..).unwrap_or_default());
+            if contents
+                .iter()
+                .all(|(element, image)| since.get(element) == Some(image))
+            {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                anyhow::bail!(
+                    "recorder `{name}` did not receive the rebuild of `{input}`: it received since the rebuild\n{}\nexpected to hold\n{}\n{}",
+                    images(&since),
+                    images(&contents),
+                    self.lab.states()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// Marks recorder `name` where it is now: a new recorder component.

@@ -970,7 +970,10 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
         report.ensure_committed().expect("committed");
         handle.start().await.expect("start subscriber");
         let last = log.append(2);
-        eventually("the late subscriber", || late.count() == 2).await;
+        eventually("every subscriber", || {
+            late.count() == 2 && first.count() == 5
+        })
+        .await;
         assert_eq!(late.positions(), positions(4..=last));
         assert_eq!(first.positions(), positions(1..=last));
         // Its input progress orders this producer's positions by the rule,
