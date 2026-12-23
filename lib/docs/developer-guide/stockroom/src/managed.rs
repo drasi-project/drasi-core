@@ -300,7 +300,7 @@ async fn open(
         if let SeedOutcome::Stored { .. } = core.seed_outcome() {
             // The stored configuration is used; this run's definition was ignored.
             if threshold.is_some() {
-                let current = core.desired_configuration()?;
+                let current = core.configuration()?;
                 let saved = current
                     .desired
                     .topology
@@ -327,7 +327,7 @@ async fn open(
             "managed definition could not be applied: {status:?}"
         );
         let mut components = Vec::new();
-        for component in &core.desired_configuration()?.desired.topology.components {
+        for component in &core.configuration()?.desired.topology.components {
             components.push((
                 component.name.clone(),
                 cli::declared_component(&core, component.descriptor.id(), &component.name).await?,
@@ -371,7 +371,7 @@ pub(super) async fn run(
     let work = async {
         println!(
             "Ready at saved configuration revision {}. Edit inventory.json; Ctrl-C stops.",
-            core.desired_configuration()?.revision
+            core.configuration()?.revision
         );
         tokio::select! {
             biased;
@@ -389,7 +389,6 @@ mod tests {
     use super::*;
     use drasi_contracts::configuration_change::ConfigurationOperation;
     use drasi_lib::definition::ExportOptions;
-    use drasi_lib::management::ApplyOptions;
 
     /// The views of the alert reactions the factory built: the results
     /// reach the application only through its reactions.
@@ -429,18 +428,23 @@ mod tests {
         )
         .await?;
         let inventory_id = core
-            .component_by_name(&ComponentName::try_new("inventory")?)?
+            .graph_control()?
+            .component_handle_by_name(&ComponentName::try_new("inventory")?)?
             .id()
             .clone();
         ensure!(
             inventory_id != component_id(758),
             "managed construction must use an assigned UUID"
         );
-        core.rename_component_by_id(&inventory_id, ComponentName::try_new("warehouse-input")?)
-            .await?;
+        // The entry under a new name with the same ID renames the component.
+        let (_, entry) = core.component_entry("inventory")?;
+        let mut renamed = GraphDefinition::new();
+        renamed.sources.insert("warehouse-input".into(), entry);
+        let outcome = core.apply(Request::merge(renamed)).await?;
+        core.settled(outcome.revision()).await?;
         expect_product(&core, 8).await?;
-        let saved = core.desired_configuration()?;
-        core.shutdown().await?;
+        let saved = core.configuration()?;
+        core.shutdown().await.result?;
         drop(core);
         match open(
             &path,
@@ -454,7 +458,7 @@ mod tests {
                 "{error:#}"
             ),
             Ok((unexpected, _)) => {
-                unexpected.shutdown().await?;
+                unexpected.shutdown().await.result?;
                 anyhow::bail!("an incompatible threshold must not replace the saved definition");
             }
         }
@@ -464,8 +468,8 @@ mod tests {
             Some(10),
         )
         .await?;
-        ensure!(same.desired_configuration()? == saved);
-        same.shutdown().await?;
+        ensure!(same.configuration()? == saved);
+        same.shutdown().await.result?;
         drop(same);
         let (core, _health) = open(
             &path,
@@ -477,16 +481,16 @@ mod tests {
             expect_product(&core, 8).await?;
             tokio::fs::write(&path, r#"[{"sku":"bolts","quantity":6,"minimum":5,"warehouse":"west"}]"#).await?;
             expect_product(&core, 6).await?;
-            let reopened = core.desired_configuration()?;
+            let reopened = core.configuration()?;
             ensure!(reopened.revision == saved.revision);
             ensure!(reopened.desired == saved.desired);
-            ensure!(core.component_by_name(&ComponentName::try_new("inventory")?).is_err());
-            ensure!(core.component_by_name(&ComponentName::try_new("warehouse-input")?)?.id() == &inventory_id);
+            ensure!(core.graph_control()?.component_handle_by_name(&ComponentName::try_new("inventory")?).is_err());
+            ensure!(core.graph_control()?.component_handle_by_name(&ComponentName::try_new("warehouse-input")?)?.id() == &inventory_id);
             let control = core.graph_control()?;
             let preview = control.preview(
                     control.desired_snapshot().revision,
                     vec![DesiredMutation::Restart(GraphSelection::Exact(vec![
-                        core.component_by_name(&ComponentName::try_new("alerts")?)?.id().clone(),
+                        core.graph_control()?.component_handle_by_name(&ComponentName::try_new("alerts")?)?.id().clone(),
                     ]))],
                 )
                 .await?;
@@ -504,21 +508,16 @@ mod tests {
                     "MATCH (p:Product) WHERE p.quantity < 6 RETURN p.sku AS sku, p.quantity AS quantity"
                 ));
             let receipt = core
-                .apply_definition(
-                    &next,
-                    ApplyOptions {
-                        expected_revision: Some(reopened.revision),
-                        ..Default::default()
-                    },
-                )
+                .apply(next)
+                .expected_revision(reopened.revision)
                 .await?
                 .receipt;
             ensure!(receipt.revision == reopened.revision + 1);
-            ensure!(core.desired_configuration()?.revision == receipt.revision);
+            ensure!(core.configuration()?.revision == receipt.revision);
             // The text is part of the query's state, and the file source gives
             // no starting state to rebuild it from, so the query is recreated
             // and reset: it starts empty and follows only later changes.
-            let query = core.component_by_name(&ComponentName::try_new("low-stock")?)?;
+            let query = core.graph_control()?.component_handle_by_name(&ComponentName::try_new("low-stock")?)?;
             for update in receipt.updates()? {
                 let name = if &update.component_id == query.id() {
                     "low-stock"
@@ -568,7 +567,7 @@ mod tests {
             .await?;
         // ANCHOR_END: predictable-ids
         let ids = core
-            .desired_configuration()?
+            .configuration()?
             .desired
             .topology
             .components
@@ -580,7 +579,7 @@ mod tests {
                 )
             })
             .collect();
-        core.shutdown().await?;
+        core.shutdown().await.result?;
         Ok(ids)
     }
 
@@ -771,10 +770,12 @@ reactions:
             RedbConfigurationStore::new(directory.path().join("configuration.redb"), [23; 32])?;
         let (core, _health) = open(&path, Arc::new(store), None).await?;
         let work = async {
-            let alerts = core.component_by_name(&ComponentName::try_new("alerts")?)?;
+            let alerts = core
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("alerts")?)?;
             let generation = alerts.generation();
             // ANCHOR: relabel-alerts
-            let saved = core.desired_configuration()?;
+            let saved = core.configuration()?;
             let mut definition = core.export_definition(ExportOptions::default()).await?;
             definition
                 .reactions
@@ -785,10 +786,8 @@ reactions:
                 .insert("label".into(), serde_json::json!("reorder"));
             // ANCHOR_END: relabel-alerts
             // ANCHOR: preview-relabel
-            let preview = core
-                .preview_definition(&definition, &ApplyOptions::default())
-                .await?;
-            for operation in &preview.operations {
+            let preview = core.preview(definition.clone()).await?;
+            for operation in &preview.change.operations {
                 if let ConfigurationOperation::Updated {
                     plan: Some(plan), ..
                 } = operation
@@ -798,18 +797,13 @@ reactions:
             }
             // ANCHOR_END: preview-relabel
             // ANCHOR: apply-relabel
-            let receipt = core
-                .apply_definition(
-                    &definition,
-                    ApplyOptions {
-                        request_id: Some("relabel-alerts".into()),
-                        expected_revision: Some(saved.revision),
-                        ..Default::default()
-                    },
-                )
-                .await?
-                .receipt;
+            let outcome = core
+                .apply(definition)
+                .request_id("relabel-alerts")
+                .expected_revision(saved.revision)
+                .await?;
             // ANCHOR_END: apply-relabel
+            let receipt = &outcome.receipt;
             let updates = receipt.updates()?;
             let [update] = updates.as_slice() else {
                 anyhow::bail!("expected one accepted update: {updates:?}");
@@ -818,25 +812,19 @@ reactions:
                 "Accepted revision {}: {:?} update with {:?} data.",
                 receipt.revision, update.plan.mode, update.plan.data
             );
-            tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    core.reconcile_desired_state().await?;
-                    if core.desired_configuration()?.pending_updates.is_empty() {
-                        return Ok::<_, anyhow::Error>(());
-                    }
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .context("wait for the accepted update to finish")??;
+            let settled =
+                tokio::time::timeout(Duration::from_secs(5), core.settled(outcome.revision()))
+                    .await
+                    .context("wait for the accepted update to finish")??;
+            ensure!(settled.needs_fixing.is_empty(), "{settled:?}");
             ensure!(
-                core.component_by_id(alerts.id())?.generation() == generation,
+                core.graph_control()?
+                    .component_handle_by_id(alerts.id())?
+                    .generation()
+                    == generation,
                 "an in-place update keeps the same object"
             );
-            let snapshot = core.snapshot_graph_configuration().await?;
-            let captured = snapshot
-                .graph_components
-                .context("the instance has no components")?;
+            let captured = core.graph_control()?.configuration_snapshot()?;
             ensure!(
                 matches!(
                     captured.configurations.get(alerts.id()),

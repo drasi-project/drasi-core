@@ -823,14 +823,21 @@ mod tests {
             .await??;
             let alerts = app
                 .core
-                .component_by_name(&ComponentName::try_new("alerts")?)?;
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("alerts")?)?;
             let generation = alerts.generation();
             alerts.stop().await?;
             ensure!(saved_reorders(&mut *app.runner.lock().await)
                 .await?
                 .is_some());
             alerts.start().await?;
-            ensure!(app.core.component_by_id(alerts.id())?.generation() == generation);
+            ensure!(
+                app.core
+                    .graph_control()?
+                    .component_handle_by_id(alerts.id())?
+                    .generation()
+                    == generation
+            );
             tokio::fs::write(
                 &input,
                 r#"[{"sku":"bolts","quantity":8,"minimum":5,"warehouse":"west"}]"#,

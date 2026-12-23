@@ -86,7 +86,8 @@ pub(super) async fn add_webhook(
 ) -> anyhow::Result<()> {
     let factory = load_factory(directory, "drasi_reaction_http", "drasi.reaction/http")?;
     let query_id = core
-        .component_by_name(&ComponentName::try_new("low-stock")?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("low-stock")?)?
         .id()
         .clone();
     let url = url.to_owned();
