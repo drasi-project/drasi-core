@@ -2409,7 +2409,7 @@ async fn resource_metadata_destruction_is_owned_and_quarantines_its_generation()
         panic!("metadata retirement failure must remain visible during cleanup: {result:?}");
     };
     assert!(matches!(primary.as_deref(), Some(GraphError::Cancelled)));
-    assert_eq!(errors.len(), 1);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
     let GraphError::Component {
         component: failed,
         operation,

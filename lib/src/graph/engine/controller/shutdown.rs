@@ -249,6 +249,7 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
         .cleanup_timeout
         .saturating_add(std::time::Duration::from_millis(10));
     let deadline = tokio::time::Instant::now() + join_budget;
+    let mut reported: Vec<Arc<GraphError>> = Vec::new();
     loop {
         let blocked = match cleanup_blockers(graph, &unfinished) {
             Ok(blocked) => blocked,
@@ -306,9 +307,17 @@ pub(in crate::graph::engine) async fn cleanup(graph: &mut Graph, dispose: bool) 
             .as_ref()
             .filter(|failure| matches!(failure.phase, FailurePhase::Stop | FailurePhase::Removal))
         {
-            errors.push(GraphError::Reported {
-                cause: failure.cause.clone(),
-            });
+            // A dispose after a stop completes twice for one component: report
+            // its retained failure once.
+            if !reported
+                .iter()
+                .any(|cause| Arc::ptr_eq(cause, &failure.cause))
+            {
+                reported.push(failure.cause.clone());
+                errors.push(GraphError::Reported {
+                    cause: failure.cause.clone(),
+                });
+            }
         }
     }
     for &index in &graph.order {
