@@ -54,8 +54,9 @@ encoding_rs = "0.8"
 futures = "0.3"
 mysql_common = { version = "0.37", features = ["binlog"] }
 tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
-rsa = "0.9"
-sha1 = "0.10"
+getrandom = "0.4"
+rsa = "0.10"
+sha1 = "0.11"
 sha2 = "0.10"
 
 [dev-dependencies]

@@ -46,11 +46,11 @@ test-group = "redis-containers"
 filter = "binary(definition_corpus) & (test(the_builder_example_runs) | test(the_rocksdb_example_runs))"
 test-group = "definition-corpus-port-9000"
 
-# The GPU cluster lab document alone takes about 160 s to walk on a loaded
-# machine (hundreds of dependent replacements), so it runs in its own test
-# with twice the default budget.
+# The GPU cluster lab's hundreds of dependent replacements can exhaust the
+# 10-minute budget alongside the other corpus shards. Run this walk alone.
 [[profile.default.overrides]]
 filter = "binary(definition_corpus) & test(every_variant_there_and_back_gpu_cluster_lab)"
+threads-required = "num-test-threads"
 slow-timeout = { period = "60s", terminate-after = 10 }
 
 # Nextest counts each test as one thread, but some tests run several DrasiLib
@@ -86,6 +86,12 @@ threads-required = 2
 retries = 0
 failure-output = "immediate-final"
 final-status-level = "flaky"
+
+# Both 32-query fanout variants ran concurrently in CI and exhausted their
+# 15-second lifecycle budget. Measure each without competing test processes.
+[[profile.ci.overrides]]
+filter = "package(drasi-lib) & kind(lib) & test(/::many_queries_share_one_graph_(current|multi)_thread$/)"
+threads-required = "num-test-threads"
 
 [profile.ci.junit]
 path = "junit.xml"

@@ -188,6 +188,45 @@ fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> G
         .expect("graph")
 }
 
+#[tokio::test]
+async fn registry_publication_does_not_consume_pending_delivery_failures() {
+    use crate::graph::ComponentLifecycle;
+
+    let graph = graph(&Arc::default(), &journal(2), &Received::default());
+    let reaction = id(FIRST);
+    controller::update(&graph, |state| {
+        state.components.get_mut(&reaction).unwrap().lifecycle = ComponentLifecycle::Running;
+    });
+    let delivery = graph.components[graph.ids[&reaction]].delivery();
+    delivery.retrying(GraphError::Pipe {
+        edge: 0,
+        source: PipeError::Closed,
+    });
+    // A lifecycle update may publish the registry before the controller
+    // handles the reaction's notification.
+    controller::update(&graph, |state| {
+        state.components.get_mut(&id(SOURCE)).unwrap().lifecycle = ComponentLifecycle::Quiesced;
+    });
+    reaction_delivery::publish(&graph);
+    let observed = graph.observed();
+    let failure = observed.components[&reaction]
+        .failure
+        .as_ref()
+        .expect("delivery failure");
+    assert!(matches!(
+        failure.cause.as_ref(),
+        GraphError::Pipe {
+            source: PipeError::Closed,
+            ..
+        }
+    ));
+
+    delivery.recovered();
+    registry::publish(&graph);
+    reaction_delivery::publish(&graph);
+    assert!(graph.observed().components[&reaction].failure.is_none());
+}
+
 /// What a subscription change must leave alone: the producer's construction
 /// generation and start count, and the sibling edge's binding generation.
 #[derive(Debug, PartialEq, Eq)]

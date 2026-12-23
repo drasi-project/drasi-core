@@ -15,9 +15,10 @@ loadable library. Its fields and an example are in
 `temporary` store gets a new subdirectory of the instance's temporary
 directory instead. Under that root each component of each graph owns one
 database directory, named by its storage key (`StorageScope::component_key`
-of the `computation` namespace and the graph ID). A key longer than one path
-segment (255 bytes) is hashed with SHA-256 into
-`.drasi-long-identifiers-v1/`, and the root's owner manifest,
+of the `computation` namespace and the graph ID). On Windows, keys longer
+than 90 bytes are hashed with SHA-256 into `.h/` to leave room for RocksDB
+filenames within the Win32 path limit. Other platforms hash keys longer than
+255 bytes into `.drasi-long-identifiers-v1/`. The root's owner manifest,
 `.drasi-owner-manifest-v1`, records the owner of each hashed directory before
 its database is created. The marker `.drasi-rocksdb-identity-format` records
 the root's format, and every database records its scope and owner: a root or

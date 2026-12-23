@@ -6,11 +6,15 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use anyhow::{ensure, Context, Result};
+#[cfg(unix)]
+use anyhow::Context;
+use anyhow::{ensure, Result};
+#[cfg(unix)]
 use drasi_bridge::{BRIDGE_REACTION_KIND, BRIDGE_SOURCE_KIND};
+use drasi_lib::{definition::GraphDefinition, graph::ComponentName};
+#[cfg(unix)]
 use drasi_lib::{
-    definition::GraphDefinition,
-    graph::{ComponentConstruction, ComponentId, ComponentName, ConfigurationValue},
+    graph::{ComponentConstruction, ComponentId, ConfigurationValue},
     management::{isolation, DesiredInstance},
 };
 use serde::{Deserialize, Serialize};
@@ -151,6 +155,7 @@ pub enum StopStage {
 }
 
 /// A stop stage with its names resolved to component IDs.
+#[cfg(unix)]
 #[derive(Debug, Clone)]
 pub(crate) enum ResolvedStage {
     Quiesce(Vec<ComponentId>),
@@ -273,6 +278,7 @@ impl HostConfig {
     /// configuration `stored`, checked as a composition plan when this
     /// instance runs authored bridge endpoints. The generated bridges of
     /// isolated components need no plan: their children stop first.
+    #[cfg(unix)]
     pub(crate) fn stop_plan(&self, stored: &DesiredInstance) -> Result<Vec<ResolvedStage>> {
         let desired = &isolation::share(stored, None);
         let groups = isolation::groups(stored);

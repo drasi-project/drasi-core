@@ -5,7 +5,9 @@ on:
   pull_request:
     branches:
       - main
+      - main-cg
       - feature/*
+      - feature-lib
       - release/*
       # TEMPORARY: remove once the parallel computation graph recovery work merges.
       - agentofreality-parallel-computation-graph-recovery
@@ -30,16 +32,10 @@ jobs:
         include:
           - os: ubuntu-latest
             name: Linux x86_64
-            lib_prefix: lib
-            lib_ext: so
           - os: macos-latest
             name: macOS arm64
-            lib_prefix: lib
-            lib_ext: dylib
           - os: windows-latest
             name: Windows x86_64
-            lib_prefix: ""
-            lib_ext: dll
 
     steps:
       - name: Checkout repository
@@ -82,8 +78,11 @@ jobs:
 
       - name: Build and verify test plugins (cdylib)
         shell: bash
-        run: |
-          bash .github/scripts/build-test-plugins.sh "${{ matrix.lib_prefix }}" "${{ matrix.lib_ext }}"
+        run: make build-host-sdk-test-plugins
+
+      - name: Verify RocksDB paths on Windows
+        if: runner.os == 'Windows'
+        run: cargo test --locked --profile test-host -p drasi-state-store-rocksdb --test storage_path
 
       - name: Run host-sdk FFI integration tests
         shell: bash
@@ -91,6 +90,7 @@ jobs:
           RUST_BACKTRACE: full
           NEXTEST_PROFILE: ci
         run: |
-          # The Cargo profile `make test` uses for these features (Cargo.toml).
+          # The only CI run of this suite: test.yml leaves it out. The Cargo profile
+          # is the one `make test-host-sdk` uses for these features (Cargo.toml).
           cargo nextest run --locked --cargo-profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast
           cargo test --locked --profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --doc --no-fail-fast

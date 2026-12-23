@@ -15,8 +15,9 @@
 //!
 //! A returning subscriber whose producer re-reads its live stream (and has
 //! no paired provider that answers catch-up requests) waits for that re-read:
-//! from its start until the producer sends a position it already skipped, the
-//! edge skips the producer's new changes too, which the re-read sends again.
+//! until its pin settles, another subscriber's re-read cannot start this
+//! edge's replay. Once requested, the edge skips new changes until the
+//! producer sends a position it already skipped.
 //! A stateless relay keeps no progress of its own, so a start marker it
 //! receives is passed on to the next change on each of its output edges.
 //! When a subscriber behind a running relay waits for a re-read, the edges
@@ -61,6 +62,14 @@ pub(super) struct Route {
     pub(super) key: SourceProgressKey,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Reread {
+    #[default]
+    Idle,
+    Recovering,
+    Requested,
+}
+
 #[derive(Default)]
 struct State {
     route: Option<Route>,
@@ -71,8 +80,9 @@ struct State {
     /// Switched back on; the next positioned change decides the start marker.
     resumed: bool,
     subscriber: Option<Arc<QuerySourceProgress>>,
-    /// Waiting for the producer to re-read what this edge skipped.
-    awaiting: bool,
+    reread: Reread,
+    /// Last position of a sibling's replay seen before our pin settled.
+    sibling_replay: Option<Bytes>,
     /// Wait for the re-read if the edge skipped changes when it is next
     /// switched on: decided then, so no change skipped before is missed.
     await_on_resume: bool,
@@ -157,7 +167,8 @@ impl EdgeDelivery {
         let mut skipped = false;
         if was && !on {
             self.skipped_off.store(false, Ordering::Release);
-            state.awaiting = false;
+            state.reread = Reread::Idle;
+            state.sibling_replay = None;
             state.awaited_positions = None;
             if let Some((_, last)) = state.awaited.take() {
                 if let Some((_, through)) = &mut state.skipped {
@@ -169,7 +180,7 @@ impl EdgeDelivery {
             skipped = self.skipped_off.load(Ordering::Acquire);
             state.resumed = state.skipped.is_some();
             if std::mem::take(&mut state.await_on_resume) && state.resumed {
-                state.awaiting = true;
+                state.reread = Reread::Recovering;
             }
         }
         skipped
@@ -189,7 +200,7 @@ impl EdgeDelivery {
     pub(super) fn awaits_reread(&self) -> Option<Option<Bytes>> {
         let mut state = self.state();
         state.await_on_resume = false;
-        state.awaiting.then(|| state.high_water.clone())
+        (state.reread != Reread::Idle).then(|| state.high_water.clone())
     }
 
     /// What the edge skipped while it was off and has not delivered since.
@@ -209,14 +220,23 @@ impl EdgeDelivery {
         state.skipped = Some(skipped);
     }
 
+    pub(super) fn request_reread(&self) {
+        let mut state = self.state();
+        if state.reread == Reread::Recovering {
+            state.reread = Reread::Requested;
+        }
+    }
+
     /// Stop waiting for a re-read that will not come; the next change decides
     /// the start marker as usual.
     pub(super) fn abandon_reread(&self) {
-        self.state().awaiting = false;
+        let mut state = self.state();
+        state.reread = Reread::Idle;
+        state.sibling_replay = None;
     }
 
     pub(super) fn is_awaiting(&self) -> bool {
-        self.state().awaiting
+        self.state().reread != Reread::Idle
     }
 
     /// On an edge into a stateless relay, pass on again the re-read that
@@ -436,7 +456,7 @@ impl EdgeDelivery {
                 start: false,
             };
         };
-        if state.awaiting {
+        if state.reread != Reread::Idle {
             // Only a position the edge already skipped is the re-read; the
             // producer's new changes are skipped until it arrives.
             let offered = state
@@ -448,6 +468,7 @@ impl EdgeDelivery {
                 .as_ref()
                 .is_none_or(|offered| !policy.is_after(position, offered).unwrap_or(false));
             if !rewound {
+                state.sibling_replay = None;
                 if state.awaited.is_none() {
                     state.awaited_positions = Some(Vec::new());
                 }
@@ -463,7 +484,21 @@ impl EdgeDelivery {
                 });
                 return Admission::Skip;
             }
-            state.awaiting = false;
+            // A sibling's replay may still be moving forward when our pin
+            // settles. Wait for a fresh rewind, or the first missed change.
+            let continuing = state.sibling_replay.as_ref().is_some_and(|last| {
+                policy.is_after(position, last).unwrap_or(false)
+                    && state
+                        .skipped
+                        .as_ref()
+                        .is_some_and(|(first, _)| policy.is_after(position, first).unwrap_or(false))
+            });
+            if state.reread == Reread::Recovering || continuing {
+                state.sibling_replay = Some(position.clone());
+                return Admission::Skip;
+            }
+            state.sibling_replay = None;
+            state.reread = Reread::Idle;
             // The subscriber's own progress drops what it already has.
             state.high_water = None;
         }

@@ -90,6 +90,7 @@ struct Saved(std::sync::Mutex<SavedState>);
 
 #[derive(Default, Clone)]
 struct SavedState {
+    recovery_gate: Option<Arc<tokio::sync::Semaphore>>,
     rows: BTreeSet<(SourceProgressKey, u64)>,
     applied: Vec<(SourceProgressKey, u64)>,
     checkpoints: BTreeMap<SourceProgressKey, u64>,
@@ -404,6 +405,9 @@ impl crate::graph::Component for Durable {
     }
     async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
         self.publish(false);
+        if let Some(gate) = self.saved.get().recovery_gate {
+            gate.acquire().await?.forget();
+        }
         let provider = PipeBootstrapProvider::new(
             GRAPH,
             self.ports.clone().expect("bootstrap ports"),
@@ -986,6 +990,14 @@ async fn history_gone_fails_only_that_subscriber_under_strict() {
 /// Two subscribers returning at once from different positions pin the view
 /// at the older one; both catch up exactly and the sibling sees no repeats.
 async fn two_returning_subscribers_pin_the_oldest_position() {
+    two_returning_subscribers(false).await;
+}
+
+async fn a_later_checkpoint_can_replay_while_the_older_subscriber_recovers() {
+    two_returning_subscribers(true).await;
+}
+
+async fn two_returning_subscribers(hold_older: bool) {
     let source = SourceSetup::new(SOURCE, PROVIDER, None);
     let log = source.log.clone();
     let (first, second) = (Arc::new(Saved::default()), Arc::new(Saved::default()));
@@ -996,7 +1008,12 @@ async fn two_returning_subscribers_pin_the_oldest_position() {
         &[(DURABLE, &first), (SECOND_DURABLE, &second)],
         QueryRecoveryPolicy::Strict,
         &sibling,
-        capacity_two,
+        if hold_older {
+            // The entire 6..=8 replay must fit even if sent to the held subscriber.
+            || Box::new(crate::graph::BoundedPipeConfig { capacity: 4 })
+        } else {
+            capacity_two
+        },
     );
     let run = graph.start().expect("run");
     let control = run.control();
@@ -1019,9 +1036,32 @@ async fn two_returning_subscribers_pin_the_oldest_position() {
         stop(&control, SECOND_DURABLE).await;
         log.append(3);
         eventually("the sibling", || sibling.count() == 8).await;
-        start(&control, &[DURABLE, SECOND_DURABLE]).await;
+        let returning = [DURABLE, SECOND_DURABLE];
+        if hold_older {
+            eventually("the view to confirm 8", || view_at(&source.view) == Some(8)).await;
+            let gate = Arc::new(tokio::sync::Semaphore::new(0));
+            first.0.lock().expect("saved").recovery_gate = Some(gate.clone());
+            tokio::join!(start(&control, &returning), async {
+                eventually("the newer subscriber to replay through 8", || {
+                    second.checkpoint(SOURCE) == Some(8)
+                })
+                .await;
+                assert_eq!(log.rewinds(), [5]);
+                gate.add_permits(1);
+            });
+        } else {
+            start(&control, &returning).await;
+        }
         let last = log.append(1);
         eventually("both subscribers to catch up", || {
+            for component in returning {
+                if let Some(failure) = failure_of(&control, component) {
+                    panic!(
+                        "subscriber {component:x} failed: {failure}; rewinds: {:?}",
+                        log.rewinds()
+                    );
+                }
+            }
             first.rows(SOURCE) == range(1..=last) && second.rows(SOURCE) == range(1..=last)
         })
         .await;
@@ -2060,6 +2100,7 @@ both_flavors!(
     history_gone_resets_only_that_subscriber_under_auto_reset,
     history_gone_fails_only_that_subscriber_under_strict,
     two_returning_subscribers_pin_the_oldest_position,
+    a_later_checkpoint_can_replay_while_the_older_subscriber_recovers,
     a_crash_during_catch_up_recovers_cleanly,
     multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing,
     a_replaced_subscriber_catches_up_from_its_saved_position,

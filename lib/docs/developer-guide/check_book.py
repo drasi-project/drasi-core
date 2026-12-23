@@ -202,6 +202,7 @@ def compile_contexts(project):
         "quantity-validator": "items",
         "application-channel": "",
         "component-selection": "core: &DrasiLib",
+        "late-query-entry": "core: &DrasiLib",
         "component-references": "items",
         "state-partition": "items",
         "query-plugin-host": "items",

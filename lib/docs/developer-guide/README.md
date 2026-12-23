@@ -448,9 +448,9 @@ on timeout, reports what that component is waiting for.
 If a requested component fails to start, `start()` returns an error with a
 `PartialStartError` cause. Independent components may already be running, so
 check each component's observed state (`ComponentHandle::observed()`,
-Chapter 7) and call `stop()` or `shutdown()` before retrying. `is_running()`
-says that the instance still owns started work, not that every component is
-ready.
+Chapter 7) and call `stop()` or `shutdown()` before retrying. The `running` field
+of `core.status().await?` says that the instance is started, not that every
+component is ready.
 
 Finally, the application builds DrasiLib with the batch:
 
@@ -714,16 +714,18 @@ A UUID-looking name is still a name. The typed APIs make the choice explicit:
 <!-- illustration: component-selection -->
 ```rust
 let name = ComponentName::try_new("low-stock")?;
-let handle = core.component_by_name(&name)?;
+let control = core.graph_control()?;
+let handle = control.component_handle_by_name(&name)?;
 let id = handle.id().clone();
-let before = core.get_continuous_model_status_by_name(&name).await?;
+let before = handle.observed()?.state();
 
-core.rename_component_by_id(&id, ComponentName::try_new("needs-reorder")?)
+control
+    .rename_component(&id, ComponentName::try_new("needs-reorder")?)
     .await?;
-let after = core.get_continuous_model_status_by_id(&id).await?;
+let after = control.component_handle_by_id(&id)?.observed()?.state();
 ```
 
-The two calls can see different states if the query changes between them, but
+The two reads can see different states if the query changes between them, but
 they address the same query. Names are unique across all roles in an instance.
 Renaming does not change connections, saved state, or an already obtained handle.
 If another component later takes the old name, a new name lookup finds that
@@ -2109,8 +2111,8 @@ in a graph definition, write `initialState: false` on the input. Or attach a
 query-scoped bootstrap provider instead
 ([Chapter 11](#choose-where-a-querys-initial-data-comes-from)).
 
-The query builder sets this up for you. Stockroom's `chain` lesson
-adds a second query, `low-stock-count`, while `low-stock` is already running:
+Stockroom's `chain` lesson uses that policy. It adds a second query,
+`low-stock-count`, while `low-stock` is already running:
 
 <!-- excerpt: stockroom/src/main.rs#late-query -->
 ```rust
@@ -2118,41 +2120,69 @@ async fn add_low_stock_count(
     core: &DrasiLib,
     bootstrap: bool,
 ) -> anyhow::Result<watch::Receiver<ResultView>> {
-    // `add_continuous_model_with_handle` constructs queries with the instance's
-    // registered query factory, and returns the new query's handle.
-    core.register_query_factory(query_factory()?)?;
+    let id = component_id(763);
     let name = ComponentName::try_new("low-stock-count")?;
-    let query = core
-        .add_continuous_model_with_handle(
-            drasi_lib::Query::cypher(name.clone())
-                .query("MATCH (r:Result) RETURN count(r) AS items")
-                .with_input_by_name(ComponentName::try_new("low-stock")?)
-                .enable_bootstrap(bootstrap)
-                .build(),
+    let query = PluginQuery::new(
+        id.clone(),
+        "MATCH (r:Result) RETURN count(r) AS items",
+        "low-stock-count/out",
+        &QueryExecutionSettings::default(),
+        Arc::new(InMemoryStateStore),
+    )?;
+    let low_stock = EdgeDefinition::new(
+        endpoint(component_id(757), "out")?,
+        endpoint(id.clone(), "in")?,
+    );
+    let batch = query
+        .add(ComponentBatch::builder(), name.as_str())?
+        .connect(
+            low_stock.clone(),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
         )
-        .await?;
+        // Take low-stock's current answer over the edge, or decline it.
+        .relationship_policy(
+            low_stock,
+            RelationshipPolicy {
+                initial_state: Some(bootstrap),
+                ..Default::default()
+            },
+        )
+        .bind_stream(
+            endpoint(id.clone(), "out")?,
+            StreamId::try_new("low-stock-count/out")?,
+        )
+        .build()?;
+    provide(core, batch).await?;
+    let query = cli::declared_component(core, &id, &name).await?;
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
     // Print the new query's changes, labelled with its name.
-    add_display(core, query.id().clone(), "low-stock-count").await
+    add_display(core, id, "low-stock-count").await
+}
+
+/// Adds the components of `batch` to a running instance.
+async fn provide(core: &DrasiLib, batch: ComponentBatch) -> anyhow::Result<()> {
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(batch)
+        .await?;
+    Ok(())
 }
 ```
 
-`add_continuous_model_with_handle`, the form of `add_continuous_model` that
-also returns the new component's `ComponentHandle`, constructs a query from
-the `Query` builder with the instance's registered query factory. `low-stock`
-came in a component batch together with its own factory, so the instance has
-no registered query factory yet; the lesson registers the query plugin's
-factory first with `register_query_factory` (`DrasiLibBuilder::with_query_factory`
-does the same before the instance is built, and a graph definition's
-`FactoryRegistry` holds it instead, Chapter 9). `with_input_by_name` connects
-`low-stock`'s output to the new query's input. With bootstrap enabled, that
-data edge also carries `low-stock`'s starting state: the new query asks
-`low-stock` for its current answer over it. `wait_started` returns
+The batch holds what Chapter 1's batch holds for one query: the query with its
+state store, its output stream, and the edge from its input's producer.
+`provide` hands the batch to the running instance. Every change of a running
+instance is a request to `core.apply`; this one is
+`core.apply(Request::merge(GraphDefinition::new())).provide(batch)`, a partial
+definition with nothing in it that carries the components the program built.
+With `initial_state: Some(true)`, the data edge also carries `low-stock`'s
+starting state: the new query asks `low-stock` for its current answer over it.
+`apply` returns once the instance has accepted the batch, so the lesson waits
+until the component is declared, and then for `wait_started`, which returns
 after the new query has loaded that snapshot and is running. `add_display`
-then connects another `Alerts` reaction to the new query, which prints each
-change to its answer with the label `low-stock-count`.
+then provides another `Alerts` reaction connected to the new query, which
+prints each change to its answer with the label `low-stock-count`.
 
 A query publishes changes to its answer, not the answer it starts with, so
 the display prints nothing until the count changes. (A reaction that must show
@@ -2191,19 +2221,32 @@ Without the starting state, the new query sees only changes made after it
 subscribed. It counts the existing row when that row next changes, and never counts
 a row that does not change.
 
-This uses the same query implementation as `low-stock`; the builder only
-assembles its inputs. `with_input_port_by_name(component, port)` selects an
+An application whose components come from a graph definition (Chapter 9) adds
+a query with one call, and DrasiLib assembles the batch:
+
+<!-- illustration: late-query-entry -->
+```rust
+core.add_continuous_model(
+    "low-stock-count",
+    drasi_lib::Query::cypher("MATCH (r:Result) RETURN count(r) AS items").input("low-stock"),
+)
+.await?;
+```
+
+`Query` writes a definition's entry. An entry can read only components that
+are entries themselves; it would wait for Chapter 1's `low-stock`, which the
+program built, so the lesson uses a batch. `input("low-stock.out")` selects an
 explicit output. Without a port, resolution uses the factory's declared primary
 output or its only output; several outputs without a primary are an error.
-A graph definition (Chapter 9) writes the input as `inputs: [low-stock]`,
-`inputs: [low-stock.out]` or `inputs: [{from: low-stock, port: out}]`; a
-serialized `QueryConfig` writes `inputs: [{component: low-stock, port: out}]`.
+A graph definition writes the input as `inputs: [low-stock]`,
+`inputs: [low-stock.out]` or `inputs: [{from: low-stock, port: out}]`.
 
 With bootstrap enabled, `low-stock` sends its current answer with the
 position of its latest output, while new changes already flow on the
 connection. The new query skips the changes that answer already includes, so
-it neither misses nor double-counts a row. Choose `enable_bootstrap(false)`
-for future-only input.
+it neither misses nor double-counts a row. For future-only input, decline the
+starting state: `initial_state: Some(false)` in a batch, `.bootstrap(false)` on
+`Query`.
 
 For tests of queries declared this way, drasi-lib's `test-support` feature,
 which the starter enables in its `[dev-dependencies]`, provides
@@ -2219,8 +2262,8 @@ which), and it doesn't wait for downstream business effects or change logical
 event timestamps; the [query-control tests](../../tests/queries/query_test_control.rs)
 show it.
 
-Data connections form a directed acyclic graph. Control relationships, covered
-in Chapter 7, carry readiness signals separately from the acyclic data path.
+Data connections form a directed acyclic graph. Control notifications, covered
+in Chapter 7, carry readiness signals beside the data path.
 
 #### Normalize input with middleware
 
@@ -2860,19 +2903,20 @@ as a no-op. An update that resets a component's state erases it too
 | Request | `dispose` receives |
 |---|---|
 | Omit the component from a desired definition | `Removal` with `Erase` |
-| `remove_source_by_name(name)`, `remove_reaction_by_name(name)` or `remove_continuous_model_by_name(name)` | `Removal` with `Erase` |
-| `remove_component(id, ComponentRemoval { .. })` | `Removal` with `Erase` |
+| `remove_component(name)`, or `Request::merge(definition).remove(name)` | `Removal` with `Erase` |
 | A `Recreate` update with `Reset` data, for a factory that cannot rebuild state itself | `Replacement` with `Erase` |
 | Any other `Recreate` update replaces the object | `Replacement` with `Preserve` |
 | `DrasiLib::shutdown` or a failed `initialize` | `Shutdown` or `InitializationFailure`, always with `Preserve` |
 
-`DrasiLib::remove_component` removes any source, continuous model (queries
-included) or reaction by ID and waits until it has stopped and everything it
-holds is erased. Bootstrap providers and services are removed only through a
-definition. It refuses to remove a component that other components depend on. Set
-`expected_revision` to reject the removal if the configuration has changed, and
-reuse the same `request_id` to retry safely: a repeated request returns the
-original receipt.
+`DrasiLib::remove_component` removes the component with this name. It returns
+once the removal is accepted; `core.settled(outcome.revision()).await?` waits
+until the component has stopped and everything it holds is erased. A component
+that reads the removed one stays and waits for a component of that name;
+`outcome.findings.will_wait` lists such waits. A reader that the program built
+itself has no entry that could wait, so a removal of its producer is refused.
+Chain `.expected_revision(revision)` to reject the removal if the configuration
+has changed, and `.request_id(id)` to retry safely: a repeated request returns
+the original receipt.
 
 An erasing `dispose` deletes only state that this component saved itself, and
 must be safe to repeat because a failed attempt is retried.
@@ -2997,12 +3041,12 @@ is usable. It stays stopped only if you turned off its automatic start or
 stopped it yourself; supplying the dependency changes neither.
 
 The graph retries by itself only a reaction's failed deliveries (Chapter 5).
-A component that failed stays failed until you retry it: start it again with
-`ComponentHandle::start`, or by name with calls such as
-`start_source_by_name`, or call `reconcile_desired_state`, which retries every
+A component that failed stays failed until you retry it: retry it by name with
+`DrasiLib::retry_component`, start it again with `ComponentHandle::start`, or
+call `reconcile_desired_state`, which retries every
 component whose recorded failure is retryable
-([Chapter 17](#accept-a-revision-then-reconcile-it)). Don't treat every unready
-component as a failed one.
+([Chapter 17](#accept-a-revision-then-reconcile-it)). `DrasiLib::needs_fixing` lists each problem that needs you, the components it
+holds back and the fix. Don't treat every unready component as a failed one.
 
 An empty graph and an unconnected declaration are valid starting points.
 A connected output without its required stream binding is not: that connection
@@ -3017,9 +3061,7 @@ leaving `(query_component_id.clone(), alerts_component_id)`. Run `cargo run --lo
 instance start are accepted, and every component starts: an unconnected output
 is a valid declaration, not a wait. Stockroom reports `Ready. Watching inventory.json`,
 but saving a low quantity prints no alert, because no query reads inventory.
-Readiness did not prove that data flows. Restore the edge (or add it to the
-saved configuration later with `apply_desired_state`, Chapter 17), rerun, and
-confirm that the alert returns. A relationship whose peer component is not declared yet is a
+Readiness did not prove that data flows. Restore the edge, rerun, and confirm that the alert returns. A relationship whose peer component is not declared yet is a
 named wait: its endpoint waits for `connection for '<component>:<port>'`.
 
 A failed definition remains inspectable. A retryable failure, such as an
@@ -3099,7 +3141,8 @@ component's `waitForSubscribers: true`: before it starts, the component waits
 until every component it connects to is ready. Await that explicit boundary
 before sending input.
 
-Control notifications communicate with authorized immediate neighbors through
+Two components that a connection joins are neighbors. Control notifications
+reach a component's neighbors through
 `notify_downstream`, `notify_upstream`, or `notify_neighbor`. `Ready` and
 `NotReady` describe readiness; `Available` and `Unavailable` describe
 availability.
@@ -3119,7 +3162,7 @@ that cannot undo an external action already performed.
 | `GraphControl::quiesce_components(revision, selection)` | Park processing at safe boundaries while keeping the objects; a paused component is observed as `Quiesced` |
 | `ComponentHandle::stop` or `DrasiLib::stop` | Stop processing and keep the initialized objects for a later start |
 | `DrasiLib::shutdown` | Stop and dispose every object with `DisposeReason::Shutdown`, preserving saved state; this instance cannot restart |
-| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_continuous_model_by_name(name)`, `remove_reaction_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
+| Remove a component from the desired definition, or `remove_component(name)` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
 
 The graph never restarts a component you stopped. A component whose producer
 you stopped waits: its start reports `Blocked`, and it starts when you start
@@ -3202,8 +3245,7 @@ objects can be recovered through `RejectedAddition`; otherwise their cleanup
 remains graph-owned.
 
 Shutdown has two separate answers: whether it succeeded, and whether all of its
-cleanup finished. `DrasiLib::shutdown_with_outcome` returns both in a
-`ShutdownOutcome`. Its `completion` is `Complete` when every instance-owned
+cleanup finished. `DrasiLib::shutdown` returns both in a `ShutdownOutcome`. Its `completion` is `Complete` when every instance-owned
 cleanup finished and `Incomplete` when some cleanup is still owned or could not
 be confirmed; its `result` keeps the original typed failures. Check both
 fields: cleanup can complete with an error. For example, shutting down while a
@@ -3305,12 +3347,13 @@ process exits with status 1.
 
 | Question | Call |
 |---|---|
+| Is the instance running, has it applied its accepted revision, and what needs fixing? | `status`; `watch` follows it |
 | Is the graph running, and at which revision? | `graph_info` |
 | What is each component's current lifecycle, health, failure, and dependency wait? | `inspect_graph`, then `GraphInspector::snapshot` |
 | What changed, and in which order? | `GraphInspector::subscribe` for the latest state; `history` for up to the latest 256 publications |
 | Which components, resources, and shared dependencies exist? | `inspect_inventory` |
-| Which continuous models, queries included, exist, and what state are they in? | `list_continuous_models`, `get_continuous_model_status_by_name` |
-| Which reactions exist, and which components does each subscribe to? | `list_reactions`, `get_reaction_info_by_name` (its `ReactionRuntime.inputs`) |
+| Which continuous models, queries included, exist, and what state are they in? | `components(ComponentFilter::role(ComponentRole::ContinuousModel))`, each a `ComponentInfo` with its `state` |
+| Which components does a reaction read? | `component(name)`, its `dependencies` |
 
 Each *publication* from the inspector is one consistent `GraphInspection`:
 a sequence number, the desired graph (what has been declared), and the observed
@@ -3394,10 +3437,10 @@ application runs its own health probes, report each result with
 The graph rejects a report for an earlier revision, generation, or operation, so
 a probe of a replaced object cannot change its successor's health.
 
-Lifecycle events, from `DrasiLib::subscribe_all_component_events`, explain
-transitions such as a component starting or stopping. If your receiver misses
-events, read the current snapshot instead of reconstructing state from the
-events you have.
+`DrasiLib::watch` is a stream of the instance's status: the current one first,
+then a new one at each change of the graph or of the configuration. Each item
+is a whole `InstanceStatus`, so a reader that is slow or starts late still
+sees the current state.
 
 Distinguish three snapshots:
 
@@ -3408,8 +3451,7 @@ Distinguish three snapshots:
 | Configuration snapshot | Which definitions and resource recipes describe the application? |
 
 A reaction with a snapshot input receives a query's rows; the application never
-reads them from the query directly. `ContinuousModelSnapshot` holds a
-continuous model's settings and status. A configuration export is not a backup
+reads them from the query directly. A configuration export is not a backup
 of processing state.
 
 `TopologySource` publishes the inspector's state as graph data, so a
@@ -3541,17 +3583,13 @@ and join such tasks. Writing a component ID into the message text does not
 label the message.
 
 Your application can read the captured history.
-`DrasiLib::subscribe_component_logs_by_name` (or `_by_id`) returns a
+`DrasiLib::logs(LogSelector::Component(name))` returns a stream: first the
 component's most recent messages, up to a
-[per-component limit](../../../docs/reference/telemetry.md#logs), together
-with a live receiver. Its
-first argument is its role, a `ComponentRole`. A Continuous Query runs as a
-continuous model: use `ComponentRole::ContinuousModel` for `low-stock` and
-`ComponentRole::Reaction` for `alerts`. A role that does not
-match the component is rejected. The receiver buffers 256 messages; a receiver
-that falls further behind receives `RecvError::Lagged` from `recv()` and then
-continues with the oldest message still buffered. The history holds only
-messages that pass the runtime's filter, which in Stockroom means information
+[per-component limit](../../../docs/reference/telemetry.md#logs), then each new
+message as it is written. `LogSelector::All` reads every component the graph
+has when you call it. The stream buffers 256 new messages for each component; a
+reader that falls further behind continues with the oldest message still
+buffered. The history holds only messages that pass the runtime's filter, which in Stockroom means information
 messages and above unless you change `RUST_LOG`. What a plugin's component
 logs while it works goes only there, not to the subscriber's output, so an
 application that shows it reads the history, as Stockroom does for its
@@ -3664,7 +3702,7 @@ these measurements reports `drasi.queue.depth`, `drasi.queue.depth_max`,
 `drasi.queue.blocked_enqueues`, and `drasi.queue.drops`, and
 `drasi.queue.edge_info` names the graph edges the queue serves. Queries also
 keep in-process counters that need no exporter:
-`get_continuous_model_output_metrics_by_name`. Useful Stockroom signals include:
+`DrasiLib::component_metrics(name)`. Useful Stockroom signals include:
 
 | Signal | What to investigate |
 |---|---|
@@ -3674,7 +3712,7 @@ keep in-process counters that need no exporter:
 | Startup waits indefinitely | Missing readiness, a failed resource acquisition, or an unfinished bootstrap |
 | A replacement does not settle | Cleanup of the old object, stale handles, resource dependencies, or recovery obligations |
 
-`DrasiLib::continuous_model_progress_metrics()` reports, for each ready query, the
+`DrasiLib::progress_metrics()` reports, for each ready query, the
 input it has committed and the output it has produced. The call is synchronous
 and performs no storage or network I/O, so you can make it from an OpenTelemetry
 observable-instrument callback. It installs no exporter or meter provider.
@@ -3745,8 +3783,9 @@ Drasi never infers sharing from matching names or paths. Each report is
 complete and replaces the previous one, so an empty report removes every
 resource reported earlier.
 
-To discover data, await `DrasiLib::get_source_schema_by_name` (or
-`get_source_schema_by_id`) or `graph_schema`. Database sources that
+To discover data, await `DrasiLib::component_schema(name)` for one source, or
+`DrasiLib::graph` for the whole graph, whose `schema` field collects every
+source's labels. Database sources that
 support schema discovery report the tables, fields, and types they have
 captured, not their factory's configuration schema, and you can read the schema
 while the source waits for data. A source without schema support reports none;
@@ -4036,8 +4075,8 @@ receiver, and remove the container with `podman stop stockroom-postgres`.
 The source's slot is **managed**: the source creates it on its first start and
 keeps it across restarts. While Stockroom is stopped, the slot retains the
 database's write-ahead log, so when you no longer need a source on a database
-you keep, remove the source while Stockroom runs (`remove_source_by_name`, or
-remove it from the definition with `apply_definition`, Chapter 17): every
+you keep, remove the source while Stockroom runs (`remove_component`, or
+apply a definition without it, Chapter 17): every
 removal erases what a component owns, so the source drops its slot
 ([Follow an object from creation to disposal](#follow-an-object-from-creation-to-disposal)).
 Deleting the entry and running again doesn't drop it. The
@@ -4609,9 +4648,8 @@ To recover, you **reset** the query: discard its saved state so that it starts
 again as a new query would, rebuilding its state from its bootstrap
 (Chapter 11). Stockroom's persistent lesson resets by starting from an empty
 state directory. Removing a component (`DrasiLib::remove_component`,
-Chapter 7) also erases everything it holds, so adding it again resets it;
-DrasiLib refuses to remove a component that others depend on. Saved
-configuration plans resets for you:
+Chapter 7) also erases everything it holds, so adding it again resets it; the components
+that read it wait in between. Saved configuration plans resets for you:
 [Chapter 18](#change-a-components-configuration) shows when a configuration
 change resets a component. An update plan's `Reset` is the only reset that
 needs no bootstrap: it discards the state without a snapshot.
@@ -5102,9 +5140,9 @@ progress has a gap`, and fails the same way after every restart; AutoReset
 doesn't repair it, because the gap is found while processing rather than at
 startup. Keep a chained query volatile when it must survive an abrupt stop.
 
-The query builder asks each input for its starting state when bootstrap is
-enabled and the query has no local provider; an input whose `enable_bootstrap`
-is `Some(false)` follows changes only. In
+A query asks each input for its starting state when bootstrap is
+enabled and the query has no local provider; an input that declines its
+starting state follows changes only. In
 [Chain maintained outputs](#chain-maintained-outputs), Stockroom's `chain`
 lesson shows a query subscribing late with and without a starting state
 (`chain --no-bootstrap`).
@@ -6772,7 +6810,7 @@ anything, and work out which owner still owes work:
 - the desired revision, each component's generation and lifecycle, and the
   retained error causes: `graph_info` and `inspect_graph`
   ([Chapter 8](#8-observe-and-diagnose-the-application));
-- the query's progress: `continuous_model_progress_metrics` (Chapter 8);
+- the query's progress: `progress_metrics` (Chapter 8);
 - the journal's pending alerts: `QosChannel::progress()`, whose `accepted`
   less the subscriber's `processed` is the count Stockroom prints at open;
 - the reaction's completed deliveries: `DeliveryRunner::progress()`.
@@ -6874,7 +6912,8 @@ instance is seeded. DrasiLib matches the entries of a definition you apply to
 the current components by `id`, then by name. So, in a definition, renaming
 an entry that has an `id` keeps the component; renaming an entry without one
 removes the old component, with its data, and adds a new one.
-`rename_component_by_id` always keeps the component. For a batch built in
+`GraphControl::rename_component` takes the ID, so it always keeps the
+component. For a batch built in
 code, `with_component_batch_factory` accepts a metadata-building closure on the
 memory-backed builder, and `create_components` accepts one on an existing
 instance. The closure receives a `ComponentIds` allocator. Allocate each new ID
@@ -6896,8 +6935,7 @@ then gets an ID derived from what makes it the same component, a hash of:
   its stored data depends on (see
   [Implement a component factory](#implement-a-component-factory) below);
 - the IDs of its producers; connections that carry a component's output back
-  upstream, and control relationships (Chapter 7), are left out, so the
-  derivation never loops;
+  upstream are left out, so the derivation never loops;
 - the name and kind of each store it is bound to.
 
 <!-- excerpt: stockroom/src/managed.rs#predictable-ids -->
@@ -7350,11 +7388,12 @@ the kind that builds it, its settings and what it reads. DrasiLib compiles it
 with the registered factories and allocates the IDs, ports, streams and
 connections itself. A new instance is seeded from a definition; an existing
 instance applies one as its new desired state (Chapter 18). Code can also add
-components without a whole definition: `create_component` takes one definition
-entry (`ComponentDefinition { section, name, entry }`), and
-`create_managed_component` does the same with an explicit revision and request
-ID. The entry's name must be new, but its inputs and stores may name
-components the instance already has. Code that builds specifications itself
+components without a whole definition: `add_source`, `add_continuous_model` and
+`add_reaction` each take a name and one definition entry, and `apply` with
+`Request::merge` takes a partial definition with several. Chain
+`.expected_revision(revision)` and `.request_id(id)` on any of them. The
+entry's name must be new, but its inputs and stores may name components the
+instance already has. Code that builds specifications itself
 uses `create_components` for a process-local batch and
 `create_managed_components` for reconstructible recipes with an explicit
 revision and request ID. A missing factory can leave an accepted declaration
@@ -7501,7 +7540,7 @@ environment variable the declaration names, otherwise from its default; an
 undeclared reference, and a value given for an undeclared parameter, are
 refused. `${secret:NAME}` reads a value from the secret store the definition
 declares under `secretStores` (`${secret:<store>/NAME}` when it declares
-several). `make_values_permanent` stores the values of the parameter and
+several). `apply` with `Request::make_permanent` stores the values of the parameter and
 environment references you select as literals, in one recorded configuration
 change ([Accept a revision, then reconcile it](#accept-a-revision-then-reconcile-it));
 it never selects a secret.
@@ -7527,7 +7566,7 @@ custom resource entry or an external pipe; so Chapter 1's Stockroom, built
 from objects, can't be exported. A program that runs other people's
 definitions, such as Drasi Server, can add components of its own: it declares
 itself with `DrasiLibBuilder::with_host_owner`, changes its components with
-`DrasiLib::apply_host_change`, and an export leaves them out.
+`apply` and `Request::host`, and an export leaves them out.
 
 [Seeding from a definition](../../../docs/reference/managed-configuration.md#seeding-from-a-definition)
 and [exporting a definition](../../../docs/reference/managed-configuration.md#exporting-a-definition)
@@ -7595,7 +7634,7 @@ with the stored query instead of silently ignoring it:
 if let SeedOutcome::Stored { .. } = core.seed_outcome() {
     // The stored configuration is used; this run's definition was ignored.
     if threshold.is_some() {
-        let current = core.desired_configuration()?;
+        let current = core.configuration()?;
         let saved = current
             .desired
             .topology
@@ -7648,24 +7687,30 @@ selected store says so.
 
 On the first managed startup the store is empty, so the builder seeds it: it
 compiles the definition, allocates every component ID, and commits the desired
-state in one request before any component is constructed. The lower-level
-creation calls record the IDs they assigned in `receipt.creation`, with the
-creation-time names. For a single entry, a
-`ComponentDefinition { section, name, entry }` whose `entry.id` is `None`
-requests assignment. An explicit `id` for a new component is allowed only if the
-instance accepts chosen IDs. For mixed changes, `apply_configuration` accepts a
-`ConfigurationRequest` containing new additions and optionally a replacement
-definition for existing members.
+state in one request before any component is constructed. `create_components` and `create_managed_components` record the IDs they
+assigned in `receipt.creation`, with the creation-time names. An entry without
+an `id` requests assignment. An explicit `id` for a new component is allowed
+only if the instance accepts chosen IDs.
 
-Use `apply_definition` to move an existing instance to a changed definition.
+Use `apply(definition)` to move an existing instance to a changed definition.
 DrasiLib matches the definition's components with the current ones by `id`,
 then by name, diffs the two and records one configuration change: a component
 the definition omits is removed, with everything it holds; a new one is
 created; and a changed component is updated by the plan its fingerprints give,
 as Chapter 18 shows.
-`ApplyMode::Merge` adds and updates without removing anything, and
-`preview_definition` computes the change without committing it. An apply,
-merge or preview can carry one-time directives (`ApplyOptions::directives`):
+`apply(Request::merge(definition))` adds and updates without removing anything,
+and `.remove(name)` on the request also removes a component. An entry merged
+under a new name with its `id` renames its component. `preview` takes the same
+requests as `apply` and computes the change without committing it.
+
+A component may name a part that is absent, such as an input that no entry
+declares. The definition is accepted, and the component waits until a later
+request adds the part. `outcome.findings.will_wait` and
+`DrasiLib::needs_fixing` name the absent part, the components it holds back and
+the fix. A kind that no registered plugin provides is refused.
+
+An apply, merge or preview can carry one-time directives, each chained with
+`.directive(..)`:
 `Directive::Replace` recreates the named components even if they are
 unchanged, `Directive::Restart` restarts them without rebuilding them, and
 `Directive::Retire` authorizes abandoning the work of the recovery domains the
@@ -7687,40 +7732,40 @@ one edge. A refusal names the place in the definition, such as
 same matching runs again at each start, when each component is built, and
 when each connection binds.
 
-This helper applies a definition and waits for a reconciliation pass:
+This helper applies a definition and waits until the graph has carried it out:
 
 <!-- illustration: apply-configuration -->
 ```rust
-async fn apply_and_reconcile(
+async fn apply_and_settle(
     core: &DrasiLib,
     expected_revision: u64,
     request_id: &str,
-    definition: &drasi_lib::definition::GraphDefinition,
+    definition: drasi_lib::definition::GraphDefinition,
 ) -> anyhow::Result<()> {
-    core.apply_definition(
-        definition,
-        drasi_lib::management::ApplyOptions {
-            request_id: Some(request_id.into()),
-            expected_revision: Some(expected_revision),
-            ..Default::default()
-        },
-    )
-    .await?;
-    let status = core.reconcile_desired_state().await?;
+    let outcome = core
+        .apply(definition)
+        .request_id(request_id)
+        .expected_revision(expected_revision)
+        .await?;
+    let settled = core.settled(outcome.revision()).await?;
     ensure!(
-        status.converged(),
-        "accepted definition has not converged: {status:?}"
+        settled.needs_fixing.is_empty(),
+        "the accepted definition needs fixing: {settled:?}"
     );
     Ok(())
 }
 ```
 
-`apply_desired_state` is the lower-level equivalent of `apply_definition` for
-a whole `DesiredInstance`. The caller should obtain a new request ID with
-`new_configuration_request_id`, persist that ID with the intended request,
-and use the current `desired_configuration().revision` as the expected
-revision. Retry an uncertain submission with the same ID and identical content.
-Use `configuration_receipt` to resolve the recorded outcome.
+`settled` returns when the graph has nothing more to do by itself. That does not
+say that every component runs, so the helper checks `needs_fixing` too.
+`apply_operations` is the lower-level equivalent of `apply` for a caller that
+computes the `ConfigurationOperation`s itself, for example with
+`management::configuration_change`. The caller should choose a new request ID,
+persist it with the intended request, and use the current
+`core.configuration()?.revision` as the expected revision. A request sent
+without an ID gets one from the store, in `outcome.request_id()`. Retry an
+uncertain submission with the same ID and identical content. Use
+`receipt(request_id)` to resolve the recorded outcome.
 
 Every accepted request, through whichever call it arrives, is recorded as one
 **configuration change**: the components, connections and resources it added,
@@ -7765,8 +7810,8 @@ against overwriting a concurrent change. Generating a new request ID after a
 lost response is not a substitute for resolving the first operation.
 
 `receipt.durable` and `configuration_is_persistent` describe configuration
-acceptance, not processing durability. `management_status` and
-`status.converged()` describe reconciliation. Component readiness still has
+acceptance, not processing durability. `status` and
+`settled` describe reconciliation. Component readiness still has
 its own boundary.
 
 #### Restore without resubmitting a startup seed
@@ -7781,12 +7826,10 @@ configuration versions, unavailable secrets, and damaged encrypted records
 fail explicitly; none should be interpreted as "no saved application."
 
 Every `DrasiLib` method that changes components goes through the
-configuration owner: create components through the creation APIs, rename
-through `rename_component_by_id` (or a definition whose entry keeps its `id`),
-and update them through the configuration APIs. `graph_control()` lets you
-inspect the graph and start or stop components, but it refuses topology
-changes (`managed configuration must be changed …`); make those through the
-configuration APIs.
+configuration owner: create, rename, update and remove components with `apply`
+and its shortcuts. `graph_control()` lets you inspect the graph, start or stop
+components and rename one by its ID, but it refuses topology
+changes (`managed configuration must be changed …`); make those with `apply`.
 Externally supplied resources remain under their declared lifetime; sharing
 an `Arc` does not make it serializable.
 
@@ -7822,9 +7865,9 @@ in Chapter 18); data already kept this way stays, reported at every start. A
 store that cannot list what it holds is reported, and nothing in it is
 pruned.
 
-`DrasiLib::pruning_status` reports what the latest run found and did: what each
-store could list, and each orphan with what happened to it.
-`pruning_updates` follows the run as it advances. An owner leaves the record
+The `orphan_cleanup` field of `DrasiLib::status` reports what the latest run
+found and did: what each store could list, and each orphan with what happened
+to it. `DrasiLib::watch` follows the instance's status as it changes. An owner leaves the record
 only when nothing of it is left, so a run interrupted by a crash resumes at the
 next start. Shutdown stops an unfinished run, and waits until it and the task
 that keeps the owner record have ended, so nothing touches a store once
@@ -7833,22 +7876,22 @@ that keeps the owner record have ended, so nothing touches a store once
 #### Keep configuration history intentional
 
 Named snapshots save, load and restore desired configurations:
-`snapshot_desired_configuration(name)` stores the committed configuration as an
-immutable snapshot, `load_configuration_snapshot(name)` reads one, and
-`restore_configuration_snapshot(name, expected_revision, request_id)` accepts
-it as the whole desired configuration, as `apply_desired_state` does.
+`save_snapshot(name)` stores the committed configuration as an
+immutable snapshot, `snapshot(name)` reads one, and `apply_snapshot(name)`
+accepts it as the whole desired configuration, as `apply` does with a full
+definition.
 Restoration submits a new configuration revision; it does **not** roll query
 state or external effects back to the snapshot's date.
 
-`list_configuration_snapshots(after, limit)` returns bounded pages.
-`delete_configuration_snapshot(name, expected_revision)` protects against
-deleting a different saved revision. Deleting a snapshot changes neither the
+`snapshots()` lists every stored snapshot with its revision, and
+`delete_snapshot(name)` deletes one. Deleting a snapshot changes neither the
 current application nor its processing state. There is no automatic age policy.
 
 The redb store's default retains request receipts indefinitely. For bounded
 history, open it with `RedbConfigurationStore::new_with_options(path, key,
 options)`, where `ConfigurationStoreOptions::receipt_batch_capacity` enables
-receipt expiry by batch. Use store-generated request IDs, retain each one for retries,
+receipt expiry by batch. The store then accepts only request IDs it generated:
+send each request without an ID, retain `outcome.request_id()`,
 and understand the boundary: generating an ID for a new batch can expire the
 entire previous full batch, including unused IDs from it.
 
@@ -8031,7 +8074,8 @@ pub(super) async fn add_webhook(
 ) -> anyhow::Result<()> {
     let factory = load_factory(directory, "drasi_reaction_http", "drasi.reaction/http")?;
     let query_id = core
-        .component_by_name(&ComponentName::try_new("low-stock")?)?
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new("low-stock")?)?
         .id()
         .clone();
     let url = url.to_owned();
@@ -8237,7 +8281,7 @@ label and applies the result:
 
 <!-- excerpt: stockroom/src/managed.rs#relabel-alerts -->
 ```rust
-let saved = core.desired_configuration()?;
+let saved = core.configuration()?;
 let mut definition = core.export_definition(ExportOptions::default()).await?;
 definition
     .reactions
@@ -8248,17 +8292,15 @@ definition
     .insert("label".into(), serde_json::json!("reorder"));
 ```
 
-Before it applies the change, the test previews it. `preview_definition`
-computes the change as `apply_definition` would, without committing it, and
-returns the `ConfigurationChange`; each component update in its `operations`
-carries its plan:
+Before it applies the change, the test previews it. `preview`
+computes the change as `apply` would, without committing it, and
+returns a `Preview`. Its `change` is the `ConfigurationChange`; each component
+update in its `operations` carries its plan:
 
 <!-- excerpt: stockroom/src/managed.rs#preview-relabel -->
 ```rust
-let preview = core
-    .preview_definition(&definition, &ApplyOptions::default())
-    .await?;
-for operation in &preview.operations {
+let preview = core.preview(definition.clone()).await?;
+for operation in &preview.change.operations {
     if let ConfigurationOperation::Updated {
         plan: Some(plan), ..
     } = operation
@@ -8272,24 +8314,18 @@ Then it applies the definition:
 
 <!-- excerpt: stockroom/src/managed.rs#apply-relabel -->
 ```rust
-let receipt = core
-    .apply_definition(
-        &definition,
-        ApplyOptions {
-            request_id: Some("relabel-alerts".into()),
-            expected_revision: Some(saved.revision),
-            ..Default::default()
-        },
-    )
-    .await?
-    .receipt;
+let outcome = core
+    .apply(definition)
+    .request_id("relabel-alerts")
+    .expected_revision(saved.revision)
+    .await?;
 ```
 
 The export names the reaction `alerts`, so the applied definition updates that
-component rather than adding a new one. The test then calls
-`reconcile_desired_state` until
-`desired_configuration()?.pending_updates`, the list of accepted but unfinished
-updates, is empty. Finally, it looks the reaction up again with `component_by_id`.
+component rather than adding a new one. The test then awaits
+`core.settled(outcome.revision())`, which returns once the graph has finished
+the accepted update, and checks that nothing needs fixing. Finally, it looks
+the reaction up again by its ID.
 A `ComponentHandle` keeps the generation it was created for, so only a fresh
 lookup shows whether the object was replaced.
 
@@ -8315,8 +8351,7 @@ the reaction with a new object. Its generation changes and the test reports
 
 An update moves through three steps:
 
-1. **Assess.** When `apply_definition` (or `apply_desired_state`) receives a
-   changed specification, the configuration owner checks it with the factory's
+1. **Assess.** When `apply` receives a changed specification, the configuration owner checks it with the factory's
    `validate` and compares the fingerprints `declare` returns for it with the
    component's current ones. A state change recreates the component: it is
    rebootstrapped when the factory rebuilds state and the component takes a
@@ -8416,7 +8451,9 @@ so both operations address the same component even if its name changes:
 
 <!-- illustration: restart-preview -->
 ```rust
-let alerts = core.component_by_name(&ComponentName::try_new("alerts")?)?;
+let alerts = core
+    .graph_control()?
+    .component_handle_by_name(&ComponentName::try_new("alerts")?)?;
 alerts.stop().await?;
 alerts.start().await?;
 ```
@@ -8426,8 +8463,8 @@ or delete owned state. A failure during stop must be resolved before restarting.
 If another operation replaces the component, an old handle reports that it is
 stale rather than controlling the replacement.
 
-For `DrasiLib` topology changes, submit definitions through Chapter 17's
-configuration APIs. A standalone `Graph` changes its topology with
+For `DrasiLib` topology changes, submit definitions with `apply`
+(Chapter 17). A standalone `Graph` changes its topology with
 `GraphControl::preview` and `reconcile` instead; see Appendix B.
 
 #### State dependency policy
@@ -8469,9 +8506,11 @@ refused; issuing calls from several tasks doesn't change that.
 
 #### Choose removal semantics
 
-DrasiLib always removes with Reject: `remove_component` refuses to remove a
-component that others depend on, a definition that omits a component removes
-it, and a managed instance refuses raw graph mutations. A standalone `Graph`
+A definition that omits a component removes it, as `remove_component` does.
+The components that read it stay and wait for a component of that name, and a
+running reader is restarted into that wait. Preview the request to see them in
+`findings.will_wait` before you send it. A managed instance refuses raw graph
+mutations. A standalone `Graph`
 chooses among four `RemovalPolicy` values, through
 `DesiredMutation::RemoveComponents { selection, policy }` and
 `Unbind { edge, policy }`:
@@ -8487,11 +8526,9 @@ No policy overrides unresolved persistent recovery obligations. A local empty
 queue is insufficient drain evidence when a durable pipe or journal still
 retains replayable or in-flight work.
 
-To remove one source, continuous model or reaction by ID, call
-`DrasiLib::remove_component(id, ComponentRemoval { .. })`
-([Chapter 7](#7-own-the-runtime-lifecycle)): a component that others depend on
-stays until its dependents are removed. Give
-the request an `expected_revision` and a `request_id`: a request based on
+To remove one component, call `DrasiLib::remove_component(name)`
+([Chapter 7](#7-own-the-runtime-lifecycle)). Give the request an
+`expected_revision` and a `request_id`: a request based on
 outdated configuration is rejected, and a retry returns the original receipt.
 
 Changing query text changes the query's state fingerprint, so the change
@@ -8520,7 +8557,7 @@ running component bound to it is recreated over the new one:
 The resolver also plans changes to the readers of current outputs that a
 reaction or continuous model uses (Chapter 21). A changed value behind an
 unchanged secret or environment reference isn't a change of the entry. Preview
-such a change first with `preview_definition`, as the relabel test does, and
+such a change first with `preview`, as the relabel test does, and
 read the plans it lists.
 
 #### Preserve recovery domains
@@ -8555,7 +8592,7 @@ domain from the real bindings; do not construct it by matching directory names.
 | 2. Complete the outstanding work | Let alerts handle output 7, using the journal and delivery evidence as in Chapter 15 | Saved reorders and the completion ledger advance; an empty local queue alone proves nothing |
 | 3. Stop the instance | Await `core.stop()` successfully; verify the applied topology agrees with the previously accepted definition | Retirement needs stopped owners, not merely paused `next` calls |
 | 4. Prepare the request | Read the current desired revision; save a new configuration request ID with the complete definition that removes the domain and all its users | Retry will identify this exact request, not a newly invented replacement |
-| 5. Submit | Call `apply_definition(&definition, ApplyOptions { expected_revision, request_id, .. })` | DrasiLib holds the graph and the old owners' storage, journals, delivery and bootstrap so nothing can use them, and checks that their work is drained |
+| 5. Submit | Call `apply(definition)` with that `expected_revision` and `request_id` | DrasiLib holds the graph and the old owners' storage, journals, delivery and bootstrap so nothing can use them, and checks that their work is drained |
 | 6. Resolve acceptance | Read the receipt/authoritative desired state, using the same request ID after uncertainty | A thrown error alone is not proof of rejection |
 | 7. Reconcile known acceptance | Reconcile the accepted definition and inspect outcomes before restarting any surviving application paths | The removed objects can't be used again; no processing data is deleted behind your back |
 
@@ -8583,8 +8620,8 @@ domains. It is not an in-place reset or a shortcut around failed cleanup.
 retirement: a stopped bootstrap provider stays frozen, and a reaction is
 retired only once its delivery ledger and storage cleanup say so.
 
-For intentional abandonment, give the `apply_definition` request removing the
-domains the one-time `Directive::Retire` in its `ApplyOptions::directives`. It authorizes, at the
+For intentional abandonment, give the `apply` request removing the
+domains the one-time `Directive::Retire` with `.directive(..)`. It authorizes, at the
 request's expected revision, abandoning the obligations of exactly the members
 of every recovery domain the request changes; all of them must be absent from
 the new definition. It needs a durable configuration store, and it is recorded
@@ -8626,11 +8663,10 @@ exporting it again gives the same document. An export refuses, listing every
 item, a configuration that holds something a definition can't say, such as a
 component supplied as a built object.
 
-`snapshot_configuration` and `snapshot_graph_configuration` expose the
-available configuration and reconstruction information. For a reconstructible
-export at the level below definitions, take the graph's snapshot,
-`core.snapshot_graph_configuration().await?.graph_components`, and call its
-`GraphConfigurationSnapshot::reconstructible_topology()`: it exports explicit
+`core.graph_control()?.configuration_snapshot()` exposes the available
+configuration and reconstruction information. For a reconstructible export at
+the level below definitions, call
+`GraphConfigurationSnapshot::reconstructible_topology()` on it: it exports explicit
 component, resource and pipe recipes with their original secret references,
 and refuses opaque external bindings instead of inventing settings. Restore it
 on a clean instance with the same factory registry and resource resolver.
@@ -8796,7 +8832,7 @@ Stockroom writes to the SQLite source through its REST API in Part III. A
 linked SQLite source also offers a Rust handle; a separately loaded one accepts
 writes only through its REST API. `DrasiLib` provides no general SQL API. A running source that publishes its
 data schema ([Chapter 20](#publish-the-feeds-data-schema)) exposes it through
-`DrasiLib::get_source_schema_by_name` and `graph_schema`.
+`DrasiLib::component_schema` and `DrasiLib::graph`.
 
 #### Run components in a separate process
 
@@ -9473,8 +9509,9 @@ produces, here `Product`, and its relation labels, each with the properties
 it knows, their types and descriptions. It returns `None` when the source has
 no schema to give, and an error when a read fails. A database source reads the
 tables it captures; the feed's products always have the stock file's four
-fields. With the feed running, `DrasiLib::get_source_schema_by_name` returns
-this schema for `inventory`, and `graph_schema` lists `Product` with the feed
+fields. With the feed running, `DrasiLib::component_schema` returns
+this schema for `inventory`, and the `schema` of `DrasiLib::graph` lists
+`Product` with the feed
 among its sources and `low-stock` among the queries that read it; a source
 without a reader is listed in its `sources_without_schema`
 ([Chapter 8](#expose-metadata-without-exposing-secrets) reads them). The
@@ -13594,22 +13631,12 @@ async fn print_service_logs(
 ) -> anyhow::Result<tokio::task::JoinSet<()>> {
     let mut printers = tokio::task::JoinSet::new();
     for name in services {
-        let service = ComponentName::try_new(name.as_str())?;
-        let (history, mut live) = core
-            .subscribe_component_logs_by_name(ComponentRole::Service, &service)
-            .await?;
+        // The messages kept so far come first, then each new one.
+        let mut messages = Box::pin(core.logs(LogSelector::Component(name.clone())).await?);
         let name = name.clone();
         printers.spawn(async move {
-            for message in history {
+            while let Some(message) = messages.next().await {
                 println!("{name}: {}", message.message);
-            }
-            loop {
-                match live.recv().await {
-                    Ok(message) => println!("{name}: {}", message.message),
-                    // Behind by more than the channel holds: go on from the oldest kept.
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
             }
         });
     }
@@ -15237,7 +15264,7 @@ shares.
 | Component | An instance of one of the five graph-component roles in that graph: a source, continuous model (a query is one), reaction, service or bootstrap provider |
 | Component description | A component's relational facts (`ComponentDescription`): what relates it to specific other components, such as its bootstrap ports, a source's coordination offer and element identity, and its permanent-failure policy. Its guarantees, such as whether its progress survives a restart, the producer identity its outputs carry and what its inputs require, are its claims, which sit beside the description in its `InstanceDeclaration`. The graph checks each edge against both |
 | Component ID / name | Immutable UUID / exact editable name unique within an instance |
-| Component-log runtime | A `ComponentLogRuntime`: captures each component's recent log messages through its subscriber layer, for `subscribe_component_logs_by_name` |
+| Component-log runtime | A `ComponentLogRuntime`: captures each component's recent log messages through its subscriber layer, for `DrasiLib::logs` |
 | Composite bootstrap | Provider objects that `CompositeBootstrapProvider` combines for one query, with namespaced initialization state and one completion boundary |
 | Configuration change | The journaled record of one accepted request: what it added, updated and removed, its update plans and its directives |
 | Conformance kit | The plugin SDK's `testing` module (feature `test-support`): a suite for each role that builds the plugin's component or resource as the Host does, binds test doubles (`TestHost`) for the Host services it declares, and runs the role's standard scenarios against it; the source and reaction suites also run against a loaded library. A delivery reaction and a stateful continuous model's runtime are tested in a running graph |
@@ -15370,21 +15397,21 @@ The book supplies the application path; the reference supplies the catalog.
 |---|---|
 | Embed and own an application | `DrasiLib`, `DrasiLibBuilder`; [Stockroom starter](stockroom) and [source](stockroom/src/main.rs) |
 | Compose components and connections | `drasi_lib::graph`; [schemas, ports, and pipes](../../../docs/reference/schemas-ports-pipes.md) |
-| Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `component_by_name`, `component_by_id`, `rename_component_by_id`, `DrasiLibBuilder::with_predictable_component_ids`; [identity](#keep-identity-scopes-separate) and [assigned identities](#let-the-library-assign-component-identities) |
+| Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `GraphControl::component_handle_by_name`, `component_handle_by_id`, `rename_component`, `DrasiLibBuilder::with_predictable_component_ids`; [identity](#keep-identity-scopes-separate) and [assigned identities](#let-the-library-assign-component-identities) |
 | Manage an object's lifetime | `Component`, `ComponentHandle`, `passive_component_lifecycle!`, `WorkerFailures`; [lifecycle hooks](#follow-an-object-from-creation-to-disposal) |
 | Declare what a component guarantees | `InstanceDeclaration`, `Claim`, `Capability`, `ComponentDescription`; [component descriptions](#declare-what-a-component-guarantees) |
 | Handle reaction delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
-| Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
-| Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
-| Change a running component's configuration | `ComponentFactory::declare` fingerprints, `ComponentManagement`, `apply_desired_state`; plugin `Field::change` marks, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
+| Remove a component | `DrasiLib::remove_component`, `Request::removal`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
+| Shut down and confirm cleanup | `DrasiLib::shutdown`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
+| Change a running component's configuration | `ComponentFactory::declare` fingerprints, `ComponentManagement`, `DrasiLib::update_component`, `apply`; plugin `Field::change` marks, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent continuous models | `test-support`, `ContinuousModelTestControl`, `with_continuous_model_test_control_by_name`; [Test controls](../../../docs/reference/test-controls.md), [tests](../../tests/queries/query_test_control.rs) |
-| Select inputs through the query API | `Query::with_input_by_name`, `with_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
+| Select inputs through the query API | `Query::input`, `input_with`; [chaining and initialization](#chain-maintained-outputs) |
 | Normalize data | `MiddlewareModel`; [middleware guide](../../../docs/reference/middleware-model.md) |
 | Reorder source time | `SourceTimeMergeModel`; [time-merge guide](../../../docs/reference/time-merge.md) |
 | Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../../../docs/reference/pipe-qos.md) |
 | Share source recovery | `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#handled-input-progress-and-position-policy) |
-| Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/graph/bootstrap.rs) |
+| Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/graph/bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `QueryBootstrapResource`, `SubscriberBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/graph/query/bootstrap.rs) |
 | Pair source-owned initialization | `HostServices::bootstrap_coordination`, `Factory::bootstrap_coordination`, `SourceBootstrapCoordination`, `PluginSourceBootstrapCoordinator`, `PairedBootstrapFactory`; a paired provider node on the source's `bootstrap` input; [pair a provider](#pair-a-provider-with-its-source) and [Host coordination](../../../components/host-sdk/README.md#source-bootstrap-coordination) |
@@ -15394,14 +15421,14 @@ The book supplies the application path; the reference supplies the catalog.
 | Complete reaction work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
 | Preserve transactions | `SourceTransactionBuilder`, `TransactionModel`, `SharedStorageGroup`; [transaction guide](../../../docs/reference/transaction-model.md) |
 | Supply state and credentials | Secret store, identity provider and state store plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_state_store`, `with_provider_registry`; [resource plugins](../../../components/host-sdk/README.md#resource-plugins-secret-stores-identity-providers-and-state-stores) |
-| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `with_parameters`, `seed_outcome`, `apply_definition`, `preview_definition`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../../../docs/reference/managed-configuration.md) |
+| Describe and save an application | `GraphDefinition`, `DrasiLibBuilder::with_definition_yaml`, `with_parameters`, `seed_outcome`, `apply`, `preview`, `validate`, `settled`, `export_definition`, `management`; [graph definitions](#describe-the-application-as-a-graph-definition) and [managed configuration](../../../docs/reference/managed-configuration.md) |
 | Follow configuration changes | `configuration_changes`, the `drasi.source/configuration-changes` source; [accept a revision](#accept-a-revision-then-reconcile-it) |
-| Prune data no component owns | `DrasiLib::pruning_status`, `pruning_updates`; [orphan pruning](#prune-data-no-component-owns) |
-| Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`, `list_continuous_models`, `list_reactions`; [health monitor](stockroom/src/cli.rs) |
-| Discover source data | `DrasiLib::get_source_schema_by_name`, `graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |
-| Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::subscribe_component_logs_by_name`; [Set up logging](#set-up-logging), and Stockroom printing its services' messages in [connect.rs](stockroom/src/connect.rs) ([Run a service beside the graph](#run-a-service-beside-the-graph)) |
+| Prune data no component owns | `DrasiLib::status` (`orphan_cleanup`), `watch`; [orphan pruning](#prune-data-no-component-owns) |
+| Inspect running state | `DrasiLib::inspect_graph`, `GraphInspector`, `graph_info`, `inspect_inventory`, `ComponentGraphView`, `status`, `watch`, `needs_fixing`, `components`; [health monitor](stockroom/src/cli.rs) |
+| Discover source data | `DrasiLib::component_schema`, `graph`; [metadata](#expose-metadata-without-exposing-secrets) |
+| Configure logging and read component logs | `init_default_subscriber`, `ComponentLogRuntime`, `LogPolicy`, `DrasiLibBuilder::with_component_logging`, `DrasiLib::logs`; [Set up logging](#set-up-logging), and Stockroom printing its services' messages in [connect.rs](stockroom/src/connect.rs) ([Run a service beside the graph](#run-a-service-beside-the-graph)) |
 | Export traces and metrics | `TelemetryOptions`, `TelemetrySettings`, `TelemetryProfile`, `MetricRegistrationContext`, `otel-context` feature; [setup steps](#enable-observability-in-your-application), [observability example](../../../examples/lib/observability/README.md), [telemetry reference](../../../docs/reference/telemetry.md) |
-| Observe committed query progress | `DrasiLib::continuous_model_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/docs/telemetry-configuration.md) |
+| Observe committed query progress | `DrasiLib::progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](https://github.com/drasi-project/drasi-server/blob/09e177cf9f768e61a2cee143161b4b4934936d46/docs/telemetry-configuration.md) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
 | Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginContinuousModel`, `PluginReaction`, `PluginService`, `Factory`, `PluginDefinition`, `export_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |

@@ -3,7 +3,7 @@
 
 //! The owners of a RocksDB root: one database directory per scope and
 //! owner. A directory named by its storage key maps back to its owner; a
-//! key longer than one path segment is hashed
+//! key over the platform's length budget is hashed
 //! ([`crate::plugin::storage_directory`]), so the root keeps an owner
 //! manifest for those: an append-only file of JSON lines, each one short
 //! enough to be appended atomically, so processes sharing a root never lose
@@ -20,7 +20,11 @@ use drasi_contracts::sync::MutexExt;
 use drasi_core::interface::IndexError;
 use drasi_core_types::{ComponentId, StorageScope};
 
-pub(crate) const LONG_IDENTIFIERS: &str = ".drasi-long-identifiers-v1";
+pub(crate) const LONG_IDENTIFIERS: &str = if cfg!(windows) {
+    ".h"
+} else {
+    ".drasi-long-identifiers-v1"
+};
 pub(crate) const MANIFEST: &str = ".drasi-owner-manifest-v1";
 
 enum Line {

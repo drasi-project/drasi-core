@@ -9,15 +9,19 @@ We apply the [testing pyramid](https://martinfowler.com/articles/practical-test-
 
 ## Unit tests
 
-From the repository root, the normal local and primary CI entry point is:
+From the repository root, the normal local entry point is:
 
 ```sh
 make test
 ```
 
-It runs the foundational contract/ABI/SDK library tests first, prepares the
-plugin libraries once, then runs the workspace and every Host SDK target, and
-finally the doctests (`make test-doc`).
+It runs `make test-workspace` (the foundational contract/ABI/SDK library tests,
+then the workspace without the Host SDK, then its doctests) and
+`make test-host-sdk` (every Host SDK target and its doctests). Each part first
+builds the plugin libraries its tests load. CI runs the parts as separate jobs:
+`make test-workspace` and `make test-host-sdk-features` in
+`.github/workflows/test.yml`, and the main Host SDK suite in
+`.github/workflows/test-ffi.yml` on Linux, macOS and Windows.
 The Host SDK is tested separately with `test-support,registry,fetcher,watcher`.
 All Cargo invocations use the root lockfile. A failed prerequisite stops the
 next stage; use Cargo's reported package/target to investigate it before

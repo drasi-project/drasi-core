@@ -46,6 +46,7 @@ impl Fixture {
 
 pub struct Attribution {
     directory: PathBuf,
+    #[cfg(unix)]
     directory_identity: (u64, u64, u32),
     pub(crate) owner_token: String,
     pub(crate) fixture_id: Uuid,
@@ -102,7 +103,10 @@ impl Attribution {
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("{directory_env} must be Unicode"))?,
         );
+        #[cfg(unix)]
         let directory_identity = directory_identity(&directory)?;
+        #[cfg(not(unix))]
+        directory_identity(&directory)?;
         let executable = std::env::current_exe()
             .context("fixture attribution executable")?
             .canonicalize()
@@ -112,6 +116,7 @@ impl Attribution {
             .map_err(|_| anyhow::anyhow!("fixture attribution executable must be Unicode"))?;
         Ok(Some(Self {
             directory,
+            #[cfg(unix)]
             directory_identity,
             owner_token,
             fixture_id: Uuid::new_v4(),
