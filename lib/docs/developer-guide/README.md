@@ -8451,7 +8451,9 @@ so both operations address the same component even if its name changes:
 
 <!-- illustration: restart-preview -->
 ```rust
-let alerts = core.component_by_name(&ComponentName::try_new("alerts")?)?;
+let alerts = core
+    .graph_control()?
+    .component_handle_by_name(&ComponentName::try_new("alerts")?)?;
 alerts.stop().await?;
 alerts.start().await?;
 ```
@@ -8461,8 +8463,8 @@ or delete owned state. A failure during stop must be resolved before restarting.
 If another operation replaces the component, an old handle reports that it is
 stale rather than controlling the replacement.
 
-For `DrasiLib` topology changes, submit definitions through Chapter 17's
-configuration APIs. A standalone `Graph` changes its topology with
+For `DrasiLib` topology changes, submit definitions with `apply`
+(Chapter 17). A standalone `Graph` changes its topology with
 `GraphControl::preview` and `reconcile` instead; see Appendix B.
 
 #### State dependency policy
