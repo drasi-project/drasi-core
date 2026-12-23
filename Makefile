@@ -139,9 +139,22 @@ build-test-plugins: build-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
 
 # Only the libraries that tests outside the Host SDK load (those of
-# drasi-instance-host).
+# drasi-instance-host). A test that needs another one fails naming it.
+comma := ,
+space := $(subst ,, )
+WORKSPACE_TEST_LIBRARIES := drasi-bootstrap-provider-sqlite \
+                        drasi-continuous-model-arithmetic \
+                        drasi-continuous-model-middleware \
+                        drasi-continuous-model-query \
+                        drasi-identity-provider-test-fixture \
+                        drasi-reaction-capture \
+                        drasi-secret-store-file \
+                        drasi-source-counter \
+                        drasi-source-sqlite \
+                        drasi-test-components \
+                        instance-host-fixture
 build-workspace-test-plugins:
-	bash .github/scripts/build-test-plugins.sh --only drasi-secret-store-file,drasi-identity-provider-test-fixture,instance-host-fixture
+	bash .github/scripts/build-test-plugins.sh --only $(subst $(space),$(comma),$(strip $(WORKSPACE_TEST_LIBRARIES)))
 
 # Only the libraries that Host SDK tests load.
 build-host-sdk-test-plugins: build-telemetry-fixtures
