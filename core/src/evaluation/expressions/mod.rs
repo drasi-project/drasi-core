@@ -1459,20 +1459,28 @@ impl ExpressionEvaluator {
                         ))
                     }
                     (VariableValue::Float(n1), VariableValue::Float(n2)) => {
-                        VariableValue::Float(Float::from(
-                            n1.as_f64().unwrap_or_default() % n2.as_f64().unwrap_or_default(),
-                        ))
+                        let divisor = n2.as_f64().unwrap_or_default();
+                        if divisor == 0.0 {
+                            return Err(EvaluationError::DivideByZero);
+                        }
+                        VariableValue::Float(Float::from(n1.as_f64().unwrap_or_default() % divisor))
                     }
                     (VariableValue::Float(n1), VariableValue::Integer(n2)) => {
+                        let divisor = n2.as_i64().unwrap_or_default();
+                        if divisor == 0 {
+                            return Err(EvaluationError::DivideByZero);
+                        }
                         VariableValue::Float(Float::from(
-                            n1.as_f64().unwrap_or_default()
-                                % n2.as_i64().unwrap_or_default() as f64,
+                            n1.as_f64().unwrap_or_default() % divisor as f64,
                         ))
                     }
                     (VariableValue::Integer(n1), VariableValue::Float(n2)) => {
+                        let divisor = n2.as_f64().unwrap_or_default();
+                        if divisor == 0.0 {
+                            return Err(EvaluationError::DivideByZero);
+                        }
                         VariableValue::Float(Float::from(
-                            n1.as_i64().unwrap_or_default() as f64
-                                % n2.as_f64().unwrap_or_default(),
+                            n1.as_i64().unwrap_or_default() as f64 % divisor,
                         ))
                     }
                     _ => VariableValue::Null,
