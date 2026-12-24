@@ -17,6 +17,7 @@ members = [
   "components/oracle-common",
   "components/postgres-common",
   "components/salesforce-common",
+  "components/wal-common",
   "components/sources/mapping",
 
   # Bootstrap Plugins
@@ -107,9 +108,11 @@ members = [
 
   # State Store Plugins
   "components/state_stores/redb",
+  "components/state_stores/garnet",
 
   # WAL Plugins
   "components/wals/redb",
+  "components/wals/garnet",
 
   # FFI Primitives (shared FFI types and macros)
   "components/ffi-primitives",
@@ -175,7 +178,10 @@ utoipa = { version = "4", features = ["chrono"] }
 drasi-index-rocksdb = { version = "0.6.5", path = "components/indexes/rocksdb" }
 drasi-index-garnet = { version = "0.3.8", path = "components/indexes/garnet" }
 drasi-state-store-redb = { version = "0.2.9", path = "components/state_stores/redb" }
+drasi-state-store-garnet = { version = "0.1.0", path = "components/state_stores/garnet" }
+drasi-wal-common = { version = "0.1.0", path = "components/wal-common" }
 drasi-wal-redb = { version = "0.2.11", path = "components/wals/redb" }
+drasi-wal-garnet = { version = "0.1.0", path = "components/wals/garnet" }
 
 # Component plugins
 drasi-source-mssql = { version = "0.2.13", path = "components/sources/mssql" }

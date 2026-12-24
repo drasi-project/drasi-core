@@ -21,7 +21,6 @@
 //! Events are serialized via explicit DTOs (not by deriving serde on core
 //! domain types), keeping the wire format decoupled from the core model.
 
-mod dto;
 mod provider;
 
 #[cfg(test)]

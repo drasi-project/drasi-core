@@ -31,7 +31,11 @@
 //! ```
 
 use async_trait::async_trait;
-use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, IndexSet};
+use drasi_core::index_cache::cached_element_index::CachedElementIndex;
+use drasi_core::index_cache::cached_result_index::CachedResultIndex;
+use drasi_core::interface::{
+    CreatedIndexes, ElementIndex, IndexBackendPlugin, IndexError, IndexSet, ResultIndex,
+};
 use std::sync::Arc;
 
 use crate::checkpoint::GarnetCheckpointStore;
@@ -134,17 +138,41 @@ impl IndexBackendPlugin for GarnetIndexProvider {
         let session_state = Arc::new(GarnetSessionState::new(connection.clone()));
         let session_control = Arc::new(GarnetSessionControl::new(session_state.clone()));
 
-        let element_index = Arc::new(GarnetElementIndex::new(
+        let raw_element_index = Arc::new(GarnetElementIndex::new(
             query_id,
             connection.clone(),
             self.enable_archive,
             session_state.clone(),
         ));
-        let result_index = Arc::new(GarnetResultIndex::new(
+        let raw_result_index = Arc::new(GarnetResultIndex::new(
             query_id,
             connection.clone(),
             session_state.clone(),
         ));
+
+        let (element_index, result_index): (Arc<dyn ElementIndex>, Arc<dyn ResultIndex>) =
+            match self.cache_size {
+                Some(size) if size > 0 => {
+                    let cached_elem =
+                        Arc::new(CachedElementIndex::new(raw_element_index.clone(), size));
+                    let cached_res = Arc::new(CachedResultIndex::new(raw_result_index, size));
+
+                    let elem_hook = Arc::downgrade(&cached_elem);
+                    let res_hook = Arc::downgrade(&cached_res);
+                    session_state.on_rollback(Arc::new(move || {
+                        if let Some(elem) = elem_hook.upgrade() {
+                            elem.purge_cache();
+                        }
+                        if let Some(res) = res_hook.upgrade() {
+                            res.purge_cache();
+                        }
+                    }));
+
+                    (cached_elem, cached_res)
+                }
+                _ => (raw_element_index.clone(), raw_result_index),
+            };
+
         let future_queue = Arc::new(GarnetFutureQueue::new(
             query_id,
             connection.clone(),
@@ -165,8 +193,8 @@ impl IndexBackendPlugin for GarnetIndexProvider {
 
         Ok(CreatedIndexes {
             set: IndexSet {
-                element_index: element_index.clone(),
-                archive_index: element_index,
+                element_index,
+                archive_index: raw_element_index,
                 result_index,
                 future_queue,
                 session_control,

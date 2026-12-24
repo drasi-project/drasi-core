@@ -14,13 +14,12 @@
 
 use std::{
     hash::{Hash, Hasher},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use async_trait::async_trait;
 use hashers::builtin::DefaultHasher;
 use ordered_float::OrderedFloat;
-use tokio::sync::RwLock;
 
 use super::lru::SafeLru;
 
@@ -35,8 +34,8 @@ use crate::{
 pub struct CachedResultIndex {
     inner: Arc<dyn ResultIndex>,
 
-    value_cache: Arc<RwLock<SafeLru<u64, ValueAccumulator>>>,
-    set_count_cache: Arc<RwLock<SafeLru<(u64, OrderedFloat<f64>), isize>>>,
+    value_cache: Arc<Mutex<SafeLru<u64, ValueAccumulator>>>,
+    set_count_cache: Arc<Mutex<SafeLru<(u64, OrderedFloat<f64>), isize>>>,
 }
 
 impl CachedResultIndex {
@@ -45,9 +44,23 @@ impl CachedResultIndex {
 
         CachedResultIndex {
             inner,
-            value_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
-            set_count_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
+            value_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
+            set_count_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
         }
+    }
+
+    /// Synchronously purge all in-memory LRU caches without clearing the
+    /// underlying index. Intended for session rollback / failed-commit
+    /// invalidation so uncommitted writes cannot remain cached.
+    pub fn purge_cache(&self) {
+        self.value_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
+        self.set_count_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
     }
 }
 
@@ -55,13 +68,7 @@ impl CachedResultIndex {
 impl AccumulatorIndex for CachedResultIndex {
     async fn clear(&self) -> Result<(), IndexError> {
         self.inner.clear().await?;
-
-        let mut value_cache = self.value_cache.write().await;
-        value_cache.purge();
-
-        let mut set_count_cache = self.set_count_cache.write().await;
-        set_count_cache.purge();
-
+        self.purge_cache();
         Ok(())
     }
 
@@ -73,7 +80,7 @@ impl AccumulatorIndex for CachedResultIndex {
         let cache_key = get_hash_key(owner, key);
 
         {
-            let mut cache = self.value_cache.write().await;
+            let mut cache = self.value_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(v) = cache.get(&cache_key) {
                 return Ok(Some(v.clone()));
             }
@@ -81,8 +88,10 @@ impl AccumulatorIndex for CachedResultIndex {
 
         let value = self.inner.get(key, owner).await?;
         if let Some(v) = &value {
-            let mut cache = self.value_cache.write().await;
-            cache.put(cache_key, v.clone());
+            self.value_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .put(cache_key, v.clone());
         }
         Ok(value)
     }
@@ -97,7 +106,7 @@ impl AccumulatorIndex for CachedResultIndex {
 
         self.inner.set(key, owner, value.clone()).await?;
 
-        let mut cache = self.value_cache.write().await;
+        let mut cache = self.value_cache.lock().unwrap_or_else(|e| e.into_inner());
         match value {
             None => {
                 cache.remove(&cache_key);
@@ -127,15 +136,20 @@ impl LazySortedSetStore for CachedResultIndex {
         let cache_key = (set_id, value);
 
         {
-            let mut cache = self.set_count_cache.write().await;
+            let mut cache = self
+                .set_count_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(v) = cache.get(&cache_key) {
                 return Ok(*v);
             }
         }
 
         let count = self.inner.get_value_count(set_id, value).await?;
-        let mut cache = self.set_count_cache.write().await;
-        cache.put(cache_key, count);
+        self.set_count_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .put(cache_key, count);
         Ok(count)
     }
 
@@ -150,7 +164,10 @@ impl LazySortedSetStore for CachedResultIndex {
             .await?;
 
         let cache_key = (set_id, value);
-        let mut cache = self.set_count_cache.write().await;
+        let mut cache = self
+            .set_count_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
 
         match cache.get_mut(&cache_key) {
             None => cache.put(cache_key, delta),

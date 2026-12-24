@@ -4886,6 +4886,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-state-store-garnet"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "drasi-lib",
+ "log",
+ "redis 0.25.5",
+ "shared-tests",
+ "tokio",
+ "uuid 0.8.2",
+]
+
+[[package]]
 name = "drasi-state-store-redb"
 version = "0.2.9"
 dependencies = [
@@ -4899,17 +4912,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-wal-common"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "drasi-core",
+ "drasi-lib",
+ "ordered-float 3.9.2",
+ "serde",
+]
+
+[[package]]
+name = "drasi-wal-garnet"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "drasi-core",
+ "drasi-lib",
+ "drasi-wal-common",
+ "log",
+ "ordered-float 3.9.2",
+ "redis 0.25.5",
+ "shared-tests",
+ "tokio",
+ "uuid 0.8.2",
+]
+
+[[package]]
 name = "drasi-wal-redb"
 version = "0.2.11"
 dependencies = [
  "async-trait",
- "bincode",
  "drasi-core",
  "drasi-lib",
+ "drasi-wal-common",
  "log",
  "ordered-float 3.9.2",
  "redb",
- "serde",
  "tempfile",
  "tokio",
 ]
@@ -6873,6 +6912,7 @@ dependencies = [
  "chrono",
  "drasi-bootstrap-noop",
  "drasi-core",
+ "drasi-index-garnet",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-plugin-sdk",
@@ -6882,18 +6922,23 @@ dependencies = [
  "drasi-source-http",
  "drasi-source-otel",
  "drasi-source-postgres",
+ "drasi-state-store-garnet",
  "drasi-state-store-redb",
+ "drasi-wal-garnet",
  "drasi-wal-redb",
+ "redis 0.25.5",
  "rmp-serde",
  "serde",
  "serde_json",
  "serial_test",
+ "shared-tests",
  "tempfile",
  "testcontainers",
  "testcontainers-modules",
  "tokio",
  "tokio-postgres",
  "tracing",
+ "uuid 1.28.0",
 ]
 
 [[package]]
@@ -9394,11 +9439,16 @@ dependencies = [
  "itoa",
  "percent-encoding",
  "pin-project-lite",
+ "rustls 0.22.4",
+ "rustls-native-certs 0.7.3",
+ "rustls-pemfile 2.2.0",
+ "rustls-pki-types",
  "ryu",
  "sha1_smol",
  "socket2 0.5.10",
  "tokio",
  "tokio-retry",
+ "tokio-rustls 0.25.0",
  "tokio-util",
  "url",
 ]
@@ -9850,6 +9900,20 @@ dependencies = [
 
 [[package]]
 name = "rustls"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf4ef73721ac7bcd79b2b315da7779d8fc09718c6b3d2d1b2d94850eb8c18432"
+dependencies = [
+ "log",
+ "ring",
+ "rustls-pki-types",
+ "rustls-webpki 0.102.8",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "rustls"
 version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
@@ -9976,6 +10040,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b6275d1ee7a1cd780b64aca7726599a1dbc893b1e64144529e55c3c2f745765"
 dependencies = [
  "ring",
+ "untrusted",
+]
+
+[[package]]
+name = "rustls-webpki"
+version = "0.102.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64ca1bc8749bd4cf37b5ce386cc146580777b4e8572c7b97baf22c83f444bee9"
+dependencies = [
+ "ring",
+ "rustls-pki-types",
  "untrusted",
 ]
 
@@ -11427,6 +11502,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c28327cf380ac148141087fbfb9de9d7bd4e84ab5d2c28fbc911d753de8a7081"
 dependencies = [
  "rustls 0.21.12",
+ "tokio",
+]
+
+[[package]]
+name = "tokio-rustls"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "775e0c0f0adb3a2f22a00c4745d728b479985fc15ee7ca6a2608388c5569860f"
+dependencies = [
+ "rustls 0.22.4",
+ "rustls-pki-types",
  "tokio",
 ]
 
