@@ -30,8 +30,8 @@ use super::{
     expressions::*,
     EvaluationError, ExpressionEvaluationContext,
 };
+use crate::spooky_hash::SpookyHasher;
 use drasi_query_ast::ast::{ProjectionClause, QueryPart};
-use hashers::jenkins::spooky_hash::SpookyHasher;
 
 use super::context::{query_variables_unchanged, QueryPartEvaluationContext, QueryVariables};
 

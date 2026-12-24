@@ -21,12 +21,12 @@ use std::{
 use crate::IndexDb;
 use async_trait::async_trait;
 use bit_set::BitSet;
+use drasi_core::spooky_hash::SpookyHasher;
 use drasi_core::{
     interface::{ElementIndex, ElementStream, IndexError},
     models::{Element, ElementReference, QueryJoin, QueryJoinKey},
     path_solver::match_path::MatchPath,
 };
-use hashers::jenkins::spooky_hash::SpookyHasher;
 use prost::{bytes::BytesMut, Message};
 use rocksdb::{Cache, Options, SliceTransform, Transaction};
 use tokio::task;

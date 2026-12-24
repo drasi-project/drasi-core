@@ -1,0 +1,21 @@
+# Copyright 2026 The Drasi Authors.
+# SPDX-License-Identifier: Apache-2.0
+name: drasi-vscode-agents
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: drasi
+      POSTGRES_PASSWORD: local-demo-only
+      POSTGRES_DB: tasks
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "127.0.0.1:${PGPORT:-5432}:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/tasks.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "drasi", "-d", "tasks"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
