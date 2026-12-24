@@ -1,6 +1,10 @@
 name: Rust Lint
 
 on:
+  push:
+    # Runs on main populate the Clippy cache that pull requests restore.
+    branches:
+      - main
   pull_request:
     branches:
       - main
@@ -8,15 +12,77 @@ on:
       - feature-lib
       - release/*
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
 permissions:
   contents: read
 
+# Inlined from drasi-project/.github's rust-lint.yaml so Clippy's cache is
+# saved only from main. The job names keep the previous check names.
 jobs:
-  lint:
-    uses: drasi-project/.github/.github/workflows/rust-lint.yaml@main
-    with:
-      runner: ubuntu-24.04
-      install-jq: true
-      clippy-command: >-
-        cargo clippy --workspace --all-targets
-        --features "drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-lib/middleware-jq,drasi-source-salesforce/dynamic-plugin"
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-changes.yml
+
+  clippy:
+    name: lint / Cargo Clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjq-dev libonig-dev protobuf-compiler \
+            build-essential autoconf automake libtool flex bison
+          echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run Clippy
+        run: >-
+          cargo clippy --workspace --all-targets
+          --features "drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-lib/middleware-jq,drasi-source-salesforce/dynamic-plugin"
+          -- -Dwarnings
+
+  fmt:
+    name: lint / Cargo Fmt
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - name: Run format check
+        run: cargo fmt -- --check
+
+  typos:
+    name: lint / Typo Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Check for typos
+        uses: crate-ci/typos@cf5f1c29a8ac336af8568821ec41919923b05a83 # v1.45.1

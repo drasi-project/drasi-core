@@ -1,0 +1,48 @@
+name: CI Changes
+
+# Shared change classification for PR workflows. Callers gate their expensive
+# jobs on these outputs; the rules live in .github/scripts/ci-changes.py.
+on:
+  workflow_call:
+    outputs:
+      rust:
+        description: "'true' when Rust build, lint, and test jobs must run"
+        value: ${{ jobs.classify.outputs.rust }}
+      macos_ffi:
+        description: "'true' when the macOS FFI job must run"
+        value: ${{ jobs.classify.outputs.macos_ffi }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  classify:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.classify.outputs.rust }}
+      macos_ffi: ${{ steps.classify.outputs.macos_ffi }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Classify changed files
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files="$RUNNER_TEMP/changed-files.txt"
+          : > "$files"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            # Include rename sources so moving a file out of Rust code still counts.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)' > "$files"
+          fi
+          python3 .github/scripts/ci-changes.py --event "$EVENT_NAME" < "$files" \
+            | tee -a "$GITHUB_OUTPUT"

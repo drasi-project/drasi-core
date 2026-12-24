@@ -2,6 +2,10 @@ name: Run Tests
 
 on:
   workflow_dispatch:
+  push:
+    # Runs on main populate the Rust caches that pull requests restore.
+    branches:
+      - main
   pull_request:
     branches:
       - main
@@ -9,8 +13,18 @@ on:
       - feature-lib
       - release/*
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
+  # rust-cache hashes CARGO*/RUST* variables into its key, and the integration
+  # tests restore the workspace-tests cache, so keep these identical to
+  # test-integration.yml.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_BACKTRACE: 1
 
 permissions:
   contents: read
@@ -36,16 +50,125 @@ jobs:
       - name: Test locked candidates, packaging and handoff gates
         run: python3 .github/scripts/release-candidate.test.py
 
-  test:
-    uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
-    with:
-      runner: ubuntu-24.04
-      test-command: |
-        .github/scripts/package-visibility.test.sh
-        .github/scripts/release-with-retry.test.sh
-        python3 .github/scripts/build-test-plugins.test.py
-        python3 ci/scripts/install-protoc.test.py
-        cargo run -p xtask -- check-publish-dependency-cycles
-        cargo test --workspace --exclude drasi-host-sdk
-        make test-host-sdk
-        make test-salesforce-ffi
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-changes.yml
+
+  ci-scripts:
+    name: CI Script Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Test CI scripts
+        run: |
+          .github/scripts/package-visibility.test.sh
+          .github/scripts/release-with-retry.test.sh
+          python3 .github/scripts/build-test-plugins.test.py
+          python3 .github/scripts/ci-changes.test.py
+          python3 ci/scripts/install-protoc.test.py
+
+  workspace-tests:
+    name: Workspace Tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjq-dev libonig-dev protobuf-compiler
+          echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          docker system prune -af || true
+          df -h
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: workspace-tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check publish dependency cycles
+        run: cargo run -p xtask -- check-publish-dependency-cycles
+
+      - name: Run workspace tests
+        env:
+          REDIS_URL: redis://localhost:6379
+        run: cargo test --workspace --exclude drasi-host-sdk
+
+  ffi-plugin-tests:
+    name: Host SDK and Plugin FFI Tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjq-dev libonig-dev protobuf-compiler
+          echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run host-sdk tests against test plugins
+        run: make test-host-sdk
+
+      - name: Run Salesforce plugin FFI tests
+        run: make test-salesforce-ffi
+
+  # The main ruleset requires this exact check name. It aggregates the parallel
+  # jobs above and passes without running Rust only when the classifier proves
+  # that no Rust-affecting file changed.
+  rust-unit-tests:
+    name: test / Rust Unit Tests
+    needs: [changes, ci-scripts, workspace-tests, ffi-plugin-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every gating job to pass
+        env:
+          RUST: ${{ needs.changes.outputs.rust }}
+          CHANGES: ${{ needs.changes.result }}
+          CI_SCRIPTS: ${{ needs.ci-scripts.result }}
+          WORKSPACE_TESTS: ${{ needs.workspace-tests.result }}
+          FFI_PLUGIN_TESTS: ${{ needs.ffi-plugin-tests.result }}
+        run: |
+          rust_expected=skipped
+          if [ "$RUST" = true ]; then rust_expected=success; fi
+          status=0
+          for check in "changes $CHANGES success" \
+                       "ci-scripts $CI_SCRIPTS success" \
+                       "workspace-tests $WORKSPACE_TESTS $rust_expected" \
+                       "ffi-plugin-tests $FFI_PLUGIN_TESTS $rust_expected"; do
+            read -r job actual expected <<<"$check"
+            echo "$job: $actual (required: $expected)"
+            if [ "$actual" != "$expected" ]; then status=1; fi
+          done
+          exit "$status"

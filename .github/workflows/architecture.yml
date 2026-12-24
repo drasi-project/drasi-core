@@ -3,6 +3,14 @@ name: Architecture
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    # Runs on main populate the analysis cache that pull requests restore.
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -15,8 +23,16 @@ env:
   CARGO_TARGET_DIR: ${{ github.workspace }}/target/architecture
 
 jobs:
+  changes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-changes.yml
+
   architecture:
     name: Architecture
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -48,14 +64,17 @@ jobs:
       - name: Add isolated CLI to this job's PATH
         run: echo "$RUNNER_TEMP/bylaw/bin" >> "$GITHUB_PATH"
 
-      - name: Cache architecture analysis dependencies
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      - name: Restore architecture analysis dependencies
+        id: analysis-cache
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target/architecture
           key: architecture-${{ runner.os }}-${{ runner.arch }}-${{ env.BYLAW_REV }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'bylaw.toml') }}
+          restore-keys: |
+            architecture-${{ runner.os }}-${{ runner.arch }}-${{ env.BYLAW_REV }}-
 
       - name: Check workspace architecture
         run: |
@@ -70,6 +89,17 @@ jobs:
       - name: Ensure analysis did not change Cargo.lock
         if: always()
         run: git diff --exit-code HEAD -- Cargo.lock
+
+      # Only main saves, so pull requests cannot evict each other's caches.
+      - name: Save architecture analysis dependencies
+        if: github.ref == 'refs/heads/main' && steps.analysis-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/architecture
+          key: ${{ steps.analysis-cache.outputs.cache-primary-key }}
 
       - name: Save architecture diagnostics
         if: always()
