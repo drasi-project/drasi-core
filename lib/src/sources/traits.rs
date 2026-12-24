@@ -326,6 +326,16 @@ pub trait Source: Send + Sync {
     /// sources can participate in position-handle cleanup.
     async fn remove_position_handle(&self, _query_id: &str) {}
 
+    /// Signal that managed lifecycle startup is beginning for this source.
+    ///
+    /// Called by `SourceManager::start_all()` before `start()` during
+    /// `DrasiLib::start()` so WAL-backed sources can arm an untimed startup
+    /// pruning fence that stays closed until [`on_subscriptions_complete`](Self::on_subscriptions_complete)
+    /// is invoked after all auto-start queries have subscribed.
+    ///
+    /// The default is a no-op for sources that do not need startup fencing.
+    async fn on_startup_begin(&self) {}
+
     /// Signal that the initial batch of query subscriptions is complete.
     ///
     /// Called by the lifecycle after all auto-start queries have subscribed
@@ -431,6 +441,10 @@ impl Source for Box<dyn Source + 'static> {
 
     async fn remove_position_handle(&self, query_id: &str) {
         (**self).remove_position_handle(query_id).await
+    }
+
+    async fn on_startup_begin(&self) {
+        (**self).on_startup_begin().await
     }
 
     async fn on_subscriptions_complete(&self) {

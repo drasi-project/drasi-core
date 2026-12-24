@@ -621,3 +621,48 @@ async fn test_http_sequence_stamped_without_durability() {
 
     source.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn test_http_wal_prune_shutdown_and_restart() {
+    let port = reserve_port();
+    let source_id = "http-prune-lifecycle";
+    let source = HttpSourceBuilder::new(source_id)
+        .with_host("127.0.0.1")
+        .with_port(port)
+        .with_durability(durability_config(true, 100, CapacityPolicy::RejectIncoming))
+        .build()
+        .unwrap();
+
+    let tmp = TempDir::new().unwrap();
+    let wal = Arc::new(RedbWalProvider::new(tmp.path()));
+    init_source_with_wal(&source, wal.clone(), source_id).await;
+
+    source.on_startup_begin().await;
+    source.start().await.unwrap();
+    let sub = source.subscribe(fresh_settings(source_id)).await.unwrap();
+    sub.position_handle
+        .as_ref()
+        .unwrap()
+        .store(1, std::sync::atomic::Ordering::Release);
+    source.on_subscriptions_complete().await;
+
+    // Graceful stop must shut down and join the prune task promptly; calling
+    // stop() again must remain safe, and restarting must succeed cleanly.
+    tokio::time::timeout(Duration::from_secs(5), source.stop())
+        .await
+        .expect("first stop timed out")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), source.stop())
+        .await
+        .expect("second stop timed out")
+        .unwrap();
+
+    drop(sub);
+    source.on_startup_begin().await;
+    source.start().await.unwrap();
+    source.on_subscriptions_complete().await;
+    tokio::time::timeout(Duration::from_secs(5), source.stop())
+        .await
+        .expect("stop after restart timed out")
+        .unwrap();
+}

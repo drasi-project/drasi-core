@@ -446,6 +446,17 @@ impl ApplicationSource {
         }
     }
 
+    /// Run a single WAL pruning pass up to the current minimum confirmed subscriber
+    /// position. Returns the number of pruned entries (or `0` when durability is
+    /// disabled, fenced, or no confirmed position is available).
+    pub async fn prune_confirmed_wal(&self) -> Result<u64> {
+        let wal = self.wal.read().await.clone();
+        let Some(wal) = wal else {
+            return Ok(0);
+        };
+        prune_confirmed_wal_once(&self.base, wal.as_ref(), &self.base.id).await
+    }
+
     async fn process_events(&self) -> Result<()> {
         let mut rx = self
             .app_rx
@@ -520,6 +531,27 @@ impl ApplicationSource {
         *self.base.task_handle.write().await = Some(handle);
         Ok(())
     }
+}
+
+/// Execute a single WAL pruning pass up to the source's current confirmed watermark.
+async fn prune_confirmed_wal_once(
+    base: &SourceBase,
+    wal: &dyn WalProvider,
+    source_id: &str,
+) -> Result<u64> {
+    if let Some(confirmed) = base.compute_confirmed_position().await {
+        if confirmed > 0 {
+            let pruned = wal.prune_up_to(source_id, confirmed).await?;
+            if pruned > 0 {
+                let remaining = wal.event_count(source_id).await.unwrap_or(0);
+                debug!(
+                    "[{source_id}] WAL pruned: count={pruned}, confirmed_seq={confirmed}, remaining={remaining}"
+                );
+            }
+            return Ok(pruned);
+        }
+    }
+    Ok(0)
 }
 
 #[async_trait]
@@ -604,6 +636,7 @@ impl Source for ApplicationSource {
 
         // Spawn WAL pruning task if durability is enabled
         if let Some(wal) = wal_ref {
+            self.base.arm_startup_prune_fence().await;
             let base = self.base.clone_shared();
             let source_id = self.base.id.clone();
             let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
@@ -616,23 +649,9 @@ impl Source for ApplicationSource {
                         _ = interval.tick() => {}
                     }
                     // Finish each iteration: cancelling a WAL future can detach blocking DB work.
-                    if let Some(confirmed) = base.compute_confirmed_position().await {
-                        if confirmed > 0 {
-                            match wal.prune_up_to(&source_id, confirmed).await {
-                                Ok(pruned) => {
-                                    if pruned > 0 {
-                                        let remaining =
-                                            wal.event_count(&source_id).await.unwrap_or(0);
-                                        debug!(
-                                            "[{source_id}] WAL pruned: count={pruned}, confirmed_seq={confirmed}, remaining={remaining}"
-                                        );
-                                    }
-                                }
-                                Err(e) => {
-                                    warn!("[{source_id}] WAL prune failed: {e}");
-                                }
-                            }
-                        }
+                    if let Err(e) = prune_confirmed_wal_once(&base, wal.as_ref(), &source_id).await
+                    {
+                        warn!("[{source_id}] WAL prune failed: {e}");
                     }
                 }
             });
@@ -651,6 +670,8 @@ impl Source for ApplicationSource {
                 Some("Stopping application source".to_string()),
             )
             .await;
+
+        self.base.release_startup_prune_fence();
 
         // Wake the pruning loop and join any in-flight database work.
         let prune_task = self.prune_task.write().await.take();
@@ -762,6 +783,20 @@ impl Source for ApplicationSource {
 
     async fn initialize(&self, context: drasi_lib::context::SourceRuntimeContext) {
         self.base.initialize(context).await;
+    }
+
+    async fn remove_position_handle(&self, query_id: &str) {
+        self.base.remove_position_handle(query_id).await;
+    }
+
+    async fn on_startup_begin(&self) {
+        if self.config.durability.as_ref().is_some_and(|d| d.enabled) {
+            self.base.arm_managed_startup_prune_fence();
+        }
+    }
+
+    async fn on_subscriptions_complete(&self) {
+        self.base.release_startup_prune_fence();
     }
 
     async fn set_bootstrap_provider(

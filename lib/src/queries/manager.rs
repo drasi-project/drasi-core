@@ -1522,8 +1522,13 @@ pub struct DrasiQuery {
     bootstrap_timeout: std::time::Duration,
     // Resolved recovery policy: per-query → global default → Strict
     resolved_recovery_policy: crate::recovery::RecoveryPolicy,
-    // Track which source IDs we subscribed to, for cleanup in stop()
+    // Track which source IDs we subscribed to, for cleanup on teardown/release
     subscribed_source_ids: Arc<RwLock<Vec<String>>>,
+    // Retain position handles across stop/start cycles so stopped persistent
+    // queries remain visible in each source's min-watermark (preventing sibling
+    // queries from pruning WAL events past this query's persisted checkpoint).
+    // Cleared only on removal (`teardown_query`), reconfiguration, or failure.
+    retained_position_handles: Arc<RwLock<HashMap<String, Arc<std::sync::atomic::AtomicU64>>>>,
     // Per-query output metrics (outbox, sequence, snapshot health)
     output_metrics: Arc<QueryOutputMetrics>,
 }
@@ -1573,6 +1578,7 @@ impl DrasiQuery {
             bootstrap_timeout,
             resolved_recovery_policy,
             subscribed_source_ids: Arc::new(RwLock::new(Vec::new())),
+            retained_position_handles: Arc::new(RwLock::new(HashMap::new())),
             output_metrics: Arc::new(QueryOutputMetrics::new()),
         })
     }
@@ -3417,6 +3423,11 @@ impl Query for DrasiQuery {
         let subscriptions_for_processor = self.subscription_tasks.clone();
         let sources_for_processor = self.source_manager.clone();
         let fq_source_for_processor = Arc::clone(&future_queue_source);
+        // Retain clones on `DrasiQuery` so `stop()` preserves WAL watermark
+        // protection while the persistent query is paused; cleared only on
+        // removal (`teardown_query`), reconfiguration, or startup failure.
+        *self.retained_position_handles.write().await = position_handles.clone();
+        let retained_handles_for_processor = self.retained_position_handles.clone();
         let position_handles_for_processor = position_handles;
         let outbox_writer_for_processor = self.outbox_writer.read().await.clone();
         let live_results_writer_for_processor = self.live_results_writer.read().await.clone();
@@ -3461,6 +3472,7 @@ impl Query for DrasiQuery {
                                 handle.abort();
                                 let _ = handle.await;
                             }
+                            retained_handles_for_processor.write().await.clear();
                             for source_id in &source_ids_for_processor {
                                 if let Some(source) = sources_for_processor.get_source_instance(source_id).await {
                                     source.remove_position_handle(&query_id).await;
@@ -3809,22 +3821,12 @@ impl Query for DrasiQuery {
             fq.stop().await;
         }
 
-        // Release position handles so sources can advance their min-watermark.
-        // Each subscribed source may hold a position handle for this query.
-        {
-            let source_ids = self.subscribed_source_ids.read().await;
-            for source_id in source_ids.iter() {
-                if let Some(source) = self.source_manager.get_source_instance(source_id).await {
-                    source.remove_position_handle(&self.base.config.id).await;
-                    debug!(
-                        "Query '{}' released position handle for source '{}'",
-                        self.base.config.id, source_id
-                    );
-                }
-            }
-        }
-        // Clear tracked source IDs
-        self.subscribed_source_ids.write().await.clear();
+        // Note: intentionally keep `retained_position_handles` and do NOT call
+        // `source.remove_position_handle()` here. A stopped persistent query
+        // still retains its checkpoint on disk for resume via `start_query()`;
+        // releasing its handle on stop would allow sibling queries to prune the
+        // WAL past this query's checkpoint. Handles are released when the query
+        // is removed (`teardown_query`) or reconfigured (`release_persistent_handles`).
 
         // Use QueryBase common stop behavior to finish shutting down the processor task
         self.base.stop_common().await?;
@@ -3947,6 +3949,18 @@ impl Query for DrasiQuery {
         let future_queue_source = self.future_queue_source.write().await.take();
         if let Some(fq) = future_queue_source {
             fq.stop().await;
+        }
+
+        self.retained_position_handles.write().await.clear();
+        let source_ids: Vec<String> = self.subscribed_source_ids.write().await.drain(..).collect();
+        for source_id in source_ids {
+            if let Some(source) = self.source_manager.get_source_instance(&source_id).await {
+                source.remove_position_handle(&self.base.config.id).await;
+                debug!(
+                    "Query '{}' released position handle for source '{}'",
+                    self.base.config.id, source_id
+                );
+            }
         }
 
         *self.checkpoint_store.write().await = None;
@@ -4262,6 +4276,21 @@ impl QueryManager {
             || async {},
         )
         .await?;
+
+        // Release position handles on every subscribed source now that the
+        // query is being removed (not merely paused), so sources can advance
+        // their min-watermark past this removed query.
+        if let Some(ref config) = query_config {
+            for sub in &config.sources {
+                if let Some(source) = self
+                    .source_manager
+                    .get_source_instance(&sub.source_id)
+                    .await
+                {
+                    source.remove_position_handle(&id).await;
+                }
+            }
+        }
 
         // After teardown: clear persistent indexes, checkpoints, outbox, live
         // results, and result sequence so a future query with the same ID starts

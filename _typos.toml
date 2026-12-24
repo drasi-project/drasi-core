@@ -30,3 +30,7 @@ Unter = "Unter"
 tme = "tme"
 unparseable = "unparseable"
 
+[default.extend-identifiers]
+# TLA+ CommunityModules Json module operator for NDJSON files
+ndJsonDeserialize = "ndJsonDeserialize"
+
