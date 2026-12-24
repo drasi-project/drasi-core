@@ -11,6 +11,7 @@ members = [
   "lib",
 
   # Shared component libraries
+  "components/cosmosdb-common",
   "components/mssql-common",
   "components/mysql-common",
   "components/kubernetes-common",
@@ -104,12 +105,15 @@ members = [
   # Index Plugins
   "components/indexes/rocksdb",
   "components/indexes/garnet",
+  "components/indexes/cosmosdb",
 
   # State Store Plugins
   "components/state_stores/redb",
+  "components/state_stores/cosmosdb",
 
   # WAL Plugins
   "components/wals/redb",
+  "components/wals/cosmosdb",
 
   # FFI Primitives (shared FFI types and macros)
   "components/ffi-primitives",
@@ -174,8 +178,12 @@ roaring = ">=0.11.2, <0.11.4"
 utoipa = { version = "4", features = ["chrono"] }
 drasi-index-rocksdb = { version = "0.6.5", path = "components/indexes/rocksdb" }
 drasi-index-garnet = { version = "0.3.8", path = "components/indexes/garnet" }
+drasi-index-cosmosdb = { version = "0.1.0", path = "components/indexes/cosmosdb" }
+drasi-cosmosdb-common = { version = "0.1.0", path = "components/cosmosdb-common" }
 drasi-state-store-redb = { version = "0.2.9", path = "components/state_stores/redb" }
+drasi-state-store-cosmosdb = { version = "0.1.0", path = "components/state_stores/cosmosdb" }
 drasi-wal-redb = { version = "0.2.11", path = "components/wals/redb" }
+drasi-wal-cosmosdb = { version = "0.1.0", path = "components/wals/cosmosdb" }
 
 # Component plugins
 drasi-source-mssql = { version = "0.2.13", path = "components/sources/mssql" }

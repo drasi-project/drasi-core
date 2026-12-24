@@ -19,9 +19,13 @@ drasi-source-otel.workspace = true
 drasi-bootstrap-noop = { path = "../components/bootstrappers/noop" }
 drasi-reaction-application.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["plugin-descriptor"] }
+drasi-index-cosmosdb = { workspace = true, features = ["plugin-descriptor"] }
 drasi-plugin-sdk.workspace = true
 drasi-state-store-redb.workspace = true
+drasi-state-store-cosmosdb.workspace = true
 drasi-wal-redb.workspace = true
+drasi-wal-cosmosdb.workspace = true
+shared-tests = { path = "../shared-tests" }
 
 tokio = { version = "1.6", features = ["full"] }
 testcontainers = "0.27"
@@ -37,4 +41,6 @@ tracing = "0.1"
 serial_test = "3"
 tempfile = "3"
 bytes = "1"
+futures = "0.3"
+ordered-float = "3.7"
 rmp-serde = "1"
