@@ -68,6 +68,71 @@ async fn test_substring() {
 }
 
 #[tokio::test]
+async fn test_substring_character_boundaries() {
+    let substring = text::Substring {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for (input, start, length, expected) in [
+        ("héllo", 2, None, "llo"),
+        ("héllo", 3, None, "lo"),
+        ("héllo", 1, Some(2), "él"),
+        ("a😀éz", 1, Some(2), "😀é"),
+        ("héllo", 5, None, ""),
+        ("héllo", 5, Some(0), ""),
+        ("", 0, Some(0), ""),
+    ] {
+        let mut args = vec![
+            VariableValue::String(input.to_string()),
+            VariableValue::Integer(start.into()),
+        ];
+        if let Some(length) = length {
+            args.push(VariableValue::Integer(length.into()));
+        }
+        let result = substring.call(&context, &get_func_expr(), args).await;
+        assert_eq!(result.unwrap(), VariableValue::String(expected.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn test_substring_character_bounds() {
+    let substring = text::Substring {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for (input, start, length) in [
+        ("abc", 1, 3),
+        ("héllo", 4, 2),
+        ("héllo", 6, 0),
+        ("abc", 1, i64::MAX),
+        ("abc", i64::MAX, i64::MAX),
+    ] {
+        let args = vec![
+            VariableValue::String(input.to_string()),
+            VariableValue::Integer(start.into()),
+            VariableValue::Integer(length.into()),
+        ];
+        let result = substring.call(&context, &get_func_expr(), args).await;
+        assert!(matches!(
+            result.unwrap_err().error,
+            FunctionEvaluationError::InvalidType { .. }
+        ));
+    }
+
+    let args = vec![
+        VariableValue::String("héllo".to_string()),
+        VariableValue::Integer(6.into()),
+    ];
+    let result = substring.call(&context, &get_func_expr(), args).await;
+    assert!(matches!(
+        result.unwrap_err().error,
+        FunctionEvaluationError::InvalidArgument(1)
+    ));
+}
+
+#[tokio::test]
 async fn test_substring_zero_length() {
     let substring = text::Substring {};
     let binding = QueryVariables::new();

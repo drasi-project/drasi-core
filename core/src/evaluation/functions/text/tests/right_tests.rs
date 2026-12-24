@@ -56,6 +56,31 @@ async fn test_right() {
 }
 
 #[tokio::test]
+async fn test_right_character_boundaries() {
+    let right = text::Right {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for (input, length, expected) in [
+        ("héllo", 4, "éllo"),
+        ("héllo", 3, "llo"),
+        ("a😀éz", 3, "😀éz"),
+        ("é", 1, "é"),
+        ("é", 2, "é"),
+        ("", 1, ""),
+        ("héllo", i64::MAX, "héllo"),
+    ] {
+        let args = vec![
+            VariableValue::String(input.to_string()),
+            VariableValue::Integer(length.into()),
+        ];
+        let result = right.call(&context, &get_func_expr(), args).await;
+        assert_eq!(result.unwrap(), VariableValue::String(expected.to_string()));
+    }
+}
+
+#[tokio::test]
 async fn test_right_too_many_args() {
     let right = text::Right {};
     let binding = QueryVariables::new();
