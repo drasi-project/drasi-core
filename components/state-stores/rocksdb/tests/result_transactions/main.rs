@@ -782,34 +782,37 @@ async fn shared_group_crash_child() {
     panic!("the child must exit at the requested transaction boundary");
 }
 
+async fn run_crash_child(test: &str, directory: &Path, committed: bool) {
+    let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", test, "--ignored", "--nocapture"])
+        .env(GROUP_CRASH_ROOT, directory)
+        .env(GROUP_CRASH_AFTER, committed.to_string())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn crash child");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while child.try_wait().expect("poll crash child").is_none() {
+        if std::time::Instant::now() >= deadline {
+            child.kill().expect("kill timed out crash child");
+            let output = child
+                .wait_with_output()
+                .expect("reap timed out crash child");
+            panic!("{test} timed out: {output:?}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let output = child
+        .wait_with_output()
+        .expect("collect crash child output");
+    assert_eq!(output.status.code(), Some(76), "{output:?}");
+}
+
 #[tokio::test]
 async fn shared_group_recovers_atomic_output_after_process_exit() {
     for committed in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "shared_group_crash_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env(GROUP_CRASH_ROOT, directory.path())
-            .env(GROUP_CRASH_AFTER, committed.to_string())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while child.try_wait().unwrap().is_none() {
-            if std::time::Instant::now() >= deadline {
-                child.kill().unwrap();
-                let output = child.wait_with_output().unwrap();
-                panic!("shared transaction child timed out: {output:?}");
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        let output = child.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(76), "{output:?}");
+        run_crash_child("shared_group_crash_child", directory.path(), committed).await;
         let group =
             TransactionGroup::try_new(resources(directory.path(), "group-crash").await).unwrap();
         let journal = group.journal_transaction("output").unwrap();
@@ -1876,6 +1879,115 @@ async fn output_generation_and_committed_head_survive_checkpoint_clear_and_reope
             .expect("isolated lifetime"),
         None
     );
+}
+
+#[tokio::test]
+#[ignore = "explicit child of outbox_trim_recovers_after_process_exit"]
+async fn outbox_trim_crash_child() {
+    let directory = std::path::PathBuf::from(std::env::var(GROUP_CRASH_ROOT).unwrap());
+    let bundle = resources(&directory, "trim-crash").await;
+    let writer = bundle.outbox_writer().unwrap();
+    let partition = query_partition();
+    let begin = || SessionGuard::begin(bundle.indexes().session_control.clone());
+    let seed = begin().await.unwrap();
+    for seq in [1, 3, 7] {
+        writer.append(&partition, seq, b"old").await.unwrap();
+    }
+    assert_eq!(writer.trim_before(&partition, 3).await.unwrap(), 1);
+    seed.commit().await.unwrap();
+
+    let session = begin().await.unwrap();
+    assert_eq!(
+        writer
+            .append_and_trim(&partition, 9, b"new", 7)
+            .await
+            .unwrap(),
+        1
+    );
+    if std::env::var(GROUP_CRASH_AFTER).unwrap() == "true" {
+        session.commit().await.unwrap();
+    }
+    std::process::exit(76);
+}
+
+#[tokio::test]
+async fn outbox_trim_recovers_after_process_exit() {
+    for committed in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        run_crash_child("outbox_trim_crash_child", directory.path(), committed).await;
+        let bundle = resources(directory.path(), "trim-crash").await;
+        let writer = bundle.outbox_writer().unwrap();
+        let partition = query_partition();
+        let rows = writer.read_from(&partition, 0).await.unwrap();
+        let expected = if committed { [7, 9] } else { [3, 7] };
+        assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), expected);
+        let session = SessionGuard::begin(bundle.indexes().session_control.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            writer.trim_before(&partition, 8).await.unwrap(),
+            if committed { 1 } else { 2 }
+        );
+        writer.append(&partition, 2, b"late").await.unwrap();
+        assert_eq!(writer.trim_before(&partition, 8).await.unwrap(), 1);
+        session.commit().await.unwrap();
+        let rows = writer.read_from(&partition, 0).await.unwrap();
+        if committed {
+            assert_eq!(rows, [(9, b"new".to_vec())]);
+        } else {
+            assert!(rows.is_empty());
+        }
+    }
+}
+
+#[test]
+fn outbox_trim_does_not_rescan_deleted_history() {
+    // RocksDB counters are thread-local. Use one blocking worker for the
+    // reset, the actual provider call and the counter read.
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(async {
+            let directory = tempfile::tempdir().unwrap();
+            let bundle = resources(directory.path(), "trim-scan").await;
+            let writer = bundle.outbox_writer().unwrap();
+            let partition = query_partition();
+            let begin = || SessionGuard::begin(bundle.indexes().session_control.clone());
+            let seed = begin().await.unwrap();
+            for seq in 1..=128 {
+                writer.append(&partition, seq, b"data").await.unwrap();
+            }
+            seed.commit().await.unwrap();
+            let trim = begin().await.unwrap();
+            assert_eq!(writer.trim_before(&partition, 128).await.unwrap(), 127);
+            trim.commit().await.unwrap();
+
+            let next = begin().await.unwrap();
+            let worker = tokio::task::spawn_blocking(|| {
+                rocksdb::perf::set_perf_stats(rocksdb::PerfStatsLevel::EnableCount);
+                rocksdb::PerfContext::default().reset();
+                std::thread::current().id()
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                writer
+                    .append_and_trim(&partition, 129, b"new", 129)
+                    .await
+                    .unwrap(),
+                1
+            );
+            let skipped = tokio::task::spawn_blocking(move || {
+                assert_eq!(worker, std::thread::current().id());
+                rocksdb::PerfContext::default()
+                    .metric(rocksdb::PerfMetric::InternalDeleteSkippedCount)
+            })
+            .await
+            .unwrap();
+            next.commit().await.unwrap();
+            assert_eq!(skipped, 0, "trim revisited deleted outbox entries");
+        });
 }
 
 #[tokio::test]

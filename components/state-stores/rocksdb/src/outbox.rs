@@ -15,20 +15,20 @@
 //! RocksDB implementation of [`OutboxWriter`].
 //!
 //! Uses a dedicated `outbox` column family with keys formatted as:
-//! `{storage_key}:{sequence_u64_be}` (8-byte big-endian suffix for ordered iteration).
+//! `{storage_key}\0{sequence_u64_be}` (8-byte big-endian suffix for ordered iteration).
 //!
 //! When a session is active, `append` stages into that transaction so outbox
 //! entries commit atomically with index writes, source checkpoints, live
-//! results, and the result sequence. Outside a session (tests, wipe/trim)
-//! writes go directly to the DB.
+//! results, and the result sequence. Standalone appends and sequence trims
+//! use their own transaction to keep the trim boundary consistent.
 
 use drasi_core_types::OutputPartition;
 use std::sync::Arc;
 
-use crate::{IndexDb, RocksDbSessionState};
+use crate::{checkpoint::STREAM_STATE_CF, IndexDb, RocksDbSessionState};
 use async_trait::async_trait;
 use drasi_core::interface::{IndexError, OutboxPageLimits, OutboxWriter};
-use rocksdb::{ColumnFamilyDescriptor, IteratorMode};
+use rocksdb::{ColumnFamilyDescriptor, IteratorMode, Transaction, TransactionDB};
 use tokio::task;
 
 /// Column family name for outbox data.
@@ -137,6 +137,98 @@ impl RocksDbOutboxWriter {
     }
 }
 
+fn with_write<T>(
+    db: &IndexDb,
+    session: &RocksDbSessionState,
+    require_session: bool,
+    write: impl FnOnce(&Transaction<'_, TransactionDB>) -> Result<T, IndexError>,
+) -> Result<T, IndexError> {
+    if require_session {
+        return session.with_txn(write);
+    }
+    let txn = db.transaction_opt(
+        &session.write_options(),
+        &rocksdb::TransactionOptions::default(),
+    );
+    let result = write(&txn)?;
+    txn.commit().map_err(IndexError::other)?;
+    Ok(result)
+}
+
+// No sequence below this partition's floor can be present. Lock the floor
+// before changing rows so an older append cannot race a trim past that row.
+fn trim_floor(
+    txn: &Transaction<'_, TransactionDB>,
+    state: &impl rocksdb::AsColumnFamilyRef,
+    key: &str,
+) -> Result<Option<u64>, IndexError> {
+    txn.get_for_update_cf(state, key, true)
+        .map_err(IndexError::other)?
+        .map(|bytes| {
+            bytes
+                .try_into()
+                .map(u64::from_be_bytes)
+                .map_err(|_| IndexError::CorruptedData)
+        })
+        .transpose()
+}
+
+pub(crate) fn stage_append(
+    db: &IndexDb,
+    txn: &Transaction<'_, TransactionDB>,
+    partition: &str,
+    sequence: u64,
+    data: &[u8],
+) -> Result<(), IndexError> {
+    let state = crate::column_family(db, STREAM_STATE_CF)?;
+    let floor_key = format!("outbox_floor:{partition}");
+    if trim_floor(txn, &state, &floor_key)?.is_some_and(|floor| sequence < floor) {
+        txn.put_cf(&state, floor_key, sequence.to_be_bytes())
+            .map_err(IndexError::other)?;
+    }
+    let cf = crate::column_family(db, OUTBOX_CF)?;
+    txn.put_cf(&cf, make_key(partition, sequence), data)
+        .map_err(IndexError::other)
+}
+
+pub(crate) fn stage_trim_before(
+    db: &IndexDb,
+    txn: &Transaction<'_, TransactionDB>,
+    partition: &str,
+    retain_from: u64,
+) -> Result<usize, IndexError> {
+    let state = crate::column_family(db, STREAM_STATE_CF)?;
+    let floor_key = format!("outbox_floor:{partition}");
+    let floor = trim_floor(txn, &state, &floor_key)?;
+    if retain_from <= floor.unwrap_or(0) {
+        return Ok(0);
+    }
+    // On first use, including databases created before floors were recorded,
+    // start at the partition prefix. A floor need not name an existing row.
+    let prefix = make_prefix(partition);
+    let start = floor.map(|seq| make_key(partition, seq));
+    let cf = crate::column_family(db, OUTBOX_CF)?;
+    let keys = collect_prefix_keys(
+        txn.iterator_cf(
+            &cf,
+            IteratorMode::From(
+                start.as_deref().unwrap_or(&prefix),
+                rocksdb::Direction::Forward,
+            ),
+        ),
+        &prefix,
+        Some(retain_from),
+    )?;
+    // Mutating the transaction invalidates its iterator.
+    let removed = keys.len();
+    for key in keys {
+        txn.delete_cf(&cf, key).map_err(IndexError::other)?;
+    }
+    txn.put_cf(&state, floor_key, retain_from.to_be_bytes())
+        .map_err(IndexError::other)?;
+    Ok(removed)
+}
+
 fn delete_keys(
     db: &IndexDb,
     session_state: &RocksDbSessionState,
@@ -169,47 +261,43 @@ fn collect_prefix_keys(
 ) -> Result<Vec<Vec<u8>>, IndexError> {
     let mut keys = Vec::new();
     for item in iter {
-        match item {
-            Ok((key, _)) => {
-                if !key.starts_with(prefix) {
-                    break;
-                }
-                match retain_from {
-                    Some(retain_from) => match sequence_from_key(&key, prefix.len()) {
-                        Some(seq) if seq < retain_from => keys.push(key.to_vec()),
-                        Some(_) => break,
-                        None => {}
-                    },
-                    None => keys.push(key.to_vec()),
-                }
-            }
-            Err(e) => return Err(IndexError::other(e)),
+        let (key, _) = item.map_err(IndexError::other)?;
+        if !key.starts_with(prefix) {
+            break;
         }
+        if let Some(retain_from) = retain_from {
+            let suffix = key[prefix.len()..]
+                .try_into()
+                .map_err(|_| IndexError::CorruptedData)?;
+            if u64::from_be_bytes(suffix) >= retain_from {
+                break;
+            }
+        }
+        keys.push(key.into_vec());
     }
     Ok(keys)
 }
 
-fn collect_keys_for_trim(
+fn collect_partition_keys(
     db: &IndexDb,
     session_state: &RocksDbSessionState,
     require_session: bool,
     cf: &impl rocksdb::AsColumnFamilyRef,
     prefix: &[u8],
-    retain_from: Option<u64>,
 ) -> Result<Vec<Vec<u8>>, IndexError> {
     if require_session {
         session_state.with_txn(|txn| {
             collect_prefix_keys(
                 txn.iterator_cf(cf, IteratorMode::From(prefix, rocksdb::Direction::Forward)),
                 prefix,
-                retain_from,
+                None,
             )
         })
     } else {
         collect_prefix_keys(
             db.iterator_cf(cf, IteratorMode::From(prefix, rocksdb::Direction::Forward)),
             prefix,
-            retain_from,
+            None,
         )
     }
 }
@@ -239,7 +327,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         query_id.validate()?;
         let db = self.db.clone();
         let session_state = self.session_state.clone();
-        let key = make_key(&query_id.storage_key(), sequence);
+        let partition = query_id.storage_key();
         let data = data.to_vec();
         // Capture intent before spawn_blocking: if this append was scheduled
         // inside a session, cancellation/rollback must not fall back to a
@@ -247,13 +335,9 @@ impl OutboxWriter for RocksDbOutboxWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = crate::column_family(&db, OUTBOX_CF)?;
-            if require_session {
-                session_state
-                    .with_txn(|txn| txn.put_cf(&cf, &key, &data).map_err(IndexError::other))
-            } else {
-                db.put_cf(&cf, &key, &data).map_err(IndexError::other)
-            }
+            with_write(&db, &session_state, require_session, |txn| {
+                stage_append(&db, txn, &partition, sequence, &data)
+            })
         })
         .await
         .map_err(IndexError::other)?
@@ -352,22 +436,13 @@ impl OutboxWriter for RocksDbOutboxWriter {
         query_id.validate()?;
         let db = self.db.clone();
         let session_state = self.session_state.clone();
-        let prefix = make_prefix(&query_id.storage_key());
+        let partition = query_id.storage_key();
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = crate::column_family(&db, OUTBOX_CF)?;
-            let keys = collect_keys_for_trim(
-                &db,
-                &session_state,
-                require_session,
-                &cf,
-                &prefix,
-                Some(retain_from),
-            )?;
-            let removed = keys.len();
-            delete_keys(&db, &session_state, require_session, &cf, &keys)?;
-            Ok(removed)
+            with_write(&db, &session_state, require_session, |txn| {
+                stage_trim_before(&db, txn, &partition, retain_from)
+            })
         })
         .await
         .map_err(IndexError::other)?
@@ -386,8 +461,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
 
         task::spawn_blocking(move || {
             let cf = crate::column_family(&db, OUTBOX_CF)?;
-            let keys =
-                collect_keys_for_trim(&db, &session_state, require_session, &cf, &prefix, None)?;
+            let keys = collect_partition_keys(&db, &session_state, require_session, &cf, &prefix)?;
             let total = keys.len();
             if total <= capacity {
                 return Ok(0);

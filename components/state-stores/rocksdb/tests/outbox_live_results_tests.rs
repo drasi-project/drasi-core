@@ -759,6 +759,41 @@ async fn test_outbox_clear() {
 }
 
 #[tokio::test]
+async fn outbox_trim_rejects_a_malformed_boundary_without_deleting_rows() {
+    let tmp = TempDir::new().unwrap();
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
+    let writer = outbox_writer(db.clone());
+    let partition = drasi_core_types::OutputPartition::Component(query());
+    writer.append(&partition, 2, b"two").await.unwrap();
+    let state = db.cf_handle("stream_state").unwrap();
+    let boundary = format!("outbox_floor:{}", partition.storage_key());
+    db.put_cf(&state, boundary, b"bad").unwrap();
+    assert!(matches!(
+        writer.trim_before(&partition, 3).await,
+        Err(IndexError::CorruptedData)
+    ));
+    assert_eq!(
+        writer.read_from(&partition, 0).await.unwrap(),
+        [(2, b"two".to_vec())]
+    );
+}
+
+#[tokio::test]
+async fn outbox_trim_includes_older_standalone_writes_and_isolates_partitions() {
+    let tmp = TempDir::new().unwrap();
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
+    let writer = outbox_writer(db);
+    let first = drasi_core_types::OutputPartition::Component(query());
+    let second = drasi_core_types::OutputPartition::Component(other_query());
+    writer.append(&first, 5, b"five").await.unwrap();
+    writer.append(&second, 1, b"one").await.unwrap();
+    assert_eq!(writer.trim_before(&first, 6).await.unwrap(), 1);
+    writer.append(&first, 2, b"late").await.unwrap();
+    assert_eq!(writer.trim_before(&first, 3).await.unwrap(), 1);
+    assert_eq!(writer.trim_before(&second, 2).await.unwrap(), 1);
+}
+
+#[tokio::test]
 async fn test_outbox_trim_to_capacity() {
     let tmp = TempDir::new().unwrap();
     let db = open_db(tmp.path().to_str().unwrap(), &query());

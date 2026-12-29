@@ -113,17 +113,14 @@ impl OutboxWriter for ScopedOutboxWriter {
         data: &[u8],
     ) -> Result<(), IndexError> {
         query_id.validate()?;
-        let key = key(&prefix(&query_id.storage_key())?, sequence);
+        let partition = query_id.storage_key();
         let data = data.to_vec();
         let db = self.db.clone();
         let session = self.session.clone();
         self.work
             .run(move || {
-                let cf = db.cf_handle(OUTBOX_CF).ok_or(IndexError::CorruptedData)?;
                 session.with_txn(|transaction| {
-                    transaction
-                        .put_cf(&cf, key, data)
-                        .map_err(IndexError::other)
+                    crate::outbox::stage_append(&db, transaction, &partition, sequence, &data)
                 })
             })
             .await
@@ -176,30 +173,13 @@ impl OutboxWriter for ScopedOutboxWriter {
         retain_from: u64,
     ) -> Result<usize, IndexError> {
         query_id.validate()?;
-        let prefix = prefix(&query_id.storage_key())?;
+        let partition = query_id.storage_key();
         let db = self.db.clone();
         let session = self.session.clone();
         self.work
             .run(move || {
-                let cf = db.cf_handle(OUTBOX_CF).ok_or(IndexError::CorruptedData)?;
                 session.with_txn(|transaction| {
-                    let mut keys = Vec::new();
-                    for entry in transaction
-                        .iterator_cf(&cf, IteratorMode::From(&prefix, Direction::Forward))
-                    {
-                        let (key, _) = entry.map_err(IndexError::other)?;
-                        if !key.starts_with(&prefix) || sequence(&key, prefix.len())? >= retain_from
-                        {
-                            break;
-                        }
-                        keys.push(key);
-                    }
-                    // Mutating a transaction invalidates its live iterator.
-                    let removed = keys.len();
-                    for key in keys {
-                        transaction.delete_cf(&cf, key).map_err(IndexError::other)?;
-                    }
-                    Ok(removed)
+                    crate::outbox::stage_trim_before(&db, transaction, &partition, retain_from)
                 })
             })
             .await
