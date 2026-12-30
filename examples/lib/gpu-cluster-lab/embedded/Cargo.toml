@@ -26,13 +26,14 @@ drasi-continuous-model-policy = { path = "../../../../components/continuous-mode
 drasi-continuous-model-optimizer = { path = "../../../../components/continuous-models/optimizer" }
 drasi-reaction-http = { path = "../../../../components/reactions/http" }
 drasi-reaction-sse = { path = "../../../../components/reactions/sse" }
-# Drasi Server as a library: its management API, admin UI and RocksDB store
-# registration, served over this host's instance.
-drasi-server = { path = "../../../../../drasi-server" }
+# What the graph names that DrasiLib does not build itself: the RocksDB
+# state store, and DrasiLib's built-in bridge, which every host links.
+drasi-state-store-rocksdb = { path = "../../../../components/state-stores/rocksdb" }
+drasi-bridge = { path = "../../../../components/bridge" }
 anyhow = "1"
 axum = "0.7"
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 tracing = "0.1"
 
 [dev-dependencies]

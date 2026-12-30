@@ -3,7 +3,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 //
-// Adapted from validateNativeSseGraph in drasi-server/examples/native-sse-client/index.tsx,
+// Adapted from validateNativeSseGraph in examples/native-sse-client/index.tsx of the Drasi Server repository,
 // reading the lab's own /graph endpoint.
 
 import { DrasiError, type DrasiErrorDetails } from '@drasi/ui-core';

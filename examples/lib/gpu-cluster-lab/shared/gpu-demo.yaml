@@ -1,10 +1,9 @@
 # Copyright 2026 The Drasi Authors.
 # Licensed under the Apache License, Version 2.0.
 #
-# The GPU Cluster Lab's graph: the gpu-demo instance's definition. The
-# embedded runtime (../embedded) and the Drasi Server configuration (in the
-# sibling Drasi Server checkout,
-# drasi-server/examples/gpu-cluster-lab/server/server.yaml) both run it.
+# The GPU Cluster Lab's graph: the gpu-demo instance's definition. The lab's
+# own DrasiLib host (../embedded) runs it; the Drasi Server version of the
+# lab, in the Drasi Server repository, runs the same file.
 #
 # PostgreSQL holds every durable fact: the configuration, the saved plan, the
 # decision history and the control service's timeline events. The graph only

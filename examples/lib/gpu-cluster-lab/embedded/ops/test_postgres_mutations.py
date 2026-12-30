@@ -131,12 +131,12 @@ class PostgresMutationChecks(unittest.TestCase):
 
     def test_running_names_every_component_that_does_not_run(self):
         instance = probe.Probe.__new__(probe.Probe)
-        listing = [{"name": name, "status": "Running"} for name in probe.COMPONENTS]
+        listing = [{"name": name, "state": "Running"} for name in probe.COMPONENTS]
         instance.components = lambda: listing
         instance.running()
-        listing[0] = {"name": listing[0]["name"], "status": "Error"}
+        listing[0] = {"name": listing[0]["name"], "state": "Failed"}
         del listing[1]
-        with self.assertRaisesRegex(AssertionError, "postgres.*Error.*tables.*None"):
+        with self.assertRaisesRegex(AssertionError, "postgres.*Failed.*tables.*None"):
             instance.running()
 
     def test_simulator_status_is_its_latest_status_event(self):
@@ -156,14 +156,14 @@ class PostgresMutationChecks(unittest.TestCase):
 
     def test_recovery_finding_needs_a_running_graph_and_a_refused_plan(self):
         before, after = {"inputs_ready": True}, {"inputs_ready": False}
-        components = [{"name": name, "status": "Running"} for name in ("postgres", "tables", "simulator")]
+        components = [{"name": name, "state": "Running"} for name in ("postgres", "tables", "simulator")]
         for status in probe.REFUSALS:
             self.assertTrue(probe.recovery_readiness_regressed(before, after, components, status))
         self.assertFalse(probe.recovery_readiness_regressed(before, {"inputs_ready": True}, components,
                                                            "application-rejected"))
         self.assertFalse(probe.recovery_readiness_regressed(before, after, components,
                                                            "awaiting-source-bootstrap"))
-        components[0]["status"] = "Error"
+        components[0]["state"] = "Failed"
         self.assertFalse(probe.recovery_readiness_regressed(before, after, components,
                                                            "application-rejected"))
 

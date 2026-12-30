@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import { queryIds, rowKey, validateRow } from '../../shared/ui/src/rows.ts';
 
 const demo = process.env.DEMO_URL ?? 'http://localhost:5400';
-const drasi = process.env.DRASI_URL ?? 'http://localhost:8080';
 const mode = process.argv[2] ?? '--smoke';
 assert.ok(['--smoke', '--errors', '--concurrency', '--commands', '--runbook', '--acceptance',
   '--restart-snapshot', '--restart-verify'].includes(mode), 'Unknown live check mode');
@@ -214,13 +213,9 @@ async function rejectedCommands() {
     ['/internal/placement-proposals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 403],
     ['/internal/placement-proposals', { method: 'POST', headers: { ...headers, origin: 'http://localhost:5400' }, body: '{}' }, 403],
     ['/internal/placement-proposals', { method: 'POST', headers, body: '{"status":' }, 400],
-    // The read proxy serves the UI queries, the UI reaction and the component listing, nothing else.
-    ['/api/v1/instances/gpu-demo/continuous-models/tables', {}, 404],
-    ['/api/v1/instances/gpu-demo/continuous-models/placement-proposal/status', {}, 404],
-    ['/api/v1/instances/gpu-demo/definition', {}, 404],
-    ['/api/v1/instances/gpu-demo/runtime?view=full', {}, 404],
+    // The read proxies serve the UI queries' snapshots and the host's /graph, nothing else.
     ['/snapshot/placement-proposal', {}, 404],
-    ['/api/v1/instances/gpu-demo/continuous-models/ui-gpus', { method: 'POST', headers }, 405],
+    ['/graph', { method: 'POST', headers }, 405],
   ]) {
     const response = await fetch(`${demo}${url}`, { signal: AbortSignal.timeout(15_000), ...options });
     assert.equal(response.status, status, `${url} must reject the invalid request`);
@@ -433,46 +428,26 @@ async function verifyRestart() {
 if (mode === '--commands' || mode === '--concurrency') await reset('baseline');
 const health = await json(demo, '/health/ready');
 assert.equal(health.ready, true);
-const instances = await json(drasi, '/api/v1/instances');
-assert.deepEqual(instances.data.map(instance => instance.id), ['gpu-demo']);
-const { data: runtime } = await json(demo, '/api/v1/instances/gpu-demo/runtime');
-assert.equal(runtime.running, true);
-// Component health is the management API's listing of the running graph, read through the control service.
-for (const [name, role, continuousQuery] of [['postgres', 'source'], ['tables', 'continuousModel'], ['policy', 'continuousModel'],
+// Component health is the host's /graph, read through the control service.
+const graph = await json(demo, '/graph');
+assert.equal(graph.running, true);
+for (const [name, role, kind] of [['postgres', 'source', 'drasi.source/postgres-transactions'],
+  ['tables', 'continuousModel', 'drasi.continuous-model/stateful-middleware'], ['policy', 'continuousModel'],
   ['simulator', 'continuousModel'], ['solver', 'continuousModel'], ['capacity-check', 'continuousModel'],
-  ['placement-proposal', 'continuousModel', true], ['plan-proposals', 'reaction'], ['gpu-demo-ui', 'reaction'],
-  ...queryIds.map(query => [query, 'continuousModel', true])]) {
-  const node = runtime.components.find(node => node.name === name);
+  ['placement-proposal', 'continuousModel', 'drasi.continuous-model/query'],
+  ['plan-proposals', 'reaction', 'drasi.reaction/http'], ['gpu-demo-ui', 'reaction', 'drasi.reaction/sse'],
+  ...queryIds.map(query => [query, 'continuousModel', 'drasi.continuous-model/query'])]) {
+  const node = graph.components.find(node => node.name === name);
   assert.ok(node, `${name}: missing component`);
   assert.equal(node.role, role, `${name}: role`);
-  if (continuousQuery) assert.equal(node.continuousQuery, true, `${name}: continuous query flag`);
-  assert.equal(node.status, 'Running', `${name}: ${node.errorMessage ?? 'not running'}`);
+  if (kind) assert.equal(node.kind, kind, `${name}: kind`);
+  assert.equal(node.state, 'Running', `${name}: ${node.problem ?? 'not running'}`);
 }
-for (const node of runtime.components) {
-  assert.notEqual(node.status, 'Error', `${node.name}: ${node.errorMessage ?? 'failed'}`);
+for (const node of graph.components) {
+  assert.ok(!['Failed', 'CreationFailed'].includes(node.state), `${node.name}: ${node.problem ?? 'failed'}`);
 }
-// What each component reads is in the instance's definition.
-const { data: definition } = await json(drasi, '/api/v1/instances/gpu-demo/definition');
-const producers = entry => (entry?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
-const readers = Object.entries({ ...definition.continuousModels, ...definition.reactions })
-  .filter(([, entry]) => producers(entry).includes('postgres')).map(([name]) => name);
-// The relay republishes each committed transaction whole; a second reader of the source would see it in parts.
-assert.deepEqual(readers, ['tables'], 'Only the tables relay may read the PostgreSQL source');
-assert.equal(definition.sources.postgres.kind, 'drasi.source/postgres-transactions');
-assert.equal(definition.continuousModels.tables.kind, 'drasi.continuous-model/stateful-middleware');
-assert.deepEqual(producers(definition.reactions['plan-proposals']), ['placement-proposal'],
-  'Only the solver\'s proposal may be posted to the control service');
-assert.equal(definition.reactions['plan-proposals'].kind, 'drasi.reaction/http');
-assert.equal(definition.reactions['gpu-demo-ui'].kind, 'drasi.reaction/sse');
-// The ID the definition gives the component an SSE frame names; only the exact export carries IDs.
-const { data: exact } = await json(drasi, '/api/v1/instances/gpu-demo/definition?exact=true');
-const graphId = alias => exact.continuousModels[alias]?.id;
+// What each component reads is checked on the definition itself, by the host's tests.
 for (const query of queryIds) {
-  assert.ok(producers(definition.reactions['gpu-demo-ui']).includes(query), `${query}: missing SSE reaction input`);
-}
-for (const query of queryIds) {
-  const status = await json(demo, `/api/v1/instances/gpu-demo/continuous-models/${query}/status`);
-  assert.equal(String(status.data.status).toLowerCase(), 'running');
   assert.ok((await rows(query)).length > 0, `${query}: no live rows`);
 }
 await confirmed();
@@ -498,7 +473,8 @@ try {
       if (data) {
         const message = JSON.parse(data.slice(5));
         if (queryIds.includes(message.output?.alias) && message.output.port === 'out') {
-          assert.equal(message.output.component, graphId(message.output.alias), 'SSE output must carry the query identity');
+          assert.ok(typeof message.output.component === 'string' && message.output.component !== '',
+            'SSE output must carry the query identity');
           assert.ok(!('queryId' in message), 'An SSE frame names its producer by output alias and component, not by a query ID');
           assert.ok(Array.isArray(message.changes) && message.changes.length > 0);
           for (const change of message.changes) {

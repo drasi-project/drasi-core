@@ -41,7 +41,8 @@ struct App {
     reset: PgPool,
     shutdown: watch::Receiver<bool>,
     client: reqwest::Client,
-    drasi: String,
+    /// The host's `/graph`: the states of the graph's components.
+    graph: String,
     sse: String,
     origin: String,
     token: String,
@@ -553,7 +554,7 @@ async fn snapshot_rows(app: &App, query: &str) -> std::result::Result<Vec<Value>
     readiness::rows(&body).map_err(|e| unavailable(&e))
 }
 
-/// The management API's listing of the running graph.
+/// The host's description of the running graph.
 async fn component_listing(app: &App) -> std::result::Result<Value, String> {
     let unavailable = |error: &dyn std::fmt::Display| {
         tracing::debug!(%error, "readiness listing unavailable");
@@ -561,7 +562,7 @@ async fn component_listing(app: &App) -> std::result::Result<Value, String> {
     };
     let response = app
         .client
-        .get(format!("{}/api/v1/instances/gpu-demo/runtime", app.drasi))
+        .get(&app.graph)
         .send()
         .await
         .map_err(|e| unavailable(&e))?;
@@ -644,25 +645,11 @@ async fn reset(
     })
 }
 
-async fn proxy(
-    State(app): State<App>,
-    Path(path): Path<String>,
-    uri: axum::http::Uri,
-) -> ApiResult<Response> {
-    let parts: Vec<_> = path.split('/').collect();
-    let query = parts.first() == Some(&"continuous-models")
-        && parts.get(1).is_some_and(|id| UI_QUERIES.contains(id))
-        && (parts.len() == 2 || (parts.len() == 3 && parts[2] == "status"));
-    // The browser binding checks the running graph and the SSE reaction's
-    // entry; the UI reads component health from the running graph.
-    let graph = path == "runtime" || path == "reactions/gpu-demo-ui";
-    if !(query || graph) || uri.query().is_some() {
-        return Err(ApiError::not_found("Read route not exposed"));
-    }
-    let url = format!("{}/api/v1/instances/gpu-demo/{path}", app.drasi);
+/// The host's `/graph`, which the page reads at its own origin.
+async fn graph(State(app): State<App>) -> ApiResult<Response> {
     let response = app
         .client
-        .get(url)
+        .get(&app.graph)
         .send()
         .await
         .map_err(anyhow::Error::from)?;
@@ -805,7 +792,7 @@ async fn main() -> Result<()> {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))
             .build()?,
-        drasi: env("DRASI_API_URL")?,
+        graph: env("DRASI_GRAPH_URL")?,
         sse: env("DRASI_SSE_URL")?,
         origin: env("PUBLIC_ORIGIN")?,
         token: env("INTERNAL_TOKEN")?,
@@ -844,7 +831,7 @@ fn router(app: App) -> Router {
             "/internal/placement-proposals",
             post(propose).layer(DefaultBodyLimit::max(PROPOSAL_LIMIT)),
         )
-        .route("/api/v1/instances/gpu-demo/*path", get(proxy))
+        .route("/graph", get(graph))
         .route("/events/gpu-demo", get(events))
         .route("/snapshot/:alias", get(snapshot))
         .fallback_service(ServeDir::new("ui/dist"))
@@ -872,7 +859,7 @@ mod tests {
             .connect_lazy("postgres://lab@127.0.0.1:1/lab")?)
     }
 
-    /// A control service whose graph, the management API and the SSE
+    /// A control service whose graph, the host's `/graph` and the SSE
     /// reaction's snapshots, is served at `graph`.
     fn service(config: PgPool, placements: PgPool, reset: PgPool, graph: &str) -> App {
         App {
@@ -881,7 +868,7 @@ mod tests {
             placements,
             reset,
             client: reqwest::Client::new(),
-            drasi: graph.into(),
+            graph: format!("{graph}{GRAPH}"),
             sse: format!("{graph}/events/gpu-demo?since=0"),
             origin: ORIGIN.into(),
             token: TOKEN.into(),
@@ -890,15 +877,15 @@ mod tests {
         }
     }
 
-    /// The management API's listing of a graph whose components run.
+    /// The host's `/graph` of a graph whose components run.
     async fn running() -> Json<Value> {
-        Json(json!({"data": {"running": true, "components": [
-            {"name": "postgres", "role": "source", "status": "Running"},
-            {"name": "ui-status", "role": "continuousModel", "continuousQuery": true, "status": "Running"},
-            {"name": "gpu-demo-ui", "role": "reaction", "status": "Running"},
-        ]}}))
+        Json(json!({"running": true, "settled": true, "components": [
+            {"name": "postgres", "role": "source", "kind": "drasi.source/postgres-transactions", "state": "Running", "problem": null},
+            {"name": "ui-status", "role": "continuousModel", "kind": "drasi.continuous-model/query", "state": "Running", "problem": null},
+            {"name": "gpu-demo-ui", "role": "reaction", "kind": "drasi.reaction/sse", "state": "Running", "problem": null},
+        ]}))
     }
-    const RUNTIME: &str = "/api/v1/instances/gpu-demo/runtime";
+    const GRAPH: &str = "/graph";
 
     /// Serves `router` on a free local port and returns its origin.
     async fn serve(router: Router) -> Result<String> {
@@ -1034,7 +1021,7 @@ mod tests {
             "the listing of the running graph is unavailable"
         );
 
-        let origin = serve(snapshots.route(RUNTIME, get(running))).await?;
+        let origin = serve(snapshots.route(GRAPH, get(running))).await?;
         let app = service(
             absent_database()?,
             absent_database()?,
@@ -1054,6 +1041,13 @@ mod tests {
         // A missing snapshot is "not ready", and the database is not asked.
         let reason = readiness(&app).await?.unwrap_err();
         assert!(reason.ends_with("snapshot is unavailable"), "{reason}");
+
+        // The page reads the host's /graph at the service's origin, as the
+        // host answers it.
+        let service = serve(router(app)).await?;
+        let response = reqwest::get(format!("{service}{GRAPH}")).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.json::<Value>().await?, running().await.0);
         Ok(())
     }
 
@@ -1206,7 +1200,7 @@ mod tests {
             Router::new()
                 .route("/snapshot/:alias", get(mirror))
                 .with_state(graph.clone())
-                .route(RUNTIME, get(running)),
+                .route(GRAPH, get(running)),
         )
         .await?;
         let app = service(

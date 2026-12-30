@@ -6,7 +6,7 @@
 //
 // The lab's client against its contracts: the reaction's event stream, each output's snapshot
 // and the lab's /graph. The provider tests follow "graph row state through the real provider,
-// client and stream" in drasi-server/dev-tools/react/test/graphRows.test.tsx.
+// client and stream" in dev-tools/react/test/graphRows.test.tsx of the Drasi Server repository.
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';

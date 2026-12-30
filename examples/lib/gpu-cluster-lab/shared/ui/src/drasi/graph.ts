@@ -3,7 +3,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 //
-// Copied from drasi-server/dev-tools/react/src/client/graph.ts and adapted to the
+// Copied from dev-tools/react/src/client/graph.ts of the Drasi Server repository and adapted to the
 // result types of @drasi/ui-core, which carry only upsert, update and delete.
 
 import { DrasiError, type DrasiErrorDetails, type QueryResult, type ResultAdapter, type ResultAdapterContext,

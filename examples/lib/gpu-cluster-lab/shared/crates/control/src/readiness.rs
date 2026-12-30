@@ -4,11 +4,11 @@
 //! Readiness of the lab: whether the graph runs and its UI queries have
 //! caught up with the database.
 //!
-//! The control service reads the management API's listing of the running
-//! graph, the current rows of six UI queries from the SSE reaction's snapshot
-//! endpoint and the `fleet_state` row from the database. [`components`] is the
-//! rule over the listing and [`assess`] the rule over the rows; neither reads
-//! anything itself.
+//! The control service reads the host's `/graph` (the states of the graph's
+//! components), the current rows of six UI queries from the SSE reaction's
+//! snapshot endpoint and the `fleet_state` row from the database.
+//! [`components`] is the rule over the graph and [`assess`] the rule over the
+//! rows; neither reads anything itself.
 
 use crate::number;
 use gpu_contracts::FleetState;
@@ -76,17 +76,16 @@ pub enum Ready {
 /// The roles whose components carry the lab's data.
 const GRAPH_ROLES: [&str; 3] = ["source", "continuousModel", "reaction"];
 
-/// Decides whether the management API's listing of the running graph shows
-/// every source, continuous model and reaction running. The error names the
-/// first that is not.
-pub fn components(listing: &Value) -> Result<(), String> {
-    let graph = &listing["data"];
+/// Decides whether the host's `/graph` body shows every source, continuous
+/// model and reaction running. The error names the first that is not, with
+/// what is in its way when the host says.
+pub fn components(graph: &Value) -> Result<(), String> {
     if graph["running"] != true {
         return Err("the graph is not running".into());
     }
     let components = graph["components"]
         .as_array()
-        .ok_or("the listing of the graph has no components")?;
+        .ok_or("the graph has no list of components")?;
     let mut carriers = components.iter().filter(|component| {
         component["role"]
             .as_str()
@@ -94,12 +93,15 @@ pub fn components(listing: &Value) -> Result<(), String> {
     });
     match carriers
         .clone()
-        .find(|component| component["status"] != "Running")
+        .find(|component| component["state"] != "Running")
     {
-        Some(component) => Err(format!(
-            "component {} is {}",
-            component["name"], component["status"]
-        )),
+        Some(component) => Err(match component["problem"].as_str() {
+            Some(problem) => format!(
+                "component {} is {}: {problem}",
+                component["name"], component["state"]
+            ),
+            None => format!("component {} is {}", component["name"], component["state"]),
+        }),
         None if carriers.next().is_none() => Err("the graph has no components".into()),
         None => Ok(()),
     }

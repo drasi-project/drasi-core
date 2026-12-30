@@ -68,7 +68,7 @@ services:
       DATABASE_URL: postgres://gpu_config:${CONFIG_PASSWORD}@postgres/gpu_demo
       PLAN_DATABASE_URL: postgres://gpu_plan:${PLAN_PASSWORD}@postgres/gpu_demo
       RESET_DATABASE_URL: postgres://gpu_reset:${RESET_PASSWORD}@postgres/gpu_demo
-      DRASI_API_URL: http://drasi:8080
+      DRASI_GRAPH_URL: http://drasi:8080/graph
       DRASI_SSE_URL: http://drasi:8081/events
       PUBLIC_ORIGIN: http://localhost:${DEMO_PORT:-5400}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Run ./demo configure}
@@ -89,7 +89,6 @@ services:
     entrypoint: ["node", "--experimental-strip-types", "ops/live-check.mjs"]
     environment:
       DEMO_URL: http://control:5400
-      DRASI_URL: http://drasi:8080
       INTERNAL_TOKEN: ${INTERNAL_TOKEN}
     volumes:
       - ./ops:/app/embedded/ops:ro

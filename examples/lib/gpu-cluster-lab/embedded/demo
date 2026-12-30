@@ -118,9 +118,9 @@ acceptance() (
                         > "$evidence/$query.json" 2> "$evidence/$query.stderr" ||
                         printf 'Failed to capture the rows of %s.\n' "$query" >&2
                 done
-                # The instance's components and their states, from the management API.
+                # The instance's components and their states, from the host's /graph.
                 compose exec -T control curl --silent --show-error --max-time 10 \
-                    http://drasi:8080/api/v1/instances/gpu-demo/runtime \
+                    http://drasi:8080/graph \
                     > "$evidence/components.json" 2> "$evidence/components.stderr" ||
                     printf '%s\n' 'Failed to capture the component states.' >&2
                 printf 'Acceptance evidence: %s\n' "$evidence" >&2
@@ -179,9 +179,9 @@ case "${1:-help}" in
         compose up --build -d control
         wait_ready 120
         published=$(compose port control 5400)
-        admin=$(compose port drasi 8080)
-        printf 'GPU Cluster Lab: http://localhost:%s\nDrasi Server UI: http://localhost:%s/ui/?instance=gpu-demo\nCompose project: %s\n' \
-            "${published##*:}" "${admin##*:}" "$project"
+        runtime=$(compose port drasi 8080)
+        printf 'GPU Cluster Lab: http://localhost:%s\nComponent states: http://localhost:%s/graph\nCompose project: %s\n' \
+            "${published##*:}" "${runtime##*:}" "$project"
         ;;
     down)
         if [ -f .env ]; then compose down; fi
@@ -244,7 +244,6 @@ case "${1:-help}" in
             --proposal-recovery) acceptance --proposal-recovery ;;
             --restart) acceptance --restart ;;
             --postgres-mutations) shift 2; python3 ops/check-postgres-mutations.py "$@" ;;
-            --admin-ui) compose run --rm --no-deps --entrypoint node checks ops/check-admin-ui.mjs ;;
             --smoke|--errors|--concurrency|--commands|--runbook) compose run --rm --no-deps checks "${2}" ;;
             unit)
                 architecture=$(docker info --format '{{.Architecture}}')
@@ -252,7 +251,7 @@ case "${1:-help}" in
                     -e CARGO_TARGET_DIR="/app/embedded/.build/check-target-linux-$architecture" \
                     -e CARGO_BUILD_JOBS=1 rust:1.95-bookworm cargo test --locked --workspace
                 ;;
-            *) printf '%s\n' 'Unknown check mode; use check, check --admin-ui, check --smoke, check --errors, check --concurrency, check --commands, check --runbook, check --restart, check --proposal-recovery, check --postgres-mutations, check --postgres-input, check --functional, or check --acceptance.' >&2; exit 2 ;;
+            *) printf '%s\n' 'Unknown check mode; use check, check --smoke, check --errors, check --concurrency, check --commands, check --runbook, check --restart, check --proposal-recovery, check --postgres-mutations, check --postgres-input, check --functional, or check --acceptance.' >&2; exit 2 ;;
         esac
         ;;
     *) printf '%s\n' 'GPU Cluster Lab' \
@@ -266,7 +265,6 @@ case "${1:-help}" in
         '  ./demo check --postgres-input  Isolated atomic input, restart, crash, reset and missing-history checks' \
         '  ./demo check --proposal-recovery  Isolated dropped, rejected and unavailable plan proposal deliveries' \
         '  ./demo check --postgres-mutations  Isolated SQL mutation checks on a copy of the current database' \
-        '  ./demo check --admin-ui  Read-only checks of the Drasi admin UI, assets and component APIs' \
         '  ./demo destroy --confirm gpu-demo  Delete this demo database and graph state'
         ;;
 esac
