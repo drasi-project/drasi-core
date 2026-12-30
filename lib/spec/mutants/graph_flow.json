@@ -1,0 +1,117 @@
+[
+ {
+  "rule": "G1",
+  "find": "    else if (flow(c) == \"On\" and st != L::Running) \"stop\"\n",
+  "replace": "",
+  "instance": "graph_flow_failure",
+  "property": "dataFlowsOnlyThroughARunningComponent",
+  "note": "the flow of a component that failed stays on"
+ },
+ {
+  "rule": "G3",
+  "find": " and g.on.contains(c)) \"start\"",
+  "replace": ") \"start\"",
+  "instance": "graph_flow_start",
+  "property": "dataFlowsOnlyThroughARunningComponent",
+  "note": "a component that is Running processes while the user has its switch off"
+ },
+ {
+  "rule": "G3",
+  "find": "                else g.errors },",
+  "replace": "                else g.errors,\n        on: if (a == \"stop\") g.on.exclude(Set(c)) else g.on },",
+  "instance": "graph_flow_failure",
+  "property": "theSwitchIsTheUsers",
+  "note": "a failure of a component sets its switch off"
+ },
+ {
+  "rule": "G4",
+  "find": "    all { flow(c) == \"Off\", L::stopReturnsOf(c) }",
+  "replace": "    all { L::stopReturnsOf(c) }",
+  "instance": "graph_flow_stop",
+  "property": "allTheRulesHold",
+  "note": "stop returns while the drain is still running"
+ },
+ {
+  "rule": "G4",
+  "find": "    F::finishDrain, F::tick,",
+  "replace": "    F::tick,",
+  "instance": "graph_flow_stop",
+  "property": "everyStopReturns",
+  "note": "a drain never ends, so the stop that waits for it never returns",
+  "kind": "temporal"
+ },
+ {
+  "rule": "G4",
+  "find": "    all { flow(c) == \"Off\", L::stopReturnsOf(c) }",
+  "replace": "    all { false, L::stopReturnsOf(c) }",
+  "instance": "graph_flow_stop",
+  "property": "everyStopReturns",
+  "kind": "temporal",
+  "note": "the stop of a component never returns"
+ },
+ {
+  "rule": "G5",
+  "find": "    val x2 = if (o == \"gone\") released(x1, c) else if (o == \"new\") begunAgain(x1, c) else x1",
+  "replace": "    val x2 = if (o == \"new\") begunAgain(x1, c) else x1",
+  "instance": "graph_flow_remove",
+  "property": "aComponentWithoutAnObjectHoldsNoPlace",
+  "note": "a component whose object is disposed keeps its position"
+ },
+ {
+  "rule": "G6",
+  "find": "    val x2 = if (o == \"gone\") released(x1, c) else if (o == \"new\") begunAgain(x1, c) else x1",
+  "replace": "    val x2 = if (o == \"gone\") released(x1, c) else x1",
+  "instance": "graph_flow_remove",
+  "property": "aNewObjectBeginsAgain",
+  "note": "a new object goes on with what the object before it had"
+ },
+ {
+  "rule": "G6",
+  "find": "    val x2 = if (o == \"gone\") released(x1, c) else if (o == \"new\") begunAgain(x1, c) else x1",
+  "replace": "    val x2 = if (o == \"gone\") released(x1, c) else if (o == \"new\") begunAgain(begunAgain(x1, c), (c + 1) % N) else x1",
+  "instance": "graph_flow_diamond",
+  "property": "oneChangeDisturbsOnlyWhatReadsIt",
+  "note": "a new object of one component makes a component beside it begin again"
+ },
+ {
+  "rule": "G7",
+  "find": "    else if (flow(c) == \"Off\" and st == L::Running and g.on.contains(c)) \"start\"\n",
+  "replace": "",
+  "instance": "graph_flow_start",
+  "property": "everyWaitHasACauseThatTheGraphNames",
+  "note": "the flow of a component that is Running is never started, and the graph names no cause"
+ },
+ {
+  "rule": "G4",
+  "find": "    if (flow(c) == \"On\" and st == L::Stopping and not(aborted(c))) \"drain\"\n    else if (flow(c) == \"On\" and st != L::Running) \"stop\"",
+  "replace": "    if (false) \"drain\"\n    else if (flow(c) == \"On\" and st != L::Running and st != L::Stopping) \"stop\"",
+  "instance": "graph_flow_stop",
+  "property": "noDrainIsStuck",
+  "note": "the flow does not follow a stop: the component goes on, and its stop waits for ever"
+ },
+ {
+  "rule": "error rule",
+  "find": "    else if (g.errors.contains(c)) \"end\"\n    else \"fail\"",
+  "replace": "    else if (g.errors.contains(c)) \"end\"\n    else \"\"",
+  "instance": "graph_flow_failure",
+  "property": "everyWaitHasACauseThatTheGraphNames",
+  "note": "the graph does not fail a component that is in error"
+ },
+ {
+  "rule": "error rule",
+  "find": "L::withComponent(c, L::stopping({ ...comp(c), failure: L::Terminal })),",
+  "replace": "L::withComponent(c, L::stopping({ ...comp(c), failure: L::Retryable })),",
+  "instance": "graph_flow_start",
+  "property": "onlyARequestOfTheUserEndsAnError",
+  "note": "the graph retries a component that it failed for its error"
+ },
+ {
+  "rule": "error rule",
+  "find": "val x3 = if (e == \"end\") F::startedAgain(x2, c) else x2",
+  "replace": "val x3 = x2",
+  "instance": "graph_flow_failure",
+  "property": "noWorkIsDoneAfterAnError",
+  "lost": true,
+  "note": "a start request of the user does not end the error"
+ }
+]

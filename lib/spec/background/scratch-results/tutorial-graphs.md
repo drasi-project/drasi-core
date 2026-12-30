@@ -1,0 +1,31 @@
+# Tutorial graphs of learning-drasi-server (branch main-cg, HEAD d96eb37), read 2026-12-28 by a reader agent
+
+Data edges only (a source's bootstrap provider is not a sender in the flow rules). No query in any config has a bootstrap setting of its own: a new query first gets its inputs' current rows, then changes. `durable` = RocksDB store; `memory` always exists. No tutorial graph has a cycle, two separate chains, or a query with three or more inputs.
+
+## Graphs
+- GS3 Getting Started step 3 (3 comps): my-postgres -> all-messages -> log-reaction.
+- GS4 Getting Started step 4 (4 comps, 4 edges; triangle): my-postgres -> all-messages -> hello-world-senders -> log-reaction; all-messages -> log-reaction.
+- GS Getting Started final (8 comps, 8 edges): my-postgres -> {all-messages, inactive-senders}; all-messages -> {hello-world-senders, message-counts, messages-with-location, log-reaction}; hello-world-senders -> log-reaction; location-tracker -> messages-with-location. location-tracker is an http source: no bootstrap, no store, cannot replay. message-counts, inactive-senders (20 s timer), messages-with-location have no permanent reader. Stores: queries durable except the join (memory).
+- HRC High Risk Containers (5 comps, 4 edges; Y): k8s -> pod-containers -> high-risk-containers -> dashboard; devops -> high-risk-containers. k8s is http (no bootstrap, no store). Queries in memory. Variant +discord-alerts (http reaction) reading high-risk-containers (6 comps, 5 edges).
+- CP Curbside Pickup (10 comps, 14 edges): retail-ops -> {orders-preparing, orders-ready, pickup-state}; physical-ops -> {vehicles-parking, vehicles-curbside, pickup-state}; pickup-state -> {delivery, delay}; {orders-preparing, orders-ready, vehicles-parking, vehicles-curbside, delivery, delay} -> dashboard. pickup-state is a two-source join, deliberately not read by dashboard. delay has a 10 s timer. All durable.
+- BC Building Comfort (9 comps, 15 edges): building-facilities -> room-comfort -> floor-comfort-level-calc -> building-comfort-level-calc; room-comfort -> room-alert; floor-comfort-level-calc -> floor-alert; building-comfort-level-calc -> building-alert; {room-comfort, floor-comfort-level-calc, building-comfort-level-calc, room-alert, floor-alert, building-alert} -> dashboard; {room-alert, floor-alert, building-alert} -> console-log. Longest path: source + 4 queries + reaction. All durable.
+- OT OTel (12 comps, 19 edges): slo -> slo-alert; k8s -> current-health; otel -> {current-health, service-dependencies, checkout-heartbeat}; current-health -> {checkout-health, slo-alert, dashboard}; slo-alert -> {slo-alert-notices, dashboard, console-log}; checkout-heartbeat -> {missing-heartbeat, dashboard}; service-dependencies -> {dashboard, console-log}; missing-heartbeat -> {dashboard, console-log}; {checkout-health, slo-alert-notices} -> dashboard. Two joins: current-health (source + source), slo-alert (query + source). Queries in memory.
+- TR Trading (15 comps + exercise; inputs partly inferred): 3 sources -> 11 queries -> sse-stream; about 8 two-source joins. Starts with sources only; one live merge adds 11 queries and the reaction. Exercise adds tutorial-price-alerts (reads price-ticker-query), tutorial-price-alert-count (reads price-alerts), tutorial-exercise-stream (reads both), then removes them readers first.
+
+## What the tutorials do to a running graph, and what they say happens
+1. Add a temporary reaction on a query, read its snapshot (the query's current rows), then changes with none lost or repeated between the two, then remove it. The query and everything else go on. (GS, CP, HRC, sse-cli)
+2. GS step 4: add query hello-world-senders reading all-messages. It starts from upstream's current rows (Brian is there at once).
+3. GS step 4: replace log-reaction with new inputs (a plain update is refused, replace recreates it). The new reaction does not replay old changes. After that Alice's insert prints from both queries, Bob's only from all-messages.
+4. GS steps 5, 6: add message-counts, inactive-senders. Correct at once from current rows.
+5. GS step 7: add source location-tracker, then the join messages-with-location. The join is empty until locations are pushed; either side can complete a row.
+6. GS step 8a: move all queries to durable: refused (the durable join needs a restartable input and the http source is not one). Nothing changes.
+7. GS step 8b: same change with the join left in memory: accepted as one revision. All five queries are recreated and re-bootstrapped, including the join because its upstream restarts. Sources and the reaction are untouched. Ids kept, output sequence numbers continue, the log prints nothing for the rebuild. The join is empty until locations are pushed again.
+8. GS step 8c: stop the server, insert Dana while stopped, start. Durable queries resume and process only Dana; the log prints only Dana's additions. The in-memory join is empty until locations are resent.
+9. BC step 4: break rooms 01 and 02, stop, reset room 02 while stopped, start. Queries resume and handle only that one change; the log does not repeat Room 01's alert.
+10. CP step 4: stop while a 10 s timer is pending, start: state restored, the delay row appears once 10 s have been observed.
+11. HRC delivery failure: webhook receiver offline: the same change is retried with growing waits, the reaction stays Running, the dashboard is unaffected. When the receiver returns the held message is delivered, then later ones in order. A permanent failure stalls that input (default) or skips. The held change is lost if the server stops.
+12. HRC / OT plain restart with in-memory queries: queries rebuild, the relay resends, existing findings are reported as new.
+13. TR startup: a live merge adds 11 queries and a reaction to a sources-only graph. Prices wait until every query is Running, so none misses an update.
+14. TR exercise: add 2 chained queries and a reaction; first results correct without any new price; then remove reaction, count query, alert query (readers before what they read). The original queries are unaffected.
+
+Never exercised by a tutorial: pausing; stopping or starting one component; removing a source; removing something that still has readers; changing a query's text while it runs.

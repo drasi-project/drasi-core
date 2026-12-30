@@ -29,6 +29,14 @@ exclude = [
     "docs/runtime-architecture.json",
     "docs/runtime-dependencies.csv",
     "**/__pycache__/**",
+    # The design in words, the broken-rule tests and the background of the
+    # models: the crate needs only the models that its tests read.
+    "spec/rules/**",
+    "spec/rules.py",
+    "spec/pictures.py",
+    "spec/mutants/**",
+    "spec/mutants.py",
+    "spec/background/**",
 ]
 
 [lints]

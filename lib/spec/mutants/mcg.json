@@ -1,0 +1,451 @@
+[
+ {
+  "rule": "S1",
+  "find": "if (normal(x, r) and senderCeased(x, r) and not(drainIsOver(x, r))) nothingLeft(x, r) else false",
+  "replace": "normal(x, r) and senderCeased(x, r) and not(drainIsOver(x, r))",
+  "instance": "fanout",
+  "property": "aComponentWaitsOnlyAfterItProcessedWhatWasLoggedBefore",
+  "note": "a notified component waits at once, with earlier records not processed"
+ },
+ {
+  "rule": "S1",
+  "find": "if (unread(x, k)) upNext(x, k).at < limit(x, r) else false",
+  "replace": "unread(x, k)",
+  "instance": "fanin_switch",
+  "property": "afterANoticeOnlyEarlierRecordsAreProcessed",
+  "note": "a notified component also processes records that were logged after the notice",
+  "more": [
+   {
+    "find": "recordOf(x, l[i].k, l[i].n).at < limit(x, r)",
+    "replace": "true"
+   }
+  ]
+ },
+ {
+  "rule": "S1",
+  "find": "else if (ceasedNow.contains(c)) old.now + 1 else x.since.get(c)",
+  "replace": "else x.since.get(c)",
+  "instance": "fanout",
+  "property": "theGraphKnowsWhenAComponentCeased",
+  "note": "the graph does not note the Graph Time at which a component ceased"
+ },
+ {
+  "rule": "S1",
+  "find": "x.flow.get(c) != \"Off\", x.phase.get(c) == \"Ready\", x.mode.get(c) == \"Working\",",
+  "replace": "x.flow.get(c) != \"Off\", x.phase.get(c) == \"Ready\",",
+  "instance": "fanout",
+  "property": "theGraphKnowsWhenAComponentCeased",
+  "note": "a component that waits does not count as one that ceased: no notice"
+ },
+ {
+  "rule": "S1",
+  "find": "pure def senderCeased(x: World, r: int): bool = sendersOf(r).exists(s => not(normal(x, s)))",
+  "replace": "pure def senderCeased(x: World, r: int): bool = sendersOf(r).exists(s => not(normal(x, s)) and x.mode.get(s) != \"Held\")",
+  "instance": "late_start",
+  "property": "theNoticeGoesOnDownTheGraph",
+  "note": "the notice stops at the first reader: it does not go on down the graph"
+ },
+ {
+  "rule": "S1",
+  "find": "val y = if (x.phase.get(c) == \"Loading\") unplaced(x, c) else givenBack(x, c)",
+  "replace": "val y = if (x.phase.get(c) == \"Loading\") unplaced(x, c) else x",
+  "instance": "switch_stop",
+  "property": "aComponentThatDoesNotProcessHoldsNothingRead",
+  "note": "a component that stops keeps what it read into its inside buffer"
+ },
+ {
+  "rule": "S2",
+  "find": "val up = ALL.filter(c => z.mode.get(c) == \"Held\" and not(senderCeased(z, c)))",
+  "replace": "val up = ALL.filter(c => false)",
+  "instance": "switch_stop",
+  "property": "aComponentWaitsOnlyWhileASenderIsNotNormal",
+  "note": "a component that waits for a sender never works again"
+ },
+ {
+  "rule": "C2",
+  "find": "fold(end(x, p), (m, k) => if (x.done.get(k) < m) x.done.get(k) else m)",
+  "replace": "fold(end(x, p), (m, k) => m)",
+  "instance": "fanout",
+  "property": "everyPositionIsInsideItsBuffer",
+  "note": "a record leaves the buffer before a reader has processed it"
+ },
+ {
+  "rule": "C2",
+  "find": "fold(end(x, p), (m, k) => if (x.done.get(k) < m) x.done.get(k) else m)",
+  "replace": "fold(x.base.get(p), (m, k) => m)",
+  "instance": "fanout",
+  "property": "aBufferKeepsWhatAReaderHasNotProcessed",
+  "note": "a record stays in the buffer after every reader has processed it"
+ },
+ {
+  "rule": "C2",
+  "find": "pure def full(x: World, p: Port): bool = x.buf.get(p).length() >= x.size.get(p)",
+  "replace": "pure def full(x: World, p: Port): bool = x.buf.get(p).length() >= x.size.get(p) + 1",
+  "instance": "fanout",
+  "property": "noBufferIsOverItsSize",
+  "note": "a buffer takes one record more than its size"
+ },
+ {
+  "rule": "C5",
+  "find": "j._1 != k._1, upNext(x, k).step < upNext(x, j).step, upNext(x, k).step == upNext(x, j).step and k._2 <= j._2 }))",
+  "replace": "true }))",
+  "instance": "two_ports",
+  "property": "theJoinKeepsTheOrderOfEachSender",
+  "note": "the join orders two ports of one sender by Source Time, not by the sender's order"
+ },
+ {
+  "rule": "C5",
+  "find": "fs.forall(j => upNext(x, k).t < upNext(x, j).t or (upNext(x, k).t == upNext(x, j).t and k._1 <= j._1))",
+  "replace": "true",
+  "instance": "fanin",
+  "property": "theJoinTakesTheEarliestSourceTime",
+  "note": "the join takes any next record, not the one with the earliest Source Time"
+ },
+ {
+  "rule": "C5",
+  "find": "firsts(x, r) != Set(), lagging(x, r) != Set(), x.waited.get(r) < WINDOW }",
+  "replace": "false }",
+  "instance": "fanin",
+  "property": "theJoinWaitsItsWindowForASenderThatLags",
+  "note": "the join never waits for a sender that lags"
+ },
+ {
+  "rule": "C6",
+  "find": "done: x.done.setBy(e.k, n => n + 1), cover: x.cover.set(e.k, e.n),",
+  "replace": "done: x.done, cover: x.cover.set(e.k, e.n),",
+  "instance": "fanout",
+  "property": "aReaderGetsEachRecordOnceAndInOrder",
+  "note": "a step changes the state and does not move the position"
+ },
+ {
+  "rule": "B1",
+  "find": "pure def begun(x: World, r: int): World = { val y = placedAtEnd(x, r) { ...y, phase: y.phase.set(r, \"Ready\") } }",
+  "replace": "pure def begun(x: World, r: int): World = { ...x, phase: x.phase.set(r, \"Ready\") }",
+  "instance": "three_starts",
+  "property": "whenNothingMoreCanHappenTheWorkIsDone",
+  "note": "a component that starts empty gets no position, so no change reaches it"
+ },
+ {
+  "rule": "B4",
+  "find": "done: x.done.keys().mapBy(k => if (k._3 == r) end(x, portOf(k)) else x.done.get(k)),",
+  "replace": "done: x.done.keys().mapBy(k => if (k._3 == r) x.base.get(portOf(k)) else x.done.get(k)),",
+  "instance": "three_starts",
+  "property": "aReaderGetsEachRecordOnceAndInOrder",
+  "note": "the position that the state gives does not match the state",
+  "more": [
+   {
+    "find": "read: x.read.keys().mapBy(k => if (k._3 == r) end(x, portOf(k)) else x.read.get(k)),",
+    "replace": "read: x.read.keys().mapBy(k => if (k._3 == r) x.base.get(portOf(k)) else x.read.get(k)),"
+   }
+  ]
+ },
+ {
+  "rule": "B5",
+  "find": "val y = if (fromInputs(r)) placedAtEnd(x, r) else x",
+  "replace": "val y = x",
+  "instance": "three_starts",
+  "property": "aReaderThatLoadsKeepsItsPosition",
+  "note": "a component that loads from its inputs has no position while it loads"
+ },
+ {
+  "rule": "B3",
+  "find": "val y = if (fromInputs(r)) placedAtEnd(x, r) else x",
+  "replace": "val y = placedAtEnd(x, r)",
+  "instance": "three_starts",
+  "property": "aReaderThatIsNotReadyHasNoPosition",
+  "note": "a component with a provider is sent data before its bootstrap is done"
+ },
+ {
+  "rule": "A8",
+  "find": "y.phase.get(r) == \"Loading\" and fromInputs(r) and (hasLost(y, r) or not(sendersOf(r).forall(s => serves(y, s))))",
+  "replace": "false",
+  "instance": "failure_chain",
+  "property": "aReaderThatLoadsKeepsItsPosition",
+  "note": "a component goes on with its load after its sender failed"
+ },
+ {
+  "rule": "B6",
+  "find": "x.phase.get(r) == \"Ready\", hasLost(x, r), not(inError(x, r)), not(x.failed.contains(r)), x.flow.get(r) != \"Off\" }",
+  "replace": "false }",
+  "instance": "switch_stop",
+  "property": "whenNothingMoreCanHappenTheWorkIsDone",
+  "note": "a component that has lost its place never restarts"
+ },
+ {
+  "rule": "B6",
+  "find": "epoch: y.epoch.setBy(r, n => n + 1), steps: y.steps.set(r, 0), passed:",
+  "replace": "epoch: y.epoch.setBy(r, n => n + 1), steps: y.steps, passed:",
+  "instance": "switch_stop",
+  "property": "aComponentThatStartsAgainHasNothingLeft",
+  "note": "a component that restarts completely keeps the count of what it processed"
+ },
+ {
+  "rule": "B7",
+  "find": "placed: y.placed.exclude(mine), lost: y.lost.union(out) }",
+  "replace": "placed: y.placed, lost: y.lost }",
+  "instance": "switch_stop",
+  "property": "everyPositionIsInsideItsBuffer",
+  "note": "the readers of a component that restarts completely keep their old positions"
+ },
+ {
+  "rule": "F1",
+  "find": "not(x.failed.contains(c)), x.flow.get(c) != \"Off\", x.phase.get(c) == \"Ready\"",
+  "replace": "not(x.failed.contains(c)), x.phase.get(c) == \"Ready\"",
+  "instance": "late_start",
+  "property": "onlyANormalComponentHandlesData",
+  "note": "a component whose switch is off handles data",
+  "more": [
+   {
+    "find": "if (isSource(c)) x.flow.get(c) == \"On\" and x.made.get(c) < CHANGES.get(c) else",
+    "replace": "if (isSource(c)) x.made.get(c) < CHANGES.get(c) else"
+   }
+  ]
+ },
+ {
+  "rule": "F2",
+  "find": "if (x.flow.get(r) == \"Draining\" and x.drainAt.get(r) < noticed(x, r)) x.drainAt.get(r) else noticed(x, r)",
+  "replace": "noticed(x, r)",
+  "instance": "switch_drain",
+  "property": "aDrainTakesOnlyWhatWaitedWhenItWasAsked",
+  "note": "a drain also takes records that came after it was asked for"
+ },
+ {
+  "rule": "F2",
+  "find": "pure def canFinishDrain(x: World, c: int): bool = if (normal(x, c)) drainIsOver(x, c) else false",
+  "replace": "pure def canFinishDrain(x: World, c: int): bool = normal(x, c) and x.flow.get(c) == \"Draining\"",
+  "instance": "switch_drain",
+  "property": "aDrainProcessesAllThatWasLoggedBeforeItWasAsked",
+  "note": "a drain ends before the waiting records are processed"
+ },
+ {
+  "rule": "M1",
+  "find": "buf: PORTS.mapBy(p => []), size: PORTS.mapBy(p => SIZE.get(p)), base: PORTS.mapBy(p => 0), placed: Set(), lost: Set(),\n    off: Set(), done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), cover: CONNECTIONS.mapBy(k => 0),",
+  "replace": "buf: PORTS.mapBy(p => []), size: PORTS.mapBy(p => SIZE.get(p)), base: PORTS.mapBy(p => 0), placed: x.placed, lost: Set(),\n    off: Set(), done: x.done, read: x.done, cover: x.cover,",
+  "instance": "process_restart",
+  "property": "everyPositionIsInsideItsBuffer",
+  "note": "a restart of the process keeps the positions of the readers"
+ },
+ {
+  "rule": "M1",
+  "find": "phase: ALL.mapBy(c => if (isSource(c)) \"Ready\" else \"New\"), mode: ALL.mapBy(c => \"Working\"),\n    epoch:",
+  "replace": "phase: x.phase, mode: ALL.mapBy(c => \"Working\"),\n    epoch:",
+  "instance": "process_restart",
+  "property": "allTheRulesHold",
+  "note": "after a restart of the process a component does not start again by its way"
+ },
+ {
+  "rule": "A7",
+  "find": "x.phase.get(s) == \"Ready\", not(x.failed.contains(s)), x.flow.get(s) != \"Off\", not(hasLost(x, s)) }",
+  "replace": "x.phase.get(s) == \"Ready\", x.flow.get(s) != \"Off\", not(hasLost(x, s)) }",
+  "instance": "failure_chain",
+  "property": "aComponentLoadsOnlyFromSendersThatCanGiveTheirState",
+  "note": "a component loads from a sender that has failed"
+ },
+ {
+  "rule": "A13",
+  "find": "flow: ALL.mapBy(c => if (over.contains(c)) \"Off\" else v.flow.get(c)) }",
+  "replace": "flow: v.flow }",
+  "instance": "process_restart",
+  "property": "aDrainRunsOnlyWhereThereIsSomethingToFinish",
+  "note": "a drain goes on after a restart of the process, with nothing to finish"
+ },
+ {
+  "rule": "F2",
+  "find": "flow: ALL.mapBy(c => if (over.contains(c)) \"Off\" else v.flow.get(c)) }",
+  "replace": "flow: v.flow }",
+  "instance": "switch_drain",
+  "property": "aDrainRunsOnlyWhereThereIsSomethingToFinish",
+  "note": "a drain goes on in a component that lost its place while it had failed"
+ },
+ {
+  "rule": "A1",
+  "find": "else if (ceasedNow.contains(c)) old.now + 1 else x.since.get(c)",
+  "replace": "else if (ceasedNow.contains(c)) old.now else x.since.get(c)",
+  "instance": "fanout",
+  "property": "aComponentWithOneSenderThatWaitsHasNothingLeft",
+  "note": "the notice names a Graph Time that is one too early"
+ },
+ {
+  "rule": "F2",
+  "find": "(v.phase.get(c) != \"Ready\" or hasLost(v, c) or v.mode.get(c) == \"Held\"))",
+  "replace": "(v.phase.get(c) != \"Ready\" or hasLost(v, c)))",
+  "instance": "switch_drain",
+  "property": "aDrainRunsOnlyWhereThereIsSomethingToFinish",
+  "note": "a drain of a component that waits for a stopped sender never ends"
+ },
+ {
+  "rule": "C5",
+  "find": "val late = rec.t < x.passed.get(r)",
+  "replace": "val late = true",
+  "instance": "fanout",
+  "property": "noRecordIsLate",
+  "note": "every record is marked late"
+ },
+ {
+  "rule": "C5",
+  "find": "val late = rec.t < x.passed.get(r)",
+  "replace": "val late = false",
+  "instance": "two_ports",
+  "property": "theCountOfLateRecordsIsRight",
+  "note": "no record is marked late"
+ },
+ {
+  "rule": "B6",
+  "find": "pure def canBegin(x: World, r: int): bool = canStart(x, r) and NO_BOOTSTRAP.contains(r)",
+  "replace": "pure def canBegin(x: World, r: int): bool = canStart(x, r) and NO_BOOTSTRAP.contains(r) and x.epoch.get(r) == 0",
+  "instance": "empty_middle",
+  "property": "whenNothingMoreCanHappenTheWorkIsDone",
+  "note": "a component that starts empty does not start again after a complete restart"
+ },
+ {
+  "rule": "B6",
+  "find": "canStart(x, r) and (FROM_PROVIDER.contains(r) or (fromInputs(r) and sendersOf(r).forall(s => serves(x, s))))",
+  "replace": "canStart(x, r) and ((FROM_PROVIDER.contains(r) and x.epoch.get(r) == 0) or (fromInputs(r) and sendersOf(r).forall(s => serves(x, s))))",
+  "instance": "provider_middle",
+  "property": "whenNothingMoreCanHappenTheWorkIsDone",
+  "note": "a component with a provider does not start again after a complete restart"
+ },
+ {
+  "rule": "B7",
+  "find": "placed: y.placed.exclude(mine), lost: y.lost.union(out) }",
+  "replace": "done: y.done.keys().mapBy(k => if (mine.contains(k)) 0 else y.done.get(k)), read: y.read.keys().mapBy(k => if (mine.contains(k)) 0 else y.read.get(k)) }",
+  "instance": "switch_stop",
+  "property": "aReaderGetsEachRecordOnceAndInOrder",
+  "note": "the readers of a component that restarts completely keep their state and read on from the new start"
+ },
+ {
+  "rule": "S5",
+  "find": "pure def broken(x: World, c: int): World = { val y = halted(x, c) { ...y,",
+  "replace": "pure def broken(x: World, c: int): World = { val y = restarted(halted(x, c), c) { ...y,",
+  "instance": "failure_keeps_place",
+  "property": "noComponentRestartsCompletely",
+  "note": "a component that fails throws away its state and starts again completely"
+ },
+ {
+  "rule": "B2",
+  "find": "val y = if (x.phase.get(c) == \"Loading\") unplaced(x, c) else givenBack(x, c)",
+  "replace": "val y = if (x.phase.get(c) == \"Loading\") { val z = givenBack(x, c) { ...z, phase: z.phase.set(c, \"Ready\") } } else givenBack(x, c)",
+  "instance": "failure_chain",
+  "property": "aLoadThatWasCutIsNotComplete",
+  "note": "a load that a failure cut counts as complete: the component is ready with a part of its starting state (known defect 38)"
+ },
+ {
+  "rule": "S3",
+  "find": "pure def canCreate(x: World, c: int): bool = and { isSource(c), normal(x, c), hasStep(x, c) }",
+  "replace": "pure def canCreate(x: World, c: int): bool = and { isSource(c), normal(x, c), hasStep(x, c), portsOf(c).forall(p => wouldLose(x, p) == Set()) }",
+  "instance": "fanout",
+  "property": "aSenderNeverWaitsForAReader",
+  "note": "a sender waits at a full buffer for a reader that has not processed the oldest record"
+ },
+ {
+  "rule": "B5",
+  "find": "pure def canCreate(x: World, c: int): bool = and { isSource(c), normal(x, c), hasStep(x, c) }",
+  "replace": "pure def canCreate(x: World, c: int): bool = and { isSource(c), normal(x, c), hasStep(x, c), portsOf(c).forall(p => wouldLose(x, p).forall(k => x.phase.get(k._3) != \"Loading\")) }",
+  "instance": "fanout",
+  "property": "aSenderNeverWaitsForAReader",
+  "note": "a sender waits for a reader that still loads"
+ },
+ {
+  "rule": "S3",
+  "find": "val y = { ...x, placed: x.placed.exclude(out), lost: x.lost.union(out), off: x.off.union(out) }",
+  "replace": "val y = { ...x, placed: x.placed.exclude(out), lost: x.lost.union(out), off: x.off }",
+  "instance": "fanout",
+  "property": "noComponentRestartsCompletely",
+  "note": "a reader that lost its place by a push is not in error, and restarts by itself"
+ },
+ {
+  "rule": "S3",
+  "find": "val y = { ...x, placed: x.placed.exclude(out), lost: x.lost.union(out), off: x.off.union(out) }",
+  "replace": "val y = { ...x, placed: x.placed.exclude(out), lost: x.lost, off: x.off.union(out) }",
+  "instance": "fanout",
+  "property": "aReaderInErrorHasNoPlaceOnTheInputThatCausedIt",
+  "note": "a reader that is in error is not shown as one that lost its place"
+ },
+ {
+  "rule": "S3",
+  "find": "x.phase.get(r) == \"Ready\", hasLost(x, r), not(inError(x, r)), not(x.failed.contains(r)), x.flow.get(r) != \"Off\" }",
+  "replace": "x.phase.get(r) == \"Ready\", hasLost(x, r), not(x.failed.contains(r)), x.flow.get(r) != \"Off\" }",
+  "instance": "fanout",
+  "property": "theGraphNeverStartsAComponentThatIsInError",
+  "note": "the graph starts a component that is in error again by itself"
+ },
+ {
+  "rule": "S3",
+  "find": "val over = full(x, p)",
+  "replace": "val over = full(x, p) and not(holders(x, p).exists(k => x.failed.contains(k._3)))",
+  "more": [
+   {
+    "find": "val out = wouldLose(x, p)",
+    "replace": "val out = if (over) wouldLose(x, p) else Set()"
+   }
+  ],
+  "instance": "failure_chain",
+  "property": "noBufferIsOverItsSize",
+  "note": "at a full buffer the oldest record stays while a reader that has failed has not processed it"
+ },
+ {
+  "rule": "S4",
+  "find": "CONNECTIONS.filter(k => full(x, portOf(k)) and holders(x, portOf(k)).contains(k) and doing(x, k._3) == \"processes\")",
+  "replace": "CONNECTIONS.filter(k => full(x, portOf(k)) and holders(x, portOf(k)).contains(k))",
+  "instance": "fanin_switch",
+  "property": "onlyAReaderThatProcessesIsCalledSlow",
+  "note": "the graph calls a reader slow whatever it is doing"
+ },
+ {
+  "rule": "S4",
+  "find": "CONNECTIONS.filter(k => full(x, portOf(k)) and holders(x, portOf(k)).contains(k) and doing(x, k._3) == \"processes\")",
+  "replace": "Set()",
+  "instance": "fanout",
+  "property": "aReaderThatProcessesIsCalledSlowBeforeAPushTakesItsPlace",
+  "note": "the graph calls no reader slow"
+ },
+ {
+  "rule": "S7",
+  "find": "else if (x.mode.get(r) == \"Held\") \"waits\" else \"processes\"",
+  "replace": "else \"processes\"",
+  "instance": "fanin_switch",
+  "property": "onlyAReaderThatProcessesIsCalledSlow",
+  "note": "a reader that waits for another sender is said to process"
+ },
+ {
+  "rule": "S8",
+  "find": "val cut = if (b.length() > n) b.length() - n else 0",
+  "replace": "val cut = 0",
+  "instance": "resize",
+  "property": "noBufferIsOverItsSize",
+  "note": "a reduce leaves the buffer over its new size"
+ },
+ {
+  "rule": "S8",
+  "find": "val y = movedOff(x, out)\n    trimmed({ ...y,\n      size: y.size.set(p, n)",
+  "replace": "val y = { ...movedOff(x, out), off: x.off }\n    trimmed({ ...y,\n      size: y.size.set(p, n)",
+  "instance": "resize",
+  "property": "noComponentRestartsCompletely",
+  "note": "a reader that lost its place by a reduce is not in error, and restarts by itself"
+ },
+ {
+  "rule": "S9",
+  "find": "val x = if (GROWS.contains(p._1) and wouldLose(x0, p) != Set())",
+  "replace": "val x = if (false)",
+  "instance": "grow_before_push",
+  "property": "noComponentIsInError",
+  "note": "a component that checks before a push does not make its buffer larger"
+ },
+ {
+  "rule": "A6",
+  "find": "placed: y.placed.exclude(mine), lost: y.lost.union(out) }",
+  "replace": "placed: y.placed.exclude(mine), lost: y.lost.union(out), off: y.off.union(out) }",
+  "instance": "switch_stop",
+  "property": "noRestartGoesOnDownTheGraph",
+  "lost": true,
+  "note": "a reader of a component that restarted completely is in error, and does not restart by itself"
+ },
+ {
+  "rule": "M1",
+  "find": "off: Set(), done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), cover: CONNECTIONS.mapBy(k => 0),",
+  "replace": "off: x.off, done: CONNECTIONS.mapBy(k => 0), read: CONNECTIONS.mapBy(k => 0), cover: CONNECTIONS.mapBy(k => 0),",
+  "instance": "process_restart",
+  "property": "theRestartOfTheProcessEndsEveryError",
+  "note": "a component that was in error is in error still after a restart of the process"
+ }
+]

@@ -1,0 +1,549 @@
+[
+  {
+    "rule": "U1",
+    "find": "life: ShutDown, nodes: withoutObjects,",
+    "replace": "life: ShutDown, nodes: s.nodes,",
+    "instance": "drasilib_unit_memory",
+    "property": "shutDownHasNoObject",
+    "note": "a shutdown keeps the objects"
+  },
+  {
+    "rule": "U1",
+    "find": "s.life == NotRunning,\n    s' = record(s, { ...s, life: IsRunning",
+    "replace": "s.life != IsRunning,\n    s' = record(s, { ...s, life: IsRunning",
+    "instance": "drasilib_unit_store",
+    "property": "storeHasTheConfigurationWhileKeeping",
+    "note": "a shut-down instance can be started again"
+  },
+  {
+    "rule": "U1",
+    "find": "if (node(c).state == Running) { ...node(c), state: Stopped } else node(c)",
+    "replace": "node(c)",
+    "instance": "drasilib_unit_memory",
+    "property": "runsOnlyInARunningInstance",
+    "note": "a stop of the instance leaves the components running"
+  },
+  {
+    "rule": "U1",
+    "find": "live(c), s.life == IsRunning, node(c).state == Stopped",
+    "replace": "live(c), node(c).state == Stopped",
+    "instance": "drasilib_unit_memory",
+    "property": "runsOnlyInARunningInstance",
+    "note": "the graph starts components while the instance does not run"
+  },
+  {
+    "rule": "U1",
+    "find": "if (node(c).state == Running) { ...node(c), state: Stopped } else node(c)",
+    "replace": "if (node(c).state == Running) { ...node(c), state: Pending, active: 0, staged: 0 } else node(c)",
+    "instance": "drasilib_unit_memory",
+    "property": "aStopKeepsTheObjects",
+    "note": "a stop of the instance disposes the objects and does not keep them"
+  },
+  {
+    "rule": "U1",
+    "find": "      else { ...x, toRun: AUTO_START.contains(c) }\n    }) }, \"start\", Done)",
+    "replace": "      else x\n    }) }, \"start\", Done)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aStartStartsWhatIsToRun",
+    "note": "a start of the instance does not start a component that is to run by its definition and was stopped by an operation"
+  },
+  {
+    "rule": "U1",
+    "find": "{ ...s, config: FIRST, revision: 1, journal: List(SEED)",
+    "replace": "{ ...s, config: s.config, revision: 1, journal: List(SEED)",
+    "instance": "drasilib_unit_memory",
+    "property": "newInstanceStartsFromItsConfiguration",
+    "note": "without a persistent store a new instance starts from the last configuration, not from the builder's"
+  },
+  {
+    "rule": "U1",
+    "find": "config: s.store.config, revision: s.store.revision, journal",
+    "replace": "config: s.config, revision: s.store.revision, journal",
+    "instance": "drasilib_unit_store",
+    "property": "newInstanceStartsFromItsConfiguration",
+    "note": "with a persistent store a new instance starts from the configuration in memory, not from the store"
+  },
+  {
+    "rule": "U1",
+    "find": "failure: if (x.active != 0) NoFailure else x.failure, update: NoUpdate",
+    "replace": "failure: x.failure, update: NoUpdate",
+    "instance": "drasilib_unit_wait",
+    "property": "aWaitIsNotAFailure",
+    "note": "a component that waits for its part keeps the failure of its old object"
+  },
+  {
+    "rule": "U2",
+    "find": "record(s, s, kind, RefusedFault)",
+    "replace": "record(s, accept(s, target, mode, request, limit, boundary, provided), kind, RefusedFault)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "refusalsAndOperationsStoreNothing",
+    "note": "a definition that is refused for its own fault is stored"
+  },
+  {
+    "rule": "U2",
+    "find": "record(s, s, kind, RefusedRevision)",
+    "replace": "record(s, { ...s, revision: s.revision + 1 }, kind, RefusedRevision)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "onlyAChangeGetsARevision",
+    "note": "a request that is refused for its revision uses a revision"
+  },
+  {
+    "rule": "U2",
+    "find": "    else if (fault) record(s, s, kind, RefusedFault)\n",
+    "replace": "",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aDefinitionWithAFaultIsRefused",
+    "note": "a definition with a fault of its own is accepted"
+  },
+  {
+    "rule": "U2",
+    "find": "    else if (conflict) record(s, s, kind, RefusedRevision)\n",
+    "replace": "",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aRequestForALeftRevisionIsRefused",
+    "note": "a request for a revision that the configuration has left is accepted"
+  },
+  {
+    "rule": "U2",
+    "find": "else if (open) record(s, s, kind, RefusedInProgress)",
+    "replace": "else if (open) record(s, s, kind, RefusedInProgress)\n    else if (COMPONENTS.exists(c => target.get(c) != 0 and not(partOk(c)))) record(s, s, kind, RefusedFault)",
+    "instance": "drasilib_unit_wait",
+    "property": "aRefusalHasItsCause",
+    "note": "a definition is refused because a part is absent"
+  },
+  {
+    "rule": "U2",
+    "find": "not(addedByChange(c)), partOk(c),",
+    "replace": "not(addedByChange(c)),",
+    "instance": "drasilib_unit_wait",
+    "property": "nothingIsBuiltWithoutItsPart",
+    "note": "a component does not wait for its part: it is built without it"
+  },
+  {
+    "rule": "U2",
+    "find": "journal: st.journal.append({ revision: st.revision + 1, request: request, mode: mode, reverses: 0 }),",
+    "replace": "journal: st.journal,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "journalMatchesTheRevisions",
+    "note": "an accepted definition gets no journal entry"
+  },
+  {
+    "rule": "U2",
+    "find": "if (keeping) stored(result, mode == AllOrNothing, st.config) else st.store",
+    "replace": "st.store",
+    "instance": "drasilib_unit_store",
+    "property": "acceptedIsStoredInOneStep",
+    "note": "the store does not get an accepted definition in the same step"
+  },
+  {
+    "rule": "U2",
+    "find": "journal: st.journal.append(entry),",
+    "replace": "journal: st.journal.replaceAt(st.journal.length() - 1, entry),",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "journalEntriesDoNotChange",
+    "note": "a put-back writes over the journal entry of the change"
+  },
+  {
+    "rule": "U2",
+    "find": "if (s.journal.select(e => e.request == request).length() > 0) record(s, s, kind, Repeated)\n    else if (fault)",
+    "replace": "if (fault)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aRequestIsAcceptedOnce",
+    "note": "a request that is sent twice is accepted twice"
+  },
+  {
+    "rule": "U2",
+    "find": "record(s, s, kind, Unchanged)",
+    "replace": "record(s, accept(s, target, mode, request, limit, boundary, provided), kind, Unchanged)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "onlyAChangeGetsARevision",
+    "note": "a definition that changes nothing is answered Unchanged and gets a revision"
+  },
+  {
+    "rule": "U2",
+    "find": "    else if (target == s.config and provided == Set()) record(s, s, kind, Unchanged)\n",
+    "replace": "",
+    "instance": "drasilib_unit_best_effort",
+    "property": "anAcceptedDefinitionChangesSomething",
+    "note": "a definition that changes nothing is accepted as a change"
+  },
+  {
+    "rule": "U2",
+    "find": "{ ...st, operations: st.operations + 1 }",
+    "replace": "{ ...st, operations: st.operations + 1, revision: st.revision + 1 }",
+    "instance": "drasilib_unit_best_effort",
+    "property": "onlyAChangeGetsARevision",
+    "note": "an operation on one component gets a revision"
+  },
+  {
+    "rule": "U3",
+    "find": "s.life != ShutDown, inGraph(node(c)), node(c).leaving, node(c).failure != Removal,",
+    "replace": "false, s.life != ShutDown, inGraph(node(c)), node(c).leaving, node(c).failure != Removal,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "a component that the configuration does not have is not removed"
+  },
+  {
+    "rule": "U3",
+    "find": "else if (x.active == after) NoUpdate else kind,",
+    "replace": "else NoUpdate,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "a changed component gets no update"
+  },
+  {
+    "rule": "U3",
+    "find": "state: Failed, failure: Processing }",
+    "replace": "state: Failed, failure: NoFailure }",
+    "instance": "drasilib_unit_best_effort",
+    "property": "everyGapIsInTheList",
+    "note": "a started component that fails has no cause on record"
+  },
+  {
+    "rule": "U3",
+    "find": "{ ...withNode(s, c, NO_NODE), disk: s.disk.exclude(Set(c)) }",
+    "replace": "withNode(s, c, NO_NODE)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "dataOnlyOfComponents",
+    "note": "a removal does not erase the data of the component"
+  },
+  {
+    "rule": "U4",
+    "find": "{ ...node(c), state: Failed, failure: Update, update: NoUpdate, agreed: false }",
+    "replace": "{ ...node(c), failure: Update, update: NoUpdate, agreed: false }",
+    "instance": "drasilib_unit_best_effort",
+    "property": "failedUpdateIsAnError",
+    "note": "a component whose update failed is not Failed"
+  },
+  {
+    "rule": "U4",
+    "find": "if (x.failure == Update or (x.state == CreationFailed and x.supplied))",
+    "replace": "if (x.state == CreationFailed and x.supplied)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "everyGapIsInTheList",
+    "note": "a start request starts the object that did not take its update"
+  },
+  {
+    "rule": "U4",
+    "find": "else if (x.state == Failed and x.failure != Update)\n          record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, stale: false }))",
+    "replace": "else if (x.state == Failed)\n          record(s, spendOperation(withNode(s, c, { ...x, state: Stopped, failure: NoFailure, stale: false }))",
+    "instance": "drasilib_unit_best_effort",
+    "property": "everyGapIsInTheList",
+    "note": "a retry starts the object that did not take its update"
+  },
+  {
+    "rule": "U4",
+    "find": "else if (changedBy(c)) record(s, putBack(spendFault(s, false)), \"update\", PutBack)",
+    "replace": "else if (true) record(s, putBack(spendFault(s, false)), \"update\", PutBack)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "onlyAllOrNothingIsPutBack",
+    "note": "a failed update of a best-effort change puts the configuration back"
+  },
+  {
+    "rule": "U4",
+    "find": "update: if (x.failure == Update) Recreate else if (x.active == after)",
+    "replace": "update: if (x.active == after)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aLaterDefinitionReplacesTheFailedObject",
+    "note": "a later definition that asks for the settings that the object has does not build the component anew"
+  },
+  {
+    "rule": "U5",
+    "find": "else if (changedBy(c)) record(s, putBack(spendFault(s, false)), \"stage\", PutBack)\n        else record",
+    "replace": "else record",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "anOpenChangeWaitsOnlyForAPart",
+    "note": "a new object that cannot be built does not put the open change back"
+  },
+  {
+    "rule": "U5",
+    "find": "      config: back,",
+    "replace": "      config: st.config,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "putBackRestoresTheConfiguration",
+    "note": "a put-back leaves the configuration of the change"
+  },
+  {
+    "rule": "U5",
+    "find": "else st.change.kind,",
+    "replace": "else NoUpdate,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "a put-back leaves an updated object with the settings of the change"
+  },
+  {
+    "rule": "U5",
+    "find": "mode: BestEffort, reverses: st.revision }",
+    "replace": "mode: BestEffort, reverses: 0 }",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "putBackRestoresTheConfiguration",
+    "note": "the journal entry of a put-back does not name the entry that it reverses"
+  },
+  {
+    "rule": "U5",
+    "find": "node(c).failure != Removal,\n    not(changedBy(c)),",
+    "replace": "node(c).failure != Removal,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "putBackErasesNoData",
+    "note": "the removals of an open change are not last"
+  },
+  {
+    "rule": "U5",
+    "find": "s.change.phase == Preparing, COMPONENTS.forall(c => changedBy(c) implies prepared(c)),",
+    "replace": "s.change.phase == Preparing,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "anOpenChangeWaitsOnlyForAPart",
+    "note": "DrasiLib applies the bundle before every part is prepared"
+  },
+  {
+    "rule": "U5",
+    "find": "def mayApply(c: int): bool = not(changedBy(c)) or s.change.phase == Applying",
+    "replace": "def mayApply(c: int): bool = true",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "nothingIsAppliedWhilePreparing",
+    "note": "a component of the bundle is switched or updated while the bundle is still prepared"
+  },
+  {
+    "rule": "U5",
+    "find": "s.change.phase == Applying, COMPONENTS.forall(c => changedBy(c) implies applied(c)),",
+    "replace": "s.change.phase == Applying,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "anAppliedChangeIsWhole",
+    "note": "the change ends before each component has its settings"
+  },
+  {
+    "rule": "U5",
+    "find": "def failsTheChange(c: int): bool = changedBy(c) and",
+    "replace": "def failsTheChange(c: int): bool = false and changedBy(c) and",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "aFailureWithTheNewSettingsPutsTheChangeBack",
+    "note": "a component that fails after it got the settings of the change does not fail the change"
+  },
+  {
+    "rule": "U5",
+    "find": "node(c).update == NoUpdate and not(canStart(c)),",
+    "replace": "node(c).update == NoUpdate and not(canStart(c)) and node(c).state != Failed,",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "anOpenChangeWaitsOnlyForAPart",
+    "note": "a component that was Failed before the change was applied holds the change open"
+  },
+  {
+    "rule": "U5",
+    "find": "previous: st.config, limit: true,",
+    "replace": "previous: st.config, limit: false,",
+    "instance": "drasilib_unit_wait",
+    "property": "everyOpenChangeHasATimeLimit",
+    "note": "an all-or-nothing change has no time limit"
+  },
+  {
+    "rule": "U5",
+    "find": "    else if (open) record(s, s, kind, RefusedInProgress)\n",
+    "replace": "",
+    "instance": "drasilib_unit_wait",
+    "property": "openChangeIsTheLastEntry",
+    "note": "another definition is accepted while a change is open"
+  },
+  {
+    "rule": "U5",
+    "find": "record(s, putBack(s), \"withdraw\", PutBack)",
+    "replace": "record(s, { ...s, change: NO_CHANGE }, \"withdraw\", PutBack)",
+    "instance": "drasilib_unit_wait",
+    "property": "putBackRestoresTheConfiguration",
+    "note": "a withdrawal closes the change and does not put it back"
+  },
+  {
+    "rule": "U5",
+    "find": "val undo = PERSISTENT and s.store.open",
+    "replace": "val undo = false",
+    "instance": "drasilib_unit_store",
+    "property": "storeHasTheConfigurationWhileKeeping",
+    "note": "a new instance does not put back the open change that the store has"
+  },
+  {
+    "rule": "U6",
+    "find": "s.life != ShutDown, inGraph(node(c)), not(node(c).leaving), node(c).staged != 0,",
+    "replace": "false, s.life != ShutDown, inGraph(node(c)), not(node(c).leaving), node(c).staged != 0,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "the object that a switch replaced is not disposed"
+  },
+  {
+    "rule": "U6",
+    "find": "    not(canStart(c)),\n    not(changedBy(c) and node(c).active == cfg(c) and node(c).update == NoUpdate\n      and node(c).staged == s.change.previous.get(c)),",
+    "replace": "    not(canStart(c)),",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "theReplacedObjectIsKeptWhileTheChangeIsOpen",
+    "note": "the object of the previous configuration is not kept while the change is open"
+  },
+  {
+    "rule": "U6",
+    "find": "{ ...node(c), staged: cfg(c) }), \"stage\"",
+    "replace": "{ ...node(c), staged: cfg(c), state: Stopped }), \"stage\"",
+    "instance": "drasilib_unit_wait",
+    "property": "stateIsOfTheActiveObject",
+    "note": "a staged object makes the component built"
+  },
+  {
+    "rule": "U6",
+    "find": "{ ...node(c), stale: true }",
+    "replace": "{ ...node(c), stale: true, active: 0, state: Pending }",
+    "instance": "drasilib_unit_best_effort",
+    "property": "oldObjectStaysWhenNewCannotBeBuilt",
+    "note": "the active object is disposed when the new object cannot be built"
+  },
+  {
+    "rule": "U6",
+    "find": "else if (was == 0) { ...x, leaving: true }",
+    "replace": "else if (was == 0) x",
+    "instance": "drasilib_unit_wait",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "a put-back leaves the node of a component that the change added"
+  },
+  {
+    "rule": "U7",
+    "find": "val keeping = st.keeping and provided == Set()",
+    "replace": "val keeping = st.keeping",
+    "instance": "drasilib_unit_store",
+    "property": "keepingEndsAtTheFirstSuppliedObject",
+    "note": "the instance keeps its configuration after a supplied object"
+  },
+  {
+    "rule": "U7",
+    "find": "val keeping = st.keeping and provided == Set()",
+    "replace": "val keeping = PERSISTENT and provided == Set()",
+    "instance": "drasilib_unit_store",
+    "property": "keepingEndsAtTheFirstSuppliedObject",
+    "note": "keeping starts again in the same instance"
+  },
+  {
+    "rule": "U7",
+    "find": "if (keeping) stored(result, mode == AllOrNothing, st.config) else st.store",
+    "replace": "if (PERSISTENT) stored(result, mode == AllOrNothing, st.config) else st.store",
+    "instance": "drasilib_unit_store",
+    "property": "storeKeepsThePointBefore",
+    "note": "the store gets the revisions after the supplied object"
+  },
+  {
+    "rule": "U7",
+    "find": "disk: s.disk.filter(c => built.config.get(c) != 0),",
+    "replace": "disk: s.disk,",
+    "instance": "drasilib_unit_store",
+    "property": "dataOnlyOfComponents",
+    "note": "a new instance does not erase the data of a component that it does not have"
+  },
+  {
+    "rule": "U7",
+    "find": "disk: s.disk.filter(c => built.config.get(c) != 0),",
+    "replace": "disk: NO_COMPONENTS,",
+    "instance": "drasilib_unit_store",
+    "property": "onlyARemovedComponentLosesItsData",
+    "note": "a new instance erases the data of the components that it has"
+  },
+  {
+    "rule": "U7",
+    "find": "else if (x.state == CreationFailed and not(x.supplied) and not(x.leaving))",
+    "replace": "else if (x.state == CreationFailed and not(x.leaving))",
+    "instance": "drasilib_unit_store",
+    "property": "aSuppliedObjectIsNotBuiltAgain",
+    "note": "DrasiLib builds a supplied object again after its creation failed"
+  },
+  {
+    "rule": "U8",
+    "find": "not(s.snapshots.exists(p => p.name == name)),",
+    "replace": "true,",
+    "instance": "drasilib_unit_snapshots",
+    "property": "snapshotsDoNotChange",
+    "note": "a snapshot with a name that exists is taken again"
+  },
+  {
+    "rule": "U8",
+    "find": "s' = answer(\"applySnapshot\", snapshot.config, mode, s.changes + 1, false, false, mode == AllOrNothing, boundary, Set()),",
+    "replace": "s' = record(s, { ...s, config: snapshot.config, changes: s.changes + 1 }, \"applySnapshot\", Done),",
+    "instance": "drasilib_unit_snapshots",
+    "property": "storeHasTheConfigurationWhileKeeping",
+    "note": "a snapshot is applied without a definition: no revision and no journal entry"
+  },
+  {
+    "rule": "U8",
+    "find": "s' = if (holdsSupplied) record(s, s, \"takeSnapshot\", RefusedRequest)",
+    "replace": "s' = if (false) record(s, s, \"takeSnapshot\", RefusedRequest)",
+    "instance": "drasilib_unit_snapshots",
+    "property": "noSnapshotWithASuppliedObject",
+    "note": "an instance that holds a supplied object takes a snapshot"
+  },
+  {
+    "rule": "U1",
+    "find": "      else { ...x, toRun: AUTO_START.contains(c) }\n    }) }, \"start\", Done)",
+    "replace": "      else { ...x, toRun: false }\n    }) }, \"start\", Done)",
+    "instance": "drasilib_unit_best_effort",
+    "property": "aStartStartsWhatIsToRun",
+    "note": "a start of the instance starts no component"
+  },
+  {
+    "rule": "U1",
+    "find": "nodes: withoutObjects, change: NO_CHANGE }",
+    "replace": "nodes: withoutObjects, change: NO_CHANGE, disk: NO_COMPONENTS }",
+    "instance": "drasilib_unit_store",
+    "property": "onlyARemovedComponentLosesItsData",
+    "note": "a shutdown erases the data of the components"
+  },
+  {
+    "rule": "U2",
+    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0))",
+    "replace": "if (false)",
+    "instance": "drasilib_unit_wait",
+    "property": "noObjectOfALostPartStays",
+    "note": "a component keeps its object and runs when its part goes away"
+  },
+  {
+    "rule": "U2",
+    "find": "if (USES.contains(c) and inGraph(x) and (x.active != 0 or x.staged != 0))",
+    "replace": "if (USES.contains(c) and inGraph(x) and not(x.leaving) and (x.active != 0 or x.staged != 0))",
+    "instance": "drasilib_unit_wait",
+    "property": "noObjectOfALostPartStays",
+    "note": "the object of a component that an open change removes stays when its part goes away, and runs after a put-back"
+  },
+  {
+    "rule": "U3",
+    "find": "      canDiscard(c),\n      s' = record(s, withNode(s, c, { ...node(c), staged: 0 }), \"discard\", Done),",
+    "replace": "      canDiscard(c), false,\n      s' = record(s, withNode(s, c, { ...node(c), staged: 0 }), \"discard\", Done),",
+    "instance": "drasilib_unit_memory",
+    "property": "theInstanceSettles",
+    "kind": "temporal",
+    "note": "DrasiLib never disposes an object that it kept, so the status stays Changing"
+  },
+  {
+    "rule": "U3",
+    "find": "      canRemove(c), mayFail(ok),",
+    "replace": "      canRemove(c), mayFail(ok), false,",
+    "instance": "drasilib_unit_best_effort",
+    "property": "theInstanceSettles",
+    "kind": "temporal",
+    "note": "DrasiLib never carries out a removal, so the status stays Changing"
+  },
+  {
+    "rule": "U5",
+    "find": "ALLOWED.contains(\"limit\"), s.life != ShutDown, open, s.change.limit,",
+    "replace": "ALLOWED.contains(\"limit\"), s.life != ShutDown, open, s.change.limit, false,",
+    "instance": "drasilib_unit_wait",
+    "property": "everyChangeEnds",
+    "kind": "temporal",
+    "note": "the time limit never puts a change back, so a change that waits for its part stays open"
+  },
+  {
+    "rule": "U5",
+    "find": "    if (changedBy(c) and s.change.phase == Preparing) s.change.previous.get(c) else cfg(c)",
+    "replace": "    cfg(c)",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "nothingIsAppliedWhilePreparing",
+    "note": "while a change is prepared, the graph builds a component with the settings of the change"
+  },
+  {
+    "rule": "U5",
+    "find": "        else if (x.active == 0 and mode == AllOrNothing) x\n",
+    "replace": "",
+    "instance": "drasilib_unit_all_or_nothing",
+    "property": "nothingIsAppliedWhilePreparing",
+    "note": "the acceptance of an all-or-nothing change takes the failure of a component that is not built off the record"
+  }
+]

@@ -17,7 +17,7 @@ for graphs of every size. Code follows the specification: where an accepted
 model and the code disagree, the code is changed, or the model is changed
 first, by review.
 
-The specification covers part of that scope today, and five of its models
+The specification covers part of that scope today, and its ten models
 are accepted as the definition of what they cover; [Status](#status) gives
 the details.
 [AGENTS.md](AGENTS.md) adds the rules coding agents follow here and changes
@@ -33,6 +33,7 @@ nothing in this file.
 - [From checks to proofs](#from-checks-to-proofs)
 - [Status](#status)
 - [Models](#models)
+- [Rules, decisions and background](#rules-decisions-and-background)
 - [Running the checks](#running-the-checks)
 - [Checking the code against a model](#checking-the-code-against-a-model)
 - [Contributing](#contributing)
@@ -480,6 +481,57 @@ Every model states a design, not the code's current behavior.
 | `unit_flow.qnt` | Changing the graph, lifecycle, data flow | `unit_change` and `mcg` on one graph of two or three components, while a host gives a definition as best effort or as all-or-nothing and data flows. The flow follows the states as in `graph_flow`; at a switch to a new object a component keeps its data or begins again, as it answered when it was asked what the change loses, and a switch back follows the same answer; a staged object takes no part in the flow; an update on the same object changes nothing in the flow; and a component that is in error in the flow is Failed, until it begins again with a new object | None; its header lists the five rules of the join |
 | `tutorial_graphs.qnt` | Lifecycle, data flow | Not a model: eight graphs of `graph_flow` from the tutorials of Drasi Server, from two components to the largest tutorial graph. The graphs of up to four components are checked (the one of four components with one change of its source); the larger ones, and that graph with two changes, have long random runs | None |
 
+## Rules, decisions and background
+
+The models and their checks are the specification. Three folders beside them
+say the same design in words, why it is so, and what was learned on the way.
+
+- **`rules/`** holds the design in words.
+  - `computation-graph.md` is the design on one page: the rules of the
+    plumbing, of the data flow and of the two together. Each rule has an id
+    (`P1`, `S1`, `G9`), and the header of each model that holds them lists
+    its rules by those ids.
+  - `drasilib-as-a-unit.md` has the rules of DrasiLib as a host sees it,
+    which `drasilib_unit.qnt` and `unit_change.qnt` hold.
+  - `decisions.md` is the record of the decisions behind the rules, in the
+    words of the owner of the design and with their dates, and of what was
+    replaced. Its quotes keep the owner's typing, so the typos check leaves
+    the file out.
+  - `rules-and-checks.md` says which checks test each rule. `rules.py`
+    writes it: do not change it by hand.
+  - `component-states.svg` is the picture of the states of a component and
+    of every change of state, and `component.svg` is the picture of the
+    inside of a component with the rules of its data. `pictures.py` writes
+    both: do not change them by hand. It reads the table `TRANSITIONS` of
+    `component_state.qnt` and the ids of the rules page, and it fails when
+    the state picture and the table differ or when a picture names a rule
+    that the page does not have.
+- **`mutants/`** holds the broken-rule tests, one list for each model. A
+  test replaces one piece of text in a copy of a model, so that the copy
+  breaks one rule, and names the check that must then fail. `mutants.py`
+  runs a list. A test whose check still holds shows a rule that no check
+  tests.
+- **`background/`** holds dated records, and none of it is a rule:
+  - `validation-findings.md`: what the validation of the models found;
+  - `tutorial-stories.md`: what the design does in cases from the tutorials
+    of Drasi Server, step by step;
+  - `known-defects.md`: the known defects of the code, put to the models;
+  - `code-change-plan.md`: the code changes that the models bring and that
+    are still to be made;
+  - `prior-work/`: the research on how other systems do this;
+  - `scratch-results/`: the results of runs on scratch models, which
+    compared the choices for a decision.
+
+  Claude wrote several of these for the owner of the design: there "I" is
+  Claude and "you" is the owner. Some name working files of the time, by
+  paths that begin with `research_notes/`, `validation/`, `mcg-lcg/` or
+  `fresh-approach/`, and the archive of replaced models: those files are not
+  in this repository.
+
+The rules page and the headers of the models must agree. When a rule
+changes, the page, the header and the checks change together, and
+`rules.py` fails when they do not.
+
 ## Running the checks
 
 Requirements:
@@ -496,13 +548,19 @@ python3 lib/spec/check.py --list | grep FINDING         # list the suspected def
 python3 lib/spec/check.py --filter mcg.qnt --verbose    # run some checks and show any failure's output
 python3 lib/spec/check.py --progress                    # also print a line when each run of the checker ends
 python3 lib/spec/simulate.py                            # make the random runs that the models declare
+python3 lib/spec/rules.py --check                       # compare the rules page with the models; runs no checker
+python3 lib/spec/rules.py                               # the same, and write rules/rules-and-checks.md
+python3 lib/spec/mutants.py mcg                         # run the broken-rule tests of one model
+python3 lib/spec/pictures.py --check                    # compare the two pictures with the state table and the rules page
+python3 lib/spec/pictures.py                            # the same, and write the two pictures
 ```
 
 `make spec` runs the first command. A full run takes about 70 minutes at
 its defaults on an 18-core machine (1,344 checks in 543 runs of the checker
 on 2026-12-30); `--filter` narrows it to the models a change touches. The
 random runs of `simulate.py` take more than an hour: each line has a fixed
-seed, and the simulator then uses one thread.
+seed, and the simulator then uses one thread. The broken-rule tests of one
+model take up to two minutes (311 tests in ten lists on 2026-12-30).
 
 How the runner behaves:
 
@@ -612,6 +670,13 @@ name the entry.
 - `quint typecheck` and the checks of every changed model pass (use
   `--filter`). After a change to a property, an instance or `check.py`, every
   check passes.
+- After a change to a rule, to a check that names a rule or to the header
+  of a model, `python3 lib/spec/rules.py --check` reports that the page and
+  the models agree, and every broken-rule test of the changed model fails
+  as expected (`python3 lib/spec/mutants.py <model>`).
+- After a change to the table `TRANSITIONS` of `component_state.qnt`, or to
+  a rule that a picture shows, `python3 lib/spec/pictures.py --check`
+  reports that the pictures agree with the model and the rules page.
 - The repository's typos check passes on the changed files.
 - [Models](#models) and [Status](#status) describe the specification as it
   now is.

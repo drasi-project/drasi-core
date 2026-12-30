@@ -1,0 +1,132 @@
+[
+ {
+  "rule": "L1",
+  "find": "logged(after(w, processed(w, c)), noting(\"unstored\", losesWhatDiskLacks(after(w, processed(w, c)))))",
+  "replace": "inMemory(after(w, processed(w, c)), noting(\"unstored\", losesWhatDiskLacks(after(w, processed(w, c)))))",
+  "instance": "logged_chain",
+  "property": "theLineOfWritesHoldsEveryStepInOrder",
+  "note": "a step of a component does not go onto the line of writes"
+ },
+ {
+  "rule": "L1",
+  "find": "action store = all { line != [],",
+  "replace": "action store = all { false, line != [],",
+  "instance": "logged_chain",
+  "property": "inTheEndTheWorkIsDone",
+  "note": "the line of writes never reaches disk",
+  "kind": "temporal"
+ },
+ {
+  "rule": "L2",
+  "find": "else all { line.length() < AHEAD, w' = x,",
+  "replace": "else all { w' = x,",
+  "instance": "logged_chain",
+  "property": "diskIsNeverMoreThanAheadStepsBehind",
+  "note": "a step does not wait when disk is AHEAD steps behind"
+ },
+ {
+  "rule": "L3",
+  "find": "all { isSource(c), accepted.get(c) < disk.made.get(c),",
+  "replace": "all { isSource(c), accepted.get(c) < w.made.get(c),",
+  "instance": "logged_chain",
+  "property": "aChangeIsAcceptedOnlyWhenDiskHasIt",
+  "note": "a source answers accepted before disk has the change"
+ },
+ {
+  "rule": "L4",
+  "find": "all { isSource(c), accepted.get(c) < disk.made.get(c),",
+  "replace": "all { isSource(c), accepted.get(c) < w.made.get(c),",
+  "instance": "logged_chain",
+  "property": "noAcceptedChangeIsTakenBack",
+  "note": "a crash takes back a change that was answered accepted"
+ },
+ {
+  "rule": "L3",
+  "find": "def mayTake(k: Conn): bool = not(REACTIONS.contains(k._3)) or has(disk, w, portOf(k), w.read.get(k) + 1)",
+  "replace": "def mayTake(k: Conn): bool = true",
+  "instance": "logged_chain",
+  "property": "aReactionIsGivenOnlyWhatDiskHas",
+  "note": "a reaction is given a record that disk does not have"
+ },
+ {
+  "rule": "A15",
+  "find": "not(REACTIONS.contains(r)) or sendersOf(r).forall(s => diskHasAllOf(s))",
+  "replace": "true",
+  "instance": "logged_chain",
+  "property": "aReactionIsGivenOnlyWhatDiskHas",
+  "note": "a reaction loads the state of a sender that disk does not have yet"
+ },
+ {
+  "rule": "A14",
+  "find": "logged(after(w, begun(w, c)), noting(\"early\", aheadOfDisk(c)))",
+  "replace": "inMemory(after(w, begun(w, c)), noting(\"early\", aheadOfDisk(c)))",
+  "instance": "logged_starts",
+  "property": "theLineOfWritesHoldsEveryStepInOrder",
+  "note": "the start of a component does not go onto the line of writes"
+ },
+ {
+  "rule": "A15",
+  "find": "disk.epoch.get(s) == w.epoch.get(s), disk.steps.get(s) == w.steps.get(s), disk.phase.get(s) == w.phase.get(s),\n    portsOf(s)",
+  "replace": "disk.epoch.get(s) == w.epoch.get(s),\n    portsOf(s)",
+  "instance": "logged_chain",
+  "property": "aReactionIsGivenOnlyWhatDiskHas",
+  "note": "a reaction loads past a step of its sender that sent nothing and that disk does not have"
+ },
+ {
+  "rule": "A12",
+  "find": "pure def drainIsOver(x: World, c: int): bool = if (x.flow.get(c) == \"Draining\") nothingLeft(x, c) else false",
+  "replace": "pure def drainIsOver(x: World, c: int): bool = if (x.flow.get(c) == \"Draining\" and not(senderCeased(x, c))) nothingLeft(x, c) else false",
+  "instance": "logged_switch",
+  "property": "theLineOfWritesHoldsEveryStepInOrder",
+  "note": "a component begins to wait for a sender in the middle of a drain, so the end of the drain is not a stored step"
+ },
+ {
+  "rule": "B2",
+  "find": "val y = if (x.phase.get(c) == \"Loading\") unplaced(x, c) else givenBack(x, c)",
+  "replace": "val y = if (x.phase.get(c) == \"Loading\") { val z = givenBack(x, c) { ...z, phase: z.phase.set(c, \"Ready\") } } else givenBack(x, c)",
+  "instance": "logged_failure",
+  "property": "aLoadThatWasCutIsNotComplete",
+  "note": "a load that a failure cut counts as complete: the component is ready with a part of its starting state (known defect 38)"
+ },
+ {
+  "rule": "A14",
+  "find": "logged(after(w, resized(w, p, n)), noting(\"unstored\", losesWhatDiskLacks(after(w, resized(w, p, n)))))",
+  "replace": "inMemory(after(w, resized(w, p, n)), noting(\"unstored\", losesWhatDiskLacks(after(w, resized(w, p, n)))))",
+  "instance": "logged_resize",
+  "property": "theLineOfWritesHoldsEveryStepInOrder",
+  "note": "a change of the size of a buffer does not go onto the line of writes"
+ },
+ {
+  "rule": "A14",
+  "find": "all { canStartAgain(w, c), logged(after(w, startedAgain(w, c)), notes) }",
+  "replace": "all { canStartAgain(w, c), inMemory(after(w, startedAgain(w, c)), notes) }",
+  "instance": "logged_failure",
+  "property": "theLineOfWritesHoldsEveryStepInOrder",
+  "note": "a start by a person does not go onto the line of writes"
+ },
+ {
+  "rule": "L6",
+  "find": "def waitsForDiskToPush(c: int): bool = portsOf(c).exists(p => aPushWouldDropWhatDiskLacks(p))",
+  "replace": "def waitsForDiskToPush(c: int): bool = false",
+  "instance": "logged_reaction_behind",
+  "property": "aReaderLosesItsPlaceOnlyForWhatDiskHas",
+  "note": "a push drops a record that `disk` does not have"
+ },
+ {
+  "rule": "L6",
+  "find": "all { canResize(w, p, n), not(aReduceWouldDropWhatDiskLacks(p, n)),",
+  "replace": "all { canResize(w, p, n),",
+  "instance": "logged_reduce_behind",
+  "property": "aReaderLosesItsPlaceOnlyForWhatDiskHas",
+  "note": "a reduce drops a record that `disk` does not have"
+ },
+ {
+  "rule": "L6",
+  "find": "def waitsForDiskToPush(c: int): bool = portsOf(c).exists(p => aPushWouldDropWhatDiskLacks(p))",
+  "replace": "def waitsForDiskToPush(c: int): bool = false",
+  "instance": "graph_flow_logged_behind",
+  "file": "graph_flow_logged.qnt",
+  "property": "allTheRulesHold",
+  "note": "a push drops a record that `disk` does not have, in a graph that the user changes"
+ }
+]

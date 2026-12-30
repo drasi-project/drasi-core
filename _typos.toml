@@ -12,6 +12,8 @@ extend-exclude = [
     "components/host-sdk/src/registry/cosign.rs",
     # Reference material outside the build and CI.
     "components/legacy/",
+    # The record of design decisions quotes its owner as typed.
+    "lib/spec/rules/decisions.md",
 ]
 
 [default.extend-words]

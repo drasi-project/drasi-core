@@ -1,0 +1,287 @@
+[
+  {
+    "rule": "H1",
+    "find": "cfg(c) != 0 and L::validAdd(c)",
+    "replace": "cfg(c) != 0",
+    "instance": "unit_change_best_effort",
+    "property": "onlyLifecycleSteps",
+    "kind": "temporal",
+    "note": "DrasiLib adds a component that is in the graph"
+  },
+  {
+    "rule": "H1",
+    "find": "updateDue(c), ok or (changedBy(c) and u.refusals < MAX_REFUSALS),\n      L::s' = L::s,",
+    "replace": "updateDue(c), ok or (changedBy(c) and u.refusals < MAX_REFUSALS),\n      L::s' = L::after(L::s, L::withComponent(c, { ...comp(c), state: L::Stopped, ready: false }), Set()),",
+    "instance": "unit_change_best_effort",
+    "property": "onlyLifecycleSteps",
+    "kind": "temporal",
+    "note": "an update in place changes the state of the component"
+  },
+  {
+    "rule": "H2",
+    "find": "switchReady(c) and REST.contains(comp(c).state)",
+    "replace": "switchReady(c)",
+    "instance": "unit_change_best_effort",
+    "property": "onlyLifecycleSteps",
+    "kind": "temporal",
+    "note": "the switch takes a component that is not at rest"
+  },
+  {
+    "rule": "H2",
+    "find": "state: L::Stopped, failure: L::NoFailure, damaged: false",
+    "replace": "state: L::Stopped, damaged: false",
+    "instance": "unit_change_best_effort",
+    "property": "lifecycleStillHolds",
+    "note": "the new object gets the failure of the old object"
+  },
+  {
+    "rule": "H2",
+    "find": "all { not(urgent), any {",
+    "replace": "all { not(seeDue), not(noticeDue), any {",
+    "instance": "unit_change_best_effort",
+    "property": "theOldObjectIsNotStartedAgain",
+    "note": "the graph can start the old object again between the stop and the exchange"
+  },
+  {
+    "rule": "H3",
+    "find": "not(L::s.shutdown), inGraph(c), staged(c) != 0,",
+    "replace": "false, inGraph(c), staged(c) != 0,",
+    "instance": "unit_change_best_effort",
+    "property": "noStagedObjectIsLeft",
+    "note": "the object that a switch replaced is not disposed"
+  },
+  {
+    "rule": "H3",
+    "find": "not(kept(c)), switchSettled(c),",
+    "replace": "switchSettled(c),",
+    "instance": "unit_change_pipeline",
+    "property": "theOldObjectIsKeptWhileTheChangeIsOpen",
+    "note": "the old object is not kept while the change is open"
+  },
+  {
+    "rule": "H3",
+    "find": "not(kept(c)), switchSettled(c),",
+    "replace": "not(kept(c)),",
+    "instance": "unit_change_best_effort",
+    "property": "theOldObjectIsNotDisposedEarly",
+    "note": "the old object is disposed before the new object has started"
+  },
+  {
+    "rule": "H3",
+    "find": "staged: NONE, phase: NoChange, previous: NONE, limit: false",
+    "replace": "phase: NoChange, previous: NONE, limit: false",
+    "instance": "unit_change_requests",
+    "property": "shutdownLeavesNothingStaged",
+    "note": "a shutdown leaves the staged objects"
+  },
+  {
+    "rule": "H4",
+    "find": "else if (v.staged.get(c) == was) Recreate",
+    "replace": "else if (v.staged.get(c) == was) NoUpdate",
+    "instance": "unit_change_all_or_nothing",
+    "property": "nothingToFixMeansAsAccepted",
+    "note": "a put-back does not switch a component back"
+  },
+  {
+    "rule": "H4",
+    "find": "else if (changedBy(c)) putBack(refused(u))\n        else refused",
+    "replace": "else refused",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anOpenChangeNeverRests",
+    "note": "a new object that cannot be built does not put the change back"
+  },
+  {
+    "rule": "H4",
+    "find": "u.phase == Applying and mode(c) == NoUpdate and hasFailure(c)",
+    "replace": "false and mode(c) == NoUpdate and hasFailure(c)",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anOpenChangeNeverRests",
+    "note": "a component that fails after it got the settings does not put the change back"
+  },
+  {
+    "rule": "H4",
+    "find": "mode(c) != NoUpdate and comp(c).stalled,",
+    "replace": "false,",
+    "instance": "unit_change_pipeline",
+    "property": "anOpenChangeNeverRests",
+    "note": "an object that cannot be stopped does not put the change back"
+  },
+  {
+    "rule": "H4",
+    "find": "u.phase == Preparing and COMPS.forall(c => changedBy(c) implies prepared(c))",
+    "replace": "u.phase == Preparing",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anOpenChangeNeverRests",
+    "note": "DrasiLib applies the bundle before every part is prepared"
+  },
+  {
+    "rule": "H4",
+    "find": "def mayApply(c: int): bool = not(changedBy(c)) or u.phase == Applying",
+    "replace": "def mayApply(c: int): bool = true",
+    "instance": "unit_change_all_or_nothing",
+    "property": "nothingIsAppliedWhileTheChangeIsPrepared",
+    "note": "a component of the bundle is switched or updated while the bundle is still prepared"
+  },
+  {
+    "rule": "H4",
+    "find": "failedBefore: COMPS.filter(c => changedBy(c) and hasFailure(c))",
+    "replace": "failedBefore: NOBODY",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anEarlierFailureDoesNotFailTheChange",
+    "note": "a component that was Failed before the change was applied fails the change"
+  },
+  {
+    "rule": "H4",
+    "find": "not(hasFailure(c)) or u.failedBefore.contains(c),",
+    "replace": "not(hasFailure(c)),",
+    "instance": "unit_change_all_or_nothing",
+    "property": "anOpenChangeNeverRests",
+    "note": "a component that was Failed before the change was applied holds the change open"
+  },
+  {
+    "rule": "H5",
+    "find": "refused({ ...u, stale: u.stale.union(Set(c)) })",
+    "replace": "refused({ ...u, update: u.update.set(c, NoUpdate) })",
+    "instance": "unit_change_best_effort",
+    "property": "everyGapHasACause",
+    "note": "a new object that cannot be built is given up without a cause"
+  },
+  {
+    "rule": "H5",
+    "find": "stale: u.stale.filter(c => target.get(c) == cfg(c)),",
+    "replace": "stale: u.stale,",
+    "instance": "unit_change_best_effort",
+    "property": "oldObjectStaysWhenNewCannotBeBuilt",
+    "note": "a later definition keeps the old cause of a component"
+  },
+  {
+    "rule": "H6",
+    "find": "toRun: AUTO_START.contains(c), awaitsChange: addedByChange(c)",
+    "replace": "toRun: AUTO_START.contains(c), awaitsChange: false",
+    "instance": "unit_change_whole_membership",
+    "property": "aNewNodeWaitsForItsChange",
+    "note": "the node of a new component does not wait for its change"
+  },
+  {
+    "rule": "H6",
+    "find": "not(L::s.shutdown), addedByChange(c), u.phase == Applying, L::validApplyChange(c),",
+    "replace": "not(L::s.shutdown), addedByChange(c), L::validApplyChange(c),",
+    "instance": "unit_change_whole_membership",
+    "property": "aNewNodeWaitsForItsChange",
+    "note": "a new component is started before the change is applied"
+  },
+  {
+    "rule": "H6",
+    "find": "addedByChange(c) implies comp(c).object,\n",
+    "replace": "true,\n",
+    "instance": "unit_change_whole_membership",
+    "property": "noNodeWaitsForAChangeThatEnded",
+    "note": "the change ends while a new node still waits for it"
+  },
+  {
+    "rule": "H6",
+    "find": "cfg(c) == 0, not(removedByChange(c)), inGraph(c)",
+    "replace": "cfg(c) == 0, inGraph(c)",
+    "instance": "unit_change_whole_membership",
+    "property": "removalsAreLast",
+    "note": "the removals of an open change are not last"
+  },
+  {
+    "rule": "H7",
+    "find": "limit: bundle,",
+    "replace": "limit: false,",
+    "instance": "unit_change_all_or_nothing",
+    "property": "everyOpenChangeHasATimeLimit",
+    "note": "an all-or-nothing change has no time limit"
+  },
+  {
+    "rule": "H7",
+    "find": "open, u.limit, not(L::s.shutdown),\n    L::s' = L::s,\n    u' = putBack(u),",
+    "replace": "open, u.limit, not(L::s.shutdown),\n    L::s' = L::s,\n    u' = { ...u, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY },",
+    "instance": "unit_change_whole_membership",
+    "property": "noNodeWaitsForAChangeThatEnded",
+    "note": "the time limit closes the change and does not put it back"
+  },
+  {
+    "rule": "H7",
+    "find": "{ ...putBack(u), withdrawn: true }",
+    "replace": "{ ...u, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY, withdrawn: true }",
+    "instance": "unit_change_requests",
+    "property": "aWithdrawalPutsTheChangeBack",
+    "note": "a withdrawal closes the change and does not put it back"
+  },
+  {
+    "rule": "H4",
+    "find": "    failedBefore: u.failedBefore.filter(c => not(newlyBuilt(c))),\n",
+    "replace": "",
+    "instance": "unit_change_pipeline",
+    "property": "noChangeIsAppliedBesideANewFailure",
+    "note": "a component that was failed before, is built anew with the settings of the change and fails again does not put the change back"
+  },
+  {
+    "rule": "H3",
+    "find": "def keptAtSwitch(c: int): int = if (comp(c).damaged and not(changedBy(c))) 0 else active(c)",
+    "replace": "def keptAtSwitch(c: int): int = if (comp(c).damaged) 0 else active(c)",
+    "instance": "unit_change_all_or_nothing",
+    "property": "theOldObjectIsKeptWhileTheChangeIsOpen",
+    "note": "an open change does not keep an object that a failure damaged"
+  },
+  {
+    "rule": "H3",
+    "find": "    if (u.damagedKept.contains(c)) switchedBackToDamaged(c) else switchedNode(c)",
+    "replace": "    switchedNode(c)",
+    "instance": "unit_change_all_or_nothing",
+    "property": "aDamagedObjectThatComesBackIsNeverStarted",
+    "note": "a put-back gives a damaged object back as an object that can start"
+  },
+  {
+    "rule": "H3",
+    "find": "{ ...comp(c), state: L::Failed, failure: L::Terminal, damaged: true, retries: 0, ready: false }",
+    "replace": "{ ...comp(c), state: L::Failed, failure: L::Terminal, damaged: false, retries: 0, ready: false }",
+    "instance": "unit_change_all_or_nothing",
+    "property": "aDamagedObjectThatComesBackIsNeverStarted",
+    "note": "the damaged object that comes back is not marked as damaged, so a start request would start it again"
+  },
+  {
+    "rule": "H4",
+    "find": "    if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c) else cfg(c)",
+    "replace": "    cfg(c)",
+    "instance": "unit_change_all_or_nothing",
+    "property": "nothingIsAppliedWhileTheChangeIsPrepared",
+    "note": "while a change is prepared, the graph builds a component with the settings of the change"
+  },
+  {
+    "rule": "H4",
+    "find": "    if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c) else cfg(c)",
+    "replace": "    cfg(c)",
+    "instance": "unit_change_all_or_nothing",
+    "property": "noObjectHasTheSettingsOfAChangeThatIsPrepared",
+    "note": "while a change is prepared, an object has the settings of the change"
+  },
+  {
+    "rule": "H4",
+    "find": "      mode(c) == NoUpdate and not(building(c)),",
+    "replace": "      mode(c) == NoUpdate,",
+    "instance": "unit_change_all_or_nothing",
+    "property": "noChangeIsAppliedDuringABuild",
+    "note": "DrasiLib begins to apply a change while the graph builds a component of it"
+  },
+  {
+    "rule": "H7",
+    "find": "  action endChange = all {\n    endChangeDue,",
+    "replace": "  action endChange = all {\n    endChangeDue, false,",
+    "instance": "unit_change_pipeline",
+    "property": "everyChangeEnds",
+    "kind": "temporal",
+    "note": "DrasiLib never ends a change that it applied whole"
+  },
+  {
+    "rule": "H1",
+    "find": "      stopDue(c), L::mayRequest,",
+    "replace": "      stopDue(c), L::mayRequest, false,",
+    "instance": "unit_change_all_or_nothing",
+    "property": "theGraphSettles",
+    "kind": "temporal",
+    "note": "DrasiLib never stops a component for its switch, so the change does not end and the graph does not settle"
+  }
+]

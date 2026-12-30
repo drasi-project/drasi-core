@@ -1,0 +1,404 @@
+[
+ {
+  "rule": "P1",
+  "find": "state: Stopped, object: true, built: true",
+  "replace": "state: Stopped, object: false, built: true",
+  "instance": "component_state_retries",
+  "property": "stateMatchesObject",
+  "note": "a creation ends in Stopped and no object is on record"
+ },
+ {
+  "rule": "P1",
+  "find": "if (x.state == Stopped and not(canStart(m1, c))) { ...x, state: Blocked }\n      else if",
+  "replace": "if",
+  "instance": "component_state_pair",
+  "property": "stoppedCanStart",
+  "note": "a built component whose producer is absent stays Stopped, not Blocked"
+ },
+ {
+  "rule": "P1",
+  "find": "else if (x.state == Blocked and canStart(m1, c)) { ...x, state: Stopped }\n",
+  "replace": "",
+  "instance": "component_state_pair",
+  "property": "blockedWaitsForInput",
+  "note": "a Blocked component stays Blocked when its producer is there"
+ },
+ {
+  "rule": "P2",
+  "find": "Set(Starting, Running).contains(comp(c).state),\n      s' =",
+  "replace": "Set(Starting, Running, Quiesced).contains(comp(c).state),\n      s' =",
+  "instance": "component_state_retries",
+  "property": "hooksOnlyWhereValid",
+  "note": "pause is called on a component that is paused already"
+ },
+ {
+  "rule": "P2",
+  "find": "comp(c).state == Quiesced,\n      s' =",
+  "replace": "Set(Quiescing, Quiesced).contains(comp(c).state),\n      s' =",
+  "instance": "component_state_retries",
+  "property": "callNamesTheStateBefore",
+  "note": "resume is called while pause has not returned (Quiescing)"
+ },
+ {
+  "rule": "P2",
+  "find": "{ ...comp(c), state: Starting }), Set(call(c, StartHook, Stopped",
+  "replace": "{ ...comp(c), state: Running }), Set(call(c, StartHook, Stopped",
+  "instance": "component_state_retries",
+  "property": "documentedTransitions",
+  "note": "a start by the graph goes to Running before start returns"
+ },
+ {
+  "rule": "P2",
+  "find": "cleanups: 0, stalled: false }),\n            Set(call(c, DisposeHook, Creating, InitializationFailure))",
+  "replace": "cleanups: 0, stalled: false }),\n            Set(call(c, DisposeHook, Creating, Replacement))",
+  "instance": "component_state_retries",
+  "property": "initializationFailureOnlyFromCreating",
+  "note": "the clean-up of a failed creation is given the reason Replacement"
+ },
+ {
+  "rule": "P3",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage }))",
+  "replace": "withComponent(c, { ...comp(c), state: Failed, failure: disposition, damaged: damage })",
+  "instance": "component_state_retries",
+  "property": "documentedTransitions",
+  "note": "a failure goes to Failed at once, without Stopping"
+ },
+ {
+  "rule": "P3",
+  "find": "Set(call(c, StopHook, comp(c).state, Abort))",
+  "replace": "Set()",
+  "instance": "component_state_retries",
+  "property": "stoppingCallsStop",
+  "note": "a failure moves the component to Stopping and calls no stop"
+ },
+ {
+  "rule": "P3",
+  "find": "state: if (comp(c).failure != NoFailure) Failed else Stopped, ready",
+  "replace": "state: Stopped, ready",
+  "instance": "component_state_retries",
+  "property": "stoppedCanStart",
+  "note": "after a failure and its stop the component is Stopped, not Failed"
+ },
+ {
+  "rule": "P3",
+  "find": "Set(Blocked, Stopped, Failed).contains(comp(c).state),",
+  "replace": "Set(Blocked, Stopped, Failed, Stopping).contains(comp(c).state),",
+  "instance": "component_state_retries",
+  "property": "documentedTransitions",
+  "note": "a dispose begins from Stopping, which is not a state at rest"
+ },
+ {
+  "rule": "P3",
+  "find": "    not(comp(c).damaged),\n    canStart(s.components, c),\n    comp(c).retire",
+  "replace": "    canStart(s.components, c),\n    comp(c).retire",
+  "instance": "component_state_retries",
+  "property": "damagedObjectNeverStarted",
+  "note": "a start request starts a damaged object again"
+ },
+ {
+  "rule": "P3",
+  "find": "val x = { ...comp(c), retire: Removal }\n        spendRequest(after(s,\n          withComponent(c, if (isActive(x.state)) stopping(x) else x)",
+  "replace": "val x = { ...comp(c), retire: Removal }\n        spendRequest(after(s,\n          withComponent(c, x)",
+  "instance": "component_state_retries",
+  "property": "retiringNeverActive",
+  "note": "a removal does not stop a started component"
+ },
+ {
+  "rule": "P3",
+  "find": "comp(c).state == Stopping,\n    not(comp(c).stalled),\n    s' =",
+  "replace": "comp(c).state == Stopping,\n    comp(c).cleanups == 0,\n    not(comp(c).stalled),\n    s' =",
+  "instance": "component_state_retries",
+  "property": "everyStopReturns",
+  "note": "a stop that failed once never returns",
+  "kind": "temporal"
+ },
+ {
+  "rule": "P4",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => not(MISFITS.contains((p, c))))\n",
+  "instance": "component_state_pair",
+  "property": "documentedTransitions",
+  "note": "a component can start when its producer is not in the graph"
+ },
+ {
+  "rule": "P4",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => m.get(p).state == Running and not(MISFITS.contains((p, c))))\n",
+  "instance": "component_state_pair",
+  "property": "nothingToFixRunsWhatItCan",
+  "note": "a component can start only when its producer is Running"
+ },
+ {
+  "rule": "P4",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => isPresent(m.get(p)) and m.get(p).state != Failed and not(MISFITS.contains((p, c))))\n",
+  "more": [
+   {
+    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
+    "replace": "producersOf(c).exists(p => not(isPresent(m.get(p))) or m.get(p).state == Failed)"
+   }
+  ],
+  "instance": "component_state_pair",
+  "property": "everyWaitIsExplained",
+  "note": "a producer that has failed stops its subscriber and blocks it"
+ },
+ {
+  "rule": "P4",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage })),\n        Set(call(c, StopHook, comp(c).state, Abort))",
+  "replace": "COMPONENTS.mapBy(d => if (d == c) stopping({ ...comp(c), failure: disposition, damaged: damage })\n          else if (producersOf(c).contains(d) and isActive(comp(d).state)) stopping(comp(d)) else comp(d)),\n        COMPONENTS.filter(d => producersOf(c).contains(d) and isActive(comp(d).state)).map(d => call(d, StopHook, comp(d).state, Drain))\n          .union(Set(call(c, StopHook, comp(c).state, Abort)))",
+  "instance": "component_state_pair",
+  "property": "oneStepChangesOneComponent",
+  "note": "a failure of a subscriber also stops its producer, which then starts again"
+ },
+ {
+  "rule": "P4",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage })),\n        Set(call(c, StopHook, comp(c).state, Abort))",
+  "replace": "COMPONENTS.mapBy(d => if (d == c) stopping({ ...comp(c), failure: disposition, damaged: damage })\n          else if (producersOf(d).contains(c) and isActive(comp(d).state)) stopping(comp(d)) else comp(d)),\n        COMPONENTS.filter(d => producersOf(d).contains(c) and isActive(comp(d).state)).map(d => call(d, StopHook, comp(d).state, Drain))\n          .union(Set(call(c, StopHook, comp(c).state, Abort)))",
+  "instance": "component_state_pair",
+  "property": "oneStepChangesOneComponent",
+  "note": "a failure of a producer also stops its started subscribers, which then start again"
+ },
+ {
+  "rule": "P5",
+  "find": "if (lostInput(m, c)) stopping(m.get(c)) else m.get(c)",
+  "replace": "m.get(c)",
+  "instance": "component_state_pair",
+  "property": "activeHasItsInputs",
+  "note": "a started component goes on when its producer leaves the graph"
+ },
+ {
+  "rule": "P5",
+  "find": "call(c, StopHook, m.get(c).state, Drain)",
+  "replace": "call(c, StopHook, m.get(c).state, Abort)",
+  "instance": "component_state_pair",
+  "property": "onlyAFailureAborts",
+  "note": "a component whose producer leaves is stopped with Abort, not Drain"
+ },
+ {
+  "rule": "P6",
+  "find": "USES.forall(c => not(comp(c).object) and comp(c).state != Creating),",
+  "replace": "true,",
+  "instance": "component_state_resource",
+  "property": "resourceOutlivesObjects",
+  "note": "the graph releases the resource while an object built with it is left"
+ },
+ {
+  "rule": "P6",
+  "find": "if (users.contains(c)) { ...comp(c), retire: Replacement } else comp(c)",
+  "replace": "comp(c)",
+  "instance": "component_state_shared",
+  "property": "heldResourceHasAFix",
+  "note": "a removal of the resource stops its users and does not dispose them"
+ },
+ {
+  "rule": "P6",
+  "find": "(s.resource == Created and not(s.resourceLeaving))",
+  "replace": "(s.resource == Created)",
+  "instance": "component_state_shared",
+  "property": "heldResourceHasAFix",
+  "note": "a user is built with the resource while the graph releases it"
+ },
+ {
+  "rule": "P7",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => isPresent(m.get(p)))\n",
+  "instance": "component_state_misfit",
+  "property": "activeHasItsInputs",
+  "note": "a component starts although its connection does not fit"
+ },
+ {
+  "rule": "P7",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c)))) and not(MISFITS.exists(e => e._1 == c))\n",
+  "instance": "component_state_misfit",
+  "property": "everyWaitIsExplained",
+  "note": "a connection that does not fit also holds back the producer"
+ },
+ {
+  "rule": "P8",
+  "find": "comp(c).retries < RETRY_LIMIT,\n    canStart",
+  "replace": "canStart",
+  "instance": "component_state_retries",
+  "property": "retriesWithinLimit",
+  "note": "the graph starts a failed component again without a limit"
+ },
+ {
+  "rule": "P8",
+  "find": "state: Starting, failure: NoFailure, retries: comp(c).retries + 1",
+  "replace": "state: Starting, failure: NoFailure",
+  "instance": "component_state_retries",
+  "property": "graphCountsItsRetries",
+  "note": "the graph does not count its retries of a start"
+ },
+ {
+  "rule": "P8",
+  "find": "state: Starting, toRun: true, failure: NoFailure, retries: 0",
+  "replace": "state: Starting, toRun: true, failure: NoFailure",
+  "instance": "component_state_retries",
+  "property": "startRequestCountsFromZero",
+  "note": "a start request does not start the retry count again",
+  "kind": "temporal"
+ },
+ {
+  "rule": "P8",
+  "find": "if (x.cleanups < RETRY_LIMIT)",
+  "replace": "if (true)",
+  "instance": "component_state_retries",
+  "property": "retriesWithinLimit",
+  "note": "a stop that fails is tried again without a limit"
+ },
+ {
+  "rule": "P8",
+  "find": "comp(c).object,\n      not(comp(c).stalled),\n      s.faults < MAX_FAULTS,\n      s' = if (comp(c).cleanups < RETRY_LIMIT)",
+  "replace": "comp(c).object,\n      not(comp(c).stalled),\n      s.faults < MAX_FAULTS,\n      s' = if (comp(c).cleanups < 0)",
+  "instance": "component_state_retries",
+  "property": "retriesWithinLimit",
+  "note": "a dispose that fails once waits for a request, with retries left"
+ },
+ {
+  "rule": "P8",
+  "find": "withComponent(c, { ...comp(c), failure: outcome, reason: InitializationFailure, cleanups: 0, stalled: false })",
+  "replace": "withComponent(c, creationFailed({ ...comp(c), failure: outcome }))",
+  "instance": "component_state_retries",
+  "property": "creationFailedAfterItsCleanup",
+  "note": "a failed creation is CreationFailed before its half-built object is disposed"
+ },
+ {
+  "rule": "P9",
+  "find": "def validStartUnbuilt(c: int): bool = and {\n    Set(Pending, Creating)",
+  "replace": "def validStartUnbuilt(c: int): bool = and {\n    Set(Pending, Creating, CreationFailed)",
+  "instance": "component_state_retries",
+  "property": "noStartOrStopAfterFailedCreation",
+  "note": "a start request is accepted after a failed creation"
+ },
+ {
+  "rule": "P9",
+  "find": "validStartBlocked(c),\n      s' = spendRequest(after(s, withComponent(c, { ...comp(c), toRun: true }), Set()))",
+  "replace": "validStartBlocked(c),\n      s' = spendRequest(after(s, withComponent(c, { ...comp(c), state: Starting, toRun: true }), Set(call(c, StartHook, Blocked, \"\"))))",
+  "instance": "component_state_pair",
+  "property": "hooksOnlyWhereValid",
+  "note": "a start request for a Blocked component calls start"
+ },
+ {
+  "rule": "P9",
+  "find": "comp(c).state == Failed,\n      not(comp(c).damaged),\n      s' =",
+  "replace": "comp(c).state == Failed,\n      s' =",
+  "instance": "component_state_retries",
+  "property": "stoppedCanStart",
+  "note": "a stop request for a damaged component keeps the damaged object"
+ },
+ {
+  "rule": "P9",
+  "find": "stopping({ ...comp(c), toRun: false })",
+  "replace": "stopping(comp(c))",
+  "instance": "component_state_retries",
+  "property": "witnessNoStopRecordedWhileStarted",
+  "note": "a stop request does not record that the component is not to run",
+  "lost": true
+ },
+ {
+  "rule": "P10",
+  "find": "built: x.built, saved: x.saved",
+  "replace": "built: x.built, saved: false",
+  "instance": "component_state_retries",
+  "property": "savedStateKeptUntilRemoval",
+  "note": "a replacement or a shutdown erases the saved state"
+ },
+ {
+  "rule": "P10",
+  "find": "if (x.reason == Removal) NO_COMPONENT\n",
+  "replace": "if (x.reason == Removal) { ...NO_COMPONENT, saved: x.saved }\n",
+  "instance": "component_state_retries",
+  "property": "removalErasesSavedState",
+  "note": "a removal does not erase the saved state"
+ },
+ {
+  "rule": "P11",
+  "find": "comp(c).state == Pending,\n    not(comp(c).awaitsChange),\n",
+  "replace": "comp(c).state == Pending,\n",
+  "instance": "component_state_retries",
+  "property": "onlyAPendingNodeWaitsForItsChange",
+  "note": "the graph builds a node whose change is not applied"
+ },
+ {
+  "rule": "P11",
+  "find": "producersOf(c).forall(p => isPresent(m.get(p)) and not(MISFITS.contains((p, c))))\n",
+  "replace": "producersOf(c).forall(p => m.get(p).state != NotInGraph and not(MISFITS.contains((p, c))))\n",
+  "more": [
+   {
+    "find": "producersOf(c).exists(p => not(isPresent(m.get(p))))",
+    "replace": "producersOf(c).exists(p => m.get(p).state == NotInGraph)"
+   }
+  ],
+  "instance": "component_state_pair",
+  "property": "activeHasItsInputs",
+  "note": "a component starts behind a node whose change is not applied"
+ },
+ {
+  "rule": "P12",
+  "find": "comp(c).state == Stopped,\n    comp(c).toRun,",
+  "replace": "false,",
+  "instance": "component_state_retries",
+  "property": "nothingToFixRunsWhatItCan",
+  "note": "the graph is Settled and takes no step for a component that is to run"
+ },
+ {
+  "rule": "P12",
+  "find": "canBeginDispose(c),\n      s' =",
+  "replace": "canBeginDispose(c), false,\n      s' =",
+  "instance": "component_state_retries",
+  "property": "theGraphSettles",
+  "note": "the status says Changing for a wanted dispose, and the graph never begins it",
+  "kind": "temporal"
+ },
+ {
+  "rule": "P13",
+  "find": "def validCleanupAgain(c: int): bool = comp(c).stalled",
+  "replace": "def validCleanupAgain(c: int): bool = comp(c).stalled and comp(c).state != Disposing",
+  "instance": "component_state_retries",
+  "property": "fixIsAValidRequest",
+  "note": "the clean-up request is refused in Disposing"
+ },
+ {
+  "rule": "P13",
+  "find": "comp(c).state == Pending,\n    not(comp(c).awaitsChange),\n",
+  "replace": "comp(c).state == Pending,\n    comp(c).toRun,\n    not(comp(c).awaitsChange),\n",
+  "instance": "component_state_retries",
+  "property": "everyWaitIsExplained",
+  "note": "a component that is not to run is not built, and no cause says so"
+ },
+ {
+  "rule": "P14",
+  "find": "{ ...x, retire: Shutdown } else x",
+  "replace": "x else x",
+  "instance": "component_state_retries",
+  "property": "shutdownLeavesNoObject",
+  "note": "a shutdown stops the components and does not dispose them"
+ },
+ {
+  "rule": "P14",
+  "find": "if ((x.object or x.state == Creating) and",
+  "replace": "if (x.object and",
+  "instance": "component_state_retries",
+  "property": "shutdownLeavesNoObject",
+  "note": "a shutdown forgets a creation in progress"
+ },
+ {
+  "rule": "P4",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage })),\n        Set(call(c, StopHook, comp(c).state, Abort))",
+  "replace": "COMPONENTS.mapBy(d => if (d == c) stopping({ ...comp(c), failure: disposition, damaged: damage })\n          else if (producersOf(d).contains(c) and isActive(comp(d).state)) stopping(comp(d)) else comp(d)),\n        COMPONENTS.filter(d => producersOf(d).contains(c) and isActive(comp(d).state)).map(d => call(d, StopHook, comp(d).state, Drain))\n          .union(Set(call(c, StopHook, comp(c).state, Abort)))",
+  "instance": "graph_flow_failure",
+  "property": "theRulesOfTheStatesHold",
+  "note": "the same in the join graph_flow: a failure of a producer also stops its started readers (known defect 10)",
+  "file": "graph_flow.qnt"
+ },
+ {
+  "rule": "P4",
+  "find": "withComponent(c, stopping({ ...comp(c), failure: disposition, damaged: damage })),\n        Set(call(c, StopHook, comp(c).state, Abort))",
+  "replace": "COMPONENTS.mapBy(d => if (d == c) stopping({ ...comp(c), failure: disposition, damaged: damage })\n          else if (producersOf(d).contains(c) and isActive(comp(d).state)) stopping(comp(d)) else comp(d)),\n        COMPONENTS.filter(d => producersOf(d).contains(c) and isActive(comp(d).state)).map(d => call(d, StopHook, comp(d).state, Drain))\n          .union(Set(call(c, StopHook, comp(c).state, Abort)))",
+  "instance": "graph_flow_logged_failure",
+  "property": "theRulesOfTheStatesHold",
+  "note": "the same in the join graph_flow_logged: a failure of a producer also stops its started readers (known defect 10)",
+  "file": "graph_flow_logged.qnt"
+ }
+]
