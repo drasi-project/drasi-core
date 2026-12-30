@@ -60,7 +60,7 @@ The drasi-lib developer guide: the book that takes Rust developers from a first 
 - `python3 lib/docs/developer-guide/check_book.py --test --network` passes
 - The starter builds without warnings: in a copy laid out as check_book.py lays it out, `cargo clippy --locked --all-targets --features normalize,persistence,plugins,management,callbacks -- -D warnings` passes
 - Every command you added or changed runs exactly as written from a reader's copy, and every printed output the book shows matches what the program prints
-- The test workflow (`.github/workflows/test.yml`) runs the check above, and `make check-code-names` covers the starter's code. If either has been suspended (see the remaining-work backlog), restoring it is part of bringing the guide up to date
+- The guide's workflow (`.github/workflows/developer-guide.yml`) runs the check above, and `make check-code-names` covers the starter's code. If either has been suspended (see the remaining-work backlog), restoring it is part of bringing the guide up to date
 
 ## Bringing the guide up to date with code changes
 1. Find the baseline: `git log -1 --format='%H %ad %s' -- lib/docs/developer-guide`. Read every commit since then (breaking ones are marked `!`) and the diff of lib, core, components (except components/legacy), middleware, Cargo.toml, Makefile, ci and .github. Then read the current public API for everything the guide teaches, not only the diff

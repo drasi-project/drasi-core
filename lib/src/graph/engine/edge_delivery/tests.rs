@@ -166,6 +166,7 @@ fn a_replacement_edge_keeps_what_the_replaced_one_skipped() {
         "it waits for the re-read of what the replaced edge skipped"
     );
     assert_eq!(offer(&new, &policy, 3, 5), None, "a new change waits too");
+    new.request_reread();
     assert_eq!(offer(&new, &policy, 4, 4), Some(None), "the re-read");
 }
 
@@ -348,6 +349,24 @@ fn receiving_removes_the_marker_and_reports_a_gap_as_a_required_reset() {
 // Graph scenarios with the replayable source.
 
 #[test]
+fn a_siblings_replay_still_in_flight_does_not_start_our_reread() {
+    let policy = policy();
+    let edge = EdgeDelivery::new();
+    assert_eq!(offer(&edge, &policy, 1, 3), Some(None));
+    edge.switch(false);
+    for at in 4..=8 {
+        assert_eq!(offer(&edge, &policy, at, at), None);
+    }
+    edge.await_reread_on_resume();
+    edge.switch(true);
+    assert_eq!(edge.awaits_reread(), Some(Some(position(3))));
+    assert_eq!(offer(&edge, &policy, 9, 6), None);
+    edge.request_reread();
+    assert_eq!(offer(&edge, &policy, 10, 7), None);
+    assert_eq!(offer(&edge, &policy, 11, 4), Some(None));
+}
+
+#[test]
 fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
     let policy = policy();
     let mut switches = Switches::default();
@@ -380,6 +399,7 @@ fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
         "the last delivery"
     );
     assert!(edge.is_awaiting());
+    edge.request_reread();
     // New changes are skipped while the re-read has not arrived.
     assert_eq!(offer(&edge, &policy, 4, 6), None);
     assert_eq!(offer(&edge, &policy, 5, 7), None);
@@ -398,6 +418,7 @@ fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
     edge.await_reread_on_resume();
     switches.set(&subscriber, true);
     assert!(edge.awaits_reread().is_some());
+    edge.request_reread();
     assert_eq!(offer(&edge, &policy, 14, 11), None);
     assert_eq!(offer(&edge, &policy, 15, 10), Some(Some(10)));
     // Waiting ends when nothing will be re-read; the next change decides.
@@ -949,7 +970,10 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
         report.ensure_committed().expect("committed");
         handle.start().await.expect("start subscriber");
         let last = log.append(2);
-        eventually("the late subscriber", || late.count() == 2).await;
+        eventually("every subscriber", || {
+            late.count() == 2 && first.count() == 5
+        })
+        .await;
         assert_eq!(late.positions(), positions(4..=last));
         assert_eq!(first.positions(), positions(1..=last));
         // Its input progress orders this producer's positions by the rule,

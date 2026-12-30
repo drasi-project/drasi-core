@@ -6,7 +6,9 @@
 use super::*;
 use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::application::{snapshot_input, ApplicationContext, ApplicationReaction};
-use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+use drasi_lib::definition::GraphDefinitionExt;
+use drasi_lib::status::LogSelector;
+use futures::StreamExt as _;
 
 // ANCHOR: connect-factories
 /// Registers the integrations Stockroom links: the PostgreSQL source and
@@ -170,7 +172,7 @@ async fn start(core: DrasiLib) -> anyhow::Result<(DrasiLib, cli::Health)> {
             "the definition could not be applied: {status:?}"
         );
         core.start().await?;
-        for component in &core.desired_configuration()?.desired.topology.components {
+        for component in &core.configuration()?.desired.topology.components {
             let name = component.name.to_string();
             cli::wait_started(&core, &name, Duration::from_secs(30)).await?;
         }
@@ -193,22 +195,12 @@ async fn print_service_logs(
 ) -> anyhow::Result<tokio::task::JoinSet<()>> {
     let mut printers = tokio::task::JoinSet::new();
     for name in services {
-        let service = ComponentName::try_new(name.as_str())?;
-        let (history, mut live) = core
-            .subscribe_component_logs_by_name(ComponentRole::Service, &service)
-            .await?;
+        // The messages kept so far come first, then each new one.
+        let mut messages = Box::pin(core.logs(LogSelector::Component(name.clone())).await?);
         let name = name.clone();
         printers.spawn(async move {
-            for message in history {
+            while let Some(message) = messages.next().await {
                 println!("{name}: {}", message.message);
-            }
-            loop {
-                match live.recv().await {
-                    Ok(message) => println!("{name}: {}", message.message),
-                    // Behind by more than the channel holds: go on from the oldest kept.
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
             }
         });
     }
@@ -274,7 +266,7 @@ mod tests {
             let core = build(definition, stockroom_plugin(None)?)
                 .await
                 .with_context(|| format!("compile {file}"))?;
-            core.shutdown().await?;
+            core.shutdown().await.result?;
         }
         Ok(())
     }
@@ -401,7 +393,6 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn rebuilt_feed_and_model_continue_their_numbering() -> anyhow::Result<()> {
         use drasi_contracts::configuration_change::Directive;
-        use drasi_lib::management::ApplyOptions;
         let directory = tempfile::tempdir()?;
         let inventory = directory.path().join("inventory.json");
         let reorders = directory.path().join("reorders.txt");
@@ -419,27 +410,15 @@ mod tests {
         let work = async {
             let wait = Duration::from_secs(10);
             tokio::time::timeout(wait, lines(&reorders, 1)).await?;
-            core.apply_definition(
-                &definition,
-                ApplyOptions {
-                    directives: vec![Directive::Replace(vec![
-                        "inventory".into(),
-                        "reorders".into(),
-                    ])],
-                    ..Default::default()
-                },
-            )
-            .await?;
-            tokio::time::timeout(wait, async {
-                loop {
-                    core.reconcile_desired_state().await?;
-                    if core.desired_configuration()?.pending_updates.is_empty() {
-                        return anyhow::Ok(());
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-            })
-            .await??;
+            let outcome = core
+                .apply(definition)
+                .directive(Directive::Replace(vec![
+                    "inventory".into(),
+                    "reorders".into(),
+                ]))
+                .await?;
+            let settled = tokio::time::timeout(wait, core.settled(outcome.revision())).await??;
+            ensure!(settled.needs_fixing.is_empty(), "{settled:?}");
             stock(3)?;
             let text = tokio::time::timeout(wait, async {
                 loop {
@@ -516,7 +495,7 @@ mod tests {
         let work = async {
             let inventory = ComponentName::try_new("inventory")?;
             let schema = core
-                .get_source_schema_by_name(&inventory)
+                .component_schema("inventory")
                 .await?
                 .context("the feed publishes a schema")?;
             let names: Vec<_> = schema.nodes[0]
@@ -528,14 +507,19 @@ mod tests {
                 schema.nodes[0].label == "Product"
                     && names == ["sku", "quantity", "minimum", "warehouse"]
             );
-            let graph = core.graph_schema().await?;
+            let graph = core.graph().await?.schema;
             let product = graph
                 .nodes
                 .get("Product")
                 .context("Product is in the graph schema")?;
-            let feed = core.component_by_name(&inventory)?.id().clone();
+            let feed = core
+                .graph_control()?
+                .component_handle_by_name(&inventory)?
+                .id()
+                .clone();
             let query = core
-                .component_by_name(&ComponentName::try_new("low-stock")?)?
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("low-stock")?)?
                 .id()
                 .clone();
             ensure!(product.sources.contains(&feed) && product.queried_by.contains(&query));
@@ -584,8 +568,7 @@ mod tests {
             definition
                 .continuous_models
                 .insert("late-stock".into(), query);
-            core.apply_definition(&definition, Default::default())
-                .await?;
+            core.apply(definition).await?;
             cli::wait_started(&core, "late-stock", wait).await?;
             Ok(
                 drasi_lib::test_support::results::query_results_by_name(&core, "late-stock", wait)
@@ -776,7 +759,9 @@ mod tests {
         stock(8)?;
         let (core, mut health) = open(definition, stockroom_plugin(None)?).await?;
         let work = async {
-            let supplier = core.component_by_name(&ComponentName::try_new("supplier")?)?;
+            let supplier = core
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("supplier")?)?;
             stock(-1)?;
             tokio::time::timeout(wait, async {
                 while supplier.observed()?.skipped_inputs == 0 {

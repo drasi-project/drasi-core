@@ -249,7 +249,9 @@ async fn rebuild_exit_child() -> Result<()> {
         assert_eq!(branches[0].channel.progress().await?.accepted, 0);
         assert_eq!(branches[1].channel.progress().await?.accepted, 0);
     }
-    std::process::exit(if fanout { 94 } else { 93 })
+    // SAFETY: `_exit` takes no pointers and skips exit handlers while
+    // graph workers are still using RocksDB.
+    unsafe { libc::_exit(if fanout { 94 } else { 93 }) }
 }
 
 fn check_correction(receipt: &ChangeEnvelope) -> Result<()> {

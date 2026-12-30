@@ -33,7 +33,7 @@ serde_json = "1.0"
 anyhow = "1.0"
 tracing = "0.1"
 tempfile = "3"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 bytes = "1"
 futures = "0.3"
 drasi-http-common = { workspace = true, features = ["client"] }

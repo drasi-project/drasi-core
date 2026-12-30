@@ -56,6 +56,33 @@ async fn cancelled_read_retains_partial_header_and_payload() {
     }
 }
 
+/// A server that is still starting refuses the connection with a SQLSTATE a
+/// later attempt can cure; a refused password stays unclassified, which the
+/// host does not retry.
+#[tokio::test]
+async fn a_connection_refused_while_the_server_starts_is_transient() {
+    use drasi_contracts::{failure_kind, FailureKind};
+    for (code, kind) in [
+        ("57P03", Some(FailureKind::Transient)),
+        ("53300", Some(FailureKind::Transient)),
+        ("28P01", None),
+    ] {
+        let (client, mut server) = duplex(1024);
+        let fields = format!("SFATAL\0C{code}\0Mrefused\0\0");
+        let mut refusal = vec![b'E'];
+        refusal.extend_from_slice(&(fields.len() as u32 + 4).to_be_bytes());
+        refusal.extend_from_slice(fields.as_bytes());
+        server.write_all(&refusal).await.unwrap();
+        let Err(error) =
+            ReplicationConnection::from_stream(client, "database", "user", "password", None).await
+        else {
+            panic!("the server refused the connection");
+        };
+        assert_eq!(failure_kind(&error), kind, "{code}: {error:#}");
+        assert!(error.to_string().contains("Authentication failed"));
+    }
+}
+
 #[tokio::test]
 async fn declared_oversize_is_rejected_before_waiting_for_payload() {
     let (client, mut server) = duplex(32);

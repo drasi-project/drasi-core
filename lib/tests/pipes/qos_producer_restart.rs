@@ -23,8 +23,9 @@ use anyhow::{Context, Result};
 use drasi_lib::application::ApplicationContext;
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{
-    ComponentId, ComponentName, ConstructedComponent, GraphChangeCodec, GraphProducerProgress,
-    InputEnvelope, ProducerSession, QueryChangeCodec, SourceAdmission, StreamId,
+    AdmissionRejection, ComponentId, ComponentName, ConstructedComponent, GraphChangeCodec,
+    GraphProducerProgress, InputEnvelope, PipeError, ProducerSession, QueryChangeCodec,
+    SourceAdmission, StreamId,
 };
 use drasi_lib::DrasiLib;
 use tokio::sync::mpsc;
@@ -98,8 +99,23 @@ impl Input {
                     *sequence,
                     None,
                 )?;
-                admission.admit(session, *sequence, &envelope).await?;
-                Ok(())
+                // Admission refuses with Busy while the channel's state is in
+                // use, such as by the query reading the journal; admit the
+                // same sequence again.
+                loop {
+                    match admission.admit(session, *sequence, &envelope).await {
+                        Err(PipeError::Backend(error))
+                            if error.downcast_ref::<AdmissionRejection>()
+                                == Some(&AdmissionRejection::Busy) =>
+                        {
+                            tokio::task::yield_now().await;
+                        }
+                        result => {
+                            result?;
+                            return Ok(());
+                        }
+                    }
+                }
             }
         }
     }

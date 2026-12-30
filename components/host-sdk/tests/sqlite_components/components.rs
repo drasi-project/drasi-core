@@ -1641,7 +1641,10 @@ async fn cancelled_rest_cleanup() -> Result<()> {
         rusqlite::Connection::open(&path)?
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
         let mut config = settings(&path);
-        config.shutdown_timeout_ms = millis(80);
+        // A held request forces expiry regardless of the budget. Once released,
+        // allow the REST listener and database worker time to join on CI.
+        let stop_budget_ms = if cfg!(windows) { 1_000 } else { 80 };
+        config.shutdown_timeout_ms = millis(stop_budget_ms);
         let port = free_port();
         let address = format!("127.0.0.1:{port}");
         let factory = plugins
@@ -1686,7 +1689,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
                 .await
                 .expect_err("unfinished request must retain cleanup");
             anyhow::ensure!(
-                start.elapsed() >= Duration::from_millis(80),
+                start.elapsed() >= Duration::from_millis(stop_budget_ms),
                 "cleanup returned before its deadline"
             );
         }

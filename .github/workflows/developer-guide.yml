@@ -1,0 +1,28 @@
+name: Developer Guide
+
+# Compiles, tests and smoke-tests Stockroom, the starter of the drasi-lib
+# developer guide. It is a standalone crate outside the workspace, so the
+# workspace tests (test.yml) do not build it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+      - main-cg
+      - feature/*
+      - feature-lib
+      - release/*
+      # TEMPORARY: remove once the parallel computation graph recovery work merges.
+      - agentofreality-parallel-computation-graph-recovery
+
+permissions:
+  contents: read
+
+jobs:
+  starter:
+    name: Stockroom starter
+    uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
+    with:
+      runner: ubuntu-24.04
+      test-command: python3 lib/docs/developer-guide/check_book.py --test --network

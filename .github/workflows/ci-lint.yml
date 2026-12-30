@@ -1,9 +1,11 @@
 name: Rust Lint
 
 on:
+  workflow_call:
   pull_request:
     branches:
       - main
+      - main-cg
       - feature/*
       - feature-lib
       - release/*

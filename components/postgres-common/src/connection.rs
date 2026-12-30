@@ -172,8 +172,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
                                             break;
                                         }
                                         BackendMessage::ErrorResponse(err) => {
-                                            return Err(anyhow::Error::new(err)
-                                                .context("SASL authentication failed"));
+                                            return Err(refused(err, "SASL authentication failed"));
                                         }
                                         _ => {
                                             warn!("Unexpected message during SASL: {sasl_msg:?}");
@@ -190,7 +189,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
                     }
                 }
                 BackendMessage::ErrorResponse(err) => {
-                    return Err(anyhow::Error::new(err).context("Authentication failed"));
+                    return Err(refused(err, "Authentication failed"));
                 }
                 _ => {
                     warn!("Unexpected message during authentication: {msg:?}");
@@ -638,6 +637,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
 
 #[cfg(test)]
 mod tests;
+
+/// The server's refusal of a connection. One that a later attempt can cure, such
+/// as a server that is still starting, is transient, so the host tries again.
+fn refused(error: crate::protocol::ErrorResponse, context: &'static str) -> anyhow::Error {
+    let error = anyhow::Error::new(error).context(context);
+    if crate::capture::is_transient(&error) {
+        drasi_contracts::ClassifiedError::new(drasi_contracts::FailureKind::Transient, error).into()
+    } else {
+        error
+    }
+}
 
 /// Formats a WAL LSN `u64` as the PostgreSQL `"high/low"` hex notation (e.g. `"0/1A3F00"`).
 pub fn format_lsn(lsn: u64) -> String {

@@ -64,7 +64,7 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(), IndexError> {
             std::process::id(),
             STAGED.fetch_add(1, Ordering::Relaxed)
         ));
-        let published = (|| {
+        let published = (|| -> std::io::Result<()> {
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -72,7 +72,11 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(), IndexError> {
             file.write_all(ROOT_FORMAT)?;
             file.sync_all()?;
             std::fs::rename(&staged, &marker)?;
-            std::fs::File::open(root)?.sync_all()
+            // Windows refuses to open a directory as a file (os error 5), so
+            // only Unix syncs the directory entry of the rename.
+            #[cfg(unix)]
+            std::fs::File::open(root)?.sync_all()?;
+            Ok(())
         })();
         if published.is_err() {
             let _ = std::fs::remove_file(&staged);

@@ -237,6 +237,20 @@ inherits = "dev"
 [profile.test-host]
 inherits = "dev"
 
+# The definition corpus repeatedly compiles schemas and their regexes for
+# every graph edit. Optimize these dependencies only in the Host SDK tests.
+[profile.test-host.package.jsonschema]
+opt-level = 3
+
+[profile.test-host.package.regex-automata]
+opt-level = 3
+
+[profile.test-host.package.regex-syntax]
+opt-level = 3
+
+[profile.test-host.package.fancy-regex]
+opt-level = 3
+
 [profile.test-host-otel]
 inherits = "dev"
 

@@ -25,6 +25,7 @@ on:
   pull_request:
     branches:
       - main
+      - main-cg
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,7 +64,7 @@ jobs:
         uses: ./.github/actions/setup-protoc
 
       - name: Set JQ_LIB_DIR
-        run: echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> $GITHUB_ENV
+        run: echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
 
       - name: Install Rust toolchain
         run: rustup show
@@ -168,7 +169,7 @@ jobs:
         uses: ./.github/actions/setup-protoc
 
       - name: Set JQ_LIB_DIR
-        run: echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> $GITHUB_ENV
+        run: echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
 
       - name: Install Rust toolchain
         run: rustup show
@@ -219,10 +220,15 @@ jobs:
           NEXTEST_PROFILE: ci
         run: |
           set -euo pipefail
-          plugin_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
+          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
+          plugin_packages="$(jq -er '
             [.packages[] | select(.metadata["drasi-plugin"] != null) | .name]
-            | if length == 0 then error("no plugins selected for coverage") else .[] end')"
-          package_args=()
+            | if length == 0 then error("no plugins selected for coverage") else .[] end' <<< "$metadata")"
+          # Include test packages that do not declare a staged plugin library.
+          package_args=(-p drasi-plugin-sdk)
+          if jq -e 'any(.packages[]; .name == "drasi-reaction-durable-task" and .metadata["drasi-plugin"] == null)' <<< "$metadata" >/dev/null; then
+            package_args+=(-p drasi-reaction-durable-task)
+          fi
           while IFS= read -r package; do
             package_args+=(-p "$package")
           done <<< "$plugin_packages"
@@ -243,6 +249,7 @@ jobs:
           cargo llvm-cov report --lcov --output-path plugins-lcov.info
           test -s plugins-lcov.info
           grep -Eq '^SF:.*components/(sources|bootstrap|reactions|continuous-models)/' plugins-lcov.info
+          grep -Eq '^SF:.*components/plugin-sdk/src/' plugins-lcov.info
           grep -Eq '^SF:.*components/host-sdk/src/plugins/' plugins-lcov.info
 
       - name: Upload plugin coverage to Coveralls

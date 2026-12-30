@@ -134,7 +134,9 @@ pub(super) async fn wait_started(
     name: &str,
     deadline: Duration,
 ) -> anyhow::Result<()> {
-    let component = core.component_by_name(&ComponentName::try_new(name)?)?;
+    let component = core
+        .graph_control()?
+        .component_handle_by_name(&ComponentName::try_new(name)?)?;
     match tokio::time::timeout(deadline, component.wait_started()).await {
         Ok(result) => result.with_context(|| format!("start component '{name}'")),
         Err(error) => {
@@ -208,7 +210,7 @@ pub(super) async fn declared_component(
     )
     .await
     .with_context(|| format!("wait for accepted component '{name}' publication"))??;
-    Ok(core.component_by_id(id)?)
+    Ok(core.graph_control()?.component_handle_by_id(id)?)
 }
 
 /// The outermost context and the root cause of one failure.

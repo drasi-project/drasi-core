@@ -419,12 +419,16 @@ impl EnvelopeReceiver for Receiver {
             let notified = shared.store.notify().notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            let pending = {
+            let (pending, drained) = {
                 let state = self.shared.lock()?;
                 if state.cancelled || !self.shared.current() {
                     return Err(PipeError::Closed);
                 }
-                state.delivery_pending && self.batch.is_none()
+                // Observed before the read, as in `receive`.
+                (
+                    state.delivery_pending && self.batch.is_none(),
+                    state.closed && state.sends == 0,
+                )
             };
             if pending {
                 notified.await;
@@ -496,11 +500,7 @@ impl EnvelopeReceiver for Receiver {
                 }
                 Err(error) => return Err(error),
                 Ok(None) => {
-                    let closed = {
-                        let state = self.shared.lock()?;
-                        state.closed && state.sends == 0
-                    };
-                    if closed {
+                    if drained {
                         return self.take_pending_batch();
                     }
                     if let Some(batch) = &self.batch {
@@ -534,12 +534,14 @@ impl EnvelopeReceiver for Receiver {
             let notified = self.shared.store.notify().notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            let pending = {
+            let (pending, drained) = {
                 let state = self.shared.lock()?;
                 if state.cancelled || !self.shared.current() {
                     return Ok(None);
                 }
-                state.delivery_pending
+                // Observed before the read: a send that closes during an
+                // empty read must still be read.
+                (state.delivery_pending, state.closed && state.sends == 0)
             };
             if pending {
                 notified.await;
@@ -580,12 +582,8 @@ impl EnvelopeReceiver for Receiver {
                     continue;
                 }
                 Err(error) => return Err(error),
-                Ok(None) => {
-                    let state = self.shared.lock()?;
-                    if state.closed && state.sends == 0 {
-                        return Ok(None);
-                    }
-                }
+                Ok(None) if drained => return Ok(None),
+                Ok(None) => {}
             }
             notified.await;
         }
@@ -654,6 +652,134 @@ impl Pipe for RetainedPipe {
 #[cfg(test)]
 mod foundation_tests {
     use super::*;
+    use futures::future::BoxFuture;
+
+    type Hook = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
+
+    /// Runs `hook` after the first empty read, before that read returns.
+    struct EmptyReadHook {
+        inner: crate::graph::MemoryEnvelopeStore,
+        hook: Mutex<Option<Hook>>,
+    }
+
+    #[async_trait]
+    impl ResourceCleanup for EmptyReadHook {
+        async fn shutdown(&self) -> anyhow::Result<()> {
+            self.inner.shutdown().await
+        }
+    }
+
+    #[async_trait]
+    impl RetainedEnvelopeStore for EmptyReadHook {
+        fn capacity(&self) -> NonZeroUsize {
+            self.inner.capacity()
+        }
+        fn durable(&self) -> bool {
+            self.inner.durable()
+        }
+        fn retention_policy(&self) -> RetentionPolicy {
+            self.inner.retention_policy()
+        }
+        fn acquire_generation(&self) -> Result<u64, PipeError> {
+            self.inner.acquire_generation()
+        }
+        fn revoke_generation(&self, generation: u64) {
+            self.inner.revoke_generation(generation)
+        }
+        fn generation(&self) -> u64 {
+            self.inner.generation()
+        }
+        fn notify(&self) -> &tokio::sync::Notify {
+            self.inner.notify()
+        }
+        async fn append_message(
+            &self,
+            generation: u64,
+            message: &EnvelopeMessage,
+        ) -> Result<u64, PipeError> {
+            self.inner.append_message(generation, message).await
+        }
+        async fn next(
+            &self,
+            generation: u64,
+            after: u64,
+        ) -> Result<Option<crate::graph::pipe::retained_store::StoredEnvelope>, PipeError> {
+            let next = self.inner.next(generation, after).await?;
+            if next.is_none() {
+                let hook = self.hook.lock().expect("hook").take();
+                if let Some(hook) = hook {
+                    hook().await;
+                }
+            }
+            Ok(next)
+        }
+        async fn progress(&self, generation: u64) -> Result<u64, PipeError> {
+            self.inner.progress(generation).await
+        }
+        async fn acknowledge(&self, generation: u64, position: u64) -> Result<(), PipeError> {
+            self.inner.acknowledge(generation, position).await
+        }
+    }
+
+    /// A pipe whose sender appends its last change and closes while the
+    /// receiver's read of the empty store is in flight.
+    fn closing_during_empty_read() -> Box<dyn EnvelopeReceiver> {
+        let store = Arc::new(EmptyReadHook {
+            inner: crate::graph::MemoryEnvelopeStore::new(
+                const { NonZeroUsize::new(4).expect("capacity") },
+                RetentionPolicy::PruneOldest,
+            ),
+            hook: Mutex::new(None),
+        });
+        let mut pipe = RetainedPipe::new(store.clone(), ReplayGapPolicy::Strict).expect("pipe");
+        let receiver = pipe.take_receiver().expect("receiver");
+        *store.hook.lock().expect("hook") = Some(Box::new(move || {
+            Box::pin(async move {
+                pipe.sender()
+                    .send(crate::graph::pipe::test_envelope(1))
+                    .await
+                    .expect("last send");
+                drop(pipe);
+            })
+        }));
+        receiver
+    }
+
+    #[tokio::test]
+    async fn a_send_that_closes_during_an_empty_read_is_still_delivered() {
+        let mut receiver = closing_during_empty_read();
+        let delivery = receiver
+            .receive()
+            .await
+            .expect("receive")
+            .expect("the last change must not be lost to the close");
+        assert_eq!(delivery.envelope().system().sequence(), 1);
+        let (_, _, acknowledgement) = delivery.into_parts();
+        acknowledgement
+            .expect("retained acknowledgement")
+            .complete(HandlingOutcome::Handled)
+            .await
+            .expect("acknowledge");
+        assert!(receiver.receive().await.expect("end").is_none());
+
+        let mut receiver = closing_during_empty_read();
+        let limits = crate::graph::ReactionBatching {
+            max_inputs: 8,
+            max_operations: 8,
+            max_bytes: 1 << 20,
+            max_delay_ms: 60_000,
+        };
+        let port = crate::graph::PortId::try_new("in").expect("port");
+        let batch = receiver
+            .receive_batch(limits, &port)
+            .await
+            .expect("receive batch");
+        assert_eq!(
+            batch.len(),
+            1,
+            "the last change must not be lost to the close"
+        );
+    }
 
     #[tokio::test]
     async fn poisoned_binding_preserves_errors_and_releases_inflight_bookkeeping() {

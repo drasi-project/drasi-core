@@ -5,9 +5,14 @@
 # transfers rich Rust types across the FFI boundary as owned `Box`es — `Box::into_raw`
 # on one side, `Box::from_raw` on the other, in both directions. That is only sound
 # because the plugin and the host share the process-global System allocator
-# (libc `malloc`/`free`). If any crate installs a custom `#[global_allocator]`
-# (jemalloc, mimalloc, tcmalloc, snmalloc, etc.), every cross-cdylib free becomes
-# silent heap corruption.
+# (libc `malloc`/`free`). Incompatible allocators can corrupt the heap when
+# an allocation crosses that boundary.
+#
+# ci/check_global_allocators.py also checks declarations in tracked Rust files.
+# Only three reviewed measurement wrappers delegate all operations to System.
+# Their SHA-256 fingerprints cover the source from the start of each file
+# through the allocator static (UTF-8, LF). Review imports, helpers and all
+# allocator methods before updating a fingerprint. No directory is exempt.
 #
 # This gate is run in CI via `.github/workflows/cargo-deny.yml` as `cargo deny check
 # bans`. RustSec advisory scanning is handled separately by `cargo-audit.yml`, so only

@@ -485,7 +485,7 @@ async fn connected_qos_reconstructs_state_before_acknowledging_the_whole_batch(
         stateful_reaction(path.path(), handler.clone()).await?,
     )
     .await?;
-    stop_after_subscriber_failure(&mut running).await?;
+    stop_after_subscriber_failure(&mut running, std::future::ready(())).await?;
     assert_eq!(channel.progress().await?.processed["target"], 0);
     running.shutdown().await?;
     channel.shutdown().await?;

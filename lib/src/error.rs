@@ -241,7 +241,7 @@ pub enum DrasiError {
     Internal(#[from] anyhow::Error),
 
     /// A definition is refused, with every fault at its place in the
-    /// definition (for example `reactions.email.config.recipent`). Nothing is
+    /// definition (for example `reactions.email.config.recipient`). Nothing is
     /// stored.
     #[error("the definition is refused: {0}")]
     Refused(crate::definition::DefinitionError),

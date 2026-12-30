@@ -40,7 +40,9 @@ use crate::{
     RocksIndexOptions,
 };
 
-const MAX_STORAGE_SEGMENT_BYTES: usize = 255;
+// Win32 limits the whole path, including RocksDB's own filenames. Keep the
+// mapping independent of the root so moving a store never changes its keys.
+const MAX_STORAGE_SEGMENT_BYTES: usize = if cfg!(windows) { 90 } else { 255 };
 
 pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
     match hashed_directory(identifier) {
@@ -50,7 +52,7 @@ pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
     }
 }
 
-/// The hashed directory name of an identifier too long for one segment.
+/// The hashed directory name of an identifier over the storage key budget.
 fn hashed_directory(identifier: &str) -> Option<String> {
     (identifier.len() > MAX_STORAGE_SEGMENT_BYTES)
         .then(|| format!("{:x}", Sha256::digest(identifier.as_bytes())))
@@ -219,8 +221,8 @@ pub(crate) fn erase_database(
 ///
 /// # Directory Structure
 ///
-/// The scope and owner encode a path-safe storage key. Keys longer than 255
-/// bytes use a SHA-256 directory below `.drasi-long-identifiers-v1/`, whose
+/// The scope and owner encode a path-safe storage key. Keys over the platform's
+/// length budget use a SHA-256 directory whose
 /// owner the root's manifest records before the database is created; the
 /// database verifies its full scope and owner. Unversioned nonempty storage
 /// is rejected before use, not treated as an empty namespace.

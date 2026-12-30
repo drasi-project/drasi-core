@@ -12,7 +12,7 @@ use drasi_core::{
     graph::InMemoryStateStore,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{graph::*, DrasiLib};
+use drasi_lib::{definition::GraphDefinition, graph::*, management::Request, DrasiLib};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -748,24 +748,53 @@ async fn add_low_stock_count(
     core: &DrasiLib,
     bootstrap: bool,
 ) -> anyhow::Result<watch::Receiver<ResultView>> {
-    // `add_continuous_model_with_handle` constructs queries with the instance's
-    // registered query factory, and returns the new query's handle.
-    core.register_query_factory(query_factory()?)?;
+    let id = component_id(763);
     let name = ComponentName::try_new("low-stock-count")?;
-    let query = core
-        .add_continuous_model_with_handle(
-            drasi_lib::Query::cypher(name.clone())
-                .query("MATCH (r:Result) RETURN count(r) AS items")
-                .with_input_by_name(ComponentName::try_new("low-stock")?)
-                .enable_bootstrap(bootstrap)
-                .build(),
+    let query = PluginQuery::new(
+        id.clone(),
+        "MATCH (r:Result) RETURN count(r) AS items",
+        "low-stock-count/out",
+        &QueryExecutionSettings::default(),
+        Arc::new(InMemoryStateStore),
+    )?;
+    let low_stock = EdgeDefinition::new(
+        endpoint(component_id(757), "out")?,
+        endpoint(id.clone(), "in")?,
+    );
+    let batch = query
+        .add(ComponentBatch::builder(), name.as_str())?
+        .connect(
+            low_stock.clone(),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
         )
-        .await?;
+        // Take low-stock's current answer over the edge, or decline it.
+        .relationship_policy(
+            low_stock,
+            RelationshipPolicy {
+                initial_state: Some(bootstrap),
+                ..Default::default()
+            },
+        )
+        .bind_stream(
+            endpoint(id.clone(), "out")?,
+            StreamId::try_new("low-stock-count/out")?,
+        )
+        .build()?;
+    provide(core, batch).await?;
+    let query = cli::declared_component(core, &id, &name).await?;
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
     // Print the new query's changes, labelled with its name.
-    add_display(core, query.id().clone(), "low-stock-count").await
+    add_display(core, id, "low-stock-count").await
+}
+
+/// Adds the components of `batch` to a running instance.
+async fn provide(core: &DrasiLib, batch: ComponentBatch) -> anyhow::Result<()> {
+    core.apply(Request::merge(GraphDefinition::new()))
+        .provide(batch)
+        .await?;
+    Ok(())
 }
 // ANCHOR_END: late-query
 
@@ -794,16 +823,14 @@ async fn add_display(
         reorders: false,
         display: true,
     };
-    core.add_components(
-        ComponentBatch::builder()
-            .reaction(name.clone(), Box::new(reaction))
-            .connect(
-                EdgeDefinition::new(endpoint(query, "out")?, endpoint(id.clone(), "in")?),
-                Box::new(BoundedPipeConfig { capacity: 8 }),
-            )
-            .build()?,
-    )
-    .await?;
+    let batch = ComponentBatch::builder()
+        .reaction(name.clone(), Box::new(reaction))
+        .connect(
+            EdgeDefinition::new(endpoint(query, "out")?, endpoint(id.clone(), "in")?),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        )
+        .build()?;
+    provide(core, batch).await?;
     let display = cli::declared_component(core, &id, &name).await?;
     tokio::time::timeout(Duration::from_secs(10), display.wait_started())
         .await
@@ -812,7 +839,7 @@ async fn add_display(
 }
 
 async fn finish<T>(core: &DrasiLib, work: anyhow::Result<T>) -> anyhow::Result<T> {
-    let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
+    let cleanup = core.shutdown().await.result.map_err(anyhow::Error::from);
     match (work, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
@@ -1017,7 +1044,7 @@ impl QueryReadiness {
 
     /// Wait until the query has recovered or initialized and started.
     pub(crate) async fn wait_ready(&self, core: &DrasiLib) -> anyhow::Result<()> {
-        let query = core.component_by_id(&self.id)?;
+        let query = core.graph_control()?.component_handle_by_id(&self.id)?;
         tokio::time::timeout(Duration::from_secs(10), query.wait_started())
             .await
             .context("the query did not start")??;
@@ -1832,24 +1859,42 @@ mod tests {
             core.start().await?;
             tokio::time::timeout(Duration::from_secs(5), handle.wait_started()).await??;
             let generation = handle.generation();
-            core.rename_component_by_id(&id, ComponentName::try_new("notifications")?)
+            core.graph_control()?
+                .rename_component(&id, ComponentName::try_new("notifications")?)
                 .await?;
-            ensure!(core.component_by_name(&original_name).is_err());
-            ensure!(core.component_by_id(&id)?.generation() == generation);
+            ensure!(core
+                .graph_control()?
+                .component_handle_by_name(&original_name)
+                .is_err());
+            ensure!(
+                core.graph_control()?
+                    .component_handle_by_id(&id)?
+                    .generation()
+                    == generation
+            );
             let replacement = create_probe(&core, original_name.clone(), factory.clone()).await?;
             ensure!(
                 replacement.id() != &id,
                 "reusing a name must allocate a new identity"
             );
             let uuid_shaped_name = ComponentName::try_new(id.as_str())?;
-            core.rename_component_by_id(replacement.id(), uuid_shaped_name.clone())
+            core.graph_control()?
+                .rename_component(replacement.id(), uuid_shaped_name.clone())
                 .await?;
-            ensure!(core.component_by_name(&uuid_shaped_name)?.id() == replacement.id());
-            ensure!(core.component_by_id(&id)?.id() == &id);
+            ensure!(
+                core.graph_control()?
+                    .component_handle_by_name(&uuid_shaped_name)?
+                    .id()
+                    == replacement.id()
+            );
+            ensure!(core.graph_control()?.component_handle_by_id(&id)?.id() == &id);
             handle.stop().await?;
             handle.start().await?;
             ensure!(
-                core.component_by_id(&id)?.generation() == generation,
+                core.graph_control()?
+                    .component_handle_by_id(&id)?
+                    .generation()
+                    == generation,
                 "stop/start retains the same object"
             );
             let trace = trace(&events, &id);
@@ -1946,11 +1991,13 @@ mod tests {
                 }),
             )
             .await??;
-            core.component_by_name(&ComponentName::try_new("destination")?)?
+            core.graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("destination")?)?
                 .stop()
                 .await?;
             ensure!(core
-                .component_by_name(&ComponentName::try_new("destination")?)?
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("destination")?)?
                 .observed()?
                 .failure
                 .is_none());
@@ -2153,12 +2200,13 @@ mod tests {
                 cli::wait_started(&core, component, Duration::from_secs(5)).await?;
             }
             let source = core
-                .component_by_name(&ComponentName::try_new("inventory")?)?
+                .graph_control()?
+                .component_handle_by_name(&ComponentName::try_new("inventory")?)?
                 .observed()?;
             ensure!(source.waiting_for.is_empty(), "{source:?}");
             health.check()?;
-            let current = core.desired_configuration()?;
-            let mut desired = current.desired;
+            let current = core.configuration()?;
+            let mut desired = current.desired.clone();
             desired.topology.relationships.push(DesiredRelationship {
                 definition: EdgeDefinition::new(
                     endpoint(component_id(758), "out")?,
@@ -2167,8 +2215,22 @@ mod tests {
                 pipe: DesiredPipe::Bounded { capacity: 8 },
                 policy: RelationshipPolicy::default(),
             });
+            // The operations from the accepted configuration to `desired`.
+            let change = drasi_lib::management::configuration_change(
+                &current,
+                &desired,
+                "connect-inventory",
+                &[],
+                Vec::new(),
+            )?
+            .context("the connection changes the configuration")?;
             let receipt = core
-                .apply_desired_state(current.revision, "connect-inventory", desired)
+                .apply_operations(
+                    current.revision,
+                    "connect-inventory",
+                    &change.operations,
+                    Vec::new(),
+                )
                 .await?;
             ensure!(receipt.revision == current.revision + 1);
             for component in ["inventory", "low-stock", "alerts"] {

@@ -197,20 +197,20 @@ impl SnapshotWork {
             return Ok(false);
         }
         self.check_deadline()?;
-        let connection =
+        let mut connection =
             Connection::open_with_flags(&self.config.path, OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .context("opening SQLite snapshot file read-only")?;
         connection.busy_timeout(self.deadline.saturating_duration_since(Instant::now()))?;
         connection.set_limit(
             Limit::SQLITE_LIMIT_LENGTH,
             i32::try_from(self.config.max_bytes.get())?,
-        );
+        )?;
         let shutdown = self.shutdown.clone();
         let deadline = self.deadline;
         connection.progress_handler(
             1000,
             Some(move || shutdown.is_cancelled() || Instant::now() >= deadline),
-        );
+        )?;
         let file: String = connection.query_row(
             "SELECT file FROM pragma_database_list WHERE name='main'",
             [],

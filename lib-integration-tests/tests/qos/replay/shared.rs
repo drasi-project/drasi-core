@@ -1711,7 +1711,9 @@ async fn shared_graph_stopped_producer_leaves_subscriber_acknowledgements_availa
                     slow.resume.notify_one();
                     tokio::time::timeout(Duration::from_secs(3), async {
                         loop {
-                            if channels[1].progress().await?.processed["target"] == 1 {
+                            if channels[0].progress().await?.processed["target"] == 1
+                                && channels[1].progress().await?.processed["target"] == 1
+                            {
                                 return Ok::<_, anyhow::Error>(());
                             }
                             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1727,8 +1729,17 @@ async fn shared_graph_stopped_producer_leaves_subscriber_acknowledgements_availa
     })
     .await?;
     observed?;
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-    assert_eq!(seen.rows.lock().unwrap().len(), 2);
+    // Once both acknowledgements land the finite graph can finish before cancellation.
+    assert!(
+        matches!(result, Ok(()) | Err(GraphError::Cancelled)),
+        "{result:?}"
+    );
+    {
+        let rows = seen.rows.lock().expect("observations");
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&(LEFT_REACTION_ID.into(), "left".into(), 1)));
+        assert!(rows.contains(&(RIGHT_REACTION_ID.into(), "right".into(), 1)));
+    }
     for channel in &channels {
         assert_eq!(channel.progress().await?.processed["target"], 1);
     }

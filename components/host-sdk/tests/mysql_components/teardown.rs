@@ -1,11 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
-use std::{
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use super::{database::volume_exists, *};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires isolated Podman MySQL fixtures"]
@@ -30,11 +27,7 @@ async fn repeated_and_failed_starts_remove_owned_volume_count_and_data() -> Resu
         database.cleanup()?;
         for name in volumes {
             anyhow::ensure!(
-                Command::new("podman")
-                    .args(["volume", "exists", &name])
-                    .status()?
-                    .code()
-                    == Some(1),
+                !volume_exists(&name)?,
                 "normal fixture teardown leaked volume {name}"
             );
         }
@@ -74,11 +67,7 @@ async fn repeated_and_failed_starts_remove_owned_volume_count_and_data() -> Resu
             {
                 let name = volume.as_str().context("recorded volume name")?;
                 anyhow::ensure!(
-                    Command::new("podman")
-                        .args(["volume", "exists", name])
-                        .status()?
-                        .code()
-                        == Some(1),
+                    !volume_exists(name)?,
                     "failed-start teardown leaked volume {name}"
                 );
             }

@@ -843,7 +843,10 @@ async fn graph(
     Ok((graph, channel))
 }
 
-async fn stop_after_subscriber_failure(graph: &mut Graph) -> anyhow::Result<()> {
+async fn stop_after_subscriber_failure(
+    graph: &mut Graph,
+    before_cancel: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let run = graph.start()?;
         let control = run.control();
@@ -871,6 +874,7 @@ async fn stop_after_subscriber_failure(graph: &mut Graph) -> anyhow::Result<()> 
                 Some(DeliveryError::Handling { .. })
             ));
             assert_eq!(control.state(), GraphState::Running);
+            before_cancel.await;
             control.cancel();
         });
         assert!(matches!(result, Err(GraphError::Cancelled)));
@@ -884,7 +888,10 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let batch = input(&producer("out"), 1, 3);
-    let failed = batch.envelope.changes().operations()[1].ordinal();
+    let operations = batch.envelope.changes().operations();
+    let first = operations[0].ordinal();
+    let failed = operations[1].ordinal();
+    let last = operations[2].ordinal();
     let handler = Arc::new(tokio::sync::Mutex::new(Handler {
         fail: Some(failed),
         ..Default::default()
@@ -895,14 +902,32 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
         external_reaction(directory.path(), handler.clone()).await?,
     )
     .await?;
-    stop_after_subscriber_failure(&mut running).await?;
+    stop_after_subscriber_failure(&mut running, async {
+        // Let the graph retry the failed operation before cancellation.
+        while handler.lock().await.attempts.len() < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
     assert_eq!(channel.progress().await?.processed["target"], 0);
     assert_eq!(handler.lock().await.effects.len(), 1);
     running.shutdown().await?;
     channel.shutdown().await?;
     drop(running);
     drop(channel);
-    handler.lock().await.fail = None;
+    let before_restart = {
+        let mut handler = handler.lock().await;
+        handler.fail = None;
+        std::mem::take(&mut handler.attempts)
+    };
+    assert_eq!(before_restart[0].0, first);
+    assert_eq!(before_restart[1].0, failed);
+    assert!(
+        before_restart[1..]
+            .iter()
+            .all(|attempt| attempt == &before_restart[1]),
+        "{before_restart:?}"
+    );
 
     let (mut running, channel) = graph(
         directory.path(),
@@ -911,8 +936,13 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
     )
     .await?;
     tokio::time::timeout(Duration::from_secs(5), running.start()?).await??;
-    assert_eq!(handler.lock().await.effects.len(), 3);
-    assert_eq!(handler.lock().await.attempts.len(), 4);
+    {
+        let handler = handler.lock().await;
+        assert_eq!(handler.effects.len(), 3);
+        assert_eq!(handler.attempts.len(), 2, "{:?}", handler.attempts);
+        assert_eq!(handler.attempts[0], before_restart[1]);
+        assert_eq!(handler.attempts[1].0, last);
+    }
     assert_eq!(channel.progress().await?.accepted, 1);
     assert_eq!(channel.progress().await?.processed["target"], 1);
     running.shutdown().await?;

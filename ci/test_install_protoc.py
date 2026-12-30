@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -185,6 +186,7 @@ elif command == "unzip":
 """
 
 
+@unittest.skipIf(sys.platform == "win32", "Linux container installer mocks require POSIX executables")
 class ContainerInstallerTests(unittest.TestCase):
     def run_script(self, arch, fail="", reported=install_protoc.VERSION):
         temporary = tempfile.TemporaryDirectory(prefix="drasi protoc-")
@@ -215,6 +217,10 @@ class ContainerInstallerTests(unittest.TestCase):
             text=True,
             capture_output=True,
             check=False,
+        )
+        self.assertTrue(
+            calls_file.is_file(),
+            f"No mock commands recorded (bash exit {result.returncode}): {result.stderr}",
         )
         calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
         self.assertEqual(list(scratch.iterdir()), [], "download directory leaked")

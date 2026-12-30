@@ -27,9 +27,15 @@ anyhow = "1.0"
 uuid = { version = "1.0", features = ["v4"] }
 
 # Container testing utilities
-testcontainers = { version = "0.27", features = ["watchdog"] }
 testcontainers-modules = { version = "0.15", features = ["redis"] }
 drasi-core-types.workspace = true
+
+# The watchdog uses Unix signals that signal-hook does not expose on Windows.
+[target.'cfg(unix)'.dependencies]
+testcontainers = { version = "0.27", features = ["watchdog"] }
+
+[target.'cfg(not(unix))'.dependencies]
+testcontainers = "0.27"
 
 [dev-dependencies]
 redis = { version = "0.27", features = ["tokio-comp"] }

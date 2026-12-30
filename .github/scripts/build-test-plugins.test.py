@@ -25,7 +25,7 @@ with (root / "calls").open("a") as out:
 assert "--locked" in args
 if args[0] == "metadata":
     print(json.dumps({
-        "target_directory": str(root / "custom target"),
+        "target_directory": os.environ["CARGO_TARGET_DIR"],
         "packages": [] if os.environ.get("TEST_NO_PLUGINS") else [{
             "name": name,
             "metadata": {"drasi-plugin": {"abi-version": "0.1.0", "name": "fixture"}},
@@ -36,14 +36,16 @@ if args[0] == "metadata":
     }))
     sys.exit(0)
 assert args[0] == "build"
+assert all("\r" not in arg for arg in args), args
 package = args[args.index("-p") + 1] if "-p" in args else None
 if package is not None and package == os.environ.get("TEST_FAIL"):
     sys.exit(17)
 prefix, ext = os.environ["TEST_PREFIX"], os.environ["TEST_EXT"]
 profile = args[args.index("--profile") + 1] if "--profile" in args else "dev"
-output = root / "custom target" / ("debug" if profile == "dev" else profile)
+target = pathlib.Path(os.environ["CARGO_TARGET_DIR"])
+output = target / ("debug" if profile == "dev" else profile)
 # Later builds can replace plain Cargo outputs in any profile folder.
-for previous in (root / "custom target").glob(f"*/*{ext}"):
+for previous in target.glob(f"*/*{ext}"):
     previous.write_text("rebuilt without plugin exports")
 def artifact(name, example=False):
     if name == os.environ.get("TEST_MISSING"):
@@ -73,7 +75,7 @@ else:
 
 
 class BuildTestPlugins(unittest.TestCase):
-    def run_script(self, prefix="lib", ext="so", **extra):
+    def run_script(self, prefix="lib", ext="so", only=None, **extra):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -83,17 +85,27 @@ class BuildTestPlugins(unittest.TestCase):
         cargo.write_text(FAKE_CARGO)
         cargo.chmod(0o755)
         staged = root / "custom target/debug/plugins"
-        staged.mkdir(parents=True)
+        (staged / "examples").mkdir(parents=True)
         (staged / f"{prefix}drasi_source_counter.{ext}").write_text("stale")
+        for fixture in ("recovery_fixture", "instance_host_fixture"):
+            (staged / "examples" / f"{prefix}{fixture}.{ext}").write_text("stale")
         env = os.environ.copy()
+        if ext == "dll":
+            # Simulate Windows Python's CRLF stdout even on Unix runners.
+            (binary / "sitecustomize.py").write_text(
+                'import sys\nsys.stdout.reconfigure(newline="\\r\\n")\n'
+            )
+            env["PYTHONPATH"] = str(binary)
         for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_PLUGINS"):
             env.pop(key, None)
         env.update(
             PATH=f"{binary}{os.pathsep}{env['PATH']}",
+            CARGO_TARGET_DIR=str(root / "custom target"),
             TEST_ROOT=str(root), TEST_PREFIX=prefix, TEST_EXT=ext, **extra,
         )
         result = subprocess.run(
-            ["bash", str(SCRIPT), prefix, ext], cwd=root,
+            ["bash", str(SCRIPT), *(["--only", only] if only is not None else []), prefix, ext],
+            cwd=root,
             env=env, text=True, capture_output=True,
         )
         return root, result
@@ -113,7 +125,7 @@ class BuildTestPlugins(unittest.TestCase):
                     {p.name for p in (staged / "examples").iterdir()},
                     {f"{prefix}{name}.{ext}" for name in FIXTURES},
                 )
-                self.assertTrue(all(p.read_text() == "fresh" for p in staged.glob(f"*.{ext}")))
+                self.assertTrue(all(p.read_text() == "fresh" for p in staged.rglob(f"*.{ext}")))
 
     def test_missing_artifact_fails_instead_of_accepting_stale_staged_file(self):
         root, result = self.run_script(TEST_MISSING="drasi_source_counter")
@@ -124,16 +136,49 @@ class BuildTestPlugins(unittest.TestCase):
         staged = root / "custom target/debug/plugins/libdrasi_source_counter.so"
         self.assertEqual(staged.read_text(), "stale")
 
-    def test_missing_fixture_fails(self):
-        _, result = self.run_script(TEST_MISSING="recovery_fixture")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("recovery_fixture", result.stderr)
+    def test_missing_fixture_fails_despite_stale_staged_copy(self):
+        for fixture in ("recovery_fixture", "instance_host_fixture"):
+            with self.subTest(fixture=fixture):
+                root, result = self.run_script(TEST_MISSING=fixture)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Expected plugin not found or empty:", result.stderr)
+                self.assertIn(f"lib{fixture}.so", result.stderr)
+                staged = root / "custom target/debug/plugins/examples" / f"lib{fixture}.so"
+                self.assertEqual(staged.read_text(), "stale")
 
     def test_cargo_failure_stops_the_build(self):
         root, result = self.run_script(TEST_FAIL="drasi-source-counter")
         self.assertEqual(result.returncode, 17)
         calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
         self.assertEqual(len(calls), 3)
+
+    def test_only_builds_the_named_libraries(self):
+        host_sdk = FIXTURES - {"instance_host_fixture"}
+        cases = {
+            "drasi-reaction-capture,instance-host-fixture": (
+                {"drasi-reaction-capture"}, {"instance_host_fixture"}),
+            "drasi-reaction-capture": ({"drasi-reaction-capture"}, set()),
+            "host-sdk-fixtures": (set(), host_sdk),
+            "plugins,host-sdk-fixtures": (PLUGINS, host_sdk),
+        }
+        for only, (plugins, fixtures) in cases.items():
+            with self.subTest(only=only):
+                root, result = self.run_script(only=only)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                staged = root / "custom target/debug/plugins"
+                fresh = {p.name for p in staged.rglob("*.so") if p.read_text() == "fresh"}
+                names = {name.replace("-", "_") for name in plugins} | fixtures
+                self.assertEqual(fresh, {f"lib{name}.so" for name in names})
+
+    def test_only_refuses_a_name_that_is_not_a_plugin_before_building(self):
+        for only in ("drasi-reaction-capture,drasi-undeclared", ""):
+            with self.subTest(only=only):
+                root, result = self.run_script(only=only)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--only", result.stderr)
+                calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()] \
+                    if (root / "calls").exists() else []
+                self.assertFalse([call for call in calls if call[0] == "build"])
 
     def test_empty_inventory_fails(self):
         _, result = self.run_script(TEST_NO_PLUGINS="1")
