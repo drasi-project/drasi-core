@@ -7,8 +7,8 @@
 //! the configuration record, the declared providers, `defaults`, `instance`
 //! and `parameters`. It writes the definition in normal form (3.13): each
 //! component by its role section and name with its `kind`, `version` and
-//! `config` (less derived settings, IDs named, references in their `${...}`
-//! spelling), its inputs from the connections in rank order, and each
+//! `config` (less derived settings, references in their `${...}` spelling;
+//! a derived setting's component IDs are named for the inputs taken from it), its inputs from the connections in rank order, and each
 //! structural field the author wrote, as the configuration record keeps it,
 //! or that differs from its effective default. It
 //! writes no derived setting, generated component, resource entry, port or
@@ -89,7 +89,8 @@ pub struct ExportRefused {
 /// Exports `desired` as a definition in normal form.
 ///
 /// `context` gives the registered factories, which say which settings are
-/// derived, which positions name components and which ports are primary,
+/// derived, which positions of a derived setting name components and which
+/// ports are primary,
 /// and the instance and graph IDs. The definition's references are written
 /// as stored, never the values they last resolved to; a secret is never
 /// written, because the stored state holds only its reference.
@@ -518,6 +519,7 @@ impl<'a> Exporter<'a> {
                         exporter: self,
                         sites: &sites,
                         owner: &owner,
+                        derived: false,
                     };
                     let value =
                         values.value(value, &position, &format!("/{}", escape(key)), secret);
@@ -621,6 +623,7 @@ impl<'a> Exporter<'a> {
                     exporter: self,
                     sites: &sites,
                     owner: &owner,
+                    derived: field.and_then(derived_setting).is_some(),
                 };
                 let value = values.value(value, &position, &format!("/{}", escape(key)), secret);
                 written.insert(key.to_string(), value);
@@ -1431,10 +1434,21 @@ impl<'a> Exporter<'a> {
         if resource.as_str() == super::compile::CONFIGURATION_RESOURCE {
             return Some(format!("${{{key}}}"));
         }
-        let store = self.secret_stores.get(resource)?;
         let (word, name) = ["secret-json:", "secret:"]
             .into_iter()
             .find_map(|word| Some((word, key.strip_prefix(word)?)))?;
+        let Some(store) = self.secret_stores.get(resource) else {
+            // A store no entry declares, as it was written (T2): the scope's,
+            // unqualified, or the one the reference names.
+            if crate::management::scope_role(resource) == Some(ResourceRole::SecretStore) {
+                return Some(format!("${{{word}{name}}}"));
+            }
+            let store = resource
+                .as_str()
+                .strip_prefix(ResourceRole::SecretStore.kebab())?
+                .strip_prefix('/')?;
+            return Some(secret_reference(word, store, name, false));
+        };
         Some(secret_reference(
             word,
             store,
@@ -1451,6 +1465,11 @@ struct Values<'e, 'a> {
     sites: &'e BTreeMap<String, String>,
     /// Where the settings are written, for a refusal.
     owner: &'e str,
+    /// Whether the walk is inside a setting DrasiLib derives from the
+    /// component's own inputs. Only there does a position marked as a
+    /// component's name hold a stored ID, written back as the name; in a
+    /// setting the author wrote the mark has no effect.
+    derived: bool,
 }
 
 impl Values<'_, '_> {
@@ -1554,6 +1573,9 @@ impl Values<'_, '_> {
     }
 
     fn is_target(&self, position: &ConfigurationPosition<'_>) -> Option<ReferenceTarget> {
+        if !self.derived {
+            return None;
+        }
         position
             .keyword(REFERENCE_KEYWORD)
             .and_then(|target| serde_json::from_value(target.clone()).ok())

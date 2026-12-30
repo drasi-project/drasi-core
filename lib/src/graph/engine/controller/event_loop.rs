@@ -443,15 +443,26 @@ pub(super) fn handle_command<'a>(
                         let requested = graph.retry_requests.lock_recover().clone();
                         let mut retry_counts = BTreeMap::new();
                         for node in &desired.components {
-                            if let Some(state) = observed.components.get(node.descriptor.id()).filter(|state| state.retried_by_reconciliation()) {
+                            // A retry request for a failed creation builds the
+                            // component again whatever its failure
+                            // (`requestCreateAgain` in `spec/component_state.qnt`);
+                            // the graph's own retries are only for a failure
+                            // that can pass. An object a program supplied is not
+                            // built by the graph, so its failure stays.
+                            if let Some(state) = observed.components.get(node.descriptor.id()).filter(|state| {
+                                state.retried_by_reconciliation()
+                                    || (state.realization == RealizationState::CreationFailed
+                                        && state.failure.is_some()
+                                        && matches!(node.construction, crate::graph::ComponentConstruction::Factory(_))
+                                        && requested.contains(node.descriptor.id()))
+                            }) {
                                 // The graph tries a component again by itself
                                 // only up to its retry limit: then the
                                 // component stays failed until a request
                                 // (`spec/component_state.qnt`).
                                 let count = if requested.contains(node.descriptor.id()) { 0 } else {
-                                    let used = super::observations::retries_used(graph, node.descriptor.id(), state);
-                                    if used >= graph.retry_limit { continue; }
-                                    used + 1
+                                    if !observed.retries_by_itself(state) { continue; }
+                                    state.retries + 1
                                 };
                                 retry_counts.insert(node.descriptor.id().clone(), count);
                                 // A reset that readers keeping nothing durable
@@ -469,8 +480,8 @@ pub(super) fn handle_command<'a>(
                             }
                         }
                         // A request for a component that this pass does not
-                        // retry (its failure cannot pass, or it has none) is
-                        // dropped.
+                        // retry (a started component whose failure cannot
+                        // pass, or one with no failure) is dropped.
                         graph.retry_requests.lock_recover().retain(|id| retry_counts.contains_key(id));
                         if changes.is_empty() { Ok(None) }
                         else {

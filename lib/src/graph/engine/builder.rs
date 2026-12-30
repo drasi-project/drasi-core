@@ -737,7 +737,7 @@ impl GraphBuilder {
                 validate_admission(&admission, node, &snapshot, &self.resource_handles, None)?;
             }
         }
-        let observed = controller::initial_observations(&snapshot);
+        let observed = controller::initial_observations(&snapshot, self.retry_limit);
         let factories = self
             .components
             .iter()
@@ -837,7 +837,6 @@ impl GraphBuilder {
             resource_construction_timeout: self.resource_construction_timeout,
             startup_timeout: self.startup_timeout,
             shutdown_timeout: self.shutdown_timeout,
-            retry_limit: self.retry_limit,
             retry_reset_after: self.retry_reset_after,
             retry_times: BTreeMap::new(),
             retry_requests: Arc::default(),

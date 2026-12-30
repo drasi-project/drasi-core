@@ -174,7 +174,13 @@ pub(super) async fn deploy(
             });
             if edge.policy.required_for_binding {
                 unavailable.insert(to);
-                unavailable.insert(from);
+                // A subscriber that is not built does not hold its
+                // producer (`ObservedGraph::subscriber_holds_producer`).
+                if !unconstructed.contains(&to)
+                    && graph.observed().subscriber_holds_producer(&edge.definition)
+                {
+                    unavailable.insert(from);
+                }
             }
             continue;
         }

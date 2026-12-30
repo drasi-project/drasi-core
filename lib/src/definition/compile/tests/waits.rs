@@ -65,6 +65,7 @@ fn an_input_from_an_absent_producer_is_kept_as_written_at_its_place() {
                 },
             ],
             bootstrap: None,
+            scope: Default::default(),
         }
     );
     // Only the input from `stock` is connected.

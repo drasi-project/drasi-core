@@ -1,9 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Plugin settings as stored values: `${...}` references, the `$${` escape,
-//! positions that name components or a producer's record namespace, and
-//! nested step lists (3.10, 3.11, 4.1 to 4.3).
+//! Plugin settings as stored values: `${...}` references, the `$${` escape
+//! and nested step lists (3.10, 3.11, 4.1 to 4.3). A setting an author
+//! writes never names a component: a schema keyword that marks one as a
+//! component's name has no effect on it, and the value is stored as written.
 //!
 //! An environment or secret reference is stored as a reference and resolved
 //! when the component is built; the plugin's schema also checks the value an
@@ -19,25 +20,26 @@ use std::{
 };
 
 use drasi_contracts::{
-    definition::{NestedKind, ReferenceTarget, NESTED_KEYWORD, REFERENCE_KEYWORD},
+    definition::{NestedKind, ResourceRole, NESTED_KEYWORD},
     ConfigurationPosition,
 };
 use serde_json::Value;
 
 use super::super::error::Location;
 use super::super::DefinitionIssue;
-use crate::graph::{ComponentId, ConfigurationValue, ResourceId};
+use crate::graph::{ConfigurationValue, ResourceId};
 use crate::management::references::{self, Piece, Run};
 
 /// The resource that resolves environment references.
 pub(crate) const CONFIGURATION_RESOURCE: &str = "configuration";
 
-/// What a setting's references and names resolve against.
+/// What a setting's references resolve against.
 pub(super) struct Scope<'c> {
-    /// Every declared component, by name.
-    pub(super) components: &'c BTreeMap<String, ComponentId>,
     /// Every declared secret store's resource, by name.
     pub(super) secret_stores: &'c BTreeMap<String, ResourceId>,
+    /// The hosts whose prefix a store this compile does not see may begin
+    /// with: a reference never waits for one of a host's stores (4.7).
+    pub(super) host_owners: &'c std::collections::BTreeSet<String>,
     /// The secret store whose own settings these are, which may reference
     /// only the environment: the Host builds a secret store before any other
     /// secret store can resolve its settings.
@@ -129,21 +131,6 @@ pub(super) fn convert(
         .is_some()
     {
         return ConfigurationValue::Literal(fill_parameters(value, at, scope, issues));
-    }
-    let target = position
-        .keyword(REFERENCE_KEYWORD)
-        .and_then(|value| serde_json::from_value::<ReferenceTarget>(value.clone()).ok());
-    if let (Some(ReferenceTarget::Component), Value::String(name)) = (target, value) {
-        return match scope.components.get(name) {
-            Some(id) => ConfigurationValue::Literal(Value::String(id.to_string())),
-            None => {
-                issues.push(DefinitionIssue::new(
-                    location.as_str(),
-                    super::undeclared_component("this setting", name),
-                ));
-                ConfigurationValue::Literal(value.clone())
-            }
-        };
     }
     match value {
         Value::String(text) => string(text, at, secret, scope, issues),
@@ -416,26 +403,36 @@ fn reference(
             if body.contains(":-") {
                 return Err("only `${env:NAME:-default}` takes a default".into());
             }
+            // A store that no entry declares is bound by its name's ID, and
+            // a reference to the scope's store while none is declared by the
+            // scope's reserved ID: the component waits until a request
+            // declares it (`graph_topology.qnt`, T2).
             let resource = match store {
                 Some(store) => match scope.secret_stores.get(store) {
-                    Some(resource) => resource,
+                    Some(resource) => resource.clone(),
                     None => {
-                        return Err(format!(
-                            "this reference requires secret store `{store}` [R3]; this \
-                             definition declares no secret store `{store}` under \
-                             `secretStores`: declare it there, or name a declared secret store"
-                        ))
+                        if let Some(owner) = scope
+                            .host_owners
+                            .iter()
+                            .find(|owner| store.starts_with(&super::host_prefix(owner)))
+                        {
+                            return Err(format!(
+                                "this reference requires secret store `{store}` [R3]; names \
+                                 beginning with `{}` are reserved for host `{owner}`: name a \
+                                 secret store of this definition",
+                                super::host_prefix(owner)
+                            ));
+                        }
+                        crate::management::provider_resource(ResourceRole::SecretStore, store)
+                            .ok_or_else(|| format!("`${{{word}{body}}}` names no secret store"))?
                     }
                 },
                 None => {
                     let mut stores = scope.secret_stores.iter();
                     match (stores.next(), stores.next()) {
-                        (None, _) => {
-                            return Err(format!(
-                                "`${{{word}{name}}}` requires `secrets` [M1.k]; the definition declares no secret store: declare one under `secretStores`"
-                            ))
-                        }
-                        (Some((_, resource)), None) => resource,
+                        (None, _) => crate::management::scope_resource(ResourceRole::SecretStore)
+                            .ok_or_else(|| format!("`${{{word}{body}}}` names no secret store"))?,
+                        (Some((_, resource)), None) => resource.clone(),
                         (Some(_), Some(_)) => {
                             return Err(format!(
                                 "`${{{word}{name}}}` is ambiguous: the definition declares several secret stores ({}); write `${{{word}<store>/{name}}}`",
@@ -451,7 +448,7 @@ fn reference(
                 }
             };
             Ok(ConfigurationValue::Reference {
-                resource: resource.clone(),
+                resource,
                 key: Arc::from(format!("{word}{name}")),
                 secret: true,
             })

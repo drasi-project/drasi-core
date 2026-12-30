@@ -35,8 +35,8 @@ pub(crate) use compile::tests as fixtures;
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
 
 pub(crate) use compatibility::{
-    check_build, refusals as compatibility_refusals, starts_after_subscribers, stored_declaration,
-    CheckPoint, Declarations,
+    check_build, refusals as compatibility_refusals, scope_resources, starts_after_subscribers,
+    stored_declaration, CheckPoint, Declarations, Scope,
 };
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{

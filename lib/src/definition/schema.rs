@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use drasi_contracts::definition::{
-    graph_definition_schema, step_entry_schema, NestedKind, ReferenceTarget, DERIVED_KEYWORD,
-    NESTED_KEYWORD, REFERENCE_KEYWORD, REFERENCE_PATTERN, WHOLE_ONLY_REFERENCE_PATTERN,
+    graph_definition_schema, step_entry_schema, NestedKind, DERIVED_KEYWORD, NESTED_KEYWORD,
+    REFERENCE_PATTERN, WHOLE_ONLY_REFERENCE_PATTERN,
 };
 use serde_json::{json, Map, Value};
 
@@ -28,9 +28,7 @@ const STEP_ENTRY: &str = "StepEntry";
 /// registered in several versions has one branch, whose `config` is any of
 /// the versions' schemas. A plugin's `config` schema is the one it publishes
 /// (descriptions, defaults, items and every other detail), with its derived
-/// settings removed; a position that names a component or a producer's
-/// records is a name (`name` or `name.port`), a nested position is a list of
-/// steps, and every other value position takes a reference (3.10) as
+/// settings removed; a nested position is a list of steps, and every other value position takes a reference (3.10) as
 /// `if <reference> then <reference text> else <value>`, the form the
 /// format's own settings use. Outside `config`, text that is not such a
 /// setting (a name, a kind, a connection, a description) refuses a
@@ -200,9 +198,8 @@ fn branch(entry: &mut Value, kinds: BTreeMap<String, Vec<Value>>) {
 }
 
 /// A plugin's `config` schema as an author writes it: the schema the
-/// plugin publishes, without its derived settings, with names at the
-/// positions that name components and the format's types at nested
-/// positions. Every other value position takes a reference (3.10), except
+/// plugin publishes, without its derived settings, with the format's types
+/// at nested positions. Every other value position takes a reference (3.10), except
 /// within `literal`, the setting a component's ports derive from.
 fn config_schema(
     mut schema: Value,
@@ -303,25 +300,6 @@ fn authored(schema: &mut Value, references: bool) {
         }));
         replacement.insert(NESTED_KEYWORD.into(), NestedKind::Steps.as_str().into());
         *schema = typed(replacement);
-        return;
-    }
-    if let Some(target) = marker(members, REFERENCE_KEYWORD)
-        .and_then(|target| serde_json::from_value::<ReferenceTarget>(target.clone()).ok())
-    {
-        let what = match target {
-            ReferenceTarget::Component => "The name of a component declared in the definition.",
-        };
-        let mut replacement = object(json!({
-            "type": "string",
-            "minLength": 1,
-            "not": {"pattern": REFERENCE_PATTERN},
-        }));
-        replacement.insert(REFERENCE_KEYWORD.into(), target.as_str().into());
-        replacement.insert(
-            "description".into(),
-            description.clone().unwrap_or_else(|| Value::from(what)),
-        );
-        *schema = Value::Object(replacement);
         return;
     }
     members.remove(DERIVED_KEYWORD);

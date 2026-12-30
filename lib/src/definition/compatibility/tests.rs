@@ -853,10 +853,11 @@ fn a_kind_that_always_requires_configuration_persistence_is_refused_at_its_kind(
     accepted(text, &host());
 }
 
-/// M1.k: a merge that removes the only secret store refuses the references
-/// that used it, at those references.
+/// M1.k, `graph_topology.qnt` T2: the state without its only secret store
+/// is not refused for the references that used it; they wait for the
+/// store they name.
 #[test]
-fn removing_the_only_secret_store_refuses_the_references_that_used_it() {
+fn removing_the_only_secret_store_leaves_the_references_that_used_it_waiting() {
     let text = "version: 1\nsecretStores:\n  vault: {kind: test.secret-store/secrets, config: {path: /s, key: '${secret:k}'}}\nsources:\n  db: {kind: test.source/source, config: {password: '${secret:db}'}}\n";
     let mut desired = compiled(&text.replace(", key: '${secret:k}'", ""), &host())
         .unwrap_or_else(|error| panic!("{error}"));
@@ -872,24 +873,168 @@ fn removing_the_only_secret_store_refuses_the_references_that_used_it() {
         .topology
         .resources
         .retain(|resource| resource.purpose != g::ResourcePurpose::SecretStore);
-    let error = check_configuration(&desired, &context).unwrap_err();
-    let message = &error
-        .at("sources.db.config.password")
-        .unwrap_or_else(|| panic!("{error}"))
-        .message;
-    assert!(message.contains("[M1.k]"), "{message}");
-    assert!(message.contains("declares no secret store"), "{message}");
+    check_configuration(&desired, &context).unwrap_or_else(|error| panic!("{error}"));
 }
 
-/// M1.l: a kind that requires `identity` of its scope.
+/// M1.l, `graph_topology.qnt` T2 (`ScopeNotProvided`): a kind that requires
+/// `identity` of its scope is not refused when the scope has no identity
+/// provider. It waits for one, or for the one its entry names.
 #[test]
 fn identity_is_asked_of_the_scope() {
-    let text = "version: 1\nsources:\n  s: {kind: test.source/needs-identity}\n";
-    refused(text, &host(), "sources.s.kind", "M1.l");
-    accepted(
+    let scope = |desired: &DesiredInstance| {
+        let id = desired
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == "s")
+            .map(|component| component.descriptor.id().clone())
+            .expect("s");
+        desired
+            .configuration
+            .components
+            .get(&id)
+            .map(|record| record.awaiting.scope.clone())
+            .unwrap_or_default()
+    };
+    let waiting = accepted(
+        "version: 1\nsources:\n  s: {kind: test.source/needs-identity}\n",
+        &host(),
+    );
+    assert_eq!(
+        scope(&waiting),
+        [crate::definition::ResourceRole::IdentityProvider].into()
+    );
+    // The entry names `azure`, which is absent: it waits for that one only.
+    let named = accepted(
+        "version: 1\nsources:\n  s: {kind: test.source/needs-identity, identity: azure}\n",
+        &host(),
+    );
+    assert!(scope(&named).is_empty());
+    let declared = accepted(
         "version: 1\nidentityProviders:\n  azure: {kind: test.identity-provider/identity}\nsources:\n  s: {kind: test.source/needs-identity, identity: azure}\n",
         &host(),
     );
+    assert!(scope(&declared).is_empty());
+}
+
+/// `graph_topology.qnt` T2 (`environment`): the one answer to "does this
+/// scope have `secrets` / `identity`". A declared store or provider counts
+/// in the scopes that see it (an isolation group sees no application object
+/// and no host's own provider), a resource that no declaration gives counts
+/// in every scope, and the `${env:...}` resource is no secret store.
+#[test]
+fn a_scope_has_secrets_and_identity_from_the_stores_and_providers_it_sees() {
+    use super::{scope_resources, Scope};
+    use crate::definition::CONFIGURATION_RESOURCE;
+    let has = |scope: &Scope, desired: &DesiredInstance| {
+        scope_resources(scope, &desired.providers, &desired.topology.resources)
+    };
+    let group = Scope::Group("gpu".into());
+    let both: std::collections::BTreeSet<Capability> =
+        [Capability::Secrets, Capability::Identity].into();
+
+    let mut desired = compiled(
+        "version: 1\nsecretStores:\n  vault: {kind: test.secret-store/secrets, config: {path: /s}}\nidentityProviders:\n  corp: {kind: drasi.identity-provider/application}\nsources:\n  s: {kind: test.source/source, config: {password: '${env:PASSWORD}'}}\n",
+        &host(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(desired
+        .topology
+        .resources
+        .iter()
+        .any(|resource| resource.id.as_str() == CONFIGURATION_RESOURCE
+            && resource.purpose == g::ResourcePurpose::SecretStore));
+    assert_eq!(has(&Scope::Author, &desired), both);
+    assert_eq!(has(&Scope::Owner("host".into()), &desired), both);
+    // The group does not see the application provider `corp`.
+    assert_eq!(has(&group, &desired), [Capability::Secrets].into());
+
+    // A host's own store is in its owner's scope only.
+    for provider in &mut desired.providers {
+        provider.owner = Some("host".into());
+    }
+    assert!(has(&Scope::Author, &desired).is_empty());
+    assert!(has(&group, &desired).is_empty());
+    assert_eq!(has(&Scope::Owner("host".into()), &desired), both);
+    assert!(has(&Scope::Owner("other".into()), &desired).is_empty());
+
+    // With no declaration, the resources the program gave count everywhere;
+    // the `${env:...}` resource never does.
+    desired.providers.clear();
+    assert_eq!(has(&group, &desired), both);
+    desired
+        .topology
+        .resources
+        .retain(|resource| resource.id.as_str() == CONFIGURATION_RESOURCE);
+    assert_eq!(desired.topology.resources.len(), 1);
+    for scope in [Scope::Author, Scope::Owner("host".into()), group] {
+        assert!(has(&scope, &desired).is_empty(), "{scope:?}");
+    }
+}
+
+/// `graph_topology.qnt` T2: the compiler's wait for the scope's secret store
+/// or identity provider and the check at a build give the same answer, in
+/// the instance's own scope and in an isolation group's: a component waits
+/// exactly when its build would be refused.
+#[test]
+fn the_wait_for_the_scopes_secret_store_or_identity_provider_is_the_checks_answer() {
+    use crate::definition::ResourceRole;
+    let roles = [
+        (
+            ResourceRole::SecretStore,
+            "test.source/needs-secrets",
+            "secretStores:\n  vault: {kind: drasi.secret-store/application}\n",
+            "secretStores:\n  vault: {kind: test.secret-store/secrets, config: {path: /s}}\n",
+        ),
+        (
+            ResourceRole::IdentityProvider,
+            "test.source/needs-identity",
+            "identityProviders:\n  corp: {kind: drasi.identity-provider/application}\n",
+            "identityProviders:\n  corp: {kind: test.identity-provider/identity}\n",
+        ),
+    ];
+    // An `${env:...}` value is read through the `configuration` resource,
+    // which is no secret store.
+    let env = "  db: {kind: test.source/source, config: {password: '${env:PASSWORD}'}}\n";
+    let (factories, providers) = (factories(), providers());
+    let host = host();
+    let context = CheckContext::new(&factories, &providers, &host);
+    for (role, kind, application, factory) in roles {
+        let cases = [
+            ("", "", "", true),
+            ("", ", isolation: gpu", "", true),
+            ("", "", env, true),
+            ("", ", isolation: gpu", env, true),
+            (application, "", "", false),
+            // A child instance has no application objects: the group's
+            // scope has none.
+            (application, ", isolation: gpu", "", true),
+            (factory, "", "", false),
+            (factory, ", isolation: gpu", "", false),
+        ];
+        for (declared, placed, more, waits) in cases {
+            let text = format!(
+                "version: 1\nisolation:\n  gpu: {{}}\n{declared}sources:\n  s: {{kind: {kind}{placed}}}\n{more}"
+            );
+            let desired = accepted(&text, &host);
+            let id = desired
+                .topology
+                .components
+                .iter()
+                .find(|component| component.name.as_str() == "s")
+                .map(|component| component.descriptor.id().clone())
+                .expect("s");
+            let waiting = desired
+                .configuration
+                .components
+                .get(&id)
+                .is_some_and(|record| record.awaiting.scope.contains(&role));
+            let declaration = super::stored_declaration(&desired, &context, &id).expect("declared");
+            let built = super::check_build(&desired, &context, &id, &declaration);
+            assert_eq!(waiting, waits, "{text}");
+            assert_eq!(built.is_err(), waits, "{text}: {built:?}");
+        }
+    }
 }
 
 /// M1.m; finding 16: a temporary store provides no `persistence` and

@@ -17,6 +17,30 @@ pub(crate) fn provider_resource(role: ResourceRole, name: &str) -> Option<Resour
     ResourceId::try_new(format!("{}/{name}", role.kebab())).ok()
 }
 
+/// The resource a component is bound to for "the secret store of its scope"
+/// or "the identity provider of its scope" while its scope has none
+/// (`lib/spec/graph_topology.qnt`, T2): one per role, which no declared store
+/// or provider can have, because a name holds no `/`. The resource of an
+/// unqualified secret reference, and what a component whose kind requires
+/// `secrets` or `identity` of its scope waits for ([`Awaiting::scope`]). It
+/// never has an entry, so the component cannot be built until a request
+/// declares a store or provider and binds it again.
+///
+/// [`Awaiting::scope`]: drasi_contracts::configuration_change::Awaiting::scope
+pub(crate) fn scope_resource(role: ResourceRole) -> Option<ResourceId> {
+    ResourceId::try_new(format!("{}/{SCOPE_RESOURCE}", role.kebab())).ok()
+}
+
+/// The part of [`scope_resource`] after the role: not a name.
+const SCOPE_RESOURCE: &str = "of-the-scope/";
+
+/// The role whose [`scope_resource`] `resource` is.
+pub(crate) fn scope_role(resource: &ResourceId) -> Option<ResourceRole> {
+    [ResourceRole::SecretStore, ResourceRole::IdentityProvider]
+        .into_iter()
+        .find(|role| scope_resource(*role).as_ref() == Some(resource))
+}
+
 /// The resources the entry of a store, secret store or identity provider is
 /// built from: each resource a setting of its provider factory reads its
 /// value from (the environment's resolver for `${env:...}`, a secret store
@@ -349,7 +373,9 @@ pub(crate) fn awaited_store(entry: &drasi_contracts::definition::InputEntry) -> 
 /// and `desired` does not have (`lib/spec/graph_topology.qnt`, T2): the
 /// producer or bootstrap provider no component is named, and the store of
 /// an input's pipe that no entry declares. The graph holds the start of
-/// each such component ([`crate::graph::DesiredTopology::awaiting`]).
+/// each such component ([`crate::graph::DesiredTopology::awaiting`]), and
+/// the build of one whose scope lacks a secret store or an identity provider
+/// its kind requires ([`crate::graph::AwaitedPart::Build`]).
 pub(crate) fn awaited_parts(
     desired: &super::DesiredInstance,
 ) -> BTreeMap<ComponentId, BTreeSet<crate::graph::AwaitedPart>> {
@@ -413,6 +439,14 @@ pub(crate) fn awaited_parts(
         if let Some(provider) = &record.awaiting.bootstrap {
             parts.extend(name(&provider.provider).map(AwaitedPart::Component));
         }
+        parts.extend(
+            record
+                .awaiting
+                .scope
+                .iter()
+                .filter_map(|role| scope_resource(*role))
+                .map(AwaitedPart::Build),
+        );
         if !parts.is_empty() {
             awaiting.insert(id.clone(), parts);
         }

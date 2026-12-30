@@ -247,6 +247,14 @@
             "$ref": "#/definitions/AwaitedInput"
           },
           "type": "array"
+        },
+        "scope": {
+          "description": "The resources its kind requires of its scope that no entry provides\nand that its entry does not name (`lib/spec/graph_topology.qnt`,\n`ScopeNotProvided`): a secret store when it requires `secrets`, an\nidentity provider when it requires `identity`. It cannot be built\nuntil a request declares one.",
+          "items": {
+            "$ref": "#/definitions/ResourceRole"
+          },
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "type": "object"

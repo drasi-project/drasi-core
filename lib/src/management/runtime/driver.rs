@@ -8,6 +8,29 @@ use super::*;
 /// Ceilings of the retry delay while a dropped instance's cleanup keeps failing.
 const CLEANUP_RETRY_INITIAL: std::time::Duration = std::time::Duration::from_secs(1);
 const CLEANUP_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(30);
+/// Ceilings of the delay before each of the graph's own retries of a failed
+/// component; the delay grows with the retries it has made.
+const OWN_RETRY_INITIAL: std::time::Duration = std::time::Duration::from_millis(100);
+const OWN_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The components for which a retry of the graph's own is still to come
+/// ([`crate::graph::ObservedGraph::own_retry_due`]), each with the count of
+/// the retries the graph made and the time of its failure.
+fn own_retries_due(
+    observed: &crate::graph::ObservedGraph,
+) -> BTreeMap<ComponentId, (u32, chrono::DateTime<chrono::Utc>)> {
+    observed
+        .components
+        .iter()
+        .filter(|(_, component)| observed.own_retry_due(component))
+        .filter_map(|(id, component)| {
+            component
+                .failure
+                .as_ref()
+                .map(|failure| (id.clone(), (component.retries, failure.timestamp)))
+        })
+        .collect()
+}
 
 pub(super) struct Driver {
     pub(super) instance_id: String,
@@ -1041,9 +1064,72 @@ impl Driver {
             .await
             .ok()
             .map(|handle| handle.control().update_observations());
+        // The graph's own retries (`spec/component_state.qnt`, RETRY_LIMIT):
+        // while a failed component has a retry of the graph's own to come,
+        // the driver reconciles again after a delay, and the controller
+        // retries it. Each failure is retried once: a reconciliation that
+        // did not retry it leaves the same failure, which is not retried
+        // again.
+        let mut own_retries = observations.clone();
+        let mut own_retry: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+        let mut own_retries_made = BTreeMap::new();
         loop {
             let command = tokio::select! {
                 command = receive.recv() => command,
+                changed = async {
+                    match &mut own_retries {
+                        Some(own_retries) => own_retries.changed().await,
+                        None => std::future::pending().await,
+                    }
+                }, if own_retry.is_none() => {
+                    match changed {
+                        Err(_) => own_retries = None,
+                        Ok(()) => {
+                            let due = own_retries
+                                .as_ref()
+                                .map(|own_retries| own_retries_due(&own_retries.borrow()))
+                                .unwrap_or_default();
+                            if !due.is_empty() && due != own_retries_made {
+                                let attempt = due.values().map(|(retries, _)| *retries).min().unwrap_or(0);
+                                own_retry = Some(Box::pin(tokio::time::sleep(
+                                    drasi_contracts::runtime::reconnect::delay(
+                                        OWN_RETRY_INITIAL,
+                                        OWN_RETRY_MAX,
+                                        attempt,
+                                        None,
+                                    ),
+                                )));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                () = async {
+                    match &mut own_retry {
+                        Some(delay) => delay.await,
+                        None => std::future::pending().await,
+                    }
+                }, if own_retry.is_some() => {
+                    own_retry = None;
+                    let due = own_retries
+                        .as_ref()
+                        .map(|own_retries| own_retries_due(&own_retries.borrow()))
+                        .unwrap_or_default();
+                    if !due.is_empty()
+                        && due != own_retries_made
+                        && !self.shutdown.load(Ordering::Acquire)
+                    {
+                        own_retries_made = due;
+                        if let Err(error) = self.reconcile().await {
+                            self.status.send_modify(|status| {
+                                status.reconciling = false;
+                                status.error =
+                                    Some(drasi_contracts::ErrorChain(&error).to_string());
+                            });
+                        }
+                    }
+                    continue;
+                }
                 changed = async {
                     match &mut observations {
                         Some(observations) => observations.changed().await,

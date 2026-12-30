@@ -396,8 +396,10 @@ pub(crate) fn input_entry(input: InputSettings, declared: impl Fn(&str) -> bool)
 }
 
 /// The shortest spelling of a whole-value secret reference: without its
-/// store when the definition declares one secret store and the secret's
-/// name has no `/`. `None` when `text` is not a secret reference.
+/// store when the definition declares one secret store, the reference names
+/// that one and the secret's name has no `/`. A reference to a store the
+/// definition does not declare keeps its store. `None` when `text` is not a
+/// secret reference, or names no store and the definition declares none.
 pub(crate) fn canonical_secret(text: &str, stores: &[&str]) -> Option<String> {
     let pieces = references::scan(text).ok()?;
     let [Piece::Reference { word, body }] = pieces.as_slice() else {
@@ -410,7 +412,12 @@ pub(crate) fn canonical_secret(text: &str, stores: &[&str]) -> Option<String> {
         Some((store, name)) => (store, name),
         None => (*stores.first()?, *body),
     };
-    Some(secret_reference(word, store, name, stores.len() == 1))
+    Some(secret_reference(
+        word,
+        store,
+        name,
+        stores == [store].as_slice(),
+    ))
 }
 
 /// A secret reference to `name` in `store`, written without the store when

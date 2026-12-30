@@ -114,6 +114,9 @@ drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json
 # (`make check-publish-cycles`).
 drasi-host-sdk = { path = "../components/host-sdk" }
 drasi-continuous-model-query = { path = "../components/continuous-models/query" }
+# An identity provider for tests of a component that waits for one;
+# path-only, like the two above.
+drasi-identity-provider-test-fixture = { path = "../components/identity-providers/test-fixture" }
 
 ordered-float = "3.7"
 # Definitions are validated against the composed definition schema.

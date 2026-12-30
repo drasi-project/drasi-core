@@ -164,8 +164,8 @@ pub struct Graph {
     resource_construction_timeout: Duration,
     startup_timeout: Duration,
     shutdown_timeout: Duration,
-    /// How many times the graph tries a failed component again by itself.
-    retry_limit: u32,
+    // How many times the graph tries a failed component again by itself
+    // is published with its state (`ObservedGraph::retry_limit`).
     /// A failure this long after the graph's last retry of a component
     /// starts the count of its retries again.
     retry_reset_after: Duration,

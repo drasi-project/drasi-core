@@ -92,7 +92,9 @@ enum Part {
 /// `needsFixing`).
 ///
 /// A component bound to a resource that has no entry, or that depends on
-/// one, cannot be built: it has "resource missing" for each such resource.
+/// one, or whose scope lacks a secret store or an identity provider its kind
+/// requires, cannot be built: it has "resource missing" for each such
+/// resource.
 /// A component whose entry names an absent producer, bootstrap provider or
 /// pipe store cannot start: the absent producer or provider is "not in the
 /// graph", and the absent pipe store "resource missing" at the component.
@@ -159,15 +161,26 @@ pub(crate) fn findings(desired: &DesiredInstance) -> Vec<Cause> {
             }
         }
         if let Some(parts) = awaited.get(*id) {
-            blocked.insert(*id);
             for part in parts {
-                if let AwaitedPart::Resource(resource) = part {
-                    let problem = Problem::ResourceMissing {
-                        resource: crate::lib_core::api::state::resource_name(resource),
-                    };
-                    if !own.contains(&problem) {
-                        own.push(problem);
+                let resource = match part {
+                    AwaitedPart::Build(resource) => {
+                        unbuilt.insert(*id);
+                        resource
                     }
+                    AwaitedPart::Resource(resource) => {
+                        blocked.insert(*id);
+                        resource
+                    }
+                    AwaitedPart::Component(_) => {
+                        blocked.insert(*id);
+                        continue;
+                    }
+                };
+                let problem = Problem::ResourceMissing {
+                    resource: crate::lib_core::api::state::resource_name(resource),
+                };
+                if !own.contains(&problem) {
+                    own.push(problem);
                 }
             }
         }

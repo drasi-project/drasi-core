@@ -867,8 +867,6 @@ continuousModels:
     kind: test.continuous-model/model
     inputs: [orders]
     config:
-      target: orders
-      readers: [{component: orders}]
       query: "MATCH (o) WHERE o.note = '$${env:NOT_A_REFERENCE}' RETURN o"
 "#,
     );
@@ -884,8 +882,6 @@ continuousModels:
     assert_eq!(
         written["continuousModels"]["late"]["config"],
         json!({
-            "target": "orders",
-            "readers": [{"component": "orders"}],
             "query": "MATCH (o) WHERE o.note = '$${env:NOT_A_REFERENCE}' RETURN o",
         })
     );
@@ -1131,6 +1127,45 @@ continuousModels:
     }
 }
 
+/// A kind that marks a setting the author writes as a component's name, by
+/// hand, gets the value stored and exported as written: no component is
+/// looked up, so a name that is no component is not refused either.
+#[test]
+fn a_hand_marked_authored_setting_is_stored_and_exported_as_written() {
+    let host = Host::new();
+    let text = r#"
+version: 1
+sources:
+  orders: {kind: test.source/source}
+reactions:
+  email: {kind: test.reaction/marked, inputs: [orders], config: {target: orders}}
+  other: {kind: test.reaction/marked, inputs: [orders], config: {target: missing}}
+"#;
+    let stored = host.seed(&GraphDefinition::from_yaml(text).unwrap());
+    for (name, written) in [("email", "orders"), ("other", "missing")] {
+        let component = stored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+            .unwrap();
+        let ComponentConstruction::Factory(specification) = &component.construction else {
+            panic!("`{name}` has a factory");
+        };
+        assert_eq!(
+            specification.configuration["target"],
+            ConfigurationValue::Literal(json!(written)),
+            "`{name}` stores its setting as written"
+        );
+    }
+    let exported = value(&host.round(text));
+    assert_eq!(exported["reactions"]["email"]["config"]["target"], "orders");
+    assert_eq!(
+        exported["reactions"]["other"]["config"]["target"],
+        "missing"
+    );
+}
+
 #[test]
 fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
     let host = Host::new();
@@ -1161,12 +1196,6 @@ fn a_definition_schema_types_each_kinds_config_as_an_author_writes_it() {
             "derived `{derived}` is in {config}"
         );
     }
-    assert_eq!(config["target"]["type"], "string");
-    assert_eq!(config["target"]["x-drasi-ref"], "component");
-    assert_eq!(
-        config["readers"]["else"]["items"]["else"]["properties"]["component"]["x-drasi-ref"],
-        "component"
-    );
     assert_eq!(config["token"]["writeOnly"], true);
     let versions = branch("ComponentEntry", "test.source/versioned");
     assert_eq!(
@@ -1215,8 +1244,6 @@ continuousModels:
     config:
       query: "MATCH (n) WHERE n.v > ${param:P} RETURN n"
       token: "${env-json:TOKEN}"
-      target: s
-      readers: ["${env-json:READER}", {component: s}]
 "#,
     )
     .unwrap();
@@ -1233,11 +1260,6 @@ continuousModels:
     };
     assert_eq!(problems(&valid), Vec::<String>::new());
     for (pointer, value) in [
-        ("/continuousModels/t/config/target", json!("${env:TARGET}")),
-        (
-            "/continuousModels/t/config/readers/1/component",
-            json!("${param:P}"),
-        ),
         ("/sources/s/config/password", json!("hunter2")),
         ("/sources/s/config/password", json!("${param:P}")),
         ("/sources/s/config/password", json!("${env:PW:-hunter2}")),

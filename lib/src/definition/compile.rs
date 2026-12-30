@@ -333,8 +333,8 @@ pub(crate) struct Kept {
 
 /// Compiles the entries of `definition` merged into the current state of
 /// `context` (7.8): nothing the definition does not mention is compiled
-/// again. A name in `inputs`, `bootstrap`, `stateStore`,
-/// `identity` or a position that names a component resolves to the
+/// again. A name in `inputs`, `bootstrap`, `stateStore` or
+/// `identity` resolves to the
 /// definition's entry, else to what the instance has: its components (by
 /// their stored IDs, ports and streams), its declared stores and providers
 /// and its parameters. The stored `defaults` and `instance` apply; the
@@ -492,8 +492,10 @@ fn closed_cycles(
 /// Adds to `merged` the entry of each component of `current` that waits
 /// for a part the merge of `definition` adds, renames to or declares
 /// (`graph_topology.qnt`, T4): a producer or bootstrap provider by the name
-/// it waits for, or a store or identity provider it is bound to that is
-/// absent. Each is compiled again from its export, so its wait is resolved
+/// it waits for, a store, secret store or identity provider it is bound to
+/// that is absent, or a secret store or identity provider its scope lacks
+/// (the merge declares one of that role). Each is compiled again from its
+/// export, so its wait is resolved
 /// by this request: the input is connected and bound to the part's ID, and
 /// what the compiler derives from the part is derived now. The graph never
 /// resolves a wait by itself.
@@ -521,7 +523,26 @@ fn resolve_waits(
         .chain(definition.identity_providers.keys().filter_map(|name| {
             crate::management::provider_resource(ResourceRole::IdentityProvider, name)
         }))
+        .chain(definition.secret_stores.keys().filter_map(|name| {
+            crate::management::provider_resource(ResourceRole::SecretStore, name)
+        }))
         .collect();
+    // The scope's store or provider of a role is resolved by a merge that
+    // declares one of that role.
+    let scope: BTreeSet<ResourceRole> = [
+        (
+            ResourceRole::SecretStore,
+            !definition.secret_stores.is_empty(),
+        ),
+        (
+            ResourceRole::IdentityProvider,
+            !definition.identity_providers.is_empty(),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, declared)| *declared)
+    .map(|(role, _)| role)
+    .collect();
     let present: BTreeSet<&g::ResourceId> = current
         .topology
         .resources
@@ -560,9 +581,13 @@ fn resolve_waits(
                 .is_some_and(|provider| names.contains(provider.provider.as_str()))
         });
         let resource = !producer
-            && needed_resources(current, component)
-                .iter()
-                .any(|resource| !present.contains(resource) && declared.contains(resource));
+            && (needed_resources(current, component).iter().any(|resource| {
+                !present.contains(resource)
+                    && (declared.contains(resource)
+                        || crate::management::scope_role(resource)
+                            .is_some_and(|role| scope.contains(&role)))
+            }) || awaiting
+                .is_some_and(|awaiting| awaiting.scope.iter().any(|role| scope.contains(role))));
         if !producer && !resource {
             continue;
         }
@@ -597,8 +622,8 @@ fn resolve_waits(
     Ok(())
 }
 
-/// The resources `component` is bound to, with every resource they
-/// depend on.
+/// The resources `component` is bound to and those its settings read from
+/// (a secret store), with every resource they depend on.
 fn needed_resources(
     desired: &DesiredInstance,
     component: &g::DesiredComponent,
@@ -611,6 +636,12 @@ fn needed_resources(
         .dependencies
         .values()
         .flatten()
+        .chain(
+            specification
+                .configuration
+                .values()
+                .flat_map(g::ConfigurationValue::resources),
+        )
         .cloned()
         .collect();
     while let Some(resource) = next.pop() {
@@ -1885,13 +1916,48 @@ impl<'d, 'c> Compiler<'d, 'c> {
         // a component whose kind computes none is planned from its stored
         // specification (DrasiLib's fallback), which the record need not
         // keep.
-        let fingerprints: Vec<Option<drasi_contracts::Fingerprints>> = (0..self.members.len())
-            .map(|index| {
-                (!self.members[index].kept)
-                    .then(|| self.producer_declaration(index))
-                    .flatten()
-                    .and_then(|declared| declared.fingerprints)
+        let declarations: Vec<Option<drasi_contracts::InstanceDeclaration>> =
+            (0..self.members.len())
+                .map(|index| {
+                    (!self.members[index].kept)
+                        .then(|| self.producer_declaration(index))
+                        .flatten()
+                })
+                .collect();
+        // What each component requires of its scope that only a secret store
+        // or an identity provider provides: what its kind always requires
+        // and what its declaration requires.
+        let scope_needs: Vec<BTreeSet<drasi_contracts::Capability>> = declarations
+            .iter()
+            .zip(&self.members)
+            .map(|(declared, member)| {
+                let always = member
+                    .factory
+                    .as_ref()
+                    .map(|factory| factory.kind_capabilities().with_laws().requires)
+                    .unwrap_or_default();
+                let declared = declared
+                    .as_ref()
+                    .map(|declared| declared.claims().with_laws().requires)
+                    .unwrap_or_default();
+                always
+                    .into_iter()
+                    .chain(declared)
+                    .filter(|claim| claim.site == drasi_contracts::Site::Component)
+                    .map(|claim| claim.capability)
+                    .filter(|capability| {
+                        matches!(
+                            capability,
+                            drasi_contracts::Capability::Secrets
+                                | drasi_contracts::Capability::Identity
+                        )
+                    })
+                    .collect()
             })
+            .collect();
+        let fingerprints: Vec<Option<drasi_contracts::Fingerprints>> = declarations
+            .into_iter()
+            .map(|declared| declared.and_then(|declared| declared.fingerprints))
             .collect();
         let mut locations = BTreeMap::new();
         for (index, member) in std::mem::take(&mut self.members).into_iter().enumerate() {
@@ -1940,6 +2006,12 @@ impl<'d, 'c> Compiler<'d, 'c> {
             let Some(specification) = member.specification else {
                 continue;
             };
+            let mut awaiting = member.awaiting.clone();
+            awaiting.scope = self.scope_waits(
+                member.isolation.as_deref(),
+                scope_needs.get(index).cloned().unwrap_or_default(),
+                &specification,
+            );
             let construction = g::ComponentConstruction::Factory(specification);
             let role = member.section.role();
             topology.components.push(g::DesiredComponent {
@@ -2009,7 +2081,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 authored_fields: authored_fields(entry),
                 authored_inputs: BTreeSet::new(),
                 fingerprints: fingerprints.get(index).cloned().flatten(),
-                awaiting: member.awaiting.clone(),
+                awaiting,
             };
             if !record.is_empty() {
                 self.configuration.components.insert(id.clone(), record);
@@ -2233,6 +2305,55 @@ fn pipe_capability(requirement: super::PipeRequirement) -> g::PipeCapability {
 }
 
 impl Compiler<'_, '_> {
+    /// What a component in isolation group `group` (none: the instance
+    /// itself) that requires `needs` of its scope waits for
+    /// (`graph_topology.qnt`, `ScopeNotProvided`): a secret store when it
+    /// requires `secrets` and its scope has none, an identity provider when it
+    /// requires `identity` and its scope has none. Whether the scope has one is
+    /// the check's own answer ([`super::scope_resources`]), so a component the
+    /// check would not build waits. A component whose entry names a store or
+    /// provider of that role (a secret reference, `identity`) waits for that
+    /// one instead, so the wait has one cause.
+    fn scope_waits(
+        &self,
+        group: Option<&str>,
+        needs: BTreeSet<drasi_contracts::Capability>,
+        specification: &g::ComponentSpecification,
+    ) -> BTreeSet<ResourceRole> {
+        let scope = super::Scope::of(group, self.context.owner);
+        let has = super::scope_resources(&scope, &self.providers, &self.resources);
+        let names = |role: ResourceRole, resource: &g::ResourceId| {
+            resource
+                .as_str()
+                .strip_prefix(role.kebab())
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let reads_a_secret_store = specification
+            .configuration
+            .values()
+            .flat_map(g::ConfigurationValue::resources)
+            .any(|resource| names(ResourceRole::SecretStore, resource));
+        let names_an_identity_provider = specification
+            .dependencies
+            .values()
+            .flatten()
+            .any(|resource| names(ResourceRole::IdentityProvider, resource));
+        let mut waits = BTreeSet::new();
+        if needs.contains(&drasi_contracts::Capability::Secrets)
+            && !has.contains(&drasi_contracts::Capability::Secrets)
+            && !reads_a_secret_store
+        {
+            waits.insert(ResourceRole::SecretStore);
+        }
+        if needs.contains(&drasi_contracts::Capability::Identity)
+            && !has.contains(&drasi_contracts::Capability::Identity)
+            && !names_an_identity_provider
+        {
+            waits.insert(ResourceRole::IdentityProvider);
+        }
+        waits
+    }
+
     /// A failure of the graph's own validation, at the most specific place
     /// it can be traced to: the one connection whose check fails on its own,
     /// else the first component the message names, else the document.

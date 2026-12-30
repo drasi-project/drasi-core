@@ -438,12 +438,19 @@ pub struct Awaiting {
     /// The bootstrap provider it names, when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<BootstrapProvider>,
+    /// The resources its kind requires of its scope that no entry provides
+    /// and that its entry does not name (`lib/spec/graph_topology.qnt`,
+    /// `ScopeNotProvided`): a secret store when it requires `secrets`, an
+    /// identity provider when it requires `identity`. It cannot be built
+    /// until a request declares one.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub scope: BTreeSet<ResourceRole>,
 }
 
 impl Awaiting {
     /// Whether the component waits for nothing its entry names.
     pub fn is_empty(&self) -> bool {
-        self.inputs.is_empty() && self.bootstrap.is_none()
+        self.inputs.is_empty() && self.bootstrap.is_none() && self.scope.is_empty()
     }
 }
 

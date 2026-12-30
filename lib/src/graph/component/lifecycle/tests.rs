@@ -42,6 +42,7 @@ fn outgoing_relationship_ranges_select_exact_producers_without_scanning_the_grap
         resources: im::OrdMap::new(),
         deployment: None,
         startup: None,
+        retry_limit: DEFAULT_RETRY_LIMIT,
     };
     for index in 0..1024 {
         for port in ["a", "z"] {

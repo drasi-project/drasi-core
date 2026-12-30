@@ -342,24 +342,7 @@ pub(crate) fn factories() -> FactoryRegistry {
     .field("instanceId", derived("instanceId"))
     .field("graphId", derived("graphId"))
     .field("query", field(T::String, None))
-    .field("token", token)
-    .field(
-        "target",
-        field(
-            T::String,
-            Some(json!({"type": "string", "x-drasi-ref": "component"})),
-        ),
-    )
-    .field(
-        "readers",
-        field(
-            T::Array,
-            Some(json!({"type": "array", "items": {
-                "type": "object",
-                "properties": {"component": {"type": "string", "x-drasi-ref": "component"}},
-            }})),
-        ),
-    );
+    .field("token", token);
     let reaction = Fixture::new(
         "test.reaction/reaction",
         "1",
@@ -380,6 +363,21 @@ pub(crate) fn factories() -> FactoryRegistry {
         "1",
         Reaction,
         vec![data("in", Input)],
+    );
+    // Marks a setting the author writes as a component's name, by hand:
+    // the mark has no effect there.
+    let marked = Fixture::new(
+        "test.reaction/marked",
+        "1",
+        Reaction,
+        vec![data("in", Input)],
+    )
+    .field(
+        "target",
+        field(
+            T::String,
+            Some(json!({"type": "string", "x-drasi-ref": "component"})),
+        ),
     );
     let provider = Fixture::new(
         "test.bootstrap-provider/provider",
@@ -527,6 +525,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         model,
         reaction,
         plain,
+        marked,
         provider,
         paired,
         coordinated,
@@ -652,6 +651,18 @@ pub(crate) fn factories() -> FactoryRegistry {
         .claiming(
             InstanceClaims::new().requiring(Claim::component(Capability::Identity)),
             KindCapabilities::new().with_requires(Claim::component(Capability::Identity)),
+        ),
+        // A source whose kind requires `secrets` of its scope.
+        Fixture::new(
+            "test.source/needs-secrets",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .claiming(
+            InstanceClaims::new().requiring(Claim::component(Capability::Secrets)),
+            KindCapabilities::new().with_requires(Claim::component(Capability::Secrets)),
         ),
         // A source that starts only after its subscribers have started.
         Fixture::new(
