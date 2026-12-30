@@ -217,11 +217,10 @@ struct Lease {
     owner: Arc<DatabaseOwner>,
     instance: String,
     token: Uuid,
-    closed: Arc<tokio::sync::Mutex<bool>>,
 }
 
-impl Lease {
-    fn release(&self) {
+impl Drop for Lease {
+    fn drop(&mut self) {
         let mut leases = self.owner.leases.lock_recover();
         if leases.get(&self.instance) == Some(&self.token) {
             leases.remove(&self.instance);
@@ -229,28 +228,22 @@ impl Lease {
     }
 }
 
-impl Drop for Lease {
-    fn drop(&mut self) {
-        self.release();
-    }
-}
-
-struct Session(Arc<Lease>);
+/// The session's lease until it closes. Closing drops the lease, so a clone
+/// of a closed session does not keep the database open.
+struct Session(Arc<tokio::sync::Mutex<Option<Lease>>>);
 
 impl Session {
     async fn run<T: Send + 'static>(
         &self,
         operation: impl FnOnce(&Lease) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let lease = self.0.clone();
-        let guard = lease.closed.clone().lock_owned().await;
-        if *guard {
+        let guard = self.0.clone().lock_owned().await;
+        if guard.is_none() {
             return Err(ManagementError::Closed.into());
         }
-        // The owned guard and lease stay with blocking I/O if the caller cancels.
+        // The owned guard keeps the lease with blocking I/O if the caller cancels.
         tokio::task::spawn_blocking(move || {
-            let _guard = guard;
-            operation(&lease)
+            operation(guard.as_ref().ok_or(ManagementError::Closed)?)
         })
         .await
         .context("configuration storage worker failed")?
@@ -456,12 +449,11 @@ impl ConfigurationStore for RedbConfigurationStore {
             }
             let token = Uuid::new_v4();
             leases.insert(instance_id.to_owned(), token);
-            Arc::new(Session(Arc::new(Lease {
+            Arc::new(Session(Arc::new(tokio::sync::Mutex::new(Some(Lease {
                 owner: self.owner.clone(),
                 instance: instance_id.to_owned(),
                 token,
-                closed: Arc::new(tokio::sync::Mutex::new(false)),
-            })))
+            })))))
         };
         if self.owner.options.receipt_batch_capacity.is_some() {
             session.run(housekeeping::validate_window).await?;
@@ -868,9 +860,7 @@ impl ConfigurationSession for Session {
     }
 
     async fn close(&self) -> Result<()> {
-        let mut closed = self.0.closed.lock().await;
-        *closed = true;
-        self.0.release();
+        drop(self.0.lock().await.take());
         Ok(())
     }
 }

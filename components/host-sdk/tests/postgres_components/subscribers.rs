@@ -1191,8 +1191,9 @@ async fn late_subscriber(output: Output) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1303,8 +1304,9 @@ async fn catch_up(output: Output) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1390,8 +1392,9 @@ async fn stopped_subscribers_keep_their_changes_through_a_database_crash() -> Re
         Result::<String>::Ok(slot)
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     let slot = checked?;
+    closed?;
 
     // A process reopen: both are exact, and the slot is still not ahead.
     let graph = Graph::open(
@@ -1416,8 +1419,9 @@ async fn stopped_subscribers_keep_their_changes_through_a_database_crash() -> Re
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1517,8 +1521,9 @@ async fn live_start_catch_up(output: Output) -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1663,8 +1668,9 @@ async fn stopped_subscribers_keep_history_only_up_to_the_limit() -> Result<()> {
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1730,8 +1736,9 @@ async fn a_returning_memory_subscriber_resnapshots_without_stopping_the_source()
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1825,8 +1832,9 @@ async fn a_source_restart_accepts_a_confirmation_beyond_where_it_resumed() -> Re
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -1993,8 +2001,9 @@ async fn subscribers_resume_at_their_committed_positions_after_a_crash() -> Resu
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -2104,8 +2113,9 @@ async fn partial_feedback_and_a_reconnect_filter_queued_duplicates() -> Result<(
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 
@@ -2285,8 +2295,9 @@ async fn interrupted_late_snapshot(
         Result::<()>::Ok(())
     }
     .await;
-    graph.shutdown().await?;
+    let closed = graph.shutdown().await;
     checked?;
+    closed?;
     database.shutdown().await
 }
 

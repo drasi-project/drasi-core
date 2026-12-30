@@ -338,10 +338,18 @@ impl Database {
                 "unexpected MySQL fixture volume identity"
             );
             let inspected = Command::new("podman")
-                .args(["volume", "inspect", "--format", "{{.Anonymous}}", name])
+                .args(["volume", "inspect", name])
                 .output()?;
             anyhow::ensure!(
-                inspected.status.success() && inspected.stdout.starts_with(b"true"),
+                inspected.status.success(),
+                "cannot inspect owned MySQL volume {name}"
+            );
+            let volumes: Vec<Value> = serde_json::from_slice(&inspected.stdout)?;
+            let volume = volumes.first().context("owned MySQL volume inspection")?;
+            // Podman reports an anonymous volume in a field, Docker in a label.
+            anyhow::ensure!(
+                volume["Anonymous"] == true
+                    || volume["Labels"]["com.docker.volume.anonymous"].is_string(),
                 "MySQL fixture has a non-anonymous volume; refusing automatic volume removal"
             );
             self.volumes.push(name.to_owned());
@@ -498,11 +506,8 @@ impl Database {
         );
         self.container.clear();
         for name in &self.volumes {
-            let status = Command::new("podman")
-                .args(["volume", "exists", name])
-                .status()?;
             anyhow::ensure!(
-                status.code() == Some(1),
+                !volume_exists(name)?,
                 "owned MySQL volume {name} remains or cannot be verified; evidence {:?}",
                 self.record,
             );
@@ -510,6 +515,18 @@ impl Database {
         self.write_record(true)?;
         Ok(())
     }
+}
+/// Whether the engine has the volume `name`, with a command that Podman and
+/// Docker both have.
+pub(crate) fn volume_exists(name: &str) -> Result<bool> {
+    let listed = Command::new("podman")
+        .args(["volume", "ls", "--quiet", "--filter"])
+        .arg(format!("name={name}"))
+        .output()?;
+    anyhow::ensure!(listed.status.success(), "cannot list the engine's volumes");
+    Ok(String::from_utf8(listed.stdout)?
+        .lines()
+        .any(|listed| listed == name))
 }
 impl Drop for Database {
     fn drop(&mut self) {

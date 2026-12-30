@@ -19,6 +19,24 @@ fn changed() -> DesiredInstance {
     desired
 }
 
+/// A graph's resource constructors keep a clone of the session, and a task of
+/// the graph can drop its clone after shutdown returned.
+#[tokio::test]
+async fn a_closed_session_releases_the_database_while_a_clone_remains() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("configuration.redb");
+    let store = RedbConfigurationStore::new(&path, [7; 32])?;
+    let session = store.open("instance").await?;
+    let remaining = session.clone();
+    drop(store);
+    assert!(RedbConfigurationStore::new(&path, [7; 32]).is_err());
+    session.close().await?;
+    let reopened = RedbConfigurationStore::new(&path, [7; 32])?;
+    assert!(remaining.load().await.is_err());
+    remaining.close().await?;
+    reopened.open("instance").await?.close().await
+}
+
 #[tokio::test]
 async fn cancelled_storage_call_and_close_retain_lease_until_actual_io_finishes() -> Result<()> {
     let directory = tempfile::tempdir()?;

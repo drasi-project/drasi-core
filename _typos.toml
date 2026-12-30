@@ -12,6 +12,8 @@ extend-exclude = [
     "components/host-sdk/src/registry/cosign.rs",
     # Reference material outside the build and CI.
     "components/legacy/",
+    # Dated records, which are kept as written (lib/spec/AGENTS.md).
+    "lib/spec/background/",
     # The record of design decisions quotes its owner as typed.
     "lib/spec/rules/decisions.md",
 ]
@@ -29,6 +31,8 @@ extend-ignore-re = [
     '"abd", "abc"',
     '"graphc", "omponent"',
     'caf\\(xe9|u\{e9\})',
+    # Matches both "Error" and "error" in the output of the model checker.
+    '"rror" in line',
     # Preserve the original issue body in the recorded GitHub webhook payload.
     "It looks like you accidently spelled 'commit' with two 't's\\.",
     # Deliberately invalid configuration keys and their error paths.
@@ -67,3 +71,9 @@ unparseable = "unparseable"
 # RTO = recovery time objective (GPU Cluster Lab guide)
 RTO = "RTO"
 
+# The count of late records in the design models.
+[type.quint]
+extend-glob = ["*.qnt"]
+
+[type.quint.extend-identifiers]
+lates = "lates"

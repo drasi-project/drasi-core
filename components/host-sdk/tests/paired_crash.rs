@@ -1203,9 +1203,21 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         );
         source
     };
-    // The source's progress is its own port view, kept in memory: after a
-    // crash it starts once its query has recovered.
-    source.dependencies = BTreeMap::new();
+    // The source's output survives a restart, so the source keeps its own
+    // port view, with the output's incarnation, beside the query's indexes.
+    builder = provide(
+        builder,
+        "view",
+        ResourcePurpose::StateStore,
+        ResourceOwnership::Borrowed,
+        QueryStateStoreResource::handle(
+            ResourcePurpose::StateStore,
+            Arc::new(drasi_state_store_rocksdb::testing::provider(
+                case.indexes.with_extension("source-view"),
+            )),
+        ),
+    )?;
+    source.dependencies = BTreeMap::from([("source_progress".into(), vec![resource("view")])]);
 
     let provider = Arc::new(ProviderNode {
         node: PluginBootstrapNodeFactory::new(bootstrap.clone()),

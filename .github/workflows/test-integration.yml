@@ -125,9 +125,17 @@ jobs:
       - name: Set JQ_LIB_DIR
         run: echo "JQ_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> $GITHUB_ENV
 
-      - name: Install Podman for fixtures that use its CLI
+      # These suites start containers with testcontainers, which uses the
+      # runner's Docker, and with podman commands. Podman does not see Docker's
+      # containers, so the commands go to Docker too: one engine, as on a
+      # machine that has only Podman.
+      - name: Send podman commands to Docker
         if: contains(matrix.extra, 'podman')
-        run: sudo apt-get install -y podman
+        run: |
+          printf '#!/bin/sh\nexec docker "$@"\n' | sudo tee /usr/local/bin/podman
+          sudo chmod +x /usr/local/bin/podman
+          test "$(command -v podman)" = /usr/local/bin/podman
+          podman version
 
       - name: Install Oracle Instant Client
         if: contains(matrix.extra, 'oracle')
