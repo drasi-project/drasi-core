@@ -40,7 +40,7 @@ use crate::{RocksDbSessionState, RocksIndexOptions};
 ///
 /// ```text
 /// - values [set_id] -> ValueAccumulator
-/// - sorted-sets [set_id + value] -> count {8 byte prefix (set_id)}
+/// - sorted-sets [set_id + sortable value] -> count {8 byte prefix (set_id)}
 /// ```
 pub struct RocksDbResultIndex {
     db: Arc<IndexDb>,
@@ -385,35 +385,33 @@ pub(crate) fn result_cf_descriptors(
     ]
 }
 
-fn encode_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 20] {
-    let mut key = [0; 20];
-    let set_id_bytes = set_id.to_be_bytes();
-    let value_bytes = encode_sortable_f64(value.into_inner());
-    key[0..8].clone_from_slice(&set_id_bytes);
-    key[8..20].clone_from_slice(&value_bytes);
+fn set_value_key(set_id: u64, sortable: u64) -> [u8; 16] {
+    let mut key = [0; 16];
+    key[0..8].copy_from_slice(&set_id.to_be_bytes());
+    key[8..16].copy_from_slice(&sortable.to_be_bytes());
     key
 }
 
-fn encode_next_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 20] {
-    let mut key = [0; 20];
-    let set_id_bytes = set_id.to_be_bytes();
-    let value_bytes = increment_sortable_f64(value.0);
-    key[0..8].clone_from_slice(&set_id_bytes);
-    key[8..20].clone_from_slice(&value_bytes);
-    key
+fn encode_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 16] {
+    set_value_key(set_id, encode_sortable_f64(value.into_inner()))
+}
+
+/// The smallest key after that of `value`. The increment cannot overflow into
+/// the set ID: the largest encoding, NaN's, is below `u64::MAX`.
+fn encode_next_set_value_key(set_id: u64, value: OrderedFloat<f64>) -> [u8; 16] {
+    set_value_key(set_id, encode_sortable_f64(value.into_inner()) + 1)
 }
 
 fn decode_set_value_key(key: &[u8]) -> Result<OrderedFloat<f64>, IndexError> {
-    if key.len() != 20 {
+    if key.len() != 16 {
         return Err(IndexError::CorruptedData);
     }
-    let value_bytes: [u8; 12] = match key[8..20].try_into() {
-        Ok(v) => v,
-        Err(_) => return Err(IndexError::CorruptedData),
-    };
-    let val = decode_sortable_f64(&value_bytes);
-
-    Ok(OrderedFloat(val))
+    let sortable: [u8; 8] = key[8..16]
+        .try_into()
+        .map_err(|_| IndexError::CorruptedData)?;
+    Ok(OrderedFloat(decode_sortable_f64(u64::from_be_bytes(
+        sortable,
+    ))))
 }
 
 fn encode_count(count: isize) -> Bytes {
@@ -471,49 +469,101 @@ fn compact(_level: u32, key: &[u8], value: &[u8]) -> rocksdb::compaction_filter:
     rocksdb::compaction_filter::Decision::Keep
 }
 
-fn encode_sortable_f64(f: f64) -> [u8; 12] {
-    let mut key = [0; 12];
+const SIGN_BIT: u64 = 1 << 63;
+const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
 
-    let int = {
-        let i = f.trunc() as i128;
-        (i + i64::MAX as i128) as u64
-    };
-
-    let frac = (f.abs().fract() * 1000000000.0).trunc() as u32;
-    key[0..8].copy_from_slice(&int.to_be_bytes());
-    key[8..12].copy_from_slice(&frac.to_be_bytes());
-    key
-}
-
-fn decode_sortable_f64(key: &[u8; 12]) -> f64 {
-    let int = {
-        let mut buf = [0; 8];
-        buf.copy_from_slice(&key[0..8]);
-        let i = u64::from_be_bytes(buf);
-        (i as i128 - i64::MAX as i128) as f64
-    };
-
-    let frac = {
-        let mut buf = [0; 4];
-        buf.copy_from_slice(&key[8..12]);
-        let i = u32::from_be_bytes(buf);
-        i as f64 / 1000000000.0
-    };
-
-    if int < 0.0 {
-        int - frac
+/// Encodes `f` so that the unsigned order of the encodings is the order of
+/// [`OrderedFloat`], which the in-memory index uses: negative infinity, the
+/// finite numbers, positive infinity, NaN. Values that are equal in that
+/// order share one encoding: `-0.0` is stored as `0.0` and every NaN as one
+/// NaN. Every other value decodes to exactly itself.
+///
+/// The bits of non-negative floats already ascend, so setting the sign bit
+/// puts them after the negative ones, whose bits descend and are inverted.
+///
+/// The encoding is persisted: changing it needs a new storage format version
+/// (`storage_format.rs`).
+fn encode_sortable_f64(f: f64) -> u64 {
+    let bits = if f.is_nan() {
+        CANONICAL_NAN
+    } else if f == 0.0 {
+        0
     } else {
-        int + frac
+        f.to_bits()
+    };
+    if bits & SIGN_BIT == 0 {
+        bits | SIGN_BIT
+    } else {
+        !bits
     }
 }
 
-fn increment_sortable_f64(value: f64) -> [u8; 12] {
-    let mut buf = [0; 16];
-    let val_bytes = encode_sortable_f64(value);
-    buf[4..16].copy_from_slice(&val_bytes);
-    let mut i = u128::from_be_bytes(buf);
-    i += 1;
-    let mut result = [0; 12];
-    result.copy_from_slice(&i.to_be_bytes()[4..16]);
-    result
+fn decode_sortable_f64(sortable: u64) -> f64 {
+    f64::from_bits(if sortable & SIGN_BIT == 0 {
+        !sortable
+    } else {
+        sortable & !SIGN_BIT
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values in the order of `OrderedFloat`, which the in-memory index uses.
+    const ASCENDING: [f64; 21] = [
+        f64::NEG_INFINITY,
+        f64::MIN,
+        -1e19,
+        -21.75,
+        -21.25,
+        -21.0,
+        -1.0,
+        -0.5,
+        -0.25,
+        -f64::MIN_POSITIVE,
+        0.0,
+        f64::MIN_POSITIVE,
+        0.25,
+        0.5,
+        1.0,
+        1.0 + f64::EPSILON,
+        21.25,
+        21.75,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NAN,
+    ];
+
+    #[test]
+    fn set_keys_sort_like_their_values_and_decode_exactly() {
+        for value in ASCENDING.map(OrderedFloat) {
+            let key = encode_set_value_key(7, value);
+            assert_eq!(decode_set_value_key(&key).unwrap(), value, "{value}");
+        }
+        for pair in ASCENDING.map(OrderedFloat).windows(2) {
+            let [low, high] = [pair[0], pair[1]].map(|value| encode_set_value_key(7, value));
+            assert!(low < high, "{} < {}", pair[0], pair[1]);
+            let next = encode_next_set_value_key(7, pair[0]);
+            assert!(low < next && next <= high, "after {}", pair[0]);
+        }
+    }
+
+    #[test]
+    fn the_key_after_the_last_value_stays_in_its_set() {
+        let last = OrderedFloat(f64::NAN);
+        let next = encode_next_set_value_key(7, last);
+        assert!(next > encode_set_value_key(7, last));
+        assert!(next < encode_set_value_key(8, OrderedFloat(f64::NEG_INFINITY)));
+    }
+
+    #[test]
+    fn equal_values_share_one_key() {
+        for (a, b) in [(0.0, -0.0), (f64::NAN, -f64::NAN)] {
+            let [a, b] = [a, b].map(|value| encode_set_value_key(7, OrderedFloat(value)));
+            assert_eq!(a, b);
+        }
+        let zero = encode_set_value_key(7, OrderedFloat(-0.0));
+        assert!(decode_set_value_key(&zero).unwrap().is_sign_positive());
+    }
 }

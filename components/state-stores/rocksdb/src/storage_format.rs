@@ -9,17 +9,27 @@ use std::{
 
 use drasi_core::interface::IndexError;
 use drasi_core_types::{ComponentId, StorageScope};
+use serde_json::Value;
 
 use crate::IndexDb;
 
 const ROOT_MARKER: &str = ".drasi-rocksdb-identity-format";
 const STAGED_PREFIX: &str = ".drasi-rocksdb-identity-format.staged-";
-const ROOT_FORMAT: &[u8] = b"drasi-rocksdb-identity-v2\n";
+/// The format of a root and, as [`VERSION`], of each of its databases. Both
+/// change with any change to the stored keys or values:
+///
+/// - 3: sorted-set keys hold the value as an order-preserving `f64`.
+/// - 2: sorted-set keys held a truncated value that misordered negative
+///   fractions; such keys cannot be converted.
+const ROOT_FORMAT: &[u8] = b"drasi-rocksdb-identity-v3\n";
 const DATABASE_MARKER: &[u8] = b"\0drasi:storage-identity-format";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
-fn incompatible(message: &'static str) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+const REBUILD: &str =
+    "delete that directory to rebuild its data, or use the Drasi version that wrote it";
+
+fn incompatible(message: impl Into<String>) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message.into())
 }
 
 pub(crate) fn prepare_root(root: &Path) -> Result<(), IndexError> {
@@ -30,7 +40,13 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(), IndexError> {
             if bytes == ROOT_FORMAT {
                 Ok(())
             } else {
-                Err(incompatible("unsupported RocksDB root identity format"))
+                let format = |bytes| String::from_utf8_lossy(bytes).trim_end().to_owned();
+                Err(incompatible(format!(
+                    "unsupported RocksDB storage format '{}' in {}: this version reads only '{}'; {REBUILD}",
+                    format(&bytes),
+                    root.display(),
+                    format(ROOT_FORMAT),
+                )))
             }
         };
         match std::fs::read(&marker) {
@@ -92,10 +108,19 @@ pub(crate) fn verify_database(
     let expected = serde_json::to_vec(&(VERSION, scope, component)).map_err(IndexError::other)?;
     match db.get(DATABASE_MARKER).map_err(IndexError::other)? {
         Some(stored) if stored == expected => return Ok(()),
-        Some(_) => {
+        Some(stored) => {
+            let version =
+                serde_json::from_slice::<(u32, Value, Value)>(&stored).map(|(version, ..)| version);
+            if let Ok(version) = version {
+                if version != VERSION {
+                    return Err(IndexError::other(incompatible(format!(
+                        "the RocksDB database directory of component {component} has storage format {version}: this version reads only {VERSION}; {REBUILD}"
+                    ))));
+                }
+            }
             return Err(IndexError::other(incompatible(
                 "RocksDB identity format or owner does not match the requested scope and component",
-            )))
+            )));
         }
         None => {}
     }

@@ -99,7 +99,7 @@ fn long_unicode_identifiers_keep_their_full_identity_and_reject_an_incorrect_own
         );
         db.put(
             b"\0drasi:storage-identity-format",
-            serde_json::to_vec(&(2, &scope, ComponentId::generate())).unwrap(),
+            serde_json::to_vec(&(3, &scope, ComponentId::generate())).unwrap(),
         )
         .expect("inject incorrect owner");
     }
