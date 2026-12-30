@@ -246,8 +246,8 @@ impl Compiler<'_, '_> {
         let schema = &factory.descriptor().configuration;
         let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
-            components: &self.ids,
             secret_stores: &self.secret_stores,
+            host_owners: self.context.host_owners,
             own_secret_store: None,
             uses_configuration: &self.uses_configuration,
             run: self.run(),

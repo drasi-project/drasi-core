@@ -79,8 +79,9 @@ pub enum Problem {
     /// A resource it is built with (a store, a provider) is not there.
     ResourceMissing {
         /// The resource: a declared store or provider by its role and name
-        /// (``store `disk` ``, ``identity provider `corp` ``), any other
-        /// resource by its ID.
+        /// (``store `disk` ``, ``identity provider `corp` ``), the secret
+        /// store or identity provider its scope lacks as "a secret store" or
+        /// "an identity provider", any other resource by its ID.
         resource: String,
     },
 }
@@ -112,7 +113,8 @@ impl fmt::Display for Problem {
             Self::NotInGraph => formatter.write_str("not in the graph"),
             Self::DoesNotFit { cause } => write!(formatter, "a connection does not fit ({cause})"),
             Self::PluginMissing { kind } => write!(formatter, "no plugin provides kind {kind}"),
-            Self::ResourceMissing { resource } if resource.contains('`') => {
+            // A resource named in words; an ID holds no space.
+            Self::ResourceMissing { resource } if resource.contains(' ') => {
                 write!(formatter, "{resource} absent")
             }
             Self::ResourceMissing { resource } => write!(formatter, "resource {resource} absent"),

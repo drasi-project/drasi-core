@@ -1,0 +1,50 @@
+[
+  {
+    "rule": "UF1",
+    "find": "    else if (flow(c) == \"On\" and not(runs(c))) \"stop\"\n",
+    "replace": "",
+    "instance": "unit_flow_failure_finish",
+    "property": "dataFlowsOnlyThroughARunningComponent",
+    "note": "the flow of a component that failed stays on"
+  },
+  {
+    "rule": "UF1",
+    "find": "      all { U::stepWhere(free), F::w' = F::w, g' = noted },",
+    "replace": "      all { U::step, F::w' = F::w, g' = noted },",
+    "instance": "unit_flow_best_effort",
+    "property": "allTheRulesHold",
+    "note": "the stop of a switch returns while the drain is still running"
+  },
+  {
+    "rule": "UF2",
+    "find": "      else if (o == \"exchanged\" and begins) begunAgain(released(x1, c), c)\n",
+    "replace": "",
+    "instance": "unit_flow_best_effort",
+    "property": "aNewObjectBeginsAgain",
+    "note": "the new object of a switch goes on with what the old object had"
+  },
+  {
+    "rule": "UF2",
+    "find": "    val begins = o == \"new\" or (o == \"exchanged\" and not(KEEPS.contains(c)))",
+    "replace": "    val begins = o == \"new\" or o == \"exchanged\"",
+    "instance": "unit_flow_keeps",
+    "property": "aComponentThatKeepsItsDataGoesOn",
+    "note": "a component that answered that it keeps its data begins again at a switch"
+  },
+  {
+    "rule": "UF4",
+    "find": "    now._1 != was._1 and now._1 == was._2",
+    "replace": "    now._1 != was._1",
+    "instance": "unit_flow_best_effort",
+    "property": "onlyANewObjectBeginsAgain",
+    "note": "an update on the same object makes the component begin again"
+  },
+  {
+    "rule": "UF5",
+    "find": "flowEvent(c) == \"\", objectEvent(c) == \"\", runs(c), F::inError(F::w, c), not(g.errors.contains(c)),",
+    "replace": "false,",
+    "instance": "unit_flow_all_or_nothing",
+    "property": "everyWaitHasACauseThatTheGraphNames",
+    "note": "the graph does not fail a component that is in error"
+  }
+]

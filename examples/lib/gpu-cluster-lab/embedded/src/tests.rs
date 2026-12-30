@@ -52,68 +52,141 @@ fn environment() {
     });
 }
 
-/// The Drasi Server example that runs the same graph with the stock Server.
-fn server_directory() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../../drasi-server/examples/gpu-cluster-lab/server")
+/// The names of the sources, continuous models and reactions the lab's
+/// definition declares: the components DrasiLib lists. Its bootstrap
+/// provider is not among them.
+fn declared_components() -> Result<Vec<String>> {
+    let definition: Value = serde_yaml::from_str(DEFINITION)?;
+    let mut names: Vec<String> = ["sources", "continuousModels", "reactions"]
+        .iter()
+        .filter_map(|section| definition[*section].as_object())
+        .flat_map(|section| section.keys().cloned())
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
-/// The definition as both hosts run it compiles against the plugins this
-/// host links, the PostgreSQL source and the stores included. The Drasi
-/// Server example's configuration names the same file.
-#[test]
-fn the_definition_compiles_with_the_linked_plugins() -> Result<()> {
+/// The definition compiles against the plugins this host links, the
+/// PostgreSQL source and the stores included: an instance with those
+/// plugins finds no fault in it, and nothing in it would wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_definition_compiles_with_the_linked_plugins() -> Result<()> {
     environment();
-    let directory = server_directory();
-    let mut config: Value =
-        serde_yaml::from_str(&std::fs::read_to_string(directory.join("server.yaml"))?)?;
-    // The Server reads the file relative to its working directory, which is
-    // the example's directory.
-    let instance = &mut config["instances"][0];
-    let file = instance["definitionFile"]
-        .as_str()
-        .context("the example names a definition file")?;
-    let file = directory.join(file).canonicalize()?;
+    let core = DrasiLib::builder()
+        .with_id("gpu-demo")
+        .with_plugins(&plugins()?)
+        .with_predictable_component_ids(true)
+        .build()
+        .await?;
+    let validation = core
+        .validate(&GraphDefinition::from_yaml(DEFINITION)?)
+        .await?;
+    core.shutdown().await.result?;
     ensure!(
-        std::fs::read_to_string(&file)? == DEFINITION,
-        "the Server example runs another definition than this host: {}",
-        file.display()
+        validation.faults.is_empty(),
+        "faults: {}",
+        validation
+            .faults
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
     );
-    instance["definitionFile"] = json!(file);
-    let config: drasi_server::config::DrasiServerConfig = serde_json::from_value(config)?;
-    config.validate()?;
-    let reports = drasi_server::config::validation::check_definitions(&config, &plugins()?);
-    ensure!(reports.len() == 1, "one instance, one report");
-    let report = &reports[0];
-    ensure!(report.error.is_none(), "{:?}", report.error);
-    assert_eq!(report.instance_id.as_deref(), Some(INSTANCE));
-    let definition: Value = serde_yaml::from_str(DEFINITION)?;
-    let declared: usize = [
-        "sources",
-        "bootstrapProviders",
-        "continuousModels",
-        "reactions",
-    ]
-    .iter()
-    .filter_map(|section| definition[*section].as_object())
-    .map(serde_json::Map::len)
-    .sum();
-    assert_eq!(report.components, declared);
+    ensure!(
+        validation.will_wait.is_empty(),
+        "would wait: {:?}",
+        validation.will_wait
+    );
     Ok(())
 }
 
 /// This host builds its instance from the definition as it is, with the
-/// stores, the PostgreSQL source and the reactions. Nothing is started, so
-/// nothing connects.
+/// stores, the PostgreSQL source and the reactions, and the instance lists
+/// every source, continuous model and reaction the definition declares.
+/// Nothing is started, so nothing connects.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_host_builds_its_instance() -> Result<()> {
     environment();
     let core = builder(&plugins()?, GraphDefinition::from_yaml(DEFINITION)?)?
         .build()
         .await?;
+    let mut built: Vec<String> = core
+        .components(ComponentFilter::all())
+        .await?
+        .into_iter()
+        .map(|component| component.name)
+        .collect();
+    built.sort();
     let shutdown = core.shutdown().await.result;
-    std::fs::remove_dir_all(state_directory())?;
-    Ok(shutdown?)
+    // The store opens its directory when a component first uses it.
+    match std::fs::remove_dir_all(state_directory()) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error)?,
+        _ => {}
+    }
+    shutdown?;
+    assert_eq!(built, declared_components()?);
+    Ok(())
+}
+
+/// What each component of the lab's definition reads, and the kinds that
+/// make the lab work: only the relay reads the database's source, which it
+/// republishes one committed transaction at a time; only the solver's
+/// proposal is posted to the control service; the page's stream carries
+/// every UI query.
+#[test]
+fn the_definition_wires_the_lab() -> Result<()> {
+    let definition: Value = serde_yaml::from_str(DEFINITION)?;
+    let producers = |entry: &Value| -> Vec<String> {
+        entry["inputs"]
+            .as_array()
+            .map(|inputs| {
+                inputs
+                    .iter()
+                    .filter_map(|input| input.as_str().or_else(|| input["from"].as_str()))
+                    .map(|from| from.split('.').next().unwrap_or(from).to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut readers = Vec::new();
+    for section in ["continuousModels", "reactions"] {
+        for (name, entry) in definition[section]
+            .as_object()
+            .context("a section of components")?
+        {
+            if producers(entry)
+                .iter()
+                .any(|producer| producer == "postgres")
+            {
+                readers.push(name.clone());
+            }
+        }
+    }
+    assert_eq!(readers, ["tables"], "only the relay reads the database");
+    let kind = |section: &str, name: &str| definition[section][name]["kind"].clone();
+    assert_eq!(
+        kind("sources", "postgres"),
+        "drasi.source/postgres-transactions"
+    );
+    assert_eq!(
+        kind("continuousModels", "tables"),
+        "drasi.continuous-model/stateful-middleware"
+    );
+    assert_eq!(kind("reactions", "plan-proposals"), "drasi.reaction/http");
+    assert_eq!(
+        producers(&definition["reactions"]["plan-proposals"]),
+        ["placement-proposal"]
+    );
+    assert_eq!(kind("reactions", "gpu-demo-ui"), "drasi.reaction/sse");
+    let stream = producers(&definition["reactions"]["gpu-demo-ui"]);
+    for query in gpu_contracts::UI_QUERIES {
+        assert!(stream.iter().any(|input| input == query), "{query}");
+        assert_eq!(
+            kind("continuousModels", query),
+            "drasi.continuous-model/query"
+        );
+    }
+    Ok(())
 }
 
 /// The policy the graph evaluates is the reference policy the control
@@ -577,5 +650,181 @@ async fn the_graph_starts_from_rows_the_relay_already_holds() -> Result<()> {
     })
     .await?;
     lab.core.shutdown().await.result?;
+    Ok(())
+}
+
+/// A small graph that needs no database: an application source the test
+/// holds and a query over it, and, with `waiting`, a query whose input is
+/// not in the graph.
+const SMALL: &str = r#"
+version: 1
+sources:
+  orders: {kind: drasi.source/application}
+continuousModels:
+  big-orders:
+    kind: drasi.continuous-model/query
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 100 RETURN o.id AS id"}
+"#;
+const WAITING: &str = r#"
+  late-orders:
+    kind: drasi.continuous-model/query
+    inputs: [shipments]
+    config: {query: "MATCH (s:Shipment) RETURN s.id AS id"}
+"#;
+
+/// The host's routes over a started instance of `definition`, served on a
+/// port of their own: the instance, the source's handle and the address.
+async fn serve(
+    definition: &str,
+) -> Result<(Arc<DrasiLib>, ApplicationSourceHandle, std::net::SocketAddr)> {
+    let slot: Arc<Mutex<Option<ApplicationSourceHandle>>> = Arc::default();
+    let constructed = slot.clone();
+    let core = Arc::new(
+        DrasiLib::builder()
+            .with_plugins(&plugins()?)
+            .with_definition(GraphDefinition::from_yaml(definition)?)
+            .with_application_component("orders", move |context: ApplicationContext| {
+                let (source, handle) = ApplicationSource::channel_for(
+                    &context,
+                    const { std::num::NonZeroUsize::new(16).unwrap() },
+                )?;
+                if let Ok(mut slot) = constructed.lock() {
+                    *slot = Some(handle);
+                }
+                Ok(ConstructedComponent::source(Box::new(source)))
+            })
+            .build()
+            .await?,
+    );
+    core.start().await?;
+    let source = slot
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+        .context("the source was not built")?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let app = router(core.clone());
+    tokio::spawn(async move {
+        if let Err(error) = axum::serve(listener, app).await {
+            eprintln!("the host's routes failed: {error}");
+        }
+    });
+    Ok((core, source, address))
+}
+
+/// One GET of `path`: the status and the JSON body.
+async fn get(address: std::net::SocketAddr, path: &str) -> Result<(u16, Value)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(address).await?;
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await?;
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await?;
+    let response = String::from_utf8(response)?;
+    let (head, body) = response
+        .split_once("\r\n\r\n")
+        .context("an HTTP response")?;
+    let status = head.split(' ').nth(1).context("a status line")?.parse()?;
+    Ok((status, serde_json::from_str(body)?))
+}
+
+/// Reads `/graph` until `reached` accepts it.
+async fn graph_until(
+    address: std::net::SocketAddr,
+    reached: impl Fn(&Value) -> bool,
+) -> Result<Value> {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let (status, body) = get(address, "/graph").await?;
+        assert_eq!(status, 200, "{body}");
+        if reached(&body) {
+            return Ok(body);
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "/graph did not reach the state: {body}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The component `name` of a `/graph` body.
+fn component<'a>(graph: &'a Value, name: &str) -> &'a Value {
+    graph["components"]
+        .as_array()
+        .and_then(|components| components.iter().find(|c| c["name"] == name))
+        .unwrap_or(&Value::Null)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_answers() -> Result<()> {
+    let (core, _source, address) = serve(SMALL).await?;
+    assert_eq!(
+        get(address, "/health").await?,
+        (200, json!({"status": "ok"}))
+    );
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// A running graph: the instance runs, the graph is Settled and every
+/// component runs with nothing in its way, in the form the page parses.
+#[tokio::test(flavor = "multi_thread")]
+async fn graph_shows_a_running_graph() -> Result<()> {
+    let (core, _source, address) = serve(SMALL).await?;
+    let graph = graph_until(address, |graph| {
+        graph["settled"] == true
+            && graph["components"].as_array().is_some_and(|components| {
+                !components.is_empty() && components.iter().all(|c| c["state"] == "Running")
+            })
+    })
+    .await?;
+    assert_eq!(graph["running"], true);
+    assert_eq!(
+        graph["components"],
+        json!([
+            {"name": "big-orders", "role": "continuousModel",
+             "kind": "drasi.continuous-model/query", "state": "Running", "problem": null},
+            {"name": "orders", "role": "source",
+             "kind": "drasi.source/application", "state": "Running", "problem": null},
+        ])
+    );
+    core.shutdown().await.result?;
+    Ok(())
+}
+
+/// A component that waits shows why, in DrasiLib's words: it is not
+/// running, and its problem names what it waits for. The rest runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn graph_shows_why_a_component_waits() -> Result<()> {
+    let (core, _source, address) = serve(&format!("{SMALL}{WAITING}")).await?;
+    let graph = graph_until(address, |graph| {
+        graph["settled"] == true && component(graph, "big-orders")["state"] == "Running"
+    })
+    .await?;
+    let waiting = component(&graph, "late-orders");
+    assert_ne!(waiting["state"], "Running", "{graph}");
+    assert_eq!(waiting["role"], "continuousModel");
+    let problem = waiting["problem"].as_str().context("a problem")?;
+    assert!(problem.contains("shipments"), "{problem}");
+    let names: Vec<_> = core
+        .needs_fixing()
+        .await?
+        .into_iter()
+        .filter(|cause| cause.holds_back.iter().any(|name| name == "late-orders"))
+        .map(|cause| cause.to_string())
+        .collect();
+    assert!(
+        names.iter().any(|cause| problem.contains(cause.as_str())),
+        "{problem} names none of {names:?}"
+    );
+    assert_eq!(component(&graph, "orders")["problem"], Value::Null);
+    core.shutdown().await.result?;
     Ok(())
 }

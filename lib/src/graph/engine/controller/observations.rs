@@ -16,9 +16,13 @@
 
 use super::*;
 
-pub(in crate::graph::engine) fn initial_observations(snapshot: &GraphSnapshot) -> ObservedGraph {
+pub(in crate::graph::engine) fn initial_observations(
+    snapshot: &GraphSnapshot,
+    retry_limit: u32,
+) -> ObservedGraph {
     let now = Utc::now();
     ObservedGraph {
+        retry_limit,
         revision: snapshot.revision,
         run_epoch: 0,
         components: snapshot
@@ -94,30 +98,27 @@ pub(in crate::graph::engine) fn initial_observations(snapshot: &GraphSnapshot) -
     }
 }
 
-/// How many of its own retries the graph has used for a failed component.
-/// A failure that comes long enough after the graph's last retry of the
-/// component starts the count again (`ranWithoutFailure` in
-/// `spec/component_state.qnt`).
-pub(in crate::graph::engine) fn retries_used(
-    graph: &Graph,
-    id: &ComponentId,
-    observed: &ObservedComponent,
-) -> u32 {
-    let ran_without_failure = observed
-        .failure
-        .as_ref()
-        .zip(graph.retry_times.get(id))
-        .is_some_and(|(failure, retried)| {
-            failure
-                .timestamp
-                .signed_duration_since(*retried)
-                .to_std()
-                .is_ok_and(|elapsed| elapsed >= graph.retry_reset_after)
-        });
-    if ran_without_failure {
-        0
-    } else {
-        observed.retries
+/// A failure that comes long enough after the graph's last retry of a
+/// component starts the count of its own retries again (`ranWithoutFailure`
+/// in `spec/component_state.qnt`). Applied to every publication, so that
+/// [`ObservedComponent::retries`] is the one count that the controller and
+/// the readers of the graph's change status compare with the limit.
+fn restart_retry_counts(graph: &Graph, observed: &mut ObservedGraph) {
+    for (id, retried) in &graph.retry_times {
+        let Some(node) = observed.components.get_mut(id) else {
+            continue;
+        };
+        let ran_without_failure = node.retries != 0
+            && node.failure.as_ref().is_some_and(|failure| {
+                failure
+                    .timestamp
+                    .signed_duration_since(*retried)
+                    .to_std()
+                    .is_ok_and(|elapsed| elapsed >= graph.retry_reset_after)
+            });
+        if ran_without_failure {
+            node.retries = 0;
+        }
     }
 }
 
@@ -149,9 +150,11 @@ pub(in crate::graph::engine) fn reset_retries(graph: &mut Graph, selected: &BTre
 }
 
 pub(in crate::graph::engine) fn update(graph: &Graph, change: impl FnOnce(&mut ObservedGraph)) {
-    graph
-        .observed
-        .send_modify(|snapshot| change(Arc::make_mut(snapshot)));
+    graph.observed.send_modify(|snapshot| {
+        let snapshot = Arc::make_mut(snapshot);
+        change(snapshot);
+        restart_retry_counts(graph, snapshot);
+    });
     super::super::registry::publish(graph);
     graph
         .inspector

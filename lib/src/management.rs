@@ -66,7 +66,7 @@ pub mod isolation;
 mod record;
 pub(crate) use record::{
     authored_input, awaited_parts, awaited_producer, awaited_store, names_present,
-    provider_dependencies, provider_resource, written_awaited,
+    provider_dependencies, provider_resource, scope_resource, scope_role, written_awaited,
 };
 pub use record::{
     AuthoredField, AuthoredInput, AwaitedInput, Awaiting, ComponentBindings, ComponentRecord,

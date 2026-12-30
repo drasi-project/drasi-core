@@ -15,9 +15,17 @@ known defect that the instance reproduces, or a witness showing that a
 property is not vacuous. Text after the expectation is a note.
 
 The invariants that an instance must hold are checked together, in one run of
-the model checker; if that run finds a violation, each is checked again on its
-own to tell which. Every other check has a run of its own. Each line of the
-report gives the states and time of the run that decided the check.
+the model checker, and so are the whole-run (`temporal`) checks that it must
+hold; if such a run finds a violation, each of its checks is checked again on
+its own to tell which. Every other check has a run of its own. Each line of
+the report gives the states and time of the run that decided the check.
+
+A run of the model checker reads copies of the models that hold only the
+instance it checks. An instance is a module that holds one import with
+constants and nothing else. The other instances are left out of the copies:
+Quint translates every instance of a file, and of the files it imports, for
+each run, and a model with many instances is then slow to translate, or too
+large. The typecheck reads the models as they are.
 
 Requires Quint 0.35.0 (`npm install -g @informalsystems/quint@0.35.0`) and a
 JDK 17 or later, which TLC runs on. Pass `--quint` or set `QUINT` to use a
@@ -114,6 +122,32 @@ def checks_in(path):
     return found
 
 
+MODULE = re.compile(r"^module (\w+) \{\n(.*?)^\}\n", re.M | re.S)
+PLAIN_IMPORT = re.compile(r'^\s*import [\w:]+\.\*(?: from "[^"]+")?\s*$')
+IMPORT_WITH_CONSTANTS = re.compile(r'^\s*import \w+\(.*\)\.\*(?: from "[^"]+")?\s*$', re.S)
+
+
+def is_instance(body):
+    """Whether the body of a module is one import with constants and nothing
+    else, apart from comments and imports of whole modules."""
+    lines = [
+        line
+        for line in body.splitlines()
+        if line.strip() and not line.strip().startswith("//") and not PLAIN_IMPORT.match(line)
+    ]
+    return bool(lines) and IMPORT_WITH_CONSTANTS.match("\n".join(lines)) is not None
+
+
+def only_instance(text, instance):
+    """The model with every instance left out but the named one. Every other
+    module is kept as it is."""
+
+    def keep(match):
+        return match.group(0) if match.group(1) == instance or not is_instance(match.group(2)) else ""
+
+    return MODULE.sub(keep, text)
+
+
 def typecheck(quint, path):
     proc = subprocess.run(
         [quint, "typecheck", str(path)], capture_output=True, text=True, check=False
@@ -122,13 +156,14 @@ def typecheck(quint, path):
 
 
 def plan(checks):
-    """One model checker run for the invariants each instance must hold, and
-    one for every other check. Runs that explore every state go first."""
+    """One model checker run for the invariants each instance must hold, one
+    for the whole-run checks it must hold, and one for every other check.
+    Runs that explore every state go first."""
     runs = []
     batches = {}
     for check in checks:
-        if check.kind == "invariant" and check.expect == "holds":
-            key = (check.path, check.instance)
+        if check.expect == "holds":
+            key = (check.path, check.instance, check.kind)
             if key not in batches:
                 batches[key] = []
                 runs.append(batches[key])
@@ -147,7 +182,7 @@ def stop_groups(procs):
         for proc in procs:
             try:
                 os.killpg(proc.pid, sig)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
 
     def alive(proc):
@@ -155,6 +190,10 @@ def stop_groups(procs):
         try:
             os.killpg(proc.pid, 0)
         except ProcessLookupError:
+            return False
+        except PermissionError:
+            # macOS answers this when every process of the group has ended
+            # and one of them is not collected yet.
             return False
         return True
 
@@ -218,6 +257,10 @@ def run_model_checker(quint, run, timeout, ports, processes):
     port = ports.get()
     try:
         with tempfile.TemporaryDirectory(prefix="drasi-spec-") as cwd:
+            # A model can import another, so the run gets a copy of each.
+            for path in models():
+                kept = first.instance if path == first.path else None
+                (pathlib.Path(cwd) / path.name).write_text(only_instance(path.read_text(), kept))
             command = [
                 quint,
                 "verify",
@@ -225,7 +268,7 @@ def run_model_checker(quint, run, timeout, ports, processes):
                 f"--server-endpoint=localhost:{port}",
                 f"--main={first.instance}",
                 f"--{first.kind}={','.join(check.prop for check in run)}",
-                str(first.path),
+                str(pathlib.Path(cwd) / first.path.name),
             ]
             proc = processes.start(command, cwd)
             if proc is None:
@@ -299,6 +342,10 @@ def main():
     )
     parser.add_argument("--list", action="store_true", help="list the checks and exit")
     parser.add_argument("--verbose", action="store_true", help="print the output of every check that fails")
+    parser.add_argument(
+        "--progress", action="store_true",
+        help="print a line on stderr when a run of the model checker ends; the report is not changed",
+    )
     args = parser.parse_args()
 
     files = models()
@@ -335,7 +382,11 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
 
     def run(batch):
-        return run_model_checker(quint, batch, args.timeout, ports, processes)
+        result = run_model_checker(quint, batch, args.timeout, ports, processes)
+        if args.progress:
+            names = batch[0].name if len(batch) == 1 else f"{batch[0].name} and {len(batch) - 1} more"
+            print(f"run ended: {result.actual:<8} {result.seconds:7.1f} s  {names}", file=sys.stderr, flush=True)
+        return result
 
     started = time.monotonic()
     runs = plan(checks)

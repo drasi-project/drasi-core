@@ -427,11 +427,10 @@ impl Compiler<'_, '_> {
         };
         let descriptor = descriptor.clone();
         let schema = &descriptor.configuration;
-        let components = BTreeMap::new();
         let sites = std::cell::RefCell::new(Vec::new());
         let scope = values::Scope {
-            components: &components,
             secret_stores: &self.secret_stores,
+            host_owners: self.context.host_owners,
             own_secret_store: (provider.role == ResourceRole::SecretStore).then_some(provider.name),
             uses_configuration: &self.uses_configuration,
             run: self.run(),

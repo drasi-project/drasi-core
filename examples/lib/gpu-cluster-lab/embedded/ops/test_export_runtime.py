@@ -20,8 +20,8 @@ class ExportTests(unittest.TestCase):
         ):
             with self.subTest(relative=relative):
                 self.assertTrue((EXPORT["LAB"] / relative).is_file())
-        self.assertEqual(EXPORT["WORKSPACE"] / "drasi-core" / "examples" / "lib" / "gpu-cluster-lab",
-                         EXPORT["LAB"])
+        self.assertEqual(EXPORT["REPOSITORY"] / "examples" / "lib" / "gpu-cluster-lab", EXPORT["LAB"])
+        self.assertTrue((EXPORT["REPOSITORY"] / "lib" / "Cargo.toml").is_file())
 
     def test_shared_hasher_sources_and_license_are_selected(self):
         for name in ("mod.rs", "spooky.rs", "LICENSE-MIT"):

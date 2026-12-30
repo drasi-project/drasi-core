@@ -1,0 +1,114 @@
+[
+ {
+  "rule": "W1",
+  "find": "missing: PLUGINS_THAT_GO }",
+  "replace": "missing: NO_KINDS }",
+  "instance": "dependency_wait_plugin",
+  "property": "lifecycleInputsMatchTheDefinition",
+  "note": "the lifecycle says that a component is built with the plugin, and the definition without the plugin finds nothing"
+ },
+ {
+  "rule": "W1",
+  "find": "resources: STORES.union(STORES_THAT_GO), missing: NO_KINDS }",
+  "replace": "resources: STORES, missing: NO_KINDS }",
+  "instance": "dependency_wait_shared",
+  "property": "lifecycleInputsMatchTheDefinition",
+  "note": "a component of the whole definition cannot be built"
+ },
+ {
+  "rule": "W2",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = Set(0),",
+  "instance": "dependency_wait_plugin",
+  "property": "noStartWithoutTheParts",
+  "note": "the lifecycle names the wrong component as the one that is built with the part, so the other runs without it"
+ },
+ {
+  "rule": "W2",
+  "find": "    L::stepWithoutWholeChange,\n",
+  "replace": "    any {\n      L::stepWithoutWholeChange,\n      { nondet c = COMPS.oneOf() all { L::comp(c).state == L::Pending, holdsBuild(c), L::s' = L::after(L::s, L::withComponent(c, { ...L::comp(c), state: L::Creating }), Set(L::call(c, L::Initialize, L::Pending, \"\"))) } },\n    },\n",
+  "instance": "dependency_wait_plugin",
+  "property": "noStartWithoutTheParts",
+  "note": "the graph builds a component without the part that it needs"
+ },
+ {
+  "rule": "W2",
+  "find": "    L::stepWithoutWholeChange,\n",
+  "replace": "    any {\n      L::stepWithoutWholeChange,\n      { nondet c = COMPS.oneOf() all { L::comp(c).state == L::Pending, holdsBuild(c), L::s' = L::after(L::s, L::withComponent(c, { ...L::comp(c), state: L::Blocked, toRun: false }), Set()) } },\n    },\n",
+  "instance": "dependency_wait_plugin",
+  "property": "cannotBeBuiltIsPending",
+  "note": "a component that cannot be built is Blocked or Stopped, not Pending"
+ },
+ {
+  "rule": "W2",
+  "find": "L::s.resource == L::Created and not(L::s.resourceLeaving)",
+  "replace": "L::s.resource == L::Created",
+  "instance": "dependency_wait_shared",
+  "property": "cannotBeBuiltIsPending",
+  "note": "the definition has the part until the graph has released it, not until it is removed"
+ },
+ {
+  "rule": "W3",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = INPUTS, MISFITS = Set(), USES = USES,",
+  "instance": "dependency_wait_misfit",
+  "property": "cannotStartIsBlocked",
+  "note": "the lifecycle does not know that a connection does not fit, so the subscriber runs"
+ },
+ {
+  "rule": "W3",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = Set(), MISFITS = MISFITS, USES = USES,",
+  "instance": "dependency_wait_plugin",
+  "property": "cannotStartIsBlocked",
+  "note": "the lifecycle does not know the connections, so a component runs without its producer"
+ },
+ {
+  "rule": "W3",
+  "find": "    L::stepWithoutWholeChange,\n",
+  "replace": "    any {\n      L::stepWithoutWholeChange,\n      { nondet c = COMPS.oneOf() all { L::comp(c).state == L::Stopped, L::producersOf(c).exists(p => inGraph(p) and L::comp(p).state != L::Running), L::s' = { ...L::s, components: L::withComponent(c, { ...L::comp(c), state: L::Blocked }) } } },\n    },\n",
+  "instance": "dependency_wait_store",
+  "property": "cannotStartIsBlocked",
+  "note": "a producer that is in the graph and does not run blocks its subscriber"
+ },
+ {
+  "rule": "W4",
+  "find": "    L::stepWithoutWholeChange,\n",
+  "replace": "    any {\n      L::stepWithoutWholeChange,\n      { nondet c = COMPS.oneOf() all { L::comp(c).stalled, L::holders.contains(c), L::s' = L::after(L::s, L::withComponent(c, { ...L::comp(c), state: L::Stopped, toRun: false, stalled: false, failure: L::NoFailure, damaged: false, retire: L::NoRetirement }), Set()) } },\n    },\n",
+  "instance": "dependency_wait_shared",
+  "property": "listAndFindingsAgree",
+  "note": "the graph gives up a failed clean-up: the component keeps the part, and the list does not say so"
+ },
+ {
+  "rule": "W4",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = 0.to(N - 1),",
+  "instance": "dependency_wait_plugin",
+  "property": "listAndFindingsAgree",
+  "note": "\"resource absent\" is in the list at a component without a finding"
+ },
+ {
+  "rule": "W4",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = INPUTS, MISFITS = INPUTS, USES = USES,",
+  "instance": "dependency_wait_plugin",
+  "property": "listAndFindingsAgree",
+  "note": "\"a connection does not fit\" is in the list at a component whose connection fits"
+ },
+ {
+  "rule": "W4",
+  "find": "    L::stepWithoutWholeChange,\n",
+  "replace": "    any {\n      L::stepWithoutWholeChange,\n      { nondet c = COMPS.oneOf() all { inGraph(c), L::s' = { ...L::s, components: L::withComponent(c, L::NO_COMPONENT) } } },\n    },\n",
+  "instance": "dependency_wait_plugin",
+  "property": "listAndFindingsAgree",
+  "note": "a producer leaves the graph and its subscriber is not told: it runs on, and the list does not name the producer"
+ },
+ {
+  "rule": "W4",
+  "find": "N = N, INPUTS = INPUTS, MISFITS = MISFITS, USES = USES,",
+  "replace": "N = N, INPUTS = Set(), MISFITS = MISFITS, USES = USES,",
+  "instance": "dependency_wait_plugin",
+  "property": "everyFindingIsInTheList",
+  "note": "a component has the finding \"absent producer\" and no entry of the list holds it back"
+ }
+]

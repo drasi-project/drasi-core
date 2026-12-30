@@ -1,0 +1,395 @@
+[
+ {
+  "rule": "K1",
+  "find": "components: graph.components.filter(x => x.name != e.name).union(Set(e)) })",
+  "replace": "components: graph.components.union(Set(e)) })",
+  "instance": "graph_topology_chain",
+  "property": "namesAreUnique",
+  "note": "an update of a component leaves the old entry in the graph"
+ },
+ {
+  "rule": "K1",
+  "find": "resources: graph.resources.filter(x => x.name != r.name).union(Set(r)) })",
+  "replace": "resources: graph.resources.union(Set(r)) })",
+  "instance": "graph_topology_chain",
+  "property": "namesAreUnique",
+  "note": "an update of a resource leaves the old entry in the graph"
+ },
+ {
+  "rule": "K2",
+  "find": "named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))",
+  "replace": "named(g, k.producer).forall(p => portKinds(p, Output, k.output) != Set())",
+  "instance": "graph_topology_shapes",
+  "property": "connectionsJoinOutputToInput",
+  "note": "a connection joins two ports of different kinds"
+ },
+ {
+  "rule": "K2",
+  "find": "named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))",
+  "replace": "true",
+  "instance": "graph_topology_shapes",
+  "property": "connectionsJoinOutputToInput",
+  "note": "a connection can name an output port that the producer does not have"
+ },
+ {
+  "rule": "K2",
+  "find": "named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))",
+  "replace": "portKinds(e, Input, k.input) != Set(Bootstrap) and named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))",
+  "instance": "graph_topology_shapes",
+  "property": "findingNamesOnlyWhatIsMissing",
+  "note": "a connection to a bootstrap provider never fits: the finding says that the output port is not there, and it is"
+ },
+ {
+  "rule": "K2",
+  "find": "named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))",
+  "replace": "false",
+  "instance": "dependency_wait_store",
+  "file": "dependency_wait.qnt",
+  "property": "cannotStartIsBlocked",
+  "note": "no connection ever fits, so a component that runs has a finding that holds its start"
+ },
+ {
+  "rule": "K3",
+  "find": "ports: Set(port(\"out\", Output, Data)),",
+  "replace": "ports: Set(port(\"in\", Input, Data), port(\"out\", Output, Data)),",
+  "instance": "graph_topology_shapes",
+  "property": "rolesConnectTheRightWay",
+  "note": "a source has an input port, and it reads a component"
+ },
+ {
+  "rule": "K3",
+  "find": "ports: Set(port(\"in\", Input, Data)),\n      slots: NO_SLOTS,",
+  "replace": "ports: Set(port(\"in\", Input, Data), port(\"out\", Output, Data)),\n      slots: NO_SLOTS,",
+  "instance": "graph_topology_shapes",
+  "property": "rolesConnectTheRightWay",
+  "note": "a reaction has an output port, and a component reads it"
+ },
+ {
+  "rule": "K4",
+  "find": "(kind == \"deliveryReaction\" and mode == \"delivery\")\n      { known: true, provides: NO_CLAIMS,",
+  "replace": "(kind == \"deliveryReaction\" and mode == \"delivery\")\n      { known: true, provides: Set(own(Persistence)),",
+  "instance": "graph_topology_chain",
+  "property": "declarationsWithinKindLists",
+  "note": "an instance declares a claim that is not in the lists of its kind"
+ },
+ {
+  "rule": "K4",
+  "find": "kindOf(kind).requires.union(on.requires)",
+  "replace": "on.requires",
+  "instance": "graph_topology_chain",
+  "property": "declarationsWithinKindLists",
+  "note": "an instance leaves out what its kind always requires"
+ },
+ {
+  "rule": "K4",
+  "find": "requires: Set(onSlot(IndexedState, \"processing\")),",
+  "replace": "requires: Set(onSlot(IndexedState, \"indexes\")),",
+  "instance": "graph_topology_chain",
+  "property": "claimsAtSitesOfTheKind",
+  "note": "a kind has a claim at a slot that it does not have"
+ },
+ {
+  "rule": "Law",
+  "find": "if (provided.contains(ConfigurationPersistence)) provided.union(Set(StableComponentIds)) else provided",
+  "replace": "provided",
+  "instance": "graph_topology_law",
+  "property": "noSilentWait",
+  "note": "configurationPersistence does not give stable IDs to a scope"
+ },
+ {
+  "rule": "K5",
+  "find": "requiredAt(e, Slot, b.slot).filter(cap => not(resourceClaims(g, b.resource).contains(cap)))",
+  "replace": "Set()",
+  "instance": "graph_topology_chain",
+  "property": "satisfiedHasAllItRequires",
+  "note": "a slot is not matched against the resource bound to it"
+ },
+ {
+  "rule": "K5",
+  "find": "requiredAt(e, Component, \"\").intersect(SCOPE).exclude(environment(g))",
+  "replace": "Set()",
+  "instance": "graph_topology_scope",
+  "property": "noSilentWait",
+  "note": "a component is not matched against its scope"
+ },
+ {
+  "rule": "K5",
+  "find": "g.resources.map(r => resourceProvides(r.kind)).flatten().intersect(FROM_A_RESOURCE)",
+  "replace": "FROM_A_RESOURCE",
+  "instance": "graph_topology_scope",
+  "property": "scopeIsWhatHostAndResourcesGive",
+  "note": "the scope gives secrets and identity when no resource provides them"
+ },
+ {
+  "rule": "K6",
+  "find": "if (reach(g).contains((e.name, e.name))) Set({",
+  "replace": "if (false) Set({",
+  "instance": "graph_topology_shapes",
+  "property": "noCycle",
+  "note": "a connection that closes a cycle is accepted"
+ },
+ {
+  "rule": "K6",
+  "find": "0.to(g.components.size()).fold(edges(g), (found, i) =>\n      found.union(",
+  "replace": "0.to(g.components.size()).fold(edges(g), (found, i) =>\n      if (i >= 0) found else found.union(",
+  "instance": "graph_topology_shapes",
+  "property": "everyGroupHasAFirst",
+  "note": "only a component that reads itself counts as a cycle: a cycle of two components is accepted"
+ },
+ {
+  "rule": "T1",
+  "find": "if (not(d.known)) \"kind\" else \"\",",
+  "replace": "if (false) \"kind\" else \"\",",
+  "instance": "graph_topology_shapes",
+  "property": "entriesFollowTheirKind",
+  "note": "an entry with a setting that does not exist is accepted"
+ },
+ {
+  "rule": "T1",
+  "find": "if (e.slots.exists(b => not(kindOf(e.kind).slots.contains(b.slot)))\n        or d.requires",
+  "replace": "if (false and e.slots.exists(b => not(kindOf(e.kind).slots.contains(b.slot)))\n        or d.requires",
+  "instance": "graph_topology_law",
+  "property": "entriesFollowTheirKind",
+  "note": "an entry with a slot that its kind does not have is accepted when its required slots are bound"
+ },
+ {
+  "rule": "T1",
+  "find": "or d.requires.exists(c => c.where == Slot and not(e.slots.exists(b => b.slot == c.name)))) \"slot\"",
+  "replace": "and false) \"slot\"",
+  "instance": "graph_topology_shapes",
+  "property": "entriesFollowTheirKind",
+  "note": "an entry with an unknown slot, and with a required slot that is not bound, is accepted"
+ },
+ {
+  "rule": "T1",
+  "find": "if (e.inputs.exists(k => ownEndWrong(e, k))) \"ports\"",
+  "replace": "if (false) \"ports\"",
+  "instance": "graph_topology_shapes",
+  "property": "rolesConnectTheRightWay",
+  "note": "an entry with a connection into an input port that its kind does not have is accepted"
+ },
+ {
+  "rule": "T1",
+  "find": ".exclude(FROM_A_RESOURCE).exclude(HOST_SCOPE) != Set())",
+  "replace": ".exclude(FROM_A_RESOURCE).exclude(HOST_SCOPE) != Set() and false)",
+  "instance": "graph_topology_shapes",
+  "property": "entriesFollowTheirKind",
+  "note": "an entry that requires what only the host can give is accepted on a host without it"
+ },
+ {
+  "rule": "T1",
+  "find": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))",
+  "replace": "val refused = refusals(proposed)",
+  "instance": "graph_topology_plugin",
+  "property": "noEntryAppliedWithoutItsPlugin",
+  "note": "an entry is accepted while the plugin of its kind is not installed"
+ },
+ {
+  "rule": "T1",
+  "find": "proposed.components.exclude(g.components).filter(",
+  "replace": "proposed.components.filter(",
+  "instance": "graph_topology_plugin",
+  "property": "refusedOnlyForItsOwnEntry",
+  "note": "a change is refused for the missing plugin of an entry that it leaves as it is"
+ },
+ {
+  "rule": "T1",
+  "find": "graph' = if (answer.accepted) proposed else graph,",
+  "replace": "graph' = proposed,",
+  "instance": "graph_topology_shapes",
+  "property": "refusedChangeChangesNothing",
+  "note": "a refused change is applied"
+ },
+ {
+  "rule": "T2",
+  "find": ".filter(e => proposed.missing.contains(e.kind))",
+  "replace": ".filter(e => proposed.missing.contains(e.kind) or e.inputs.exists(k => not(present(proposed, k.producer))))",
+  "instance": "graph_topology_shapes",
+  "property": "refusedOnlyForARealFault",
+  "note": "a new entry that names an absent producer is refused"
+ },
+ {
+  "rule": "T2",
+  "find": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))",
+  "replace": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))\n      .union(findings(proposed).filter(f => f.problem == NoSuchOutput).map(f => { rule: \"fit\", at: f.at }))",
+  "instance": "graph_topology_shapes",
+  "property": "refusedOnlyForItsOwnEntry",
+  "note": "a change is refused when a connection of another component does not fit after it"
+ },
+ {
+  "rule": "T2",
+  "find": ".union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, \"\")) else NO_FINDINGS)",
+  "replace": "",
+  "instance": "graph_topology_plugin",
+  "property": "missingPluginHoldsOnlyItsKind",
+  "note": "a component whose plugin went away does not wait"
+ },
+ {
+  "rule": "T2",
+  "find": ".union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, \"\")) else NO_FINDINGS)",
+  "replace": ".union(if (g.missing != Set()) Set(finding(e.name, PluginMissing, e.kind, \"\")) else NO_FINDINGS)",
+  "instance": "graph_topology_plugin",
+  "property": "missingPluginHoldsOnlyItsKind",
+  "note": "a missing plugin holds back the components of every kind"
+ },
+ {
+  "rule": "T2",
+  "find": "missing: graph.missing.union(Set(kind)) }",
+  "replace": "missing: graph.missing.union(Set(kind)), components: graph.components.filter(e => e.kind != kind) }",
+  "instance": "graph_topology_plugin",
+  "property": "pluginChangeKeepsTheDefinition",
+  "note": "a plugin that goes away takes its entries out of the graph"
+ },
+ {
+  "rule": "T2",
+  "find": ".union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, \"\")) else NO_FINDINGS)",
+  "replace": ".union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, \"\")) else NO_FINDINGS)\n      .union(g.components.filter(x => x.inputs.exists(k => k.producer == e.name and not(outputThere(g, x, k))))\n        .map(x => finding(e.name, NoSuchOutput, x.name, \"in\")))",
+  "instance": "graph_topology_shapes",
+  "property": "noSilentWait",
+  "note": "the producer of a component that waits is held back too"
+ },
+ {
+  "rule": "T2",
+  "find": "pure val HOLDS_BUILD = Set(AbsentResource, SlotNotMet,",
+  "replace": "pure val HOLDS_BUILD = Set(AbsentResource,",
+  "instance": "graph_topology_chain",
+  "property": "noSilentWait",
+  "note": "a component whose store does not fit is held from starting, not from being built"
+ },
+ {
+  "rule": "T3",
+  "find": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))",
+  "replace": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))\n      .union(proposed.components.filter(e => e.inputs.exists(k => present(g, k.producer) and not(present(proposed, k.producer)))).map(e => { rule: \"reader\", at: e.name }))",
+  "instance": "graph_topology_plugin",
+  "property": "removalNeverRefused",
+  "note": "the removal of a component is refused while another reads it"
+ },
+ {
+  "rule": "T3",
+  "find": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))",
+  "replace": "val refused = refusals(proposed).union(pluginRefusals(g, proposed))\n      .union(proposed.components.filter(e => e.slots.exists(b => resourcePresent(g, b.resource) and not(resourcePresent(proposed, b.resource)))).map(e => { rule: \"user\", at: e.name }))",
+  "instance": "graph_topology_scope",
+  "property": "removalNeverRefused",
+  "note": "the removal of a resource is refused while a component uses it"
+ },
+ {
+  "rule": "T4",
+  "find": "made: findings(proposed).exclude(findings(g)), cleared: findings(g).exclude(findings(proposed)) }",
+  "replace": "made: findings(proposed).exclude(findings(g)).filter(f => proposed.components.exclude(g.components).exists(e => e.name == f.at)), cleared: findings(g).exclude(findings(proposed)) }",
+  "instance": "graph_topology_plugin",
+  "property": "answerMatchesTheGraph",
+  "note": "only the component that changed is matched again, so the new wait of another is not in the answer"
+ },
+ {
+  "rule": "T4",
+  "find": "made: findings(proposed).exclude(findings(g)), cleared: findings(g).exclude(findings(proposed)) }",
+  "replace": "made: findings(proposed).exclude(findings(g)), cleared: findings(g).exclude(findings(proposed)).filter(f => proposed.components.exclude(g.components).exists(e => e.name == f.at)) }",
+  "instance": "graph_topology_scope",
+  "property": "answerMatchesTheGraph",
+  "note": "a wait that ends because another part changed is not in the answer"
+ },
+ {
+  "rule": "D1",
+  "find": ".union(unmetScope(g, e).intersect(FROM_A_RESOURCE).map(cap => finding(e.name, ScopeNotProvided, \"\", cap)))",
+  "replace": "",
+  "instance": "graph_topology_scope",
+  "property": "noSilentWait",
+  "note": "a component waits for its scope without a finding"
+ },
+ {
+  "rule": "D1",
+  "find": "if (not(present(g, k.producer))) Set(finding(e.name, AbsentProducer, k.producer, \"\"))",
+  "replace": "if (not(present(g, k.producer))) NO_FINDINGS",
+  "instance": "graph_topology_plugin",
+  "property": "satisfiedHasAllItRequires",
+  "note": "a component waits for an absent producer without a finding"
+ },
+ {
+  "rule": "D2",
+  "find": "else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, cap))",
+  "replace": "else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.slot, cap))",
+  "instance": "graph_topology_chain",
+  "property": "findingSaysWhatIsWrong",
+  "note": "a finding names the slot and not the resource that does not fit"
+ },
+ {
+  "rule": "D2",
+  "find": "else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, cap))",
+  "replace": "else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, \"\"))",
+  "instance": "graph_topology_chain",
+  "property": "findingSaysWhatIsWrong",
+  "note": "a finding does not say what the resource must provide"
+ },
+ {
+  "rule": "D2",
+  "find": "else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, cap))",
+  "replace": "else (if (unmetSlot(g, e, b) == Set()) Set() else requiredAt(e, Slot, b.slot)).map(cap => finding(e.name, SlotNotMet, b.resource, cap))",
+  "instance": "graph_topology_chain",
+  "property": "findingNamesOnlyWhatIsMissing",
+  "note": "a finding also names a capability that the resource does provide"
+ },
+ {
+  "rule": "D2",
+  "find": "holds: if (HOLDS_BUILD.contains(problem)) \"build\" else \"start\" }",
+  "replace": "holds: \"start\" }",
+  "instance": "graph_topology_plugin",
+  "property": "findingSaysWhatIsWrong",
+  "note": "every finding says that the component cannot start, also when it cannot be built"
+ },
+ {
+  "rule": "D3",
+  "find": "if (not(present(g, k.producer))) Set(finding(e.name, AbsentProducer, k.producer, \"\"))",
+  "replace": "if (not(present(g, k.producer))) Set(finding(e.name, AbsentProducer, \"\", \"\"))",
+  "instance": "graph_topology_plugin",
+  "property": "findingChangesOnlyWithItsParts",
+  "note": "a finding does not name the producer that is absent"
+ },
+ {
+  "rule": "D3",
+  "find": "if (not(resourcePresent(g, b.resource))) Set(finding(",
+  "replace": "if (e.inputs.exists(k => not(present(g, k.producer)))) NO_FINDINGS\n    else if (not(resourcePresent(g, b.resource))) Set(finding(",
+  "instance": "graph_topology_scope",
+  "property": "findingChangesOnlyWithItsParts",
+  "note": "a finding about a resource is hidden while a producer is absent"
+ },
+ {
+  "rule": "V1",
+  "find": "val answer = validate(graph, proposed)",
+  "replace": "val answer = { ...validate(graph, proposed), cleared: NO_FINDINGS }",
+  "instance": "graph_topology_plugin",
+  "property": "answerMatchesTheGraph",
+  "note": "an apply answers without the findings that it cleared"
+ },
+ {
+  "rule": "V1",
+  "find": "val answer = validate(graph, proposed)",
+  "replace": "val answer = validate(EMPTY, proposed)",
+  "instance": "graph_topology_plugin",
+  "property": "answerMatchesTheGraph",
+  "note": "an apply answers as for a new definition, not as for a change of the graph"
+ },
+ {
+  "rule": "V2",
+  "find": "pure def findings(g: Graph): Set[Finding] = g.components.map(e => findingsAt(g, e)).flatten()",
+  "replace": "pure def findings(g: Graph): Set[Finding] = g.components.map(e => findingsAt(g, e)).flatten().filter(f => f.holds == \"start\")",
+  "instance": "graph_topology_scope",
+  "property": "listNamesEveryWait",
+  "note": "the list of what needs fixing leaves out the components that cannot be built"
+ },
+ {
+  "rule": "V2",
+  "find": "pure def findings(g: Graph): Set[Finding] = g.components.map(e => findingsAt(g, e)).flatten()",
+  "replace": "pure def findings(g: Graph): Set[Finding] = g.components.map(e => findingsAt({ ...g, resources: Set() }, e)).flatten()",
+  "instance": "graph_topology_scope",
+  "property": "findingSaysWhatIsWrong",
+  "note": "the list of what needs fixing is not made from the graph as it is: it calls a present store absent"
+ },
+ {
+  "rule": "K6",
+  "find": "0.to(g.components.size()).fold(edges(g), (found, i) =>\n",
+  "replace": "0.to(3).fold(edges(g), (found, i) =>\n",
+  "instance": "graph_topology_law",
+  "property": "aRingOfAnyLengthIsACycle",
+  "note": "the search for a cycle follows at most five connections: a ring of six components is accepted"
+ }
+]

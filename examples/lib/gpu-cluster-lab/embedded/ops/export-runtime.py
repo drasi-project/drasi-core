@@ -10,7 +10,8 @@ import tempfile
 
 EXAMPLE = Path(__file__).resolve().parents[1]
 LAB = EXAMPLE.parent
-WORKSPACE = LAB.parents[3]
+# The drasi-core checkout that holds the lab, whatever its directory is named.
+REPOSITORY = LAB.parents[2]
 DESTINATION = EXAMPLE / ".build" / "runtime-src"
 EXCLUDED = {".git", ".build", "target", "node_modules", "vendor", "dist", "__pycache__"}
 EXTENSIONS = {".rs", ".toml", ".lock", ".md", ".json", ".yaml", ".yml", ".proto",
@@ -45,8 +46,8 @@ def main():
         staging = Path(temporary)
         hashes = {}
         revisions = {}
-        for name in ("drasi-core", "drasi-server"):
-            repository = WORKSPACE / name
+        # The image builds the checkout as /workspace/drasi-core.
+        for name, repository in (("drasi-core", REPOSITORY),):
             revisions[name] = subprocess.check_output(
                 ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True).strip()
             files = subprocess.check_output([

@@ -7,8 +7,10 @@
 //!
 //! - [`DERIVED_KEYWORD`] (`x-drasi-derived`): a setting DrasiLib fills in from
 //!   the graph. An author never writes it.
-//! - [`REFERENCE_KEYWORD`] (`x-drasi-ref`): a position that names a component
-//!   of the same graph. An author writes its name.
+//! - [`REFERENCE_KEYWORD`] (`x-drasi-ref`): a position of a derived setting
+//!   that names a component of the same graph: DrasiLib stores its ID and an
+//!   export writes its name. In a setting an author writes it has no effect:
+//!   such a setting never names a component.
 //! - [`NESTED_KEYWORD`] (`x-drasi-nested`): a position that holds step
 //!   entries.
 //! - [`LOCATION_KEYWORD`] (`x-drasi-location`): a store plugin's location
@@ -119,7 +121,8 @@ impl std::fmt::Display for DerivedSetting {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ReferenceTarget {
-    /// A component: the author writes its name and the stored value is its ID.
+    /// A component: the stored value is its ID, and an export of a derived
+    /// setting writes its name.
     Component,
 }
 

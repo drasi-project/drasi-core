@@ -3,7 +3,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 //
-// Ported from drasi-server/dev-tools/react/test/graphRows.test.tsx ("standard graph changes from any
+// Ported from dev-tools/react/test/graphRows.test.tsx of the Drasi Server repository ("standard graph changes from any
 // producer"). Rows are accumulated by @drasi/ui-core's accumulateResult after GraphRows reads them.
 
 import { describe, expect, it } from 'vitest';

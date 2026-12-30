@@ -38,6 +38,14 @@ pub const REACTION: &str = "drasi.reaction/scripted";
 /// store (its `state` slot) and has credentials (its `identity` slot), both
 /// optional.
 pub const KEEPER: &str = "drasi.continuous-model/scripted-keeper";
+/// The kind of the scripted reaction with a secret setting, `password`.
+pub const SECRET_REACTION: &str = "drasi.reaction/scripted-secret";
+/// The kind of the scripted reaction whose kind requires `secrets` of its
+/// scope.
+pub const SECRETS_REACTION: &str = "drasi.reaction/scripted-secrets";
+/// The kind of the scripted reaction whose kind requires `identity` of its
+/// scope, and that has an optional `identity` slot.
+pub const SIGNED_REACTION: &str = "drasi.reaction/scripted-signed";
 
 /// What the script records and scripts. `Build` is the factory's `create`
 /// and `Update` the live object's `apply`; the others are the six hooks.
@@ -327,6 +335,15 @@ impl Script {
         factories
             .register(Arc::new(ScriptedFactory::keeper(self.clone())))
             .expect("a scripted kind");
+        for factory in [
+            ScriptedFactory::secret(self.clone()),
+            ScriptedFactory::requiring(self.clone(), SECRETS_REACTION, Capability::Secrets),
+            ScriptedFactory::requiring(self.clone(), SIGNED_REACTION, Capability::Identity),
+        ] {
+            factories
+                .register(Arc::new(factory))
+                .expect("a scripted kind");
+        }
         factories
     }
 
@@ -347,6 +364,8 @@ fn port(name: &str) -> PortId {
 struct ScriptedFactory {
     descriptor: FactoryDescriptor,
     script: Script,
+    /// What its kind, and each instance, requires of its scope.
+    requires: Vec<Capability>,
 }
 
 impl ScriptedFactory {
@@ -376,7 +395,53 @@ impl ScriptedFactory {
                 dependencies: BTreeMap::new(),
             },
             script,
+            requires: Vec::new(),
         }
+    }
+
+    /// The reaction of [`SECRET_REACTION`].
+    fn secret(script: Script) -> Self {
+        let mut factory = Self::new(ComponentRole::Reaction, script);
+        factory.descriptor.implementation =
+            ImplementationIdentity::try_new(SECRET_REACTION, "1").expect("kind");
+        factory.descriptor.configuration.fields.insert(
+            Arc::from("password"),
+            ConfigurationField {
+                value_type: ConfigurationType::String,
+                required: false,
+                secret: true,
+                constraint: None,
+            },
+        );
+        factory
+    }
+
+    /// The reaction of `kind`, which requires `capability` of its scope and
+    /// has an optional `identity` slot.
+    fn requiring(script: Script, kind: &str, capability: Capability) -> Self {
+        let mut factory = Self::new(ComponentRole::Reaction, script);
+        factory.descriptor.implementation =
+            ImplementationIdentity::try_new(kind, "1").expect("kind");
+        factory.descriptor.dependencies = BTreeMap::from([(
+            Arc::from("identity"),
+            ResourceRequirement {
+                purpose: ResourcePurpose::Identity,
+                minimum: 0,
+                maximum: Some(1),
+                concrete_type: None,
+            },
+        )]);
+        factory.requires = vec![capability];
+        factory
+    }
+
+    /// What each instance claims.
+    fn claims(&self) -> InstanceClaims {
+        self.requires
+            .iter()
+            .fold(InstanceClaims::new(), |claims, capability| {
+                claims.requiring(Claim::component(*capability))
+            })
     }
 
     /// The continuous model of [`KEEPER`].
@@ -427,13 +492,21 @@ impl ComponentFactory for ScriptedFactory {
     /// The settings are live settings: no state or runtime fingerprint
     /// changes with them, so the live object is asked for the plan.
     fn declare(&self, _context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
-        Ok(
-            InstanceDeclaration::undeclared().with_fingerprints(Fingerprints::of(
+        Ok(InstanceDeclaration::undeclared()
+            .with_claims(self.claims())
+            .with_fingerprints(Fingerprints::of(
                 1,
                 &serde_json::Value::Null,
                 &serde_json::Value::Null,
-            )),
-        )
+            )))
+    }
+
+    fn kind_capabilities(&self) -> KindCapabilities {
+        self.requires
+            .iter()
+            .fold(KindCapabilities::new(), |kind, capability| {
+                kind.with_requires(Claim::component(*capability))
+            })
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
@@ -497,6 +570,7 @@ impl ComponentFactory for ScriptedFactory {
             name,
             object,
             script: self.script.clone(),
+            claims: self.claims(),
         };
         Ok(match self.descriptor.role {
             ComponentRole::Source => ConstructedComponent::source(Box::new(actor)),
@@ -514,6 +588,7 @@ struct Actor {
     name: String,
     object: u64,
     script: Script,
+    claims: InstanceClaims,
 }
 
 impl Actor {
@@ -526,6 +601,9 @@ impl Actor {
 impl Component for Actor {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> InstanceClaims {
+        self.claims.clone()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

@@ -3,7 +3,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 //
-// The subscription wiring follows DrasiClient in drasi-server/dev-tools/react/src/client/DrasiClient.ts;
+// The subscription wiring follows DrasiClient in dev-tools/react/src/client/DrasiClient.ts of the Drasi Server repository;
 // the transport, reconciliation and accumulation are drasi-ui's.
 
 import {

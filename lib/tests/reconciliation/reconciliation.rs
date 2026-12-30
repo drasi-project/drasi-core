@@ -1613,6 +1613,18 @@ async fn retryable_creation_is_reconstructed_but_terminal_failure_requires_spec_
                 .expect("realize");
             assert_eq!(report.summary, OperationSummary::Completed);
             assert!(control.observed().components[&component(101)].generation > old_generation);
+            // `Graph::run` starts nothing by itself, and a failed reader does
+            // not hold its producer (`spec/component_state.qnt`): the source
+            // runs only when a start request asks for it.
+            control
+                .component_handle_by_id(
+                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                        .expect("fixture UUID"),
+                )
+                .expect("source handle")
+                .start()
+                .await
+                .expect("source start");
             input
                 .send(output(root(
                     &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")

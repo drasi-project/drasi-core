@@ -136,13 +136,17 @@ pub struct DesiredTopology {
 
 /// A part a component's entry names that the graph does not have: a
 /// producer or bootstrap provider by its name as written, or the store of
-/// an input's pipe.
+/// an input's pipe; or a resource its scope must provide.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AwaitedPart {
-    /// A component no component of the graph is named.
+    /// A component no component of the graph is named. The component
+    /// cannot start.
     Component(ComponentName),
-    /// A resource the graph does not declare.
+    /// A resource the graph does not declare. The component cannot start.
     Resource(ResourceId),
+    /// A resource the component's scope must provide and does not, such as
+    /// the secret store its kind requires: the component cannot be built.
+    Build(ResourceId),
 }
 
 fn instance_graph_id() -> String {

@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 1292" width="1640" height="1292" font-family="-apple-system, Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#44546a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c53030"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a94a3"/></marker><marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f855a"/></marker></defs>
+<rect width="1640" height="1292" fill="#ffffff"/>
+<text x="20" y="36" font-size="24" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">Inside a component</text>
+<text x="20" y="60" font-size="13" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The rules of sections 4 to 6 and 8 of lib/spec/rules/computation-graph.md. The example is joined, which reads left and right.</text>
+<rect x="850" y="24" width="22" height="14" rx="3" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="878" y="36" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">provided by the system, in every component</text>
+<rect x="1164.8" y="24" width="22" height="14" rx="3" fill="#fdf0d5" stroke="#b7791f" stroke-width="1.5"/>
+<text x="1192.8" y="36" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">the component's own code</text>
+<rect x="1364.4" y="24" width="22" height="14" rx="3" fill="#e4f4e7" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1392.4" y="36" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">optional</text>
+<rect x="1461.6000000000001" y="24" width="22" height="14" rx="3" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="1489.6000000000001" y="36" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">another component</text>
+<rect x="240" y="84" width="1160" height="540" rx="14" fill="#f6f7f9" stroke="#44546a" stroke-width="2"/>
+<text x="262" y="112" font-size="15" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">A component (C1)</text>
+<rect x="20" y="176" width="180" height="118" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="110" y="198" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">OUT port of left</text>
+<rect x="47" y="212" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="65" y="212" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="83" y="212" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="101" y="212" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="119" y="212" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="137" y="212" width="18" height="16" fill="#ffffff" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="155" y="212" width="18" height="16" fill="#ffffff" stroke="#2f6fb7" stroke-width="1"/>
+<path d="M110,242 l-5,9 l10,0 z" fill="#111827"/>
+<text x="110" y="266" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">its buffer, with the</text>
+<text x="110" y="281" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">position of joined</text>
+<rect x="20" y="346" width="180" height="118" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="110" y="368" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">OUT port of right</text>
+<rect x="47" y="382" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="65" y="382" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="83" y="382" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="101" y="382" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="119" y="382" width="18" height="16" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="137" y="382" width="18" height="16" fill="#ffffff" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="155" y="382" width="18" height="16" fill="#ffffff" stroke="#2f6fb7" stroke-width="1"/>
+<path d="M110,412 l-5,9 l10,0 z" fill="#111827"/>
+<text x="110" y="436" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">its buffer, with the</text>
+<text x="110" y="451" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">position of joined</text>
+<text x="110" y="322" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">an IN port subscribes</text>
+<text x="110" y="336" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">to one OUT port</text>
+<rect x="262" y="170" width="190" height="130" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="357" y="192" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port 1</text>
+<rect x="276" y="204" width="162" height="82" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="357.0" y="230.2" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">chain of transforms</text>
+<text x="357.0" y="250.2" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">for the records that</text>
+<text x="357.0" y="265.2" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">come in. Optional (C4)</text>
+<path d="M200,235 L260,235" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="262" y="340" width="190" height="130" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="357" y="362" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port 2</text>
+<rect x="276" y="374" width="162" height="82" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="357.0" y="400.2" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">chain of transforms</text>
+<text x="357.0" y="420.2" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">for the records that</text>
+<text x="357.0" y="435.2" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">come in. Optional (C4)</text>
+<path d="M200,405 L260,405" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="492" y="180" width="170" height="280" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="577.0" y="232.55" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">The join (C5)</text>
+<text x="577.0" y="253.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">Takes the next record</text>
+<text x="577.0" y="269.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">from across the IN</text>
+<text x="577.0" y="285.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">ports.</text>
+<text x="577.0" y="301.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">Keeps the order of each</text>
+<text x="577.0" y="317.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">sender.</text>
+<text x="577.0" y="333.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">Waits up to a window,</text>
+<text x="577.0" y="349.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">which can be set, for a</text>
+<text x="577.0" y="365.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">sender that lags.</text>
+<text x="577.0" y="381.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">A late record is still</text>
+<text x="577.0" y="397.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">delivered, marked late</text>
+<text x="577.0" y="413.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">and counted.</text>
+<path d="M452,235 L490,262" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M452,405 L490,378" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="702" y="222" width="120" height="200" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="762" y="246" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">One inside</text>
+<text x="762" y="263" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">buffer</text>
+<rect x="732" y="276" width="60" height="18" fill="#ffffff" stroke="#2f6fb7"/>
+<rect x="732" y="294" width="60" height="18" fill="#9cc3ee" stroke="#2f6fb7"/>
+<rect x="732" y="312" width="60" height="18" fill="#9cc3ee" stroke="#2f6fb7"/>
+<rect x="732" y="330" width="60" height="18" fill="#9cc3ee" stroke="#2f6fb7"/>
+<text x="762" y="370" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">the records of</text>
+<text x="762" y="385" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">all IN ports, in</text>
+<text x="762" y="400" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">order</text>
+<path d="M662,320 L700,320" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="862" y="200" width="180" height="240" rx="8" fill="#fdf0d5" stroke="#b7791f" stroke-width="1.5"/>
+<text x="952.0" y="264.55" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">The component's logic</text>
+<text x="952.0" y="285.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">Processes strictly from</text>
+<text x="952.0" y="301.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">the inside buffer, one</text>
+<text x="952.0" y="317.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">record at a time.</text>
+<text x="952.0" y="333.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">For each record in, it</text>
+<text x="952.0" y="349.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">sends zero or one record</text>
+<text x="952.0" y="365.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">to each OUT port, by its</text>
+<text x="952.0" y="381.55" font-size="12" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">own logic (C6).</text>
+<path d="M822,320 L860,320" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="852" y="486" width="96" height="62" rx="8" fill="#e4f4e7" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="900.0" y="510.125" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">State store</text>
+<text x="900.0" y="530.125" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">optional (C7)</text>
+<rect x="956" y="486" width="96" height="62" rx="8" fill="#e4f4e7" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1004.0" y="510.125" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Index store</text>
+<text x="1004.0" y="530.125" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">optional (C7)</text>
+<line x1="900" y1="442" x2="900" y2="484" stroke="#2f855a" stroke-width="1.6" marker-end="url(#s)" marker-start="url(#s)"/>
+<line x1="1004" y1="442" x2="1004" y2="484" stroke="#2f855a" stroke-width="1.6" marker-end="url(#s)" marker-start="url(#s)"/>
+<rect x="1082" y="150" width="296" height="172" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="1230" y="172" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">OUT port 1 (C2, C3)</text>
+<rect x="1092" y="182" width="88" height="104" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1136.0" y="218.7" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">chain of</text>
+<text x="1136.0" y="234.7" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">transforms</text>
+<text x="1136.0" y="254.7" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">optional</text>
+<rect x="1188" y="182" width="88" height="104" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="1232.0" y="199.2" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">check</text>
+<text x="1232.0" y="219.2" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">against the</text>
+<text x="1232.0" y="233.2" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">schema of</text>
+<text x="1232.0" y="247.2" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">the port,</text>
+<text x="1232.0" y="261.2" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">after the</text>
+<text x="1232.0" y="275.2" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">transforms</text>
+<rect x="1284" y="182" width="84" height="104" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="1326" y="204" font-size="12" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">buffer</text>
+<rect x="1293" y="214" width="16" height="14" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="1309" y="214" width="16" height="14" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="1325" y="214" width="16" height="14" fill="#9cc3ee" stroke="#2f6fb7" stroke-width="1"/>
+<rect x="1341" y="214" width="16" height="14" fill="#ffffff" stroke="#2f6fb7" stroke-width="1"/>
+<text x="1326" y="246" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">a position</text>
+<text x="1326" y="260" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">for each</text>
+<text x="1326" y="274" font-size="11" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">reader</text>
+<path d="M1180,232 L1187,232" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M1276,232 L1283,232" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1230" y="301" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">The schema is optional. Every reader gets the</text>
+<text x="1230" y="316" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">record in the same form.</text>
+<path d="M1042,262 L1090,232" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M1232,322 L1232,360 L1046,360" fill="none" stroke="#c53030" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="1070" y="352" font-size="12" fill="#c53030" text-anchor="start" font-weight="600" font-style="normal">does not match:</text>
+<text x="1070" y="380" font-size="12" fill="#c53030" text-anchor="start" font-weight="600" font-style="normal">An error, at once.</text>
+<text x="1070" y="397" font-size="12" fill="#c53030" text-anchor="start" font-weight="normal" font-style="normal">The component must fail or send the</text>
+<text x="1070" y="414" font-size="12" fill="#c53030" text-anchor="start" font-weight="normal" font-style="normal">record in the right form. The record</text>
+<text x="1070" y="431" font-size="12" fill="#c53030" text-anchor="start" font-weight="normal" font-style="normal">does not go onto the buffer.</text>
+<rect x="1082" y="448" width="296" height="88" rx="8" fill="#e3eefb" stroke="#2f6fb7" stroke-width="1.5"/>
+<text x="1230" y="470" font-size="13" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">OUT port 2</text>
+<text x="1230" y="490" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">the same parts: transforms, check, buffer.</text>
+<text x="1230" y="505" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">The component decides for each port what it</text>
+<text x="1230" y="520" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">sends.</text>
+<path d="M1042,440 L1058,440 L1058,492 L1080,492" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1440" y="150" width="180" height="48" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="1530" y="179" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port of a reader</text>
+<path d="M1378,232 L1438,174" fill="none" stroke="#8a94a3" stroke-width="1.4" marker-end="url(#g)"/>
+<rect x="1440" y="212" width="180" height="48" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="1530" y="241" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port of a reader</text>
+<path d="M1378,232 L1438,236" fill="none" stroke="#8a94a3" stroke-width="1.4" marker-end="url(#g)"/>
+<rect x="1440" y="274" width="180" height="48" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="1530" y="303" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port of a reader</text>
+<path d="M1378,232 L1438,298" fill="none" stroke="#8a94a3" stroke-width="1.4" marker-end="url(#g)"/>
+<rect x="1440" y="468" width="180" height="48" rx="8" fill="#ffffff" stroke="#8a94a3" stroke-width="1.5"/>
+<text x="1530" y="497" font-size="12.5" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">IN port of a reader</text>
+<path d="M1378,492 L1438,492" fill="none" stroke="#8a94a3" stroke-width="1.4" marker-end="url(#g)"/>
+<text x="1530" y="350" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">An OUT port can have many</text>
+<text x="1530" y="365" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">subscribers. Each has its</text>
+<text x="1530" y="380" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">own position in the buffer.</text>
+<text x="1530" y="395" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">A record leaves the buffer</text>
+<text x="1530" y="410" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">when every reader is past</text>
+<text x="1530" y="425" font-size="11.5" fill="#52606d" text-anchor="middle" font-weight="normal" font-style="normal">it.</text>
+<path d="M702,568 L702,578 L1378,578 L1378,568" fill="none" stroke="#6b46c1" stroke-width="1.8"/>
+<text x="1040" y="596" font-size="13" fill="#6b46c1" text-anchor="middle" font-weight="700" font-style="normal">One step is one transaction (C6)</text>
+<text x="1040" y="613" font-size="12" fill="#6b46c1" text-anchor="middle" font-weight="normal" font-style="normal">The component reads one record, changes its state and sends to its OUT ports, all together or not at all.</text>
+<text x="20" y="664" font-size="16" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">The single rule (S1): when a sender of the component stops, fails or waits</text>
+<rect x="20" y="680" width="296" height="124" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="32" y="704" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">1  The graph tells the readers</text>
+<text x="32" y="726" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The graph tells each reader of that sender</text>
+<text x="32" y="742" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">the Graph Time at which the sender ceased</text>
+<text x="32" y="758" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">processing.</text>
+<path d="M317,742.0 L329,742.0" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="330" y="680" width="296" height="124" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="342" y="704" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">2  Finish what came before</text>
+<text x="342" y="726" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The component processes every available</text>
+<text x="342" y="742" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">record that was logged before that Graph</text>
+<text x="342" y="758" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">Time.</text>
+<path d="M627,742.0 L639,742.0" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="640" y="680" width="296" height="124" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="652" y="704" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">3  Reset, wait, pass it on</text>
+<text x="652" y="726" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">It puts its position in each input buffer</text>
+<text x="652" y="742" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">back to the record that it must process</text>
+<text x="652" y="758" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">next, and drops its inside buffer. Then it</text>
+<text x="652" y="774" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">waits. The same now happens to its own</text>
+<text x="652" y="790" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">readers.</text>
+<path d="M937,742.0 L949,742.0" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="950" y="680" width="296" height="124" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="962" y="704" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">4  Work again</text>
+<text x="962" y="726" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">It works again only when all its IN ports</text>
+<text x="962" y="742" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">show normal operation (S2). The rule</text>
+<text x="962" y="758" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">applies when a component is not Running,</text>
+<text x="962" y="774" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">or waits because of the rules of the flow</text>
+<text x="962" y="790" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">(S6).</text>
+<rect x="1260" y="680" width="360" height="124" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="1272" y="704" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">Two times (C8)</text>
+<text x="1272" y="726" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">Source Time is the time in a change. Graph Time is</text>
+<text x="1272" y="742" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">the current time: each record has the Graph Time of</text>
+<text x="1272" y="758" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">its push († A1).</text>
+<text x="20" y="848" font-size="16" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">A sender never waits for a reader (S3)</text>
+<rect x="20" y="864" width="308.8" height="140" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="32" y="888" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">1  The oldest record goes</text>
+<text x="32" y="910" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">A sender pushes onto a full buffer, and the</text>
+<text x="32" y="926" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">oldest record goes. No reader holds it back:</text>
+<text x="32" y="942" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">not one that is slow, that waits, that is</text>
+<text x="32" y="958" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">stopped or has failed, or that still loads</text>
+<text x="32" y="974" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">(S3).</text>
+<path d="M329.8,934.0 L341.8,934.0" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="342.8" y="864" width="308.8" height="140" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="354.8" y="888" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">2  The reader is in error</text>
+<text x="354.8" y="910" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">A reader that was not past that record has</text>
+<text x="354.8" y="926" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">lost its place. The error says that it was</text>
+<text x="354.8" y="942" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">too slow to keep up with its inputs, and the</text>
+<text x="354.8" y="958" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">graph shows which input caused it. The</text>
+<text x="354.8" y="974" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">component is Failed (G9), and its own</text>
+<text x="354.8" y="990" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">readers wait (S1).</text>
+<path d="M652.6,934.0 L664.6,934.0" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="665.6" y="864" width="308.8" height="140" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="677.6" y="888" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">3  A person starts it again</text>
+<text x="677.6" y="910" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The graph never starts it again by itself. A</text>
+<text x="677.6" y="926" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">start request ends the error, and the</text>
+<text x="677.6" y="942" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">component then starts completely (B6).</text>
+<rect x="988.4000000000001" y="864" width="308.8" height="140" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="1000.4000000000001" y="888" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">What a sender can do</text>
+<text x="1000.4000000000001" y="910" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">Find out, for each reader, its position in</text>
+<text x="1000.4000000000001" y="926" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">the buffer, its records a second and what it</text>
+<text x="1000.4000000000001" y="942" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">is doing (S7). Make a buffer larger or</text>
+<text x="1000.4000000000001" y="958" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">smaller at any time (S8). Check before a</text>
+<text x="1000.4000000000001" y="974" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">push whether a reader would lose its place</text>
+<text x="1000.4000000000001" y="990" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">(S9).</text>
+<rect x="1311.2" y="864" width="308.8" height="140" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="1323.2" y="888" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">The graph finds slow readers</text>
+<text x="1323.2" y="910" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">It compares the rate of a sender with the</text>
+<text x="1323.2" y="926" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">rates of its readers, and it finds the</text>
+<text x="1323.2" y="942" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">readers whose positions stay toward the end</text>
+<text x="1323.2" y="958" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">of a buffer (S4). An operator can give a</text>
+<text x="1323.2" y="974" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">slow reader a source of its own.</text>
+<text x="20" y="1048" font-size="16" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">How a component that is not a source starts, and the two graphs</text>
+<rect x="20" y="1064" width="308.8" height="156" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="32" y="1088" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">No bootstrap (B1)</text>
+<text x="32" y="1110" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The component starts empty and processes</text>
+<text x="32" y="1126" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">what its inputs send from then on.</text>
+<rect x="342.8" y="1064" width="308.8" height="156" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="354.8" y="1088" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">From its inputs, the default (B2)</text>
+<text x="354.8" y="1110" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The component asks each sender for its</text>
+<text x="354.8" y="1126" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">current state and pulls it as a stream,</text>
+<text x="354.8" y="1142" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">through the transforms of the IN ports. The</text>
+<text x="354.8" y="1158" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">stream gives the position in the sender's</text>
+<text x="354.8" y="1174" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">buffer that matches the state (B4). The</text>
+<text x="354.8" y="1190" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">changes from there come the normal way.</text>
+<rect x="665.6" y="1064" width="308.8" height="156" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="677.6" y="1088" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">From a bootstrap provider (B3)</text>
+<text x="677.6" y="1110" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The user names the provider and is</text>
+<text x="677.6" y="1126" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">responsible for the data, which is not</text>
+<text x="677.6" y="1142" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">transformed. The component is ready to be</text>
+<text x="677.6" y="1158" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">sent data only after this.</text>
+<rect x="988.4000000000001" y="1064" width="308.8" height="156" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="1000.4000000000001" y="1088" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">A complete restart (B6, B7)</text>
+<text x="1000.4000000000001" y="1110" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The component throws away all its state and</text>
+<text x="1000.4000000000001" y="1126" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">starts again by its way, from all its</text>
+<text x="1000.4000000000001" y="1142" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">inputs. Its output begins again, and each of</text>
+<text x="1000.4000000000001" y="1158" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">its readers restarts completely too.</text>
+<rect x="1311.2" y="1064" width="308.8" height="156" rx="8" fill="#f6f7f9" stroke="#44546a" stroke-width="1.5"/>
+<text x="1323.2" y="1088" font-size="13" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">Memory graph or logged graph</text>
+<text x="1323.2" y="1110" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">One choice for the whole graph. A memory</text>
+<text x="1323.2" y="1126" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">graph logs none of the data that flows (M1).</text>
+<text x="1323.2" y="1142" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">In a logged graph each step goes to the</text>
+<text x="1323.2" y="1158" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">store whole (L1), and a push that would drop</text>
+<text x="1323.2" y="1174" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">a record that the store does not have waits</text>
+<text x="1323.2" y="1190" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">for the store (L6). That is no wait for a</text>
+<text x="1323.2" y="1206" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">reader.</text>
+<text x="20" y="1252" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="italic">† Claude added A1 to make the rules complete (section 9 of the rules page). The owner accepted the models that hold it.</text>
+<text x="20" y="1272" font-size="12" fill="#52606d" text-anchor="start" font-weight="normal" font-style="italic">Written by lib/spec/pictures.py, which fails when the picture names a rule that the rules page does not have.</text>
+</svg>

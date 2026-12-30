@@ -255,7 +255,6 @@ continuousModels:
   late:
     kind: test.continuous-model/model
     inputs: [{from: orders, pipe: {capacity: "${param:CAP}"}}]
-    config: {target: orders}
   totals: {kind: test.continuous-model/stateful, inputs: [orders, stock], snapshots: {maxReaders: 2}}
 reactions:
   audit: {kind: test.reaction/plain, inputs: [orders, totals]}
@@ -271,7 +270,6 @@ fn a_rename_with_id_touches_only_the_renamed_component() {
             &format!("  purchases: {{id: {orders}, kind: test.source/source,"),
         )
         .replace("from: orders", "from: purchases")
-        .replace("target: orders", "target: purchases")
         .replace("[orders, stock]", "[purchases, stock]")
         .replace("inputs: [orders]", "inputs: [purchases]")
         .replace("[orders, totals]", "[purchases, totals]");

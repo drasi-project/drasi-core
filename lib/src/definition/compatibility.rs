@@ -318,7 +318,7 @@ pub(crate) enum CheckPoint {
 
 /// The scope a component sees (§2.7).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Scope {
+pub(crate) enum Scope {
     /// The author's scope.
     Author,
     /// A host owner's scope: the author's plus the owner's own providers.
@@ -326,6 +326,80 @@ enum Scope {
     /// An isolation group's scope: the parent's declared stores and
     /// providers, without application objects or host-owned providers.
     Group(String),
+}
+
+impl Scope {
+    /// The scope of a component that runs in isolation group `group`, else
+    /// of one that host `owner` owns, else the author's.
+    pub(crate) fn of(group: Option<&str>, owner: Option<&str>) -> Self {
+        match (group, owner) {
+            (Some(group), _) => Self::Group(group.to_owned()),
+            (None, Some(owner)) => Self::Owner(owner.to_owned()),
+            (None, None) => Self::Author,
+        }
+    }
+
+    /// Whether the declared store or provider `provider` is in this scope.
+    pub(crate) fn sees(&self, provider: &crate::management::DesiredProvider) -> bool {
+        match self {
+            Self::Author => provider.owner.is_none(),
+            Self::Owner(owner) => {
+                provider.owner.is_none() || provider.owner.as_ref() == Some(owner)
+            }
+            Self::Group(_) => provider.owner.is_none() && !is_application_kind(&provider.kind),
+        }
+    }
+}
+
+/// What the secret stores and identity providers of a configuration give the
+/// scope `scope` (`graph_topology.qnt`, `environment`, T2): `secrets` when a
+/// declared secret store is in the scope, `identity` when a declared identity
+/// provider is, and each for a resource of that purpose that no declared
+/// store or provider gives (one the program gave through the graph's own
+/// interface). The `configuration` resource
+/// ([`super::CONFIGURATION_RESOURCE`]), which `${env:...}` values read,
+/// holds the instance's own settings: it is no secret store, and gives
+/// nothing.
+///
+/// The one answer to "does this scope have `secrets` / `identity`": the
+/// check's environment of each scope and the compiler's waits
+/// (`Compiler::scope_waits`) both take it, and a group's share keeps the
+/// stores and providers it counts ([`crate::management::isolation::share`]).
+pub(crate) fn scope_resources(
+    scope: &Scope,
+    providers: &[crate::management::DesiredProvider],
+    resources: &[g::ResourceSpecification],
+) -> BTreeSet<Capability> {
+    let capability = |role: ResourceRole| match role {
+        ResourceRole::SecretStore => Some(Capability::Secrets),
+        ResourceRole::IdentityProvider => Some(Capability::Identity),
+        ResourceRole::StateStore => None,
+    };
+    let mut provided: BTreeSet<Capability> = providers
+        .iter()
+        .filter(|provider| scope.sees(provider))
+        .filter_map(|provider| capability(provider.role))
+        .collect();
+    let declared: BTreeSet<g::ResourceId> = providers
+        .iter()
+        .filter_map(|provider| crate::management::provider_resource(provider.role, &provider.name))
+        .collect();
+    for resource in resources {
+        if declared.contains(&resource.id) || resource.id.as_str() == super::CONFIGURATION_RESOURCE
+        {
+            continue;
+        }
+        match resource.purpose {
+            g::ResourcePurpose::SecretStore => {
+                provided.insert(Capability::Secrets);
+            }
+            g::ResourcePurpose::Identity => {
+                provided.insert(Capability::Identity);
+            }
+            _ => {}
+        }
+    }
+    provided
 }
 
 /// What is known of one component at this check point.
@@ -573,40 +647,29 @@ impl<'d, 'c> Matcher<'d, 'c> {
     /// settings, the host facts and every provider in the scope provide.
     fn environments(&mut self) {
         let host = self.context.host;
-        // A secret store or identity resource the state binds, declared or
-        // given through the low-level API, provides `secrets` or `identity`.
-        let mut resources = InstanceClaims::new();
-        for resource in &self.desired.topology.resources {
-            match resource.purpose {
-                g::ResourcePurpose::SecretStore => {
-                    resources = resources.providing(Claim::component(Capability::Secrets));
-                }
-                g::ResourcePurpose::Identity => {
-                    resources = resources.providing(Claim::component(Capability::Identity));
-                }
-                _ => {}
-            }
-        }
-        let base = [host.configuration_store.clone(), host.provided(), resources];
+        let base = [host.configuration_store.clone(), host.provided()];
         let mut scopes: BTreeSet<Scope> = BTreeSet::from([Scope::Author]);
         for component in &self.desired.topology.components {
             scopes.insert(self.scope_of(component.descriptor.id()));
         }
         for scope in scopes {
+            // `secrets` and `identity` come from the one rule of
+            // `scope_resources`; the stores in the scope give the rest.
+            let stores = scope_resources(
+                &scope,
+                &self.desired.providers,
+                &self.desired.topology.resources,
+            )
+            .into_iter()
+            .fold(InstanceClaims::new(), |claims, capability| {
+                claims.providing(Claim::component(capability))
+            });
             let claims: Vec<InstanceClaims> = base
                 .iter()
                 .cloned()
+                .chain([stores])
                 .chain(self.desired.providers.iter().filter_map(|provider| {
-                    let visible = match &scope {
-                        Scope::Author => provider.owner.is_none(),
-                        Scope::Owner(owner) => {
-                            provider.owner.is_none() || provider.owner.as_ref() == Some(owner)
-                        }
-                        Scope::Group(_) => {
-                            provider.owner.is_none() && !is_application_kind(&provider.kind)
-                        }
-                    };
-                    visible
+                    (provider.role == ResourceRole::StateStore && scope.sees(provider))
                         .then(|| self.providers.get(&provider.name).cloned().flatten())
                         .flatten()
                 }))
@@ -1031,6 +1094,9 @@ impl<'d, 'c> Matcher<'d, 'c> {
                         known.authored_id || environment.contains(&claim.capability)
                     }
                     Capability::Reconstructible => true,
+                    // A secret store or an identity provider a request can
+                    // declare: the component waits for one (T2).
+                    Capability::Secrets | Capability::Identity => true,
                     capability => environment.contains(&capability),
                 };
                 if !met {
@@ -1784,15 +1850,6 @@ impl<'d, 'c> Matcher<'d, 'c> {
             known.authored_id || self.build_only,
             reconstructible || self.build_only,
         );
-        // A secret reference to a store that is not in the state names
-        // nothing (R3), whatever the scope provides.
-        let resources: BTreeSet<&g::ResourceId> = self
-            .desired
-            .topology
-            .resources
-            .iter()
-            .map(|resource| &resource.id)
-            .collect();
         let name = known.component.name.to_string();
         let location = known.location.clone();
         let persistent = claims
@@ -1804,10 +1861,22 @@ impl<'d, 'c> Matcher<'d, 'c> {
         for capability in unmet {
             let rule = Rule::of_scope(capability);
             match capability {
+                // The scope gets `secrets` and `identity` from a secret store
+                // and an identity provider, which a request can declare: the
+                // component waits for one and is not built (`graph_topology.qnt`,
+                // T2). Only a build that no such wait holds is refused.
+                Capability::Secrets | Capability::Identity if !self.build_only => {}
                 Capability::Secrets => {
-                    for (at, _) in &secrets {
+                    // At each secret reference, else at the component, whose
+                    // kind requires `secrets` of its scope.
+                    let places: Vec<Location> = if secrets.is_empty() {
+                        vec![location.clone()]
+                    } else {
+                        secrets.iter().map(|(at, _)| at.clone()).collect()
+                    };
+                    for at in places {
                         refused.push((
-                            at.clone(),
+                            at,
                             format!(
                                 "`{name}` requires `secrets` [M1.k]; {}",
                                 self.missing(capability, &scope)
@@ -1875,18 +1944,6 @@ impl<'d, 'c> Matcher<'d, 'c> {
                         self.missing(capability, &scope)
                     ),
                 )),
-            }
-        }
-        for (at, resource) in &secrets {
-            if !resources.contains(resource) {
-                refused.push((
-                    at.clone(),
-                    format!(
-                        "`{name}` requires the secret store this reference names [R3]; this \
-                         definition declares no such store: declare it under `secretStores`, \
-                         or remove the reference"
-                    ),
-                ));
             }
         }
         for (at, message) in refused {

@@ -3,14 +3,19 @@
 # what it names as written: inputs whose producer is not declared (a name,
 # a dotted name, and an entry whose pipe keeps its journal on a store that
 # is not declared), each at its place; a bootstrap provider that is not
-# declared; and a component's store, an admission store, a default store and
-# an identity provider that are not declared.
+# declared; a component's store, an admission store, a default store and
+# an identity provider that are not declared; and secret references to the
+# scope's secret store when none is declared and to a named secret store
+# that is not declared.
 
 version: 1
 defaults: {stateStore: {reactions: shelf}}
 sources:
   orders: {kind: drasi.source/application, stateStore: nowhere, identity: nobody}
   shipments: {kind: drasi.source/application, admission: {stateStore: vault}}
+  payments:
+    kind: drasi.source/postgres-changes
+    config: {database: shop, user: drasi, publication: orders_pub, password: "${secret:PG_PASSWORD}"}
 continuousModels:
   relay: {kind: drasi.continuous-model/application, inputs: [orders], bootstrap: {provider: nobody}}
 reactions:
@@ -21,3 +26,7 @@ reactions:
     - missing
     - returns.out
     - {from: orders, pipe: {kind: qos, stateStore: ledger, capacity: 4}}
+  notify:
+    kind: drasi.reaction/http
+    inputs: [orders]
+    config: {baseUrl: "https://hooks.example.com", token: "${secret:other/TOKEN}"}

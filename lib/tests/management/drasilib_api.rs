@@ -25,7 +25,8 @@ use futures::StreamExt as _;
 use tokio::sync::mpsc;
 
 use crate::support::scripted::{
-    Hook, Outcome, Script, UpdateAnswer, KEEPER, MODEL, REACTION, SOURCE,
+    Hook, Outcome, Script, UpdateAnswer, KEEPER, MODEL, REACTION, SECRETS_REACTION,
+    SECRET_REACTION, SIGNED_REACTION, SOURCE,
 };
 
 const BIG_ORDERS: &str = "MATCH (o:Order) WHERE o.total > 1000 RETURN o.id AS id, o.total AS total";
@@ -2168,6 +2169,360 @@ async fn a_merge_that_adds_a_reaction_under_an_awaited_producer_name_is_answered
     }
     assert_eq!(lib.configuration()?.revision, revision);
     assert_eq!(state(&lib, "big-orders").await?, LifecycleState::Blocked);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// An absent secret store or identity provider is a wait (graph_topology.qnt,
+// T2, T4, V1, V2; `ScopeNotProvided`).
+// ---------------------------------------------------------------------
+
+/// The plugins of a host with the test identity provider, linked
+/// statically.
+fn provider_plugins() -> anyhow::Result<PluginRegistry> {
+    let mut plugins = PluginRegistry::new();
+    plugins.register_plugin(PluginLibrary::from_definition(
+        drasi_identity_provider_test_fixture::plugin()?,
+    )?)?;
+    Ok(plugins)
+}
+
+/// A builder with the scripted kinds and a host that has the secret stores
+/// `vault`, `other` and `spare` (each holds `smtp-password`) and the test
+/// identity provider. A definition declares a store with
+/// `{kind: drasi.secret-store/application}` under its name.
+fn provider_builder(script: &Script) -> anyhow::Result<drasi_lib::DrasiLibBuilder> {
+    let plugins = provider_plugins()?;
+    let mut resources = drasi_host_sdk::management::HostManagementResources::new(
+        &plugins,
+        std::sync::Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?;
+    for store in ["vault", "other", "spare"] {
+        resources = resources.with_application_provider(
+            store,
+            drasi_host_sdk::management::ApplicationProvider::SecretStore(std::sync::Arc::new(
+                drasi_host_sdk::management::HostConfigurationResolver::new()
+                    .with_secret("smtp-password", "a-password"),
+            )),
+        )?;
+    }
+    Ok(DrasiLib::builder()
+        .with_component_factories(script.factories())
+        .with_plugins(&plugins)
+        .with_management_resources(std::sync::Arc::new(resources)))
+}
+
+/// A started instance of [`provider_builder`] with no configuration.
+async fn provider_empty(script: &Script) -> anyhow::Result<DrasiLib> {
+    let lib = provider_builder(script)?.build().await?;
+    lib.start().await?;
+    Ok(lib)
+}
+
+/// The running example with `email` written as `email`.
+fn with_email(email: &str) -> String {
+    format!(
+        "version: 1\nsources:\n  orders: {{kind: {SOURCE}}}\ncontinuousModels:\n  big-orders: {{kind: {MODEL}, bootstrap: none, inputs: [orders]}}\nreactions:\n  email: {email}\n"
+    )
+}
+
+/// `email` with its password from the scope's secret store.
+fn unqualified_email() -> String {
+    format!(
+        "{{kind: {SECRET_REACTION}, inputs: [big-orders], config: {{password: \"${{secret:smtp-password}}\"}}}}"
+    )
+}
+
+const VAULT: &str = "version: 1\nsecretStores:\n  vault: {kind: drasi.secret-store/application}\n";
+
+fn missing(resource: &str) -> Problem {
+    Problem::ResourceMissing {
+        resource: resource.into(),
+    }
+}
+
+/// The one cause of what needs fixing, at `email`, with `problem`.
+async fn only_cause_at_email(lib: &DrasiLib, problem: &Problem) -> anyhow::Result<()> {
+    let causes = lib.needs_fixing().await?;
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    assert_eq!(causes[0].component, "email");
+    assert_eq!(&causes[0].problem, problem);
+    assert_eq!(causes[0].fix, Fix::ProvideResource);
+    assert_eq!(causes[0].holds_back, ["email"]);
+    Ok(())
+}
+
+/// Test 1. `email` reads its password from the scope's secret store, and
+/// no secret store is declared: the definition is accepted, `validate`
+/// says that `email` will wait, `email` cannot be built (Pending) with one
+/// cause, "a secret store", and `orders` and `big-orders` run. A merge that
+/// declares one secret store builds and starts `email` in the same request,
+/// under the same ID, and clears the cause.
+#[tokio::test]
+async fn a_secret_reference_with_no_secret_store_waits_until_a_merge_declares_one(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    let definition = yaml(&with_email(&unqualified_email()))?;
+    let a_secret_store = missing("a secret store");
+    let validation = lib.validate(&definition).await?;
+    assert!(validation.faults.is_empty(), "{:?}", validation.faults);
+    assert!(
+        cause(&validation.will_wait, "email", &a_secret_store).is_some(),
+        "{:?}",
+        validation.will_wait
+    );
+    applied(&lib, definition).await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    for name in ["orders", "big-orders"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    only_cause_at_email(&lib, &a_secret_store).await?;
+    assert_eq!(
+        lib.needs_fixing().await?[0].to_string().lines().next(),
+        Some("email: a secret store absent")
+    );
+    let id = lib.component("email").await?.id;
+
+    let outcome = found(&lib, lib.apply(Request::merge(yaml(VAULT)?)).await?).await?;
+    assert!(
+        cause(&outcome.findings.clears, "email", &a_secret_store).is_some(),
+        "{:?}",
+        outcome.findings
+    );
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Running);
+    assert_eq!(lib.component("email").await?.id, id);
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 2. `email` names the secret store `vault`, which is absent: it
+/// waits for `vault` by name. A merge that declares another store does not
+/// resolve it; a merge that declares `vault` does.
+#[tokio::test]
+async fn a_secret_reference_to_an_absent_named_store_waits_for_that_store() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&with_email(&format!(
+            "{{kind: {SECRET_REACTION}, inputs: [big-orders], config: {{password: \"${{secret:vault/smtp-password}}\"}}}}"
+        )))?,
+    )
+    .await?;
+    let vault = missing("secret store `vault`");
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    only_cause_at_email(&lib, &vault).await?;
+
+    applied(
+        &lib,
+        Request::merge(yaml(
+            "version: 1\nsecretStores:\n  other: {kind: drasi.secret-store/application}\n",
+        )?),
+    )
+    .await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    only_cause_at_email(&lib, &vault).await?;
+
+    applied(&lib, Request::merge(yaml(VAULT)?)).await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 3. `email` is of a kind that requires `secrets` of its scope and
+/// has no secret setting: with no secret store it cannot be built, with the
+/// cause "a secret store"; a merge that declares one builds and starts it.
+#[tokio::test]
+async fn a_kind_that_requires_secrets_of_its_scope_waits_for_a_secret_store() -> anyhow::Result<()>
+{
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&with_email(&format!(
+            "{{kind: {SECRETS_REACTION}, inputs: [big-orders]}}"
+        )))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    only_cause_at_email(&lib, &missing("a secret store")).await?;
+
+    applied(&lib, Request::merge(yaml(VAULT)?)).await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Running);
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 4. `email` and `signer` are of a kind that requires `identity` of
+/// its scope. With no identity provider, `email` waits for "an identity
+/// provider"; `signer` names the absent provider `corp` and has that one
+/// cause, not the unnamed one beside it. A merge that declares `corp`
+/// builds and starts both.
+#[tokio::test]
+async fn a_kind_that_requires_identity_of_its_scope_waits_for_an_identity_provider(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    applied(
+        &lib,
+        yaml(&format!(
+            "{}  signer: {{kind: {SIGNED_REACTION}, inputs: [big-orders], identity: corp}}\n",
+            with_email(&format!(
+                "{{kind: {SIGNED_REACTION}, inputs: [big-orders]}}"
+            ))
+        ))?,
+    )
+    .await?;
+    let unnamed = missing("an identity provider");
+    let corp = missing("identity provider `corp`");
+    for name in ["email", "signer"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Pending, "{name}");
+    }
+    let causes = lib.needs_fixing().await?;
+    assert_eq!(causes.len(), 2, "{causes:?}");
+    assert!(cause(&causes, "email", &unnamed).is_some(), "{causes:?}");
+    assert!(cause(&causes, "signer", &corp).is_some(), "{causes:?}");
+
+    applied(
+        &lib,
+        Request::merge(yaml(
+            "version: 1\nidentityProviders:\n  corp: {kind: drasi.identity-provider/test, config: {username: drasi}}\n",
+        )?),
+    )
+    .await?;
+    for name in ["email", "signer"] {
+        assert_eq!(state(&lib, name).await?, LifecycleState::Running, "{name}");
+    }
+    assert!(lib.needs_fixing().await?.is_empty());
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 5. Two secret stores and an unqualified reference are ambiguous:
+/// the whole definition is refused, and so is a merge that declares the two
+/// stores while `email` waits for the scope's store, with the same faults.
+/// The revision does not move.
+#[tokio::test]
+async fn a_merge_that_declares_two_secret_stores_for_an_unqualified_reference_is_refused(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    let stores = "secretStores:\n  vault: {kind: drasi.secret-store/application}\n  other: {kind: drasi.secret-store/application}\n";
+    let revision = applied(&lib, yaml(&with_email(&unqualified_email()))?).await?;
+    let whole = lib
+        .validate(&yaml(&format!(
+            "{}{stores}",
+            with_email(&unqualified_email())
+        ))?)
+        .await?;
+    assert!(
+        whole
+            .faults
+            .iter()
+            .any(|fault| fault.location == "reactions.email.config.password"
+                && fault.message.contains("ambiguous")),
+        "{:?}",
+        whole.faults
+    );
+    match lib
+        .apply(Request::merge(yaml(&format!("version: 1\n{stores}"))?))
+        .await
+    {
+        Err(DrasiError::Refused(faults)) => assert_eq!(faults.issues, whole.faults),
+        other => anyhow::bail!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(lib.configuration()?.revision, revision);
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 6. A builder's definition whose `email` waits for a secret store
+/// seeds the instance: the start succeeds, `email` is Pending and nothing
+/// failed its creation.
+#[tokio::test]
+async fn a_seeded_definition_that_waits_for_a_secret_store_starts() -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_builder(&script)?
+        .with_definition(yaml(&with_email(&unqualified_email()))?)
+        .build()
+        .await?;
+    lib.start().await?;
+    crate::support::scripted::wait_status(&lib, "big-orders", LifecycleState::Running).await;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Pending);
+    for info in lib
+        .components(drasi_lib::status::ComponentFilter::all())
+        .await?
+    {
+        assert_ne!(info.state, LifecycleState::CreationFailed, "{}", info.name);
+    }
+    only_cause_at_email(&lib, &missing("a secret store")).await?;
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Test 7. The export of a definition whose references wait writes each as
+/// it was written, the scope's unqualified and a named store's with its
+/// store, and applying the export changes nothing.
+#[tokio::test]
+async fn the_export_of_a_waiting_definition_gives_its_secret_references_as_written(
+) -> anyhow::Result<()> {
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    let written = format!(
+        "{}  audit: {{kind: {SECRET_REACTION}, inputs: [big-orders], config: {{password: \"${{secret:vault/smtp-password}}\"}}}}\n",
+        with_email(&unqualified_email())
+    );
+    let revision = applied(&lib, yaml(&written)?).await?;
+    let export = exported(&lib).await?;
+    let password = |name: &str| -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::to_value(&export.reactions[name].config)?["password"].clone())
+    };
+    assert_eq!(password("email")?, "${secret:smtp-password}");
+    assert_eq!(password("audit")?, "${secret:vault/smtp-password}");
+    let outcome = lib.apply(export).await?;
+    assert_eq!(outcome.revision(), revision, "the export changes nothing");
+    lib.shutdown().await.result?;
+    Ok(())
+}
+
+/// Decision 5: `email` runs with its password from `vault`; the whole
+/// definition without `vault` is applied.
+#[tokio::test]
+async fn a_whole_definition_without_the_secret_store_a_running_component_uses() -> anyhow::Result<()>
+{
+    let script = Script::default();
+    let lib = provider_empty(&script).await?;
+    let without = with_email(&unqualified_email());
+    applied(
+        &lib,
+        yaml(&format!(
+            "{without}secretStores:\n  vault: {{kind: drasi.secret-store/application}}\n"
+        ))?,
+    )
+    .await?;
+    assert_eq!(state(&lib, "email").await?, LifecycleState::Running);
+    let answer = lib.apply(yaml(&without)?).await;
+    let outcome = match answer {
+        Ok(outcome) => outcome,
+        Err(error) => anyhow::bail!("the definition without `vault` is refused: {error}"),
+    };
+    let settled = tokio::time::timeout(WAIT, lib.settled(outcome.revision())).await;
+    let info = lib.component("email").await?;
+    assert_eq!(
+        info.state,
+        LifecycleState::Pending,
+        "settled {settled:?}; findings {:?}; email {info:?}; needs fixing {:?}",
+        outcome.findings,
+        lib.needs_fixing().await?
+    );
+    found(&lib, outcome).await?;
+    only_cause_at_email(&lib, &missing("a secret store")).await?;
     lib.shutdown().await.result?;
     Ok(())
 }

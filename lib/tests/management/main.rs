@@ -18,6 +18,8 @@ mod drasilib_api;
 mod drasilib_unit;
 mod host_components;
 mod instance;
+mod isolated_scope;
+mod larger_graphs;
 mod managed_identity;
 mod public_component_selectors;
 mod reconciliation_order;

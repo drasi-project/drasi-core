@@ -1967,6 +1967,7 @@ dependencies = [
  "drasi-core-types",
  "drasi-functions-cypher",
  "drasi-host-sdk",
+ "drasi-identity-provider-test-fixture",
  "drasi-lib",
  "drasi-middleware",
  "drasi-query-ast",

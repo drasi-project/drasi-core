@@ -25,7 +25,9 @@ pub(super) fn binding_dependencies(graph: &Graph, id: &ComponentId) -> Vec<Compo
         if edge.policy.required_for_binding
             && state.relationships[&edge.definition].binding != BindingState::Bound
         {
-            if &edge.definition.from.component == id {
+            if &edge.definition.from.component == id
+                && state.subscriber_holds_producer(&edge.definition)
+            {
                 missing.insert(edge.definition.to.component.clone());
             }
             if &edge.definition.to.component == id {
@@ -39,7 +41,9 @@ pub(super) fn binding_dependencies(graph: &Graph, id: &ComponentId) -> Vec<Compo
         .iter()
         .filter(|edge| edge.policy.required_for_binding)
     {
-        if &edge.definition.from.component == id {
+        if &edge.definition.from.component == id
+            && state.subscriber_holds_producer(&edge.definition)
+        {
             missing.insert(edge.definition.to.component.clone());
         }
         if &edge.definition.to.component == id {
@@ -68,6 +72,20 @@ pub(super) fn creation_dependencies(
                     .flat_map(super::super::ConfigurationValue::resources),
             )
         })
+        // A resource the component's scope must provide holds its build
+        // while no request has declared one (`graph_topology.qnt`, T2).
+        .chain(
+            graph
+                .snapshot
+                .awaiting
+                .get(id)
+                .into_iter()
+                .flatten()
+                .filter_map(|part| match part {
+                    crate::graph::AwaitedPart::Build(resource) => Some(resource),
+                    _ => None,
+                }),
+        )
         .filter(|resource| !graph.resource_handles.contains_key(*resource))
         .cloned()
         .collect();
@@ -297,15 +315,22 @@ pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph
             crate::graph::AwaitedPart::Component(name) => {
                 DependencyWait::ComponentName { name: name.clone() }
             }
-            crate::graph::AwaitedPart::Resource(id) => DependencyWait::Resource { id: id.clone() },
+            crate::graph::AwaitedPart::Resource(id) | crate::graph::AwaitedPart::Build(id) => {
+                DependencyWait::Resource { id: id.clone() }
+            }
         })
         .collect();
     for edge in graph.snapshot.edges.iter().filter(|edge| {
         edge.policy.required_for_binding
             && observed.relationships[&edge.definition].binding != BindingState::Bound
     }) {
-        for endpoint in [&edge.definition.from, &edge.definition.to] {
-            if &endpoint.component == id {
+        // A producer waits for the connection to a subscriber only while
+        // that subscriber holds its start (`ObservedGraph::subscriber_holds_producer`).
+        let producer_waits = observed.subscriber_holds_producer(&edge.definition);
+        for (endpoint, waits) in
+            [(&edge.definition.from, producer_waits), (&edge.definition.to, true)]
+        {
+            if waits && &endpoint.component == id {
                 let wait = DependencyWait::Connection {
                     endpoint: endpoint.clone(),
                 };
@@ -321,13 +346,11 @@ pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph
         .iter()
         .filter(|edge| edge.policy.required_for_binding)
     {
-        let pair = if &edge.definition.to.component == id {
-            Some((&edge.definition.to, &edge.definition.from.component))
-        } else if &edge.definition.from.component == id {
-            Some((&edge.definition.from, &edge.definition.to.component))
-        } else {
-            None
-        };
+        // A subscriber that is not in the graph holds nothing of its
+        // producer (`ObservedGraph::subscriber_holds_producer`): only the
+        // subscriber waits for the absent end of such a connection.
+        let pair = (&edge.definition.to.component == id)
+            .then_some((&edge.definition.to, &edge.definition.from.component));
         if let Some((endpoint, dependency)) =
             pair.filter(|(_, peer)| !observed.components.contains_key(*peer))
         {
@@ -365,6 +388,55 @@ pub(super) async fn bind_dirty_dependencies(
     Ok(())
 }
 
+/// Publishes as built (`Created`) each built component at rest whose
+/// connections held it and hold it no more, so that its start goes on: a
+/// producer whose subscriber's build failed or waits for an absent part
+/// after the producer was built (`ObservedGraph::subscriber_holds_producer`).
+/// A reconciliation does the same for the components it touches
+/// (`reconcile::realize`).
+// INVARIANT: the observed state has an entry for every node of this graph.
+#[allow(clippy::expect_used)]
+fn release_unheld(graph: &Graph, operations: &Operations) -> GraphResult<()> {
+    let observed = graph.observed();
+    let held: Vec<ComponentId> = observed
+        .components
+        .iter()
+        .filter(|(_, node)| {
+            node.realization == RealizationState::Blocked
+                && node.failure.is_none()
+                && !node.deferred
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in held {
+        let Some(&index) = graph.ids.get(&id) else {
+            continue;
+        };
+        if operations.active.contains_key(&index)
+            || operations.pending_creation.contains_key(&index)
+            || !binding_dependencies(graph, &id).is_empty()
+            || awaits(graph, &id)
+        {
+            continue;
+        }
+        let lease = graph.components[index].take()?;
+        if lease.initialized
+            && !lease.disposed
+            && !matches!(
+                lease.component,
+                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
+            )
+        {
+            update(graph, |state| {
+                let component = state.components.get_mut(&id).expect("component");
+                component.realization = RealizationState::Created;
+                component.waiting_for.clear();
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn bind_ready_dependencies(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -375,6 +447,7 @@ pub(super) async fn bind_ready_dependencies(
     if graph.retirement_active() || operations.reconciliation.is_some() {
         return Ok(());
     }
+    release_unheld(graph, operations)?;
     let observed = graph.observed();
     let mut changes = Vec::new();
     let mut bindings = super::super::TopologyBindings {

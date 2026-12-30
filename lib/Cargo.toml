@@ -29,6 +29,14 @@ exclude = [
     "docs/runtime-architecture.json",
     "docs/runtime-dependencies.csv",
     "**/__pycache__/**",
+    # The design in words, the broken-rule tests and the background of the
+    # models: the crate needs only the models that its tests read.
+    "spec/rules/**",
+    "spec/rules.py",
+    "spec/pictures.py",
+    "spec/mutants/**",
+    "spec/mutants.py",
+    "spec/background/**",
 ]
 
 [lints]
@@ -114,6 +122,9 @@ drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json
 # (`make check-publish-cycles`).
 drasi-host-sdk = { path = "../components/host-sdk" }
 drasi-continuous-model-query = { path = "../components/continuous-models/query" }
+# An identity provider for tests of a component that waits for one;
+# path-only, like the two above.
+drasi-identity-provider-test-fixture = { path = "../components/identity-providers/test-fixture" }
 
 ordered-float = "3.7"
 # Definitions are validated against the composed definition schema.

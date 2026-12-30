@@ -32,6 +32,55 @@ that the model has no answer, the model gets the answer first. When a check
 of an importing model fails after your change, that is a finding: report it,
 and change what that model's property means only with the user's agreement.
 
+## The rules pages and the record of decisions
+
+`rules/` holds the design in words: `computation-graph.md` (the rules of the
+plumbing, of the data flow and of the two together, on one page),
+`drasilib-as-a-unit.md` (the rules of DrasiLib as a host sees it) and
+`decisions.md` (the decisions behind the rules, in the words of the owner of
+the design, with their dates, and what was replaced). "The owner" in those
+pages is the user.
+
+- `rules/decisions.md` is the only place a decision lives. The owner's words
+  stand as written: never shorten a decision and then work from the
+  shortened form, and never correct the typing of a quote.
+- Read `rules/decisions.md` before you answer a question about the design,
+  and give it whole to any agent that drafts a model. Each rule in a draft
+  points at a line of its Part 1, or is marked as an addition.
+- When the user decides something, three things happen in the same turn: the
+  user's words go into Part 1 of `rules/decisions.md`, every older line on
+  the same subject is marked REPLACED or FOLDED, and the rules page changes.
+  Nothing else changes Part 1. Then the models change to match the page, as
+  "The model comes first" says, and `python3 lib/spec/rules.py` must report
+  that the page and the models agree.
+- Never propose again what Part 2 of `rules/decisions.md` lists as replaced.
+  Never work from a replaced model, cite one or bring one back.
+- Before you report a problem, find the line of Part 1 that it breaks. A
+  problem that breaks only an addition (Part 3, or a rule that the rules
+  page marks with †) is not a choice for the user: tell it in one sentence,
+  with the fix that you ask for. The fix is still a change of a model, so
+  the user agrees to it first.
+- Put one issue to the user at a time, from the basics, with the names of
+  the running example written out (`orders`, `big-orders`, `email`). State
+  the current rule whole and in plain words, without line numbers, and never
+  give an older line as a reason beside a newer rule.
+- `mutants/<model>.json` lists the broken-rule tests of a model. With a new
+  rule and its check, add a test that breaks the rule, and run
+  `python3 lib/spec/mutants.py <model>`. A test that "still holds" is a
+  finding: no check tests that rule.
+- `rules/component-states.svg` and `rules/component.svg` are the two pictures
+  of the design, and `pictures.py` writes them. Never change a picture by
+  hand. After a change to the table `TRANSITIONS` of `component_state.qnt`,
+  or to a rule that a picture shows, change `pictures.py` to match, run it,
+  and look at the picture that it wrote. `python3 lib/spec/pictures.py
+  --check` fails when the state picture and the table differ, when a picture
+  names a rule that the rules page does not have, and when a picture in
+  `rules/` is not what the script writes.
+- `background/` holds dated records, and none of it is a rule. Do not change
+  a dated record to match a later decision. `background/code-change-plan.md`
+  is the one living file there: it lists only the work that is not done, and
+  a finished step is deleted from it.
+
 ## Decisions that need the user
 
 Ask the user before you do any of the following. Once the user agrees,
@@ -39,6 +88,8 @@ follow README.md's process for it.
 
 - Accept a model, set or change the specified value of a behavior switch, or
   change what a property of an accepted model means.
+- Change a rule of a page in `rules/`, or mark a line of Part 1 of
+  `rules/decisions.md` as replaced.
 - Change DrasiLib's code, its tests or its documents to match a model, or a
   model to match the code.
 - Add or change an entry in the backlog
@@ -74,6 +125,9 @@ follow README.md's process for it.
   `--port` range.
 - Run checks through `check.py`. After you run `quint verify` by hand, stop
   every process it started.
+- `mutants.py` gives each test its own server port, from 9700 (`check.py`
+  starts at 8830): give two runs of `mutants.py` at the same time different
+  `--port` values.
 - `conformance.py` runs DrasiLib's tests with Cargo, which builds in the
   shared `target` directory: run one at a time in a checkout.
 

@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1630 1185" width="1630" height="1185" font-family="-apple-system, Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>
+<rect width="1630" height="1185" fill="#ffffff"/>
+<text x="30" y="38" font-size="22" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">The states of a component</text>
+<text x="30" y="60" font-size="13" fill="#52606d" text-anchor="start" font-weight="normal" font-style="normal">The 12 states and the 36 changes of state of the table TRANSITIONS of lib/spec/component_state.qnt.</text>
+<g transform="translate(70,52)">
+<rect x="20" y="58" width="430" height="372" rx="14" fill="#f8fafc" stroke="#5b6b82" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="36" y="82" font-size="14" fill="#5b6b82" text-anchor="start" font-weight="600" font-style="normal">Cannot start yet</text>
+<rect x="990" y="58" width="540" height="394" rx="14" fill="#f6fbf7" stroke="#1f7a3d" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="1006" y="80" font-size="14" fill="#1f7a3d" text-anchor="start" font-weight="600" font-style="normal">Started</text>
+<circle cx="-36" cy="250" r="9" fill="#111827"/>
+<path d="M-26,250 L30,250" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="-6" y="241" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">added</text>
+<path d="M168,250 L230,250" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="199" y="242" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">create</text>
+<path d="M300,227 L300,147" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="292" y="190" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">built, dependency missing</text>
+<path d="M314,273 L314,360" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="322" y="322" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">creation fails</text>
+<path d="M286,360 L286,273" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="278" y="322" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">create again</text>
+<path d="M368,250 L550,250" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="459" y="242" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">built, can start</text>
+<path d="M368,134 L560,226" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="478" y="213" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dependency met</text>
+<path d="M575,227 C575,140 470,110 372,110" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="505" y="112" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dependency lost</text>
+<path d="M688,250 L1020,250" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="905" y="242" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">start</text>
+<path d="M1142,227 L1350,128" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1235" y="168" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">ready</text>
+<path d="M1158,243 L1205,245" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1181" y="237" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">pause</text>
+<path d="M1207,264 L1160,262" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1170" y="291" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">withdrawn</text>
+<path d="M1382,145 L1302,230" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1330" y="183" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">pause</text>
+<path d="M1326,232 L1404,147" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1376" y="208" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">withdrawn</text>
+<path d="M1300,280 L1382,365" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1356" y="318" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">at a boundary</text>
+<path d="M1450,145 L1450,365" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1444" y="262" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">held</text>
+<path d="M1472,365 L1472,145" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1479" y="262" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">resume</text>
+<path d="M1112,275 L1350,386" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1247" y="322" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">held</text>
+<path d="M1352,400 L1070,277" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="1215" y="374" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">resume before ready</text>
+<path d="M990,400 L840,400" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="908" y="391" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stop, failure or</text>
+<text x="908" y="417" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dependency lost</text>
+<path d="M748,377 L668,274" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="718" y="322" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stopped</text>
+<path d="M790,377 L790,125 C790,62 600,68 480,68 C400,68 352,74 345,97" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="610" y="60" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stopped, dependency missing</text>
+<path d="M760,423 L728,520" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="752" y="476" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stopped after a failure</text>
+<path d="M768,553 C930,602 1045,520 1045,279" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="880" y="598" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">start again</text>
+<path d="M665,522 L628,274" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="649" y="470" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stop request</text>
+<path d="M768,535 C900,535 972,520 972,450 L972,110 C972,30 700,36 480,36 C380,36 322,50 318,97" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="610" y="28" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stop request, dependency missing</text>
+<path d="M380,430 L425,520" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="394" y="482" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dispose</text>
+<path d="M592,273 L492,520" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="577" y="330" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dispose</text>
+<path d="M632,538 L530,538" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="581" y="530" font-size="12.5" fill="#374151" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dispose</text>
+<path d="M460,568 L460,647" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="468" y="612" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">removed</text>
+<path d="M392,548 C230,548 104,470 102,275" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="176" y="514" font-size="12.5" fill="#374151" text-anchor="end" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">replaced or shut down</text>
+<path d="M822,423 C838,459 778,459 790,426" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="836" y="452" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">stop fails: retry</text>
+<path d="M500,568 C514,606 566,598 530,562" fill="none" stroke="#374151" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="548" y="603" font-size="12.5" fill="#374151" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">dispose fails: retry</text>
+<rect x="32.0" y="227.0" width="136" height="46" rx="10" fill="#eef2f7" stroke="#5b6b82" stroke-width="2"/>
+<text x="100" y="255.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Pending</text>
+<rect x="232.0" y="227.0" width="136" height="46" rx="10" fill="#eef2f7" stroke="#5b6b82" stroke-width="2"/>
+<text x="300" y="255.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Creating</text>
+<rect x="232.0" y="99.0" width="136" height="46" rx="10" fill="#eef2f7" stroke="#5b6b82" stroke-width="2"/>
+<text x="300" y="127.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Blocked</text>
+<rect x="232.0" y="362.0" width="136" height="46" rx="10" fill="#eef2f7" stroke="#5b6b82" stroke-width="2"/>
+<text x="300" y="390.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">CreationFailed</text>
+<rect x="552.0" y="227.0" width="136" height="46" rx="10" fill="#ffffff" stroke="#1f2937" stroke-width="2"/>
+<text x="620" y="255.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Stopped</text>
+<rect x="1022.0" y="227.0" width="136" height="46" rx="10" fill="#e7f6ec" stroke="#1f7a3d" stroke-width="2"/>
+<text x="1090" y="255.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Starting</text>
+<rect x="1352.0" y="97.0" width="136" height="46" rx="10" fill="#e7f6ec" stroke="#1f7a3d" stroke-width="2"/>
+<text x="1420" y="125.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Running</text>
+<rect x="1207.0" y="232.0" width="136" height="46" rx="10" fill="#e7f6ec" stroke="#1f7a3d" stroke-width="2"/>
+<text x="1275" y="260.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Quiescing</text>
+<rect x="1352.0" y="367.0" width="136" height="46" rx="10" fill="#e7f6ec" stroke="#1f7a3d" stroke-width="2"/>
+<text x="1420" y="395.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Quiesced</text>
+<rect x="702.0" y="377.0" width="136" height="46" rx="10" fill="#fff4e0" stroke="#a15c00" stroke-width="2"/>
+<text x="770" y="405.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Stopping</text>
+<rect x="632.0" y="522.0" width="136" height="46" rx="10" fill="#fdecec" stroke="#b42318" stroke-width="2"/>
+<text x="700" y="550.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Failed</text>
+<rect x="392.0" y="522.0" width="136" height="46" rx="10" fill="#fff4e0" stroke="#a15c00" stroke-width="2"/>
+<text x="460" y="550.5" font-size="16" fill="#111827" text-anchor="middle" font-weight="600" font-style="normal">Disposing</text>
+<circle cx="460" cy="660" r="11" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+<circle cx="460" cy="660" r="6" fill="#111827"/>
+<rect x="20" y="590" width="400" height="493" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-width="1"/>
+<text x="34" y="616" font-size="14" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">Notes</text>
+<text x="34" y="640" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Pending: the component cannot be built yet, because a</text>
+<text x="34" y="660" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">part that it is built with is missing (P1, W2).</text>
+<text x="34" y="685" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Blocked: the component is built, and it cannot start:</text>
+<text x="34" y="705" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">a producer that it reads is not in the graph, or a</text>
+<text x="34" y="725" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">connection does not fit (P1, P7, W3).</text>
+<text x="34" y="750" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">A dependency in this picture is a producer of the</text>
+<text x="34" y="770" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">component. It is missing when it is not in the graph.</text>
+<text x="34" y="790" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">A producer that is in the graph and does not run is</text>
+<text x="34" y="810" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">not missing: it changes nothing in the state of its</text>
+<text x="34" y="830" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">subscribers (P4).</text>
+<text x="34" y="855" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Started, then dependency lost: the component finishes</text>
+<text x="34" y="875" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">its work and is stopped. It is then Blocked. It did</text>
+<text x="34" y="895" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">not fail (P5).</text>
+<text x="34" y="920" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">A failure of a started component stops it at once,</text>
+<text x="34" y="940" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">without a drain. It is then Failed (P3). The graph</text>
+<text x="34" y="960" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">fails a reader that has lost its place at a full</text>
+<text x="34" y="980" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">buffer in the same way (G9).</text>
+<text x="34" y="1005" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Failed, then stop request: no hook runs. The failure</text>
+<text x="34" y="1025" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">leaves the record, and the graph no longer starts the</text>
+<text x="34" y="1045" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">component by itself. The component is Blocked if a</text>
+<text x="34" y="1065" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">dependency is missing.</text>
+<rect x="520" y="650" width="590" height="333" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-width="1"/>
+<text x="534" y="676" font-size="14" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">More notes</text>
+<text x="534" y="700" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">dispose: for a removal, a replacement or a shutdown, and for a resource that</text>
+<text x="534" y="720" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">goes away (P6). A started component is stopped first. In Creating the creation</text>
+<text x="534" y="740" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">ends first. From Pending and CreationFailed there is a dispose only for a</text>
+<text x="534" y="760" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">removal.</text>
+<text x="534" y="785" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">replaced or shut down: the node stays, without an object (P14). So does the node</text>
+<text x="534" y="805" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">of a component whose resource went away: it waits in Pending (P6).</text>
+<text x="534" y="830" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">stop fails, dispose fails: the state stays. The graph tries the hook again, up</text>
+<text x="534" y="850" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">to the number of retries. Then it waits for a request (P8).</text>
+<text x="534" y="875" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">withdrawn, resume: the component goes back to Starting if it was not ready yet.</text>
+<text x="534" y="900" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">An update in place leaves the state as it is. A restart is an update that needs</text>
+<text x="534" y="920" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">a stop. A replacement is an update that needs a new object.</text>
+<text x="534" y="945" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Data flows through a component only while it is Running and its switch is on</text>
+<text x="534" y="965" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">(F1, G1). In every other state its readers wait (S1, S6).</text>
+<rect x="1140" y="536" width="390" height="235" rx="10" fill="#fafafa" stroke="#9ca3af" stroke-width="1"/>
+<text x="1154" y="562" font-size="14" fill="#111827" text-anchor="start" font-weight="700" font-style="normal">Legend</text>
+<rect x="1154" y="572" width="26" height="16" rx="4" fill="#eef2f7" stroke="#5b6b82" stroke-width="1.6"/>
+<text x="1190" y="585" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Cannot start yet: not built, or a dependency is missing</text>
+<rect x="1154" y="595" width="26" height="16" rx="4" fill="#ffffff" stroke="#1f2937" stroke-width="1.6"/>
+<text x="1190" y="608" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Built and able to start, not started</text>
+<rect x="1154" y="618" width="26" height="16" rx="4" fill="#e7f6ec" stroke="#1f7a3d" stroke-width="1.6"/>
+<text x="1190" y="631" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Started: Starting, Running, Quiescing or Quiesced</text>
+<rect x="1154" y="641" width="26" height="16" rx="4" fill="#fff4e0" stroke="#a15c00" stroke-width="1.6"/>
+<text x="1190" y="654" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">The stop hook or the dispose hook is running</text>
+<rect x="1154" y="664" width="26" height="16" rx="4" fill="#fdecec" stroke="#b42318" stroke-width="1.6"/>
+<text x="1190" y="677" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Failed: stopped after a failure</text>
+<circle cx="1167" cy="695" r="7" fill="#111827"/>
+<text x="1190" y="700" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">Start: the graph adds the node</text>
+<circle cx="1167" cy="718" r="8" fill="#ffffff" stroke="#111827" stroke-width="1.6"/>
+<circle cx="1167" cy="718" r="4" fill="#111827"/>
+<text x="1190" y="723" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">End: the graph deletes the node</text>
+<text x="1154" y="749" font-size="13" fill="#111827" text-anchor="start" font-weight="normal" font-style="normal">held: the pause completed in one step</text>
+</g>
+<text x="30" y="1163" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal" font-style="normal">Written by lib/spec/pictures.py, which fails when the picture and the table of the model differ. The rules in brackets are on lib/spec/rules/computation-graph.md.</text>
+</svg>

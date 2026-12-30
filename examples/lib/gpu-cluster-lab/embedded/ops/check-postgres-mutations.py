@@ -80,7 +80,7 @@ COMPONENTS = ["postgres", "tables", "placement-pairs", "policy", "simulator", "p
               "placement-candidates", "capacity-evidence", "policy-evidence", "placement-context",
               "solver", "capacity-check", "placement-proposal", "plan-view", "decision-moves",
               "fleet-demand", "policy-rules", "data-profiles", *UI_KEYS, "plan-proposals", "gpu-demo-ui"]
-INSTANCE = "/api/v1/instances/gpu-demo"
+GRAPH = "/graph"
 ROLLBACK_NAME = "query-mutation-rollback-must-not-appear"
 # What the simulator reports when it cannot run the saved plan.
 REFUSALS = ("initialization-error", "application-rejected")
@@ -163,13 +163,13 @@ def simulator_status(events):
 def recovery_readiness_regressed(before, after, components, simulator):
     """Whether a restart left the configuration read-only although the graph reads it.
 
-    `before` and `after` are ui-status rows, `components` the management API's
-    listing of the running graph and `simulator` the simulator's own status.
+    `before` and `after` are ui-status rows, `components` the components of
+    the host's /graph and `simulator` the simulator's own status.
     The source, the relay and the simulator run and the simulator has refused
     the saved plan, so nothing but a change of the configuration can help, and
     `inputs_ready` is what the UI enables its controls on.
     """
-    states = {row["name"]: row.get("status") for row in components}
+    states = {row["name"]: row.get("state") for row in components}
     return (before["inputs_ready"] is True and after["inputs_ready"] is False
             and all(states.get(name) == "Running" for name in ("postgres", "tables", "simulator"))
             and simulator in REFUSALS)
@@ -265,15 +265,15 @@ class Probe:
         return rows
 
     def components(self):
-        """The running graph's components and their states, from the management API."""
-        status, body = self.response(f"{INSTANCE}/runtime")
-        assert status == 200 and body["data"]["running"] is True, (status, body)
-        self.latest["components"] = body["data"]["components"]
-        return body["data"]["components"]
+        """The running graph's components and their states, from the host's /graph."""
+        status, body = self.response(GRAPH)
+        assert status == 200 and body["running"] is True, (status, body)
+        self.latest["components"] = body["components"]
+        return body["components"]
 
     def running(self):
         """The source, every continuous model and both reactions of the graph run."""
-        states = {row["name"]: row.get("status") for row in self.components()}
+        states = {row["name"]: row.get("state") for row in self.components()}
         stopped = {name: states.get(name) for name in COMPONENTS if states.get(name) != "Running"}
         assert not stopped, f"Components that do not run: {stopped}"
 
@@ -308,7 +308,7 @@ class Probe:
         self.event("snapshot", label=label)
         self.save(f"{label}-database.json", self.database())
         for name, path in [*((query, f"/snapshot/{query}") for query in UI_KEYS),
-                           ("components", f"{INSTANCE}/runtime")]:
+                           ("components", GRAPH)]:
             try:
                 status, body = self.response(path)
                 observation = {"http_status": status, "body": body}

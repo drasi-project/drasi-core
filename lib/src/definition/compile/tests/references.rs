@@ -139,43 +139,28 @@ continuousModels:
         error.issues.len() >= 7,
         "every problem is reported: {error}"
     );
-
-    let error = compile_yaml(
-        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {host: \"${secret:HOST}\"}}\n",
-    )
-    .unwrap_err();
-    assert!(refused_at(&error, "sources.orders.config.host").contains("declares no secret store"));
 }
 
+/// A secret reference to a store no entry declares is no fault
+/// (`graph_topology.qnt`, T2): it is bound by the store's ID, or, when it
+/// names no store and none is declared, by the scope's reserved ID, and the
+/// component waits for the store.
 #[test]
-fn positions_that_name_components_are_filled() {
-    let text = r#"
-version: 1
-sources:
-  orders: {kind: test.source/source}
-  feed: {kind: test.source/feed}
-continuousModels:
-  late:
-    kind: test.continuous-model/model
-    inputs: [orders]
-    config:
-      target: orders
-      readers: [{component: feed}]
-"#;
-    let desired = compile_yaml(text).unwrap();
-    let late = configuration(&desired, "late");
-    let orders = id(&desired, "orders");
-    assert_eq!(late["target"], literal(json!(orders.to_string())));
+fn a_reference_to_an_absent_secret_store_is_bound_by_id() {
+    let desired = compile_yaml(
+        "version: 1\nsources:\n  orders: {kind: test.source/source, config: {host: \"${secret:HOST}\", password: \"${secret:vault/PW}\"}}\n",
+    )
+    .unwrap();
+    let orders = configuration(&desired, "orders");
+    let scope =
+        crate::management::scope_resource(crate::definition::ResourceRole::SecretStore).unwrap();
     assert_eq!(
-        late["readers"],
-        literal(json!([{"component": id(&desired, "feed").to_string()}]))
+        orders["host"],
+        reference(scope.as_str(), "secret:HOST", true)
     );
-
-    let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
-        refused_at(&error, "continuousModels.late.config.target"),
-        "this setting requires component `missing` [R3]; this definition declares no \
-         component `missing`: declare it, or name a component this definition declares"
+        orders["password"],
+        reference("secret-store/vault", "secret:PW", true)
     );
 }
 

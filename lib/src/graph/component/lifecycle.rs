@@ -897,6 +897,11 @@ pub struct ObservedGraph {
     pub resources: im::OrdMap<ResourceId, ObservedResource>,
     pub deployment: Option<Arc<DeploymentReport>>,
     pub startup: Option<Arc<StartReport>>,
+    /// The graph's limit of its own retries of one component
+    /// (`GraphBuilder::retry_limit`; `RETRY_LIMIT` in
+    /// `spec/component_state.qnt`), read with
+    /// [`ObservedComponent::retries`].
+    pub retry_limit: u32,
 }
 
 // Sentinels bracket a producer's entire key prefix, including every port.
@@ -919,6 +924,33 @@ impl equivalent::Comparable<EdgeDefinition> for RelationshipProducer<'_> {
 }
 
 impl ObservedGraph {
+    /// Whether the graph tries `component` again by itself: its failure can
+    /// pass and the graph's own retries of it are not used up
+    /// (`spec/component_state.qnt`, `RETRY_LIMIT`). The controller retries
+    /// only such a component when it reconciles without a request.
+    pub(crate) fn retries_by_itself(&self, component: &ObservedComponent) -> bool {
+        component.retried_by_reconciliation() && component.retries < self.retry_limit
+    }
+
+    /// Whether a retry of the graph's own is still to come for `component`
+    /// (`canCreateAgain` and `canRetryStart` in `spec/component_state.qnt`):
+    /// it rests in `CreationFailed`, or in `Failed` with an object that is
+    /// not damaged, and [`Self::retries_by_itself`] holds. While one is to
+    /// come the graph is Changing, and the management driver makes it.
+    pub(crate) fn own_retry_due(&self, component: &ObservedComponent) -> bool {
+        match component.state() {
+            LifecycleState::CreationFailed => self.retries_by_itself(component),
+            LifecycleState::Failed => {
+                !component
+                    .failure
+                    .as_ref()
+                    .is_some_and(|failure| failure.cause.damages_generation())
+                    && self.retries_by_itself(component)
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn outgoing_relationships(
         &self,
         component: &ComponentId,
@@ -927,6 +959,35 @@ impl ObservedGraph {
             std::ops::Bound::Excluded(RelationshipProducer(component, false)),
             std::ops::Bound::Excluded(RelationshipProducer(component, true)),
         ))
+    }
+
+    /// Whether the connection `definition`, while it is not bound, holds
+    /// the start of its producer. A subscriber is not a dependency of its
+    /// producer (`lib/spec/component_state.qnt`, "Dependencies";
+    /// `lib/spec/data_flow.qnt`, F6): the producer waits only for a
+    /// connection the graph is about to make by itself, to a subscriber that
+    /// is built or being built and has no failure, so that the subscriber
+    /// loses nothing of the producer's first run. A subscriber that is not in
+    /// the graph, or whose build waits for a part or failed, holds nothing:
+    /// it connects and takes its starting state when it is built
+    /// (`lib/spec/starting_state.qnt`). A connection whose own creation
+    /// failed still holds both its ends, as before.
+    pub(crate) fn subscriber_holds_producer(&self, definition: &EdgeDefinition) -> bool {
+        self.relationships
+            .get(definition)
+            .is_some_and(|relationship| relationship.failure.is_some())
+            || self
+                .components
+                .get(&definition.to.component)
+                .is_some_and(|subscriber| {
+                    subscriber.failure.is_none()
+                        && (matches!(
+                            subscriber.realization,
+                            RealizationState::Created
+                                | RealizationState::Blocked
+                                | RealizationState::Creating
+                        ) || subscriber.build_queued())
+                })
     }
 }
 

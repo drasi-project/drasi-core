@@ -131,8 +131,10 @@ fn used_resources(desired: &DesiredInstance) -> BTreeSet<ResourceId> {
 /// share also keeps what no component uses (its declared stores and
 /// providers, the isolation groups and the resources nothing reads), so a
 /// configuration without isolation is its own share. A group's share holds
-/// the stores and providers its components use, and its components are its
-/// own: their records name no group.
+/// the stores and providers its components use, and every secret store and
+/// identity provider of the group's scope
+/// (`definition::scope_resources`), and its components are its own:
+/// their records name no group.
 pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance {
     let members: BTreeSet<&ComponentId> = desired
         .topology
@@ -182,10 +184,21 @@ pub fn share(desired: &DesiredInstance, group: Option<&str>) -> DesiredInstance 
                 .map(|resource| resource.id.clone())
                 .filter(|id| !elsewhere.contains(id)),
         );
-    } else {
+    } else if let Some(group) = group {
+        // The secret stores and identity providers of the group's scope stay
+        // declared, used or not: a member whose kind requires `secrets` or
+        // `identity` of its scope is matched in the child against the scope
+        // the parent matched it against, so it is built there, or waits
+        // (`graph_topology.qnt`, T2), and never fails its build.
+        let scope = crate::definition::Scope::Group(group.to_owned());
         share.providers.retain(|provider| {
             super::provider_resource(provider.role, &provider.name)
                 .is_some_and(|resource| used.contains(&resource))
+                || (matches!(
+                    provider.role,
+                    crate::definition::ResourceRole::SecretStore
+                        | crate::definition::ResourceRole::IdentityProvider
+                ) && scope.sees(provider))
         });
         share.isolation.clear();
     }

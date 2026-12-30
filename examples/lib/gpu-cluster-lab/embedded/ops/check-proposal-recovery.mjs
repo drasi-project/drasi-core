@@ -51,11 +51,11 @@ async function readiness() {
   const response = await fetch(`${control}/health/ready`, { signal: AbortSignal.timeout(15_000) });
   return { status: response.status, body: await response.json() };
 }
-// Component states come from the management API's listing of the running graph.
+// Component states come from the host's /graph, read through the control service.
 async function components() {
-  const { data } = await json(control, '/api/v1/instances/gpu-demo/runtime');
-  assert.equal(data.running, true, 'The instance must stay running');
-  return data.components;
+  const graph = await json(control, '/graph');
+  assert.equal(graph.running, true, 'The instance must stay running');
+  return graph.components;
 }
 function confirmedAt(plan, workloads, version) {
   return plan?.status === 'confirmed'
@@ -183,10 +183,11 @@ async function outage() {
     assert.equal(ready.body.code, 'GRAPH_NOT_READY');
     assert.ok(status, 'ui-status must keep its row during the outage');
     // A reaction that retries stays running; a failed one would stop delivering for good.
-    assert.equal(nodes.find(node => node.name === 'plan-proposals')?.status, 'Running',
+    assert.equal(nodes.find(node => node.name === 'plan-proposals')?.state, 'Running',
       'The reaction that posts proposals must stay running while it retries');
     for (const node of nodes) {
-      assert.notEqual(node.status, 'Error', `${node.name} failed during the outage: ${node.errorMessage ?? ''}`);
+      assert.ok(!['Failed', 'CreationFailed'].includes(node.state),
+        `${node.name} failed during the outage: ${node.problem ?? ''}`);
     }
   };
   let rejected = [];

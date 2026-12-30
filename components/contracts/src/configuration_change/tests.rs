@@ -75,6 +75,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
                 producer: None,
             }],
             bootstrap: None,
+            scope: BTreeSet::from([crate::definition::ResourceRole::SecretStore]),
         },
     })
 }

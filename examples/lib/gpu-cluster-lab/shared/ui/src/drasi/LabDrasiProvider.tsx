@@ -3,7 +3,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 //
-// Adapted from NativeSseProvider in drasi-server/examples/native-sse-client/index.tsx.
+// Adapted from NativeSseProvider in examples/native-sse-client/index.tsx of the Drasi Server repository.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { DrasiError } from '@drasi/ui-core';

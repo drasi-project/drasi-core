@@ -169,35 +169,43 @@ fn every_row_must_be_about_the_solvers_current_answer() {
 
 #[test]
 fn every_source_model_and_reaction_must_be_running() {
-    let listing = |components: Value| json!({"data": {"running": true, "components": components}});
+    let graph =
+        |components: Value| json!({"running": true, "settled": true, "components": components});
     let running = json!([
-        {"name": "postgres", "role": "source", "status": "Running"},
-        {"name": "tables", "role": "continuousModel", "status": "Running"},
-        {"name": "ui-status", "role": "continuousModel", "continuousQuery": true, "status": "Running"},
-        {"name": "plan-proposals", "role": "reaction", "status": "Running"},
-        {"name": "gpu-db-indexes", "role": "stateStore", "status": null},
-        {"name": "unnamed-role", "status": "Stopped"},
+        {"name": "postgres", "role": "source", "kind": "drasi.source/postgres-transactions", "state": "Running", "problem": null},
+        {"name": "tables", "role": "continuousModel", "kind": "drasi.continuous-model/transaction", "state": "Running", "problem": null},
+        {"name": "ui-status", "role": "continuousModel", "kind": "drasi.continuous-model/query", "state": "Running", "problem": null},
+        {"name": "plan-proposals", "role": "reaction", "kind": "drasi.reaction/http", "state": "Running", "problem": null},
+        {"name": "postgres-bootstrap", "role": "bootstrapProvider", "kind": null, "state": "Stopped", "problem": null},
     ]);
-    assert_eq!(components(&listing(running.clone())), Ok(()));
+    assert_eq!(components(&graph(running.clone())), Ok(()));
 
-    for (index, status) in [
-        (0, json!("Error")),
+    for (index, state) in [
+        (0, json!("Failed")),
         (1, json!("Starting")),
         (2, json!("Stopped")),
-        (3, json!("Reconfiguring")),
+        (3, json!("Quiescing")),
         (3, json!(null)),
     ] {
         let mut components_ = running.clone();
-        components_[index]["status"] = status.clone();
+        components_[index]["state"] = state.clone();
         let name = &running[index]["name"];
         assert_eq!(
-            components(&listing(components_)),
-            Err(format!("component {name} is {status}"))
+            components(&graph(components_)),
+            Err(format!("component {name} is {state}"))
         );
     }
+    // What is in the way, as the host says it.
+    let mut waiting = running.clone();
+    waiting[2]["state"] = json!("Pending");
+    waiting[2]["problem"] = json!("held back by tables: not in the graph");
+    assert_eq!(
+        components(&graph(waiting)),
+        Err("component \"ui-status\" is \"Pending\": held back by tables: not in the graph".into())
+    );
 
     assert_eq!(
-        components(&json!({"data": {"running": false, "components": running}})),
+        components(&json!({"running": false, "settled": true, "components": running})),
         Err("the graph is not running".into())
     );
     assert_eq!(
@@ -205,13 +213,13 @@ fn every_source_model_and_reaction_must_be_running() {
         Err("the graph is not running".into())
     );
     assert_eq!(
-        components(&json!({"data": {"running": true}})),
-        Err("the listing of the graph has no components".into())
+        components(&json!({"running": true, "settled": true})),
+        Err("the graph has no list of components".into())
     );
     assert_eq!(
-        components(&listing(
-            json!([{"name": "gpu-db-indexes", "role": "stateStore"}])
-        )),
+        components(&graph(json!([
+            {"name": "postgres-bootstrap", "role": "bootstrapProvider", "kind": null, "state": "Running", "problem": null}
+        ]))),
         Err("the graph has no components".into())
     );
 }

@@ -147,6 +147,11 @@ impl ReconciliationPreview {
         &self.unbind
     }
 
+    /// The members of the pause that this plan leaves as they are: a
+    /// creation whose first connections the plan makes, and a deferred
+    /// build that waits for a part (`ObservedComponent::build_deferred`),
+    /// which has no object to pause and holds no connection of another
+    /// component (`ObservedGraph::subscriber_holds_producer`).
     pub(in crate::graph::engine::controller) fn retained_initial_creations(
         &self,
         graph: &Graph,
@@ -175,7 +180,14 @@ impl ReconciliationPreview {
             .collect();
         let observed = graph.observed();
         self.pause
-            .intersection(&initial_binding_members)
+            .iter()
+            .filter(|id| {
+                initial_binding_members.contains(*id)
+                    || observed
+                        .components
+                        .get(*id)
+                        .is_some_and(ObservedComponent::build_deferred)
+            })
             .filter(|id| {
                 if self.remove.contains(*id)
                     || self.replace.contains(*id)
@@ -746,7 +758,14 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                             "component {id} has no visible failure to retry"
                         )));
                     };
-                    if error.disposition != FailureDisposition::Retryable {
+                    // A retry request builds a failed creation again
+                    // whatever its failure (`requestCreateAgain` in
+                    // `spec/component_state.qnt`); without a request only a
+                    // failure that can pass is retried.
+                    if error.disposition != FailureDisposition::Retryable
+                        && !(observed.realization == RealizationState::CreationFailed
+                            && graph.retry_requests.lock_recover().contains(&id))
+                    {
                         return Err(topology(
                             "terminal failure requires a specification change or removal",
                         ));
@@ -1007,8 +1026,11 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                 forced.insert(id.clone());
             }
         }
+        // A retry request builds a failed creation again whatever its
+        // failure (`requestCreateAgain` in `spec/component_state.qnt`).
         if forced.contains(id)
             && !definition_changed
+            && !retries.contains(id)
             && graph.observed().components[id]
                 .failure
                 .as_ref()

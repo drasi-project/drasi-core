@@ -20,7 +20,7 @@ from urllib.request import urlopen
 from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTANCE = "/api/v1/instances/gpu-demo"
+GRAPH = "/graph"
 # A managed slot is named for its graph, its source and its use.
 SLOT = re.compile(r"drasi_[0-9a-f]{10}_[0-9a-f]{13}_[0-9a-f]{32}")
 # The name a check transaction gives the GPU; the number is also its background load.
@@ -191,8 +191,6 @@ def main():
         assert json.loads(reset)["status"] == "ready"
         assert slot() == original_slot, "a reset replaced or leaked the replication slot"
         run([*compose, "run", "--rm", "--no-deps", "checks", "--smoke"])
-        print(run([*compose, "run", "--rm", "--no-deps", "--entrypoint", "node",
-                   "checks", "ops/check-admin-ui.mjs"]), flush=True)
         if args.browser_script:
             # The script gets the control service's address and a directory for its evidence.
             # The service takes browser commands only from PUBLIC_ORIGIN, which is not this
@@ -216,13 +214,12 @@ def main():
             logs = run([*compose, "logs", "--no-color", "--tail=150", "drasi"])
             if POSITION_LOST not in logs:
                 return False
-            status, body = fetch(control, INSTANCE + "/runtime")
+            status, body = fetch(control, GRAPH)
             if status != 200:
-                # The host does not serve its API: it stopped instead of running without the source.
+                # The host does not serve /graph: it stopped instead of running without the source.
                 return True
-            data = body["data"]
-            states = [c.get("status") for c in data["components"] if c["name"] == "postgres"]
-            return data.get("running") is False or states == ["Error"]
+            states = [c.get("state") for c in body["components"] if c["name"] == "postgres"]
+            return body.get("running") is False or states in (["Failed"], ["CreationFailed"])
 
         until("a runtime without its replication slot reports the lost position", refused)
         status, body = fetch(control, "/health/ready")

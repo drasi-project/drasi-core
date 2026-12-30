@@ -31,8 +31,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::graph::{
-    ComponentId, DependencyWait, FailurePhase, GraphSnapshot, LifecycleState, ObservedComponent,
-    ObservedGraph, ResourceId, ResourceRealization, DEFAULT_RETRY_LIMIT,
+    BindingState, ComponentId, DependencyWait, EdgeDefinition, Endpoint, FailurePhase,
+    GraphSnapshot, LifecycleState, ObservedComponent, ObservedGraph, RealizationState, ResourceId,
+    ResourceRealization,
 };
 use crate::status::{Cause, ChangeStatus, Problem};
 
@@ -69,10 +70,9 @@ pub(crate) fn graph_state(desired: &GraphSnapshot, observed: &ObservedGraph) -> 
     let active = |id: &ComponentId| state_of(id).is_some_and(LifecycleState::is_active);
 
     let changing = names.keys().any(|id| {
-        observed
-            .components
-            .get(id)
-            .is_some_and(|component| in_progress(component) || graph_will_act(component))
+        observed.components.get(id).is_some_and(|component| {
+            in_progress(component) || graph_will_act(desired, observed, component)
+        })
     });
 
     // `waitsFor`: a component that is not active waits for each producer
@@ -186,21 +186,100 @@ fn in_progress(component: &ObservedComponent) -> bool {
     }
 }
 
-/// `graphWillAct`: a build the graph carries out by itself, or a failure
-/// the graph tries again by itself within its retry limit.
-fn graph_will_act(component: &ObservedComponent) -> bool {
+/// `graphWillAct`: a build the graph carries out by itself, a failure
+/// the graph tries again by itself within its retry limit, or a Blocked
+/// component that the graph connects and starts by itself.
+fn graph_will_act(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    component: &ObservedComponent,
+) -> bool {
     match component.state() {
         LifecycleState::Pending => component.build_queued(),
-        LifecycleState::CreationFailed => {
-            component.retried_by_reconciliation() && component.retries < DEFAULT_RETRY_LIMIT
-        }
-        LifecycleState::Failed => {
-            !damaged(component)
-                && component.retried_by_reconciliation()
-                && component.retries < DEFAULT_RETRY_LIMIT
+        LifecycleState::Blocked => blocked_will_start(desired, observed, component),
+        LifecycleState::CreationFailed | LifecycleState::Failed => {
+            observed.own_retry_due(component)
         }
         _ => false,
     }
+}
+
+/// Whether the graph starts the Blocked `component` by itself: it has no
+/// failure, and each part it waits for is one the graph provides without a
+/// change from outside. The model's `settle` makes a Blocked component
+/// Stopped, and `canAutoStart` starts it, as soon as every producer it takes
+/// input from has started; the code also connects each input first. So the
+/// graph still acts while a connection the component waits for is one the
+/// graph makes by itself (both ends built and without a failure; a pipe
+/// whose store is absent is a wait of its own), or is a connection to a
+/// subscriber that does not hold the component's start; while a producer
+/// it waits for is active; and while a name it waits for is the name of a
+/// component of the graph. Any other wait (a part that is absent, a
+/// producer that does not run) leaves it at rest: that is a cause in what
+/// needs fixing, not work of the graph.
+fn blocked_will_start(
+    desired: &GraphSnapshot,
+    observed: &ObservedGraph,
+    component: &ObservedComponent,
+) -> bool {
+    let built = |id: &ComponentId| {
+        observed.components.get(id).is_some_and(|node| {
+            matches!(
+                node.realization,
+                RealizationState::Created | RealizationState::Blocked
+            ) && node.failure.is_none()
+        })
+    };
+    let connects = |definition: &EdgeDefinition, endpoint: &Endpoint| {
+        if !desired
+            .edges
+            .iter()
+            .any(|edge| &edge.definition == definition)
+        {
+            // A connection to a part that is not in the graph: only the
+            // subscriber waits for it, and it waits for a change.
+            return &definition.from == endpoint;
+        };
+        let Some(relationship) = observed.relationships.get(definition) else {
+            return false;
+        };
+        relationship.binding == BindingState::Bound
+            || (&definition.from == endpoint && !observed.subscriber_holds_producer(definition))
+            || (matches!(
+                relationship.binding,
+                BindingState::Declared | BindingState::Binding
+            ) && relationship.failure.is_none()
+                && built(&definition.from.component)
+                && built(&definition.to.component))
+    };
+    component.failure.is_none()
+        && !component.waiting_for.is_empty()
+        && component.waiting_for.iter().all(|wait| match wait {
+            DependencyWait::Connection { endpoint } => desired
+                .edges
+                .iter()
+                .map(|edge| (&edge.definition, edge.policy.required_for_binding))
+                .chain(
+                    desired
+                        .unbound_relationships
+                        .iter()
+                        .map(|edge| (&edge.definition, edge.policy.required_for_binding)),
+                )
+                .filter(|(definition, required)| {
+                    *required && (&definition.from == endpoint || &definition.to == endpoint)
+                })
+                .all(|(definition, _)| connects(definition, endpoint)),
+            DependencyWait::Component { id } => observed
+                .components
+                .get(id)
+                .is_some_and(|producer| producer.state().is_active()),
+            // A name that a component of the graph now has: the change that
+            // added it connects the component to it.
+            DependencyWait::ComponentName { name } => {
+                desired.nodes.iter().any(|node| &node.name == name)
+            }
+            _ => false,
+        })
 }
 
 fn damaged(component: &ObservedComponent) -> bool {
@@ -301,8 +380,17 @@ fn resource_problem(
 }
 
 /// How what needs fixing names a resource: a declared store or provider
-/// by its role and name (``store `disk` ``), any other by its ID.
+/// by its role and name (``store `disk` ``), the secret store or identity
+/// provider a component's scope lacks as "a secret store" or "an identity
+/// provider", any other by its ID.
 pub(crate) fn resource_name(resource: &ResourceId) -> String {
+    match crate::management::scope_role(resource) {
+        Some(crate::definition::ResourceRole::SecretStore) => return "a secret store".to_owned(),
+        Some(crate::definition::ResourceRole::IdentityProvider) => {
+            return "an identity provider".to_owned()
+        }
+        _ => {}
+    }
     for (prefix, role) in [
         ("state-store/", "store"),
         ("identity-provider/", "identity provider"),
