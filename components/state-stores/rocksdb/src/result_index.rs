@@ -271,28 +271,8 @@ impl LazySortedSetStore for RocksDbResultIndex {
             let key = encode_set_value_key(set_id, value);
 
             session_state.with_txn(|txn| {
-                if delta == 0 {
-                    return Ok(());
-                }
-                // Store the current count so MIN/MAX scans need neither a merge
-                // chain nor a compaction pass to discard inactive values.
-                let current = txn
-                    .get_for_update_cf(&set_cf, key, true)
-                    .map_err(IndexError::other)?
-                    .as_deref()
-                    .map(decode_count)
-                    .transpose()?
-                    .unwrap_or(0);
-                let count = current
-                    .checked_add(delta)
-                    .filter(|count| *count >= 0)
-                    .ok_or(IndexError::CorruptedData)?;
-                if count == 0 {
-                    txn.delete_cf(&set_cf, key)
-                } else {
-                    txn.put_cf(&set_cf, key, encode_count(count))
-                }
-                .map_err(IndexError::other)
+                txn.merge_cf(&set_cf, key, encode_count(delta))
+                    .map_err(IndexError::other)
             })
         });
 
@@ -380,7 +360,6 @@ impl ResultSequenceCounter for RocksDbResultIndex {
 pub(crate) fn get_lss_cf_options(block_cache: &Cache) -> Options {
     let mut lss_opts = crate::cf_options::base_cf_options(block_cache);
     lss_opts.set_prefix_extractor(SliceTransform::create_fixed_prefix(8));
-    // Existing databases can still contain merge operands and zero counts.
     lss_opts.set_merge_operator_associative("increment", increment_merge);
     lss_opts.set_compaction_filter("remove0", compact);
     lss_opts
@@ -537,107 +516,4 @@ fn increment_sortable_f64(value: f64) -> [u8; 12] {
     let mut result = [0; 12];
     result.copy_from_slice(&i.to_be_bytes()[4..16]);
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use drasi_core_types::{ComponentId, StorageScope};
-
-    fn open(dir: &tempfile::TempDir) -> RocksDbResultIndex {
-        let options = crate::testing::options();
-        let db = crate::open_unified_db(
-            dir.path().to_str().unwrap(),
-            &StorageScope::default(),
-            &ComponentId::try_new("00000000-0000-0000-0000-000000000095").unwrap(),
-            &options,
-        )
-        .unwrap();
-        let session = Arc::new(RocksDbSessionState::new(db.clone()));
-        RocksDbResultIndex::new(db, session, options)
-    }
-
-    #[tokio::test]
-    async fn sorted_set_removes_only_the_last_occurrence_in_the_transaction() {
-        let dir = tempfile::tempdir().unwrap();
-        let index = open(&dir);
-        let value = OrderedFloat(-7.0);
-        let next = OrderedFloat(4.0);
-        let key = encode_set_value_key(1, value);
-        let cf = crate::column_family(&index.db, SETS_CF).unwrap();
-        // Seed counts written by the merge-based writer.
-        index.db.merge_cf(&cf, key, encode_count(1)).unwrap();
-        index.db.merge_cf(&cf, key, encode_count(1)).unwrap();
-        index.session_state.begin().unwrap();
-        index.increment_value_count(1, next, 1).await.unwrap();
-        index.increment_value_count(1, value, -1).await.unwrap();
-        assert_eq!(index.get_next(1, None).await.unwrap(), Some((value, 1)));
-        index.increment_value_count(1, value, -1).await.unwrap();
-        assert_eq!(index.get_next(1, None).await.unwrap(), Some((next, 1)));
-        index.session_state.rollback().unwrap();
-        index.session_state.begin().unwrap();
-        assert_eq!(index.get_next(1, None).await.unwrap(), Some((value, 2)));
-        index.increment_value_count(1, value, -2).await.unwrap();
-        index.increment_value_count(2, value, 1).await.unwrap();
-        index.session_state.commit().unwrap();
-        assert_eq!(
-            index.db.get_cf(&cf, key).unwrap(),
-            None,
-            "zero-count key remains visible to scans"
-        );
-        drop(cf);
-        drop(index);
-
-        let index = open(&dir);
-        index.session_state.begin().unwrap();
-        assert_eq!(index.get_next(1, None).await.unwrap(), None);
-        assert_eq!(index.get_next(2, None).await.unwrap(), Some((value, 1)));
-        index.increment_value_count(1, value, 1).await.unwrap();
-        assert_eq!(index.get_next(1, None).await.unwrap(), Some((value, 1)));
-        index.session_state.commit().unwrap();
-    }
-
-    #[tokio::test]
-    async fn sorted_set_scans_do_not_replay_count_deltas() {
-        let dir = tempfile::tempdir().unwrap();
-        let index = open(&dir);
-        let value = OrderedFloat(7.0);
-        for delta in [2, 3, -1] {
-            index.session_state.begin().unwrap();
-            index.increment_value_count(1, value, delta).await.unwrap();
-            index.session_state.commit().unwrap();
-        }
-        let cf = crate::column_family(&index.db, SETS_CF).unwrap();
-        // RocksDB performance counters belong to the thread doing the scan.
-        rocksdb::perf::set_perf_stats(rocksdb::PerfStatsLevel::EnableCount);
-        let mut stats = rocksdb::PerfContext::default();
-        stats.reset();
-        let (_, count) = index
-            .db
-            .iterator_cf(&cf, IteratorMode::Start)
-            .next()
-            .unwrap()
-            .unwrap();
-        let merges = stats.metric(rocksdb::PerfMetric::InternalMergeCount);
-        rocksdb::perf::set_perf_stats(rocksdb::PerfStatsLevel::Disable);
-        assert_eq!(decode_count(&count).unwrap(), 4);
-        assert_eq!(merges, 0, "lookup replayed earlier count changes");
-    }
-
-    #[tokio::test]
-    async fn sorted_set_rejects_invalid_deltas_without_changing_the_count() {
-        let dir = tempfile::tempdir().unwrap();
-        let index = open(&dir);
-        let value = OrderedFloat(2.0);
-        index.session_state.begin().unwrap();
-        index.increment_value_count(1, value, 1).await.unwrap();
-        for delta in [-2, isize::MAX] {
-            assert!(matches!(
-                index.increment_value_count(1, value, delta).await,
-                Err(IndexError::CorruptedData)
-            ));
-            assert_eq!(index.get_value_count(1, value).await.unwrap(), 1);
-        }
-        index.session_state.commit().unwrap();
-    }
 }
