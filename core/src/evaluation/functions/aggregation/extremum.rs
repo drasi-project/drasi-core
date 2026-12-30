@@ -211,9 +211,11 @@ impl Extremum {
         FunctionError::new(self.name, FunctionEvaluationError::IndexError(error))
     }
 
+    /// The extreme of the set. Adding zero turns `-0.0` into `0.0`: a store may
+    /// keep either zero, as they are one value, and `max` negates it.
     async fn head(&self, accumulator: &LazySortedSet) -> Result<Option<f64>, FunctionError> {
         match accumulator.head().await {
-            Ok(head) => Ok(head.map(|head| self.sign * head)),
+            Ok(head) => Ok(head.map(|head| self.sign * head + 0.0)),
             Err(e) => Err(self.index_error(e)),
         }
     }
