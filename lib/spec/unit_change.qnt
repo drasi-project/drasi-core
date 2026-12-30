@@ -32,22 +32,41 @@
 //   have: it makes a new object the object of a node without the states
 //   Disposing, Pending and Creating. It adds no state and no transition: a
 //   Failed component goes to Stopped or Blocked, which the table has. With
-//   this step every property of `component_state` still holds. A subscriber
-//   of the component finishes its work and waits, and starts again behind
-//   the new object, as after any stop of its producer.
+//   this step every property of `component_state` still holds, with one
+//   addition to its table: a damaged object that comes back at a put-back
+//   (H3) leaves its component Failed, from Stopped or Blocked. A subscriber
+//   of the component stays as it is through the switch, as through any stop
+//   and start of its producer.
 // - H3. The other object. After the switch the old object waits in the
 //   staged place. DrasiLib disposes it when the new object has started, or
 //   when the component is at rest and the graph does not start it. In an
-//   open all-or-nothing change it is kept until the change ends.
+//   open all-or-nothing change it is kept until the change ends, also when
+//   a failure had damaged it. A damaged object that comes back at a put-back
+//   is the object of its component again, and the component is Failed as it
+//   was before the change. The object is never started again
+//   (`component_state`, P3): a start request replaces it. Outside an open
+//   change a damaged object is not kept: it is disposed at the switch.
 // - H4. An all-or-nothing change. DrasiLib prepares the bundle
 //   (staged objects, and a question to each object that gets its update in
-//   place), applies it, and puts it back when a part fails: a staged object
+//   place). The preparation is isolated from the running graph: nothing of
+//   the change reaches a component before DrasiLib applies it. A component
+//   that is in the graph and is not built yet is a part of the running
+//   graph: while the change is prepared, the graph builds it from the
+//   settings from before the change, and DrasiLib begins to apply the
+//   change only when no such build is in progress. DrasiLib then applies
+//   the bundle, and puts it back when a part fails: a staged object
 //   that cannot be built, an object that says no or refuses, an object
 //   that cannot be stopped, and a failure of a component after it got the
 //   settings of the change. A component that was Failed before DrasiLib
-//   began to apply the change does not fail it. A put-back
-//   switches each component back to the object that it had. That object can
-//   fail to start: the configuration is back, and the component is Failed.
+//   began to apply the change does not fail it, unless the graph then
+//   builds it anew with the settings of the change and it fails again. A
+//   put-back switches each component back to the object that it had, and
+//   a component whose object was not kept gets its previous settings as it
+//   gets any settings. That object can fail to start: the configuration is
+//   back, and the component is Failed. A component that the change adds
+//   and that waits for a producer that is not in the graph does not keep
+//   the change open: the change ends as applied, and the component is
+//   Blocked.
 // - H5. What the host reads. The status is Changing while a component of
 //   `component_state` has a step in progress or the graph has a step to
 //   take, here or there, or a change is open. When it is Settled, each component that is not as
@@ -86,14 +105,25 @@
 //   instance: a component that is to run starts by itself.
 // - An update in place that the object refuses in a best-effort change
 //   (`drasilib_unit`, rule U4).
-// - The configuration that a creation in progress uses: an object that the
-//   graph builds has the accepted settings when the creation returns.
+// - The configuration that a creation in progress uses, outside the
+//   preparation of a change (H4): an object that the graph builds has the
+//   accepted settings when the creation returns, also when a change was put
+//   back meanwhile.
 // - The part that can be absent (`USES` is empty), and data.
+//
+// The record `checks` of the state is for the checks only: no step reads
+// it. It keeps what the last steps did, so that a check can name a step
+// that breaks a rule.
 //
 // Bounds: those of `component_state` (N, MAX_REQUESTS, MAX_FAULTS,
 // RETRY_LIMIT), VERSIONS settings for each component, MAX_CHANGES accepted
 // definitions and MAX_REFUSALS failures of a staged build, of a question and
 // of an update. ALLOWED names what the host does in an instance.
+// HOST_REQUESTS bounds the requests that the host makes for one component.
+// MAX_REQUESTS bounds these together with the requests that DrasiLib makes
+// by itself (the stop of a switch, and a removal), because they are all
+// requests of `component_state` (H1). Each instance has a MAX_REQUESTS that
+// never holds DrasiLib back (`theBoundHoldsNothingBack`).
 module unit_change {
   const N: int
   const INPUTS: Set[(int, int)]
@@ -113,6 +143,9 @@ module unit_change {
   const ALLOWED: Set[str]
   const MAX_CHANGES: int
   const MAX_REFUSALS: int
+  // How many requests for one component the host makes ("start", "stop",
+  // "retry").
+  const HOST_REQUESTS: int
 
   import component_state(
     N = N, INPUTS = INPUTS, MISFITS = Set(), USES = Set(), AUTO_START = AUTO_START,
@@ -134,6 +167,39 @@ module unit_change {
   pure val NoChange: Phase = ""
   pure val Preparing: Phase = "Preparing"
   pure val Applying: Phase = "Applying"
+
+  // For the checks only: what the state does not show about the steps that
+  // were taken. No step reads it.
+  type ForTheChecks = {
+    // The components whose switch was due when the last step of
+    // `component_state` was taken.
+    switchDue: Set[int],
+    // The components whose other object was disposed while the start of the
+    // object of the node was still to come or in progress.
+    disposedEarly: Set[int],
+    // The components of an open change that got its settings while the change
+    // was still prepared.
+    appliedEarly: Set[int],
+    // The components of the open change that had a failure and no update to
+    // take when DrasiLib began to apply the change.
+    failedUnbuilt: Set[int],
+    // The components that the graph built anew, with the settings of the open
+    // change, after DrasiLib began to apply that change. A component that the
+    // change removes is not one of them.
+    builtAnew: Set[int],
+    // Those of them that had a failure when DrasiLib ended the change as
+    // applied.
+    endedFailed: Set[int],
+    // The components whose object is a damaged one that a switch back gave
+    // them again.
+    damagedIn: Set[int],
+    // The components of the open change whose object the graph built by
+    // itself while DrasiLib still prepared the change.
+    builtLate: Set[int],
+    // The components of the open change whose object the graph was building
+    // when DrasiLib began to apply the change.
+    beganDuringABuild: Set[int],
+  }
 
   type Unit = {
     // The accepted configuration: the settings of each component, and 0 for
@@ -157,8 +223,13 @@ module unit_change {
     // The components of the open change that had a failure on record when
     // DrasiLib began to apply it.
     failedBefore: Set[int],
+    // H3: the components whose staged object is one that a failure had
+    // damaged. An open change keeps it.
+    damagedKept: Set[int],
     changes: int,
     refusals: int,
+    // How many requests for one component the host made.
+    asked: int,
     // Ghosts: the changes that were put back and that were applied whole,
     // the components that were switched, the components that a put-back
     // switches back, and whether a Failed component was switched and a
@@ -174,6 +245,7 @@ module unit_change {
     closedByShutdown: bool,
     withdrawn: bool,
     awaited: Set[int],
+    checks: ForTheChecks,
   }
 
   var u: Unit
@@ -212,9 +284,10 @@ module unit_change {
     u' = {
       config: FIRST, revision: 1, active: NONE, staged: NONE, update: COMPS.mapBy(_ => NoUpdate),
       agreed: NOBODY, stale: NOBODY, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate,
-      failedBefore: NOBODY, changes: 0, refusals: 0, putBacks: 0, bundles: 0,
+      failedBefore: NOBODY, damagedKept: NOBODY, changes: 0, refusals: 0, asked: 0, putBacks: 0, bundles: 0,
       swaps: NOBODY, backs: NOBODY, switchedFailed: false, switchedBack: false, closedByShutdown: false,
       withdrawn: false, awaited: NOBODY,
+      checks: { switchDue: NOBODY, disposedEarly: NOBODY, appliedEarly: NOBODY, failedUnbuilt: NOBODY, builtAnew: NOBODY, endedFailed: NOBODY, damagedIn: NOBODY, builtLate: NOBODY, beganDuringABuild: NOBODY },
     },
   }
 
@@ -222,19 +295,51 @@ module unit_change {
   // What DrasiLib knows of the objects
   // ------------------------------------------------------------------
 
+  // H4: the settings of an object that the graph builds by itself. The
+  // preparation of an open change is isolated from the running graph: while
+  // the change is prepared, the graph builds a component from the settings
+  // from before the change.
+  def builtWith(c: int): int =
+    if (u.phase == Preparing and changedBy(c) and u.previous.get(c) != 0) u.previous.get(c) else cfg(c)
+  // The graph has built the object of the node by itself, and DrasiLib has
+  // not seen it yet.
+  def newlyBuilt(c: int): bool = comp(c).object and active(c) == 0
+  // The staged object of each node, as DrasiLib then knows it.
+  def seenStaged(c: int): int =
+    if (not(inGraph(c))) 0
+    else if (newlyBuilt(c) and staged(c) == cfg(c)) 0
+    else staged(c)
+
   // DrasiLib's record after it saw the objects that the graph built and
-  // disposed by itself: a new object has the accepted settings, the staged
-  // object of a new node became its object, and a node that left the graph
-  // has no staged object.
+  // disposed by itself: a new object has the accepted settings, or the
+  // settings from before a change that is still prepared (H4), and it then
+  // has its update to take, like every other object of the change. The
+  // staged object of a new node became its object, and a node that left the
+  // graph has no staged object. A component that the graph built anew after
+  // DrasiLib began to apply the open change has the settings of the change
+  // from then on: a failure of it is no longer a failure from before the
+  // change.
   def seen: Unit = { ...u,
-    active: COMPS.mapBy(c => if (not(comp(c).object)) 0 else if (active(c) != 0) active(c) else cfg(c)),
-    staged: COMPS.mapBy(c =>
-      if (not(inGraph(c))) 0
-      else if (comp(c).object and active(c) == 0 and staged(c) == cfg(c)) 0
-      else staged(c)),
-    update: COMPS.mapBy(c => if (comp(c).object == (active(c) != 0)) mode(c) else NoUpdate),
+    active: COMPS.mapBy(c => if (not(comp(c).object)) 0 else if (active(c) != 0) active(c) else builtWith(c)),
+    staged: COMPS.mapBy(c => seenStaged(c)),
+    update: COMPS.mapBy(c =>
+      if (comp(c).object == (active(c) != 0)) mode(c)
+      else if (newlyBuilt(c) and cfg(c) != 0 and builtWith(c) != cfg(c)) u.kind
+      else NoUpdate),
     agreed: u.agreed.filter(c => comp(c).object == (active(c) != 0)),
     stale: u.stale.filter(c => comp(c).object == (active(c) != 0)),
+    failedBefore: u.failedBefore.filter(c => not(newlyBuilt(c))),
+    damagedKept: u.damagedKept.filter(c => seenStaged(c) != 0),
+    checks: { ...u.checks,
+      builtAnew: u.checks.builtAnew.union(
+        if (u.phase == Applying) COMPS.filter(c => changedBy(c) and not(removedByChange(c)) and newlyBuilt(c))
+        else NOBODY),
+      appliedEarly: u.checks.appliedEarly.union(COMPS.filter(c => and {
+        u.phase == Preparing, changedBy(c), newlyBuilt(c), cfg(c) != 0, builtWith(c) == cfg(c),
+      })),
+      damagedIn: u.checks.damagedIn.filter(c => comp(c).object),
+      builtLate: u.checks.builtLate.union(
+        if (u.phase == Preparing) COMPS.filter(c => changedBy(c) and newlyBuilt(c)) else NOBODY) },
   }
   def seeDue: bool = seen != u
 
@@ -290,7 +395,7 @@ module unit_change {
   // The new object has started, or the component is at rest and the graph
   // does not start it.
   def switchSettled(c: int): bool = or {
-    L::hasStarted(comp(c)),
+    L::isActive(comp(c).state) and comp(c).ready,
     not(comp(c).object),
     REST.contains(comp(c).state) and not(L::canAutoStart(c)) and not(L::canRetryStart(c)),
   }
@@ -300,10 +405,12 @@ module unit_change {
     not(kept(c)), switchSettled(c),
   }
 
+  // H4: the graph is building the object of the component now, by itself.
+  def building(c: int): bool = comp(c).state == L::Creating and not(comp(c).stalled)
   def prepared(c: int): bool =
     if (addedByChange(c)) comp(c).awaitsChange and staged(c) == cfg(c)
     else or {
-      mode(c) == NoUpdate,
+      mode(c) == NoUpdate and not(building(c)),
       needsNew(c) and staged(c) == cfg(c),
       onSameObject(c) and u.agreed.contains(c),
     }
@@ -355,20 +462,44 @@ module unit_change {
   // change is open.
   val changing: bool = busy or open
 
+  // MAX_REQUESTS is a bound of the model, not of DrasiLib. The stop of a
+  // switch and a removal are requests of `component_state` (H1), so the
+  // model cannot make one when the bound is used up. This says that the
+  // bound holds such a request back now. No instance may come here: a
+  // check of whole runs would then say that a change never ends.
+  def heldBackByTheBound: bool = and {
+    not(L::s.shutdown), L::s.requests >= MAX_REQUESTS, COMPS.exists(c => stopDue(c) or canRetire(c)),
+  }
+  // The bound of an instance is large enough: it never holds DrasiLib back.
+  val theBoundHoldsNothingBack = not(heldBackByTheBound)
+
   // ------------------------------------------------------------------
   // The steps of `component_state`
   // ------------------------------------------------------------------
 
-  action lifecycleStep = any {
+  // A `stop` returns for a component of `free`.
+  action stopReturnsAmong(free: Set[int]): bool = {
+    nondet c = COMPS.oneOf()
+    all { free.contains(c), L::stopReturnsOf(c) }
+  }
+
+  action lifecycleStepWhere(free: Set[int]): bool = any {
     L::create, L::createAgain, L::autoStart, L::retryStart, L::beginDispose, L::eraseCompletes,
     L::creationReturns, L::creationCleanupReturns, L::creationCleanupFails,
-    L::startReturns, L::ranWithoutFailure, L::fails, L::stopReturns, L::stopFails, L::disposeReturns, L::disposeFails,
-    all { ALLOWED.contains("start"),
-      any { L::requestStart, L::requestStartAgain, L::requestStartDamaged, L::requestStartBlocked, L::requestStartUnbuilt } },
-    all { ALLOWED.contains("stop"),
-      any { L::requestStop, L::requestStopFailed, L::requestStopBlocked, L::requestStopUnbuilt, L::requestStopDamaged } },
-    all { ALLOWED.contains("retry"), any { L::requestCreateAgain, L::requestCleanupAgain } },
+    L::startReturns, L::ranWithoutFailure, L::fails, stopReturnsAmong(free), L::stopFails, L::disposeReturns, L::disposeFails,
   }
+  // A request of the host for one component.
+  action hostRequest: bool = all {
+    u.asked < HOST_REQUESTS,
+    any {
+      all { ALLOWED.contains("start"),
+        any { L::requestStart, L::requestStartAgain, L::requestStartDamaged, L::requestStartBlocked, L::requestStartUnbuilt } },
+      all { ALLOWED.contains("stop"),
+        any { L::requestStop, L::requestStopFailed, L::requestStopBlocked, L::requestStopUnbuilt, L::requestStopDamaged } },
+      all { ALLOWED.contains("retry"), any { L::requestCreateAgain, L::requestCleanupAgain } },
+    },
+  }
+  action lifecycleStep = lifecycleStepWhere(COMPS)
 
   // ------------------------------------------------------------------
   // DrasiLib's requests to the graph: requests of `component_state`, for
@@ -433,12 +564,35 @@ module unit_change {
   def switchedNode(c: int): L::Component =
     { ...comp(c), state: L::Stopped, failure: L::NoFailure, damaged: false, retries: 0, ready: false }
 
-  // The step alone, for the property H1.
+  // H3: the node after a damaged object came back at a put-back. The
+  // component is Failed as it was before the change, and the object is never
+  // started again (P3).
+  def switchedBackToDamaged(c: int): L::Component =
+    { ...comp(c), state: L::Failed, failure: L::Terminal, damaged: true, retries: 0, ready: false }
+  // The node after the switch of `c`: its staged object is a damaged one
+  // that an open change kept, or any other object.
+  def nodeAfterSwitch(c: int): L::Component =
+    if (u.damagedKept.contains(c)) switchedBackToDamaged(c) else switchedNode(c)
+
+  // The object that a switch replaces is kept as the staged object. In an
+  // open change this holds for an object that a failure damaged too (H3).
+  // Outside an open change a damaged object is disposed at the switch: it is
+  // never started again (P3), and no put-back can ask for it.
+  def keptAtSwitch(c: int): int = if (comp(c).damaged and not(changedBy(c))) 0 else active(c)
+
+  // For the checks only: the component gets the settings of the open change.
+  def appliedNow(c: int): ForTheChecks =
+    if (changedBy(c) and u.phase == Preparing) { ...u.checks, appliedEarly: u.checks.appliedEarly.union(Set(c)) }
+    else u.checks
+
+  // The step alone, for the property H1: to an object that can start, or
+  // back to a damaged one.
   action lifecycleSwitch = {
     nondet c = COMPS.oneOf()
+    nondet damaged = Set(true, false).oneOf()
     all {
       REST.contains(comp(c).state), comp(c).object, comp(c).retire == L::NoRetirement, not(L::s.shutdown),
-      L::s' = L::after(L::s, L::withComponent(c, switchedNode(c)), Set()),
+      L::s' = L::after(L::s, L::withComponent(c, if (damaged) switchedBackToDamaged(c) else switchedNode(c)), Set()),
     }
   }
 
@@ -446,15 +600,20 @@ module unit_change {
     nondet c = COMPS.oneOf()
     all {
       swapDue(c),
-      L::s' = L::after(L::s, L::withComponent(c, switchedNode(c)), Set()),
+      L::s' = L::after(L::s, L::withComponent(c, nodeAfterSwitch(c)), Set()),
       u' = { ...u,
-        active: u.active.set(c, staged(c)), staged: u.staged.set(c, active(c)),
+        active: u.active.set(c, staged(c)), staged: u.staged.set(c, keptAtSwitch(c)),
         update: u.update.set(c, NoUpdate),
         agreed: u.agreed.exclude(Set(c)), stale: u.stale.exclude(Set(c)),
         failedBefore: u.failedBefore.exclude(Set(c)),
+        damagedKept:
+          if (comp(c).damaged and keptAtSwitch(c) != 0) u.damagedKept.union(Set(c)) else u.damagedKept.exclude(Set(c)),
         swaps: u.swaps.union(Set(c)), backs: u.backs.exclude(Set(c)),
         switchedFailed: u.switchedFailed or comp(c).state == L::Failed,
         switchedBack: u.switchedBack or u.backs.contains(c),
+        checks: { ...appliedNow(c),
+          damagedIn:
+            if (u.damagedKept.contains(c)) u.checks.damagedIn.union(Set(c)) else u.checks.damagedIn.exclude(Set(c)) },
       },
     }
   }
@@ -479,6 +638,7 @@ module unit_change {
     stale: v.stale.filter(c => v.config.get(c) == v.previous.get(c)),
     phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY,
     putBacks: v.putBacks + 1,
+    checks: { ...v.checks, failedUnbuilt: NOBODY, builtAnew: NOBODY, builtLate: NOBODY },
     backs: v.backs.union(COMPS.filter(c => and {
       v.config.get(c) != v.previous.get(c), v.active.get(c) != v.previous.get(c),
       v.staged.get(c) != 0, v.staged.get(c) == v.previous.get(c),
@@ -514,7 +674,10 @@ module unit_change {
   action beginApply = all {
     beginApplyDue,
     L::s' = L::s,
-    u' = { ...u, phase: Applying, failedBefore: COMPS.filter(c => changedBy(c) and hasFailure(c)) },
+    u' = { ...u, phase: Applying, failedBefore: COMPS.filter(c => changedBy(c) and hasFailure(c)),
+      checks: { ...u.checks, builtAnew: NOBODY,
+        failedUnbuilt: COMPS.filter(c => changedBy(c) and hasFailure(c) and mode(c) == NoUpdate),
+        beganDuringABuild: COMPS.filter(c => changedBy(c) and building(c)) } },
   }
 
   // An update in place. In an all-or-nothing change the object can refuse
@@ -528,19 +691,28 @@ module unit_change {
       u' = if (ok) { ...u,
           active: u.active.set(c, cfg(c)), update: u.update.set(c, NoUpdate), agreed: u.agreed.exclude(Set(c)),
           stale: u.stale.exclude(Set(c)), failedBefore: u.failedBefore.exclude(Set(c)),
+          checks: appliedNow(c),
         } else putBack(refused(u)),
     }
   }
 
+  // For the checks only: the start of the object of the node is still to come
+  // or in progress.
+  def startToCome(c: int): bool = comp(c).state == L::Starting or L::canAutoStart(c) or L::canRetryStart(c)
+
   action discard = {
     nondet c = COMPS.oneOf()
-    all { discardDue(c), L::s' = L::s, u' = { ...u, staged: u.staged.set(c, 0) } }
+    all { discardDue(c), L::s' = L::s, u' = { ...u, staged: u.staged.set(c, 0),
+      damagedKept: u.damagedKept.exclude(Set(c)),
+      checks: if (startToCome(c)) { ...u.checks, disposedEarly: u.checks.disposedEarly.union(Set(c)) } else u.checks } }
   }
 
   action endChange = all {
     endChangeDue,
     L::s' = L::s,
-    u' = { ...u, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY, bundles: u.bundles + 1 },
+    u' = { ...u, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY, bundles: u.bundles + 1,
+      checks: { ...u.checks, failedUnbuilt: NOBODY, builtAnew: NOBODY, builtLate: NOBODY,
+        endedFailed: u.checks.builtAnew.filter(c => hasFailure(c)) } },
   }
 
   action timeLimit = all {
@@ -594,19 +766,63 @@ module unit_change {
     L::requestShutdown,
     u' = { ...u,
       staged: NONE, phase: NoChange, previous: NONE, limit: false, kind: NoUpdate, failedBefore: NOBODY,
+      damagedKept: NOBODY,
       closedByShutdown: u.closedByShutdown or open,
+      checks: { ...u.checks, failedUnbuilt: NOBODY, builtAnew: NOBODY, builtLate: NOBODY },
     },
   }
 
-  action step = any {
+  // The steps. A `stop` returns only for a component of `free`: a model
+  // that joins this one with the flow of data holds the return of a `stop`
+  // back while the component drains.
+  action stepWhere(free: Set[int]): bool = any {
     all { seeDue, L::s' = L::s, u' = seen },
     all { not(seeDue), noticeDue, L::s' = L::s, u' = putBack(u) },
     all { not(seeDue), not(noticeDue), switched },
     all { not(urgent), any {
-      all { lifecycleStep, u' = u },
+      all { lifecycleStepWhere(free), u' = u.with("checks", { ...u.checks, switchDue: COMPS.filter(c => swapDue(c)) }) },
+      all { hostRequest,
+        u' = { ...u, asked: u.asked + 1, checks: { ...u.checks, switchDue: COMPS.filter(c => swapDue(c)) } } },
       admit, release, retire, switchStop, stage, ask, beginApply, update, discard, endChange, timeLimit, withdraw,
       apply, shutdown,
     } },
+  }
+  action step = stepWhere(COMPS)
+
+  // ------------------------------------------------------------------
+  // What a model that joins this one with the flow of data reads
+  // ------------------------------------------------------------------
+
+  def runs(c: int): bool = comp(c).state == L::Running
+  def stops(c: int): bool = comp(c).state == L::Stopping
+  def hasObject(c: int): bool = comp(c).object
+  // The graph called `stop` with `StopMode::Abort` on the component in the
+  // last step of a state.
+  def stoppedAtOnce(c: int): bool =
+    L::s.calls.exists(k => k.component == c and k.hook == L::StopHook and k.arg == L::Abort)
+  def stopHasFailed(c: int): bool = comp(c).state == L::Stopping and comp(c).stalled
+  // The component left Stopping in the last step of a state.
+  def leftStopping(c: int): bool = L::s.before.get(c) == L::Stopping and comp(c).state != L::Stopping
+  // The settings of the object of the node, and of its other object.
+  def objects(c: int): (int, int) = (active(c), staged(c))
+  // The component is in the graph, and `component_state` lists a cause
+  // for which it does not run.
+  def hasACause(c: int): bool = inGraph(c) and L::causesOf(c) != Set()
+  def nothingNeedsFixing: bool = L::needsFixing == Set()
+  def everyVariable = (L::s, u)
+  action nothingChanges = all { L::s' = L::s, u' = u }
+  // Rule G9 of `graph_flow`: the graph fails a component that is in error in
+  // the flow (`mcg`, rule S3). It calls `stop` with `StopMode::Abort`, and
+  // the failure is one that the graph does not retry. This is the failure
+  // of `component_state` (its action `fails`), with the error of the flow
+  // as its cause, so it is none of the failures that an instance counts.
+  // Only a model that has the flow takes this step: it is no step of this
+  // model.
+  action failsForAnErrorOfTheFlow(c: int): bool = all {
+    L::s' = L::after(L::s,
+      L::withComponent(c, L::stopping({ ...comp(c), failure: L::Terminal })),
+      Set(L::call(c, L::StopHook, comp(c).state, L::Abort))),
+    u' = u.with("checks", { ...u.checks, switchDue: COMPS.filter(d => swapDue(d)) }),
   }
 
   // ------------------------------------------------------------------
@@ -619,15 +835,27 @@ module unit_change {
   // no component.
   temporal onlyLifecycleSteps = always(lifecycleOrSwitch.orKeep(L::s))
 
+  // [H2, H3] Every change of a state is in the table of `component_state`,
+  // but one: a damaged object that comes back at a put-back leaves its
+  // component Failed, from Stopped or Blocked.
+  val everyChangeOfAStateIsInTheTable = COMPS.forall(c => or {
+    L::s.before.get(c) == comp(c).state,
+    L::TRANSITIONS.contains((L::s.before.get(c), comp(c).state)),
+    and {
+      Set(L::Stopped, L::Blocked).contains(L::s.before.get(c)), comp(c).state == L::Failed,
+      comp(c).damaged, u.checks.damagedIn.contains(c),
+    },
+  })
+
   // H2: with the switch, every property of `component_state` holds.
   val lifecycleStillHolds = and {
-    L::documentedTransitions, L::hooksOnlyWhereValid, L::initializationFailureOnlyFromCreating,
+    everyChangeOfAStateIsInTheTable, L::hooksOnlyWhereValid, L::initializationFailureOnlyFromCreating,
     L::stateMatchesObject, L::stoppedCanStart, L::blockedWaitsForInput, L::activeHasItsInputs,
     L::failureIsShown, L::damagedObjectNeverStarted, L::retiringNeverActive, L::retriesWithinLimit,
     L::savedStateKeptUntilRemoval, L::resourceOutlivesObjects, L::shutdownLeavesNoObject,
-    L::nothingToFixRunsWhatItCan, L::everyWaitIsExplained, L::causeIsUpstreamOrHoldsItsResource,
+    L::nothingToFixRunsWhatItCan, L::everyWaitIsExplained, L::causeIsOwnOrAbsentProducerOrHeldResource,
     L::needsFixingMatchesTheStates, L::startedHasNoCause, L::entryHoldsBackWhatWaits,
-    L::fixIsAValidRequest, L::startsBehindStartedProducers, L::noStartOrStopAfterFailedCreation,
+    L::fixIsAValidRequest, L::noStartOrStopAfterFailedCreation,
     L::onlyAPendingNodeWaitsForItsChange,
   }
 
@@ -691,6 +919,136 @@ module unit_change {
   // U1: after a shutdown no staged object and no open change is left.
   val shutdownLeavesNothingStaged = L::s.shutdown implies (not(open) and COMPS.forall(c => staged(c) == 0))
 
+  // [H2] The return of the stop and the exchange of the two objects are one
+  // operation. When the object of a component is at rest and its new object
+  // is ready, the graph does not start the old object again.
+  val theOldObjectIsNotStartedAgain = u.checks.switchDue.forall(c => not(L::isActive(comp(c).state)))
+
+  // [H3] In an open all-or-nothing change the object that a switch replaced
+  // is kept until the change ends, also when a failure had damaged it.
+  // (`swaps` is about the whole run, so the check speaks of the first change
+  // of a run.)
+  val theOldObjectIsKeptWhileTheChangeIsOpen = (open and u.changes == 1) implies
+    COMPS.forall(c => (changedBy(c) and u.swaps.contains(c)) implies staged(c) == u.previous.get(c))
+
+  // [H3] The other object is not disposed while the start of the object of
+  // the node is still to come or in progress.
+  val theOldObjectIsNotDisposedEarly = u.checks.disposedEarly == Set()
+
+  // [H4] DrasiLib prepares the whole bundle before it applies any part of
+  // it, and the preparation is isolated from the running graph. While the
+  // change is prepared, no component of it is switched or updated in place,
+  // and no object that the graph builds by itself has the settings of the
+  // change.
+  val nothingIsAppliedWhileTheChangeIsPrepared = u.checks.appliedEarly == Set()
+
+  // [H4] DrasiLib does not begin to apply a change while the graph builds
+  // the object of a component of it. That object has the settings from
+  // before the change, and it is prepared like every other object.
+  val noChangeIsAppliedDuringABuild = u.checks.beganDuringABuild == Set()
+
+  // [H4] While a change is prepared, each object of a component that the
+  // change does not add has the settings from before the change, or other
+  // settings that it had before.
+  // (The check speaks of the first change of a run: an object can have the
+  // settings of a later change from an earlier definition.)
+  val noObjectHasTheSettingsOfAChangeThatIsPrepared = (u.phase == Preparing and u.changes == 1 and not(seeDue)) implies
+    COMPS.forall(c => (changedBy(c) and comp(c).object and u.previous.get(c) != 0) implies active(c) != cfg(c))
+
+  // [H4] A component that was failed before DrasiLib began to apply the
+  // change, and that did not get the settings of the change since, does not
+  // fail the change.
+  val anEarlierFailureDoesNotFailTheChange =
+    u.checks.failedUnbuilt.forall(c => active(c) != cfg(c) implies not(failsTheChange(c)))
+
+  // [H4] An all-or-nothing change is not applied beside a new failure. A
+  // component that the graph built anew with the settings of the change,
+  // after DrasiLib began to apply it, has those settings: when DrasiLib ends
+  // the change as applied, no such component has a failure.
+  val noChangeIsAppliedBesideANewFailure = u.checks.endedFailed == Set()
+
+  // [H3] A damaged object that a put-back gave back to its component is
+  // never started again (P3): the component is Failed with its object
+  // damaged, as before the change, until the object is replaced.
+  val aDamagedObjectThatComesBackIsNeverStarted = seeDue or u.checks.damagedIn.forall(c =>
+    comp(c).damaged and Set(L::Failed, L::Disposing).contains(comp(c).state))
+
+  // [H3] Only a staged object is kept as damaged, and only an open change or
+  // a put-back that has not switched back yet holds one.
+  val onlyAStagedObjectIsKeptDamaged = seeDue or u.damagedKept.forall(c => staged(c) != 0)
+
+  // [H7] A withdrawal puts the open change back. When the change was the
+  // first of the run, the configuration is the one of the builder again.
+  val aWithdrawalPutsTheChangeBack = u.withdrawn implies and {
+    u.putBacks > 0,
+    u.changes == 1 implies u.config == FIRST,
+  }
+
+  // ------------------------------------------------------------------
+  // Things finish
+  // ------------------------------------------------------------------
+
+  // Each check here is about a whole run, and not about one state. It holds
+  // for every run in which no step that DrasiLib, the graph or a component
+  // can take by itself stays untaken for ever. A request of the host, a new
+  // definition, a failure of a component and a withdrawal are not such
+  // steps, so a run in which nothing more comes from outside counts.
+  action ownStepWhere(free: Set[int]): bool = any {
+    all { seeDue, L::s' = L::s, u' = seen },
+    all { noticeDue, not(seeDue), L::s' = L::s, u' = putBack(u) },
+    all { not(noticeDue), not(seeDue), switched },
+    all {
+      not(urgent),
+      any {
+        all {
+          any {
+            L::create, L::createAgain, L::autoStart, L::retryStart, L::beginDispose, L::eraseCompletes,
+            L::creationReturns, L::creationCleanupReturns, L::startReturns, L::ranWithoutFailure,
+            stopReturnsAmong(free), L::disposeReturns,
+          },
+          u' = u,
+        },
+        admit, release, retire, switchStop, stage, ask, beginApply, update, discard, endChange,
+      },
+    },
+  }
+  action ownStep = ownStepWhere(COMPS)
+  // H7: the time limit of an open change passes.
+  action limitPasses = all { not(urgent), timeLimit }
+
+  // [H4, H7] Every open change ends. DrasiLib applies an all-or-nothing
+  // change whole, or it puts the change back: at the latest when its time
+  // limit passes.
+  temporal everyChangeEnds = (weakFair(ownStep, (L::s, u)) and weakFair(limitPasses, (L::s, u))) implies
+    always(open implies eventually(not(open)))
+
+  // [H7] DrasiLib does not rely on the time limit. Every open change ends
+  // also in a run in which the limit never passes: DrasiLib applies it
+  // whole, or a failure puts it back.
+  temporal everyChangeEndsWithoutItsLimit = weakFair(ownStep, (L::s, u)) implies
+    always(open implies eventually(not(open)))
+
+  // [H5] The graph settles. Whatever the host asked for, the status comes
+  // to Settled again.
+  temporal theGraphSettles = (weakFair(ownStep, (L::s, u)) and weakFair(limitPasses, (L::s, u))) implies
+    always(eventually(not(changing)))
+
+  // Witness: the same without the steps that are taken by themselves.
+  temporal theGraphSettlesWithNoStepTaken = always(eventually(not(changing)))
+
+  // Every rule of this model that is about one state, for a model that
+  // joins this one with the flow of data.
+  val theRulesOfAChangeHold = and {
+    lifecycleStillHolds, nothingToFixMeansAsAccepted, everyGapHasACause, oldObjectStaysWhenNewCannotBeBuilt,
+    anOpenChangeNeverRests, everyOpenChangeHasATimeLimit, aNewNodeWaitsForItsChange,
+    noNodeWaitsForAChangeThatEnded, removalsAreLast, noStagedObjectIsLeft, shutdownLeavesNothingStaged,
+    theOldObjectIsNotStartedAgain, theOldObjectIsKeptWhileTheChangeIsOpen, theOldObjectIsNotDisposedEarly,
+    nothingIsAppliedWhileTheChangeIsPrepared, noObjectHasTheSettingsOfAChangeThatIsPrepared,
+    noChangeIsAppliedDuringABuild,
+    anEarlierFailureDoesNotFailTheChange, aWithdrawalPutsTheChangeBack,
+    noChangeIsAppliedBesideANewFailure, aDamagedObjectThatComesBackIsNeverStarted, onlyAStagedObjectIsKeptDamaged,
+  }
+
   // ------------------------------------------------------------------
   // Witnesses: expected to be violated
   // ------------------------------------------------------------------
@@ -723,8 +1081,10 @@ module unit_change {
   val witnessNoPutBackForAStop = not(u.putBacks > 0 and COMPS.exists(c => comp(c).stalled and comp(c).state == L::Stopping))
   // The time limit puts a change back.
   val witnessNoPutBackAtTheLimit = not(u.putBacks > 0 and u.refusals == 0 and L::s.faults == 0)
-  // While its producer is switched, a subscriber waits.
-  val witnessNoSubscriberWaits = not(u.swaps.contains(0) and comp(1).state == L::Blocked and comp(1).toRun)
+  // While its producer is switched, a subscriber stays Running: the new
+  // object of the producer is not started yet.
+  val witnessNoSubscriberRunsThroughTheSwitch =
+    not(u.swaps.contains(0) and comp(0).state == L::Stopped and comp(1).state == L::Running)
   // Then it runs behind the new object.
   val witnessNoSubscriberBehindTheNewObject = not(atRest and u.swaps.contains(0) and allRun)
   // A definition removes a component, and the node leaves the graph.
@@ -748,9 +1108,35 @@ module unit_change {
   // An all-or-nothing change removes a component after the rest is applied.
   val witnessNoRemovalAfterTheChange =
     not(atRest and u.bundles > 0 and COMPS.exists(c => FIRST.get(c) != 0 and cfg(c) == 0 and not(inGraph(c))))
+  // The object that a switch replaced is kept while the change is open, and
+  // the new object runs.
+  val witnessNoOldObjectKept = not(COMPS.exists(c => kept(c) and u.swaps.contains(c) and comp(c).state == L::Running))
+  // An all-or-nothing change is applied whole, and a component that it
+  // changes was failed before and is failed still.
+  val witnessNoChangeAppliedBesideAnEarlierFailure =
+    not(atRest and u.bundles > 0 and COMPS.exists(c => cfg(c) != FIRST.get(c) and comp(c).state == L::CreationFailed))
+  // An open change keeps an object that a failure damaged.
+  val witnessNoDamagedObjectKept = not(open and u.damagedKept != Set())
+  // A put-back gives a component its damaged object back, and the component
+  // is Failed.
+  val witnessNoDamagedObjectComesBack = u.checks.damagedIn == Set()
+  // While a change is prepared, the graph builds a component of the change
+  // by itself, from the settings from before the change, and the object then
+  // has its update to take.
+  val witnessNoObjectBuiltWhileAChangeIsPrepared =
+    not(u.phase == Preparing and COMPS.exists(c => u.checks.builtLate.contains(c) and comp(c).object
+      and active(c) == u.previous.get(c) and mode(c) != NoUpdate))
+  // An all-or-nothing change adds a component whose producer is not in the
+  // graph: the change is applied, and the component is Blocked.
+  val witnessNoAddedComponentWaitsAfterItsChange =
+    not(atRest and u.bundles > 0 and COMPS.exists(c => u.awaited.contains(c) and comp(c).state == L::Blocked))
   // The host withdraws an open change.
   val witnessNoWithdrawn = not(u.withdrawn)
   // A component that is Failed at rest: a gap with a cause.
+  // A component that is Blocked behind a producer that is not in the graph
+  // has the settings of a new definition.
+  val witnessNoUpdateOfABlockedComponent = not(atRest and u.revision > 1 and u.putBacks == 0
+    and COMPS.exists(c => comp(c).state == L::Blocked and active(c) == cfg(c) and cfg(c) != FIRST.get(c)))
   val witnessNoFailedAtRest = not(atRest and COMPS.exists(c => comp(c).state == L::Failed))
 }
 
@@ -765,17 +1151,23 @@ module unit_change {
 // check: unit_change_best_effort invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_best_effort invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_best_effort invariant removalsAreLast holds
+// check: unit_change_best_effort invariant theOldObjectIsNotStartedAgain holds
+// check: unit_change_best_effort invariant theOldObjectIsNotDisposedEarly holds
+// check: unit_change_best_effort invariant theRulesOfAChangeHold holds
+// check: unit_change_best_effort invariant theBoundHoldsNothingBack holds
 // check: unit_change_best_effort temporal onlyLifecycleSteps holds
 // check: unit_change_best_effort invariant witnessNoGraphAsAccepted violated -- witness
 // check: unit_change_best_effort invariant witnessNoSwitch violated -- witness
 // check: unit_change_best_effort invariant witnessNoSwitchOfAFailedComponent violated -- witness
 // check: unit_change_best_effort invariant witnessNoOldSettingsKept violated -- witness
 // check: unit_change_best_effort invariant witnessNoFailedAtRest violated -- witness
+// check: unit_change_best_effort temporal everyChangeEnds holds
+// check: unit_change_best_effort temporal theGraphSettles holds
 module unit_change_best_effort {
   import unit_change(
-    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("InPlace", "Recreate"),
-    ALLOWED = Set("apply"), MAX_CHANGES = 2, MAX_REFUSALS = 1
+    ALLOWED = Set("apply"), MAX_CHANGES = 2, MAX_REFUSALS = 1, HOST_REQUESTS = 0
   ).*
 }
 
@@ -790,6 +1182,11 @@ module unit_change_best_effort {
 // check: unit_change_all_or_nothing invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_all_or_nothing invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_all_or_nothing invariant removalsAreLast holds
+// check: unit_change_all_or_nothing invariant theOldObjectIsKeptWhileTheChangeIsOpen holds
+// check: unit_change_all_or_nothing invariant nothingIsAppliedWhileTheChangeIsPrepared holds
+// check: unit_change_all_or_nothing invariant anEarlierFailureDoesNotFailTheChange holds
+// check: unit_change_all_or_nothing invariant theRulesOfAChangeHold holds
+// check: unit_change_all_or_nothing invariant theBoundHoldsNothingBack holds
 // check: unit_change_all_or_nothing temporal onlyLifecycleSteps holds
 // check: unit_change_all_or_nothing invariant witnessNoGraphAsAccepted violated -- witness
 // check: unit_change_all_or_nothing invariant witnessNoOpenChange violated -- witness
@@ -798,11 +1195,20 @@ module unit_change_best_effort {
 // check: unit_change_all_or_nothing invariant witnessNoSwitchBack violated -- witness
 // check: unit_change_all_or_nothing invariant witnessNoFailedAfterSwitchBack violated -- witness
 // check: unit_change_all_or_nothing invariant witnessNoPutBackAtTheLimit violated -- witness
+// check: unit_change_all_or_nothing invariant witnessNoOldObjectKept violated -- witness
+// check: unit_change_all_or_nothing invariant witnessNoChangeAppliedBesideAnEarlierFailure violated -- witness
+// check: unit_change_all_or_nothing invariant witnessNoDamagedObjectKept violated -- witness: a switch of the open change replaces an object that a failure damaged, and the change keeps that object
+// check: unit_change_all_or_nothing invariant witnessNoDamagedObjectComesBack violated -- witness: the change is put back, the damaged object is the object of its component again, and the component is Failed
+// check: unit_change_all_or_nothing invariant witnessNoObjectBuiltWhileAChangeIsPrepared violated -- witness: the graph builds a component while its change is prepared, from the settings from before the change
+// check: unit_change_all_or_nothing temporal everyChangeEnds holds
+// check: unit_change_all_or_nothing temporal theGraphSettles holds
+// check: unit_change_all_or_nothing temporal everyChangeEndsWithoutItsLimit holds
+// check: unit_change_all_or_nothing temporal theGraphSettlesWithNoStepTaken violated -- witness: a definition is accepted, and then no step is taken
 module unit_change_all_or_nothing {
   import unit_change(
-    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("InPlace", "Recreate"),
-    ALLOWED = Set("apply", "allOrNothing", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1
+    ALLOWED = Set("apply", "allOrNothing", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
   ).*
 }
 
@@ -817,17 +1223,23 @@ module unit_change_all_or_nothing {
 // check: unit_change_pipeline invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_pipeline invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_pipeline invariant removalsAreLast holds
+// check: unit_change_pipeline invariant theOldObjectIsKeptWhileTheChangeIsOpen holds
+// check: unit_change_pipeline invariant theRulesOfAChangeHold holds
+// check: unit_change_pipeline invariant theBoundHoldsNothingBack holds
 // check: unit_change_pipeline temporal onlyLifecycleSteps holds
-// check: unit_change_pipeline invariant witnessNoSubscriberWaits violated -- witness
+// check: unit_change_pipeline invariant witnessNoSubscriberRunsThroughTheSwitch violated -- witness
 // check: unit_change_pipeline invariant witnessNoSubscriberBehindTheNewObject violated -- witness
 // check: unit_change_pipeline invariant witnessNoPutBackForAStop violated -- witness
 // check: unit_change_pipeline invariant witnessNoStagedObjectLeft violated -- witness
 // check: unit_change_pipeline invariant witnessNoChangeAppliedWhole violated -- witness
+// check: unit_change_pipeline invariant witnessNoOldObjectKept violated -- witness
+// check: unit_change_pipeline temporal everyChangeEnds holds
+// check: unit_change_pipeline temporal theGraphSettles holds
 module unit_change_pipeline {
   import unit_change(
-    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 2,
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 2,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
-    ALLOWED = Set("apply", "allOrNothing"), MAX_CHANGES = 1, MAX_REFUSALS = 1
+    ALLOWED = Set("apply", "allOrNothing"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
   ).*
 }
 
@@ -842,14 +1254,18 @@ module unit_change_pipeline {
 // check: unit_change_membership invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_membership invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_membership invariant removalsAreLast holds
+// check: unit_change_membership invariant theRulesOfAChangeHold holds
+// check: unit_change_membership invariant theBoundHoldsNothingBack holds
 // check: unit_change_membership temporal onlyLifecycleSteps holds
 // check: unit_change_membership invariant witnessNoRemoval violated -- witness
 // check: unit_change_membership invariant witnessNoAddition violated -- witness
+// check: unit_change_membership temporal everyChangeEnds holds
+// check: unit_change_membership temporal theGraphSettles holds
 module unit_change_membership {
   import unit_change(
-    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
     VERSIONS = 1, FIRST = Map(0 -> 1, 1 -> 0), KINDS = Set("InPlace"),
-    ALLOWED = Set("apply", "membership", "shutdown"), MAX_CHANGES = 2, MAX_REFUSALS = 0
+    ALLOWED = Set("apply", "membership", "shutdown"), MAX_CHANGES = 2, MAX_REFUSALS = 0, HOST_REQUESTS = 0
   ).*
 }
 
@@ -864,16 +1280,21 @@ module unit_change_membership {
 // check: unit_change_requests invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_requests invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_requests invariant removalsAreLast holds
+// check: unit_change_requests invariant aWithdrawalPutsTheChangeBack holds
+// check: unit_change_requests invariant theRulesOfAChangeHold holds
+// check: unit_change_requests invariant theBoundHoldsNothingBack holds
 // check: unit_change_requests temporal onlyLifecycleSteps holds
 // check: unit_change_requests invariant witnessNoShutdownOfAnOpenChange violated -- witness
 // check: unit_change_requests invariant witnessNoWithdrawn violated -- witness
 // check: unit_change_requests invariant witnessNoPutBack violated -- witness
 // check: unit_change_requests invariant witnessNoChangeAppliedWhole violated -- witness
+// check: unit_change_requests temporal everyChangeEnds holds
+// check: unit_change_requests temporal theGraphSettles holds
 module unit_change_requests {
   import unit_change(
-    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 3, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set(), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 7, MAX_FAULTS = 1,
     VERSIONS = 2, FIRST = Map(0 -> 1, 1 -> 1), KINDS = Set("Recreate"),
-    ALLOWED = Set("apply", "allOrNothing", "withdraw", "start", "stop", "retry", "shutdown"), MAX_CHANGES = 1, MAX_REFUSALS = 1
+    ALLOWED = Set("apply", "allOrNothing", "withdraw", "start", "stop", "retry", "shutdown"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 3
   ).*
 }
 
@@ -890,16 +1311,62 @@ module unit_change_requests {
 // check: unit_change_whole_membership invariant aNewNodeWaitsForItsChange holds
 // check: unit_change_whole_membership invariant noNodeWaitsForAChangeThatEnded holds
 // check: unit_change_whole_membership invariant removalsAreLast holds
+// check: unit_change_whole_membership invariant theRulesOfAChangeHold holds
+// check: unit_change_whole_membership invariant theBoundHoldsNothingBack holds
+// check: unit_change_whole_membership temporal everyChangeEndsWithoutItsLimit holds
 // check: unit_change_whole_membership temporal onlyLifecycleSteps holds
 // check: unit_change_whole_membership invariant witnessNoNodeWaitsForItsChange violated -- witness
 // check: unit_change_whole_membership invariant witnessNoAddedByAWholeChange violated -- witness
 // check: unit_change_whole_membership invariant witnessNoNewNodeRemovedAtPutBack violated -- witness
 // check: unit_change_whole_membership invariant witnessNoRemovalAfterTheChange violated -- witness
 // check: unit_change_whole_membership invariant witnessNoPutBackAtTheLimit violated -- witness
+// check: unit_change_whole_membership temporal everyChangeEnds holds
+// check: unit_change_whole_membership temporal theGraphSettles holds
 module unit_change_whole_membership {
   import unit_change(
-    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 2, MAX_FAULTS = 1,
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
     VERSIONS = 1, FIRST = Map(0 -> 1, 1 -> 0), KINDS = Set("Recreate"),
-    ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1
+    ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
+  ).*
+}
+
+// `big-orders` (1) reads `orders` (0), and `orders` is not in the graph, so
+// `big-orders` is Blocked. The host gives one definition with new settings
+// for `big-orders`, best effort or all-or-nothing. The change ends: a
+// component that cannot start does not hold it open.
+// check: unit_change_blocked invariant theRulesOfAChangeHold holds
+// check: unit_change_blocked invariant theBoundHoldsNothingBack holds
+// check: unit_change_blocked temporal everyChangeEndsWithoutItsLimit holds
+// check: unit_change_blocked temporal onlyLifecycleSteps holds
+// check: unit_change_blocked temporal everyChangeEnds holds
+// check: unit_change_blocked temporal theGraphSettles holds
+// check: unit_change_blocked invariant witnessNoUpdateOfABlockedComponent violated -- witness: `big-orders` is Blocked and has the new settings
+// check: unit_change_blocked invariant witnessNoOpenChange violated -- witness
+module unit_change_blocked {
+  import unit_change(
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
+    VERSIONS = 2, FIRST = Map(0 -> 0, 1 -> 1), KINDS = Set("InPlace", "Recreate"),
+    ALLOWED = Set("apply", "allOrNothing", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
+  ).*
+}
+
+// `big-orders` (1) reads `orders` (0), and neither is in the graph. The
+// host gives one all-or-nothing definition that adds `big-orders`, `orders`
+// or both. A change that adds only `big-orders` ends as applied: the
+// component is built, it is Blocked, and it waits for `orders` like any
+// component whose producer is not in the graph.
+// check: unit_change_added_waits invariant theRulesOfAChangeHold holds
+// check: unit_change_added_waits invariant theBoundHoldsNothingBack holds
+// check: unit_change_added_waits temporal everyChangeEndsWithoutItsLimit holds
+// check: unit_change_added_waits temporal onlyLifecycleSteps holds
+// check: unit_change_added_waits temporal everyChangeEnds holds
+// check: unit_change_added_waits temporal theGraphSettles holds
+// check: unit_change_added_waits invariant witnessNoAddedComponentWaitsAfterItsChange violated -- witness: the change that adds `big-orders` is applied, and `big-orders` is Blocked
+// check: unit_change_added_waits invariant witnessNoAddedByAWholeChange violated -- witness: the change adds both, and both run
+module unit_change_added_waits {
+  import unit_change(
+    N = 2, INPUTS = Set((0, 1)), AUTO_START = Set(0, 1), RETRY_LIMIT = 1, MAX_REQUESTS = 4, MAX_FAULTS = 1,
+    VERSIONS = 1, FIRST = Map(0 -> 0, 1 -> 0), KINDS = Set("Recreate"),
+    ALLOWED = Set("apply", "allOrNothing", "membership", "limit"), MAX_CHANGES = 1, MAX_REFUSALS = 1, HOST_REQUESTS = 0
   ).*
 }

@@ -38,9 +38,9 @@
 // - W3. A component that cannot start is Blocked. When nothing is in
 //   progress, a component with a finding that holds its start is not started
 //   and is not Stopped, which means "can start". A Blocked component has
-//   such a finding, or a producer of it is in the graph and has not started.
-//   In the second case the definition has nothing to say about the
-//   component: the cause is upstream.
+//   such a finding. A producer that is in the graph and does not run, or
+//   cannot be built, is not a finding and blocks nothing: the definition
+//   finds nothing at its subscriber, and the subscriber can run.
 // - W4. The two answers name the same problem. When nothing is in progress:
 //   - a finding that holds the build of a component is in the lifecycle's
 //     list as "resource absent" at that component, or as "clean-up failed"
@@ -69,10 +69,8 @@
 // models list where DrasiLib differs from the design.
 //
 // Abstracted away: everything that the two models leave out. The lifecycle
-// model has one part that can go away, so a store that a pipe keeps its
-// changes on stays (W1). It states a connection that does not fit by its
-// two ends, so a finding about a path that depends on a component further
-// up than the producer is left out (W1 refuses such a definition).
+// model has one part that can go away, and it states a connection that does
+// not fit by its two ends.
 //
 // Bounds: those of `component_state` (N, MAX_REQUESTS, MAX_FAULTS,
 // RETRY_LIMIT), on a definition of N entries.
@@ -131,11 +129,9 @@ module dependency_wait {
     T::findingsAt(g, entryOf(c)).filter(f => f.holds == what)
 
   // The finding `f` at the component `c` is about its connection from `p`:
-  // it names `p`, or it names the store of that connection's pipe.
+  // it names `p`.
   pure def aboutConnection(f: T::Finding, p: int, c: int): bool =
-    if (T::ABOUT_A_RESOURCE.contains(f.problem))
-      entryOf(c).inputs.exists(k => k.producer == nameOf(p) and k.store == f.part)
-    else f.part == nameOf(p)
+    not(T::ABOUT_A_RESOURCE.contains(f.problem)) and f.part == nameOf(p)
 
   def inGraph(c: int): bool = L::comp(c).state != L::NotInGraph
   // The configuration owner has the part in the definition.
@@ -178,7 +174,7 @@ module dependency_wait {
   // Nothing is in progress, and the instance is not shutting down.
   def atRest: bool = not(L::changing) and not(L::s.shutdown)
 
-  // W1: the constants of the lifecycle model are what `graph_topology`
+  // [W1] The constants of the lifecycle model are what `graph_topology`
   // finds for the definition.
   val lifecycleInputsMatchTheDefinition = and {
     COMPS.forall(a => COMPS.forall(b => nameOf(a) == nameOf(b) implies a == b)),
@@ -192,10 +188,10 @@ module dependency_wait {
     MISFITS == INPUTS.filter(pc => held(WHOLE, pc._2, Start).exists(f => aboutConnection(f, pc._1, pc._2))),
   }
 
-  // W2: a component that cannot be built does not start or run.
+  // [W2] A component that cannot be built does not start or run.
   val noStartWithoutTheParts = COMPS.forall(c => (inGraph(c) and holdsBuild(c)) implies not(L::isActive(L::comp(c).state)))
 
-  // W2: a component that cannot be built is Pending.
+  // [W2] A component that cannot be built is Pending.
   val cannotBeBuiltIsPending = atRest implies COMPS.forall(c => inGraph(c) implies and {
     (L::comp(c).state == L::Pending) == (holdsBuild(c) and not(L::comp(c).object) and L::comp(c).state != L::CreationFailed),
     holdsBuild(c) implies or {
@@ -204,16 +200,13 @@ module dependency_wait {
     },
   })
 
-  // W3: a component that cannot start is Blocked.
+  // [W3] A component that cannot start is Blocked.
   val cannotStartIsBlocked = atRest implies COMPS.forall(c => inGraph(c) implies and {
     holdsStart(c) implies (not(L::isActive(L::comp(c).state)) and L::comp(c).state != L::Stopped),
-    L::comp(c).state == L::Blocked implies or {
-      holdsStart(c),
-      L::producersOf(c).exists(p => inGraph(p) and not(L::hasStarted(L::comp(p)))),
-    },
+    L::comp(c).state == L::Blocked implies holdsStart(c),
   })
 
-  // W4: the lifecycle's list and the findings name the same problem.
+  // [W4] The lifecycle's list and the findings name the same problem.
   val listAndFindingsAgree = atRest implies COMPS.forall(c => inGraph(c) implies and {
     holdsBuild(c) implies or {
       L::problemsAt(c).contains(L::NoResource),
@@ -226,10 +219,53 @@ module dependency_wait {
         implies L::causesOf(c).contains({ root: p, problem: L::NotAdded })),
   })
 
-  // W4: every component with a finding is held back by an entry of the
+  // [W4] Every component with a finding is held back by an entry of the
   // list of what needs fixing.
   val everyFindingIsInTheList = atRest implies COMPS.forall(c =>
     (inGraph(c) and findingsOf(c) != Set()) implies L::needsFixing.exists(k => L::heldBack(k).contains(c)))
+
+  // ------------------------------------------------------------------
+  // Things finish
+  // ------------------------------------------------------------------
+
+  // Each check here is about a whole run, and not about one state. It holds
+  // for every run in which no step that the graph or a component can take
+  // by itself stays untaken for ever. A request and a failure are not such
+  // steps.
+  action ownStep = all {
+    L::ownStep,
+    T::graph' = T::graph,
+    T::before' = T::before,
+    T::last' = T::last,
+    T::changes' = T::changes,
+  }
+
+  // Nothing is left to fix: every component is in the graph and is to run,
+  // the definition has no finding, and the list of what needs fixing is
+  // empty.
+  def nothingIsMissing: bool = and {
+    not(L::s.shutdown), not(L::paused), L::needsFixing == Set(),
+    COMPS.forall(c => inGraph(c) and L::comp(c).toRun and L::comp(c).retire == L::NoRetirement and findingsOf(c) == Set()),
+  }
+  def allRun: bool = COMPS.forall(c => L::comp(c).state == L::Running)
+
+  // [W2, W3] Every wait ends once its cause is fixed. If the time comes
+  // from which nothing is missing, the time comes from which every
+  // component is Running: a component that was Pending for an absent part
+  // is built, and one that was Blocked starts.
+  temporal aWaitEndsWhenItsCauseIsFixed =
+    weakFair(ownStep, (L::s, T::graph, T::before, T::last, T::changes)) implies
+      (eventually(always(nothingIsMissing)) implies eventually(always(allRun)))
+
+  // Witness: the same without the steps that are taken by themselves.
+  temporal aWaitEndsWithNoStepTaken = eventually(always(nothingIsMissing)) implies eventually(always(allRun))
+
+  // [W2, W3] The graph settles on a definition: whatever is absent, the
+  // time comes when nothing is in progress, or a paused component waits
+  // for a request.
+  temporal theGraphSettles =
+    weakFair(ownStep, (L::s, T::graph, T::before, T::last, T::changes)) implies
+      always(eventually(not(L::changing) or L::paused))
 
   // ------------------------------------------------------------------
   // Witnesses
@@ -260,11 +296,11 @@ module dependency_wait {
   val witnessNoBlockedForAConnectionThatDoesNotFit =
     not(atRest and COMPS.exists(c => L::comp(c).state == L::Blocked and doesNotFit(c)
       and L::producersOf(c).forall(p => L::comp(p).state == L::Running)))
-  // A component is Blocked and the definition finds nothing at it: its
-  // producer cannot be built.
-  val witnessNoBlockedWithoutAFinding =
-    not(atRest and COMPS.exists(c => L::comp(c).state == L::Blocked and findingsOf(c) == Set()
-      and L::producersOf(c).exists(p => holdsBuild(p))))
+  // A component is Running and the definition finds nothing at it, while
+  // its producer cannot be built.
+  val witnessNoRunningBehindAProducerThatCannotBeBuilt =
+    not(atRest and COMPS.exists(c => L::comp(c).state == L::Running and findingsOf(c) == Set()
+      and L::producersOf(c).exists(p => L::comp(p).state == L::Pending and holdsBuild(p))))
   // Every component runs, and the definition finds nothing.
   val witnessNoGraphRunsWithoutFindings =
     not(COMPS.forall(c => L::comp(c).state == L::Running and findingsOf(c) == Set()))
@@ -272,7 +308,7 @@ module dependency_wait {
 
 // The example of the notes: `orders`, a source, `big-orders`, a query that
 // keeps its state on the store `disk`, and `email`, a reaction. The store
-// can go away. Without it `big-orders` is Pending and `email` is Blocked.
+// can go away. Without it `big-orders` is Pending, and `email` can run.
 // check: dependency_wait_store invariant lifecycleInputsMatchTheDefinition holds
 // check: dependency_wait_store invariant noStartWithoutTheParts holds
 // check: dependency_wait_store invariant cannotBeBuiltIsPending holds
@@ -282,16 +318,19 @@ module dependency_wait {
 // check: dependency_wait_store invariant witnessNoPendingForAnAbsentStore violated -- witness
 // check: dependency_wait_store invariant witnessNoCreationFailedWithAFinding violated -- witness
 // check: dependency_wait_store invariant witnessNoBlockedForAnAbsentProducer violated -- witness
-// check: dependency_wait_store invariant witnessNoBlockedWithoutAFinding violated -- witness
+// check: dependency_wait_store invariant witnessNoRunningBehindAProducerThatCannotBeBuilt violated -- witness: `big-orders` is Pending without the store, and `email` is Running
 // check: dependency_wait_store invariant witnessNoGraphRunsWithoutFindings violated -- witness
+// check: dependency_wait_store temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: dependency_wait_store temporal theGraphSettles holds
+// check: dependency_wait_store temporal aWaitEndsWithNoStepTaken violated -- witness: the store is there again, and no step is taken
 module dependency_wait_store {
   import dependency_wait(
     N = 3,
     HOST = Set(),
     ENTRY = Map(
       0 -> { name: "orders", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
-      1 -> { name: "big-orders", kind: "query", mode: "volatile", inputs: Set({ producer: "orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "disk" }) },
-      2 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "big-orders", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "startingState", limit: false }), slots: Set() }
+      1 -> { name: "big-orders", kind: "query", mode: "volatile", inputs: Set({ producer: "orders", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "disk" }) },
+      2 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "big-orders", output: "out", input: "in" }), slots: Set() }
     ),
     STORES = Set(),
     STORES_THAT_GO = Set({ name: "disk", kind: "memoryStore" }),
@@ -317,13 +356,15 @@ module dependency_wait_store {
 // check: dependency_wait_plugin invariant witnessNoPendingForAMissingPlugin violated -- witness
 // check: dependency_wait_plugin invariant witnessNoBlockedForAnAbsentProducer violated -- witness
 // check: dependency_wait_plugin invariant witnessNoGraphRunsWithoutFindings violated -- witness
+// check: dependency_wait_plugin temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: dependency_wait_plugin temporal theGraphSettles holds
 module dependency_wait_plugin {
   import dependency_wait(
     N = 2,
     HOST = Set(),
     ENTRY = Map(
       0 -> { name: "orders", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
-      1 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set() }
+      1 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "orders", output: "out", input: "in" }), slots: Set() }
     ),
     STORES = Set(),
     STORES_THAT_GO = Set(),
@@ -352,13 +393,15 @@ module dependency_wait_plugin {
 // check: dependency_wait_shared invariant witnessNoPendingForAnAbsentStore violated -- witness
 // check: dependency_wait_shared invariant witnessNoPendingBehindAHolder violated -- witness: the producer waits for the store that its subscriber still holds
 // check: dependency_wait_shared invariant witnessNoGraphRunsWithoutFindings violated -- witness
+// check: dependency_wait_shared temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: dependency_wait_shared temporal theGraphSettles holds
 module dependency_wait_shared {
   import dependency_wait(
     N = 2,
     HOST = Set("stableComponentIds"),
     ENTRY = Map(
       0 -> { name: "orders", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "disk" }) },
-      1 -> { name: "big-orders", kind: "query", mode: "volatile", inputs: Set({ producer: "orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "processing", resource: "disk" }) }
+      1 -> { name: "big-orders", kind: "query", mode: "volatile", inputs: Set({ producer: "orders", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "disk" }) }
     ),
     STORES = Set(),
     STORES_THAT_GO = Set({ name: "disk", kind: "durableStore" }),
@@ -373,9 +416,9 @@ module dependency_wait_shared {
   ).*
 }
 
-// A connection that the graph accepts and that does not fit: `email` asks
-// for a replay, and `orders` gives none. `email` is Blocked while `orders`
-// runs.
+// A connection that the graph accepts and that does not fit: `email` reads
+// the output `alerts` of `orders`, and `orders` has no such output. `email`
+// is Blocked while `orders` runs.
 // check: dependency_wait_misfit invariant lifecycleInputsMatchTheDefinition holds
 // check: dependency_wait_misfit invariant noStartWithoutTheParts holds
 // check: dependency_wait_misfit invariant cannotBeBuiltIsPending holds
@@ -384,13 +427,15 @@ module dependency_wait_shared {
 // check: dependency_wait_misfit invariant everyFindingIsInTheList holds
 // check: dependency_wait_misfit invariant witnessNoBlockedForAnAbsentProducer violated -- witness
 // check: dependency_wait_misfit invariant witnessNoBlockedForAConnectionThatDoesNotFit violated -- witness
+// check: dependency_wait_misfit temporal aWaitEndsWhenItsCauseIsFixed holds
+// check: dependency_wait_misfit temporal theGraphSettles holds
 module dependency_wait_misfit {
   import dependency_wait(
     N = 2,
     HOST = Set(),
     ENTRY = Map(
       0 -> { name: "orders", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
-      1 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set() }
+      1 -> { name: "email", kind: "reaction", mode: "plain", inputs: Set({ producer: "orders", output: "alerts", input: "in" }), slots: Set() }
     ),
     STORES = Set(),
     STORES_THAT_GO = Set(),
@@ -399,41 +444,6 @@ module dependency_wait_misfit {
     MISFITS = Set((0, 1)),
     USES = Set(),
     AUTO_START = Set(0, 1),
-    RETRY_LIMIT = 1,
-    MAX_REQUESTS = 2,
-    MAX_FAULTS = 1
-  ).*
-}
-
-// A fault on a path: `email` must deliver each change once, and
-// `big-orders` follows `orders` from the changes only, so a stop of
-// `big-orders` can skip a change. The finding is at `email` and names
-// `big-orders`. `email` is Blocked while `big-orders` runs. The store
-// stays.
-// check: dependency_wait_path invariant lifecycleInputsMatchTheDefinition holds
-// check: dependency_wait_path invariant noStartWithoutTheParts holds
-// check: dependency_wait_path invariant cannotBeBuiltIsPending holds
-// check: dependency_wait_path invariant cannotStartIsBlocked holds
-// check: dependency_wait_path invariant listAndFindingsAgree holds
-// check: dependency_wait_path invariant everyFindingIsInTheList holds
-// check: dependency_wait_path invariant witnessNoBlockedForAnAbsentProducer violated -- witness
-// check: dependency_wait_path invariant witnessNoBlockedForAConnectionThatDoesNotFit violated -- witness: the finding is "path can skip a change"
-module dependency_wait_path {
-  import dependency_wait(
-    N = 3,
-    HOST = Set("stableComponentIds"),
-    ENTRY = Map(
-      0 -> { name: "orders", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "disk" }) },
-      1 -> { name: "big-orders", kind: "query", mode: "persistent", inputs: Set({ producer: "orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "disk" }) },
-      2 -> { name: "email", kind: "deliveryReaction", mode: "delivery", inputs: Set({ producer: "big-orders", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "delivery", resource: "disk" }) }
-    ),
-    STORES = Set({ name: "disk", kind: "durableStore" }),
-    STORES_THAT_GO = Set(),
-    PLUGINS_THAT_GO = Set(),
-    INPUTS = Set((0, 1), (1, 2)),
-    MISFITS = Set((1, 2)),
-    USES = Set(),
-    AUTO_START = Set(0, 1, 2),
     RETRY_LIMIT = 1,
     MAX_REQUESTS = 2,
     MAX_FAULTS = 1

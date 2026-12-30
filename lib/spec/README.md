@@ -5,7 +5,7 @@ written in [Quint](https://github.com/quint-co/quint). Its purpose is to be
 the single source of truth for the graph:
 
 - what the graph may contain;
-- how its components, resources, ports and pipes behave;
+- how its components, resources, ports and connections behave;
 - how the graph moves from one desired state to the next;
 - how data and transactions flow through it and how it recovers from
   failures;
@@ -44,7 +44,7 @@ get right through tests and review alone:
 
 - the lifecycle of the graph and its members, including changes to the graph
   while it runs;
-- the flow of data between components, through ports, pipes and journals;
+- the flow of data between components, through their ports;
 - recovery from failures and process restarts.
 
 Their rules are spread across code and prose: the maintainers guide, trait
@@ -108,22 +108,18 @@ What the graph may contain, and when a definition of it is valid:
     specification;
   - construction generations and operation epochs.
 - **Resources:** what components use, and the resources each depends on.
-- **Ports:** a component's inputs and outputs, their formats, and the
-  requirements each states of its connections.
-- **Connections:**
-  - each runs from an output port to an input port, through a pipe;
-  - each has a policy (`RelationshipPolicy`): activation coupling, whether
-    creation or binding requires it, starting-state settings, replaceability,
-    failure propagation, and whether removing an endpoint may orphan it;
-  - subscriptions and control links.
-- **Pipes:** the bounded, byte-bounded, broadcast, ranked-input, retained,
-  QoS-journal and external families, and the capabilities each provides
-  (`PipeCapability`).
+- **Ports:** a component's inputs and outputs, each with a name and a kind,
+  and what an OUT port says about its records.
+- **Connections:** each joins an input port of one component, the
+  subscriber, to an output port of another, the producer. A connection has
+  no parts of its own: the records are in the buffer of the OUT port
+  ([Data flow](#data-flow)).
 - **Validity:**
-  - what is refused before anything is built: duplicate ports, incompatible
-    connections, cycles, and invalid cleanup limits;
-  - one producer output feeds at most one input port of a subscriber;
-  - which declarations may wait for others to arrive.
+  - what is refused before anything is built: a fault of the entry that a
+    change applies, and a cycle of connections;
+  - what is never refused and makes a component wait: a part that is absent
+    or that does not fit;
+  - a removal, which is never refused.
 
 ### Roles
 
@@ -143,30 +139,34 @@ How a component states what it provides and requires:
 
 - its description and declaration (`ComponentDescription`, and a factory's
   `declare`);
-- its ports' formats and pipe requirements, and its output progress;
 - its recovery contract (`ComponentRecovery`);
 - its capabilities: the closed capability set and its laws, a kind's four
   lists, and fingerprints and change marks
   ([capabilities](../../docs/reference/capabilities.md)).
 
-How the graph checks these before it connects or starts anything, and which
-recovery guarantees (`RecoveryGuarantee`: acceptance, replay, committed
-processing, publication, external effects) it grants along a path.
+How the graph checks these before it builds or starts anything: a slot
+against the resource bound to it, and a component against its scope. No
+capability is claimed or required at a port: an input is matched to an
+output by the name and the kind of the port only. A graph logs none of the
+data that flows or all of it ([Data flow](#data-flow)), so no guarantee is
+worked out along a path.
 
 ### Lifecycle
 
 The states, transitions and obligations of each of the following:
 
-- **The graph** (`GraphState`).
+- **The graph** (`GraphState`), its change status, and the list of what
+  needs fixing.
 - **Components:**
-  - creation (`RealizationState`), execution (`ComponentLifecycle`), health
-    and failures;
+  - one state for each component, where DrasiLib has two today
+    (`RealizationState`, `ComponentLifecycle`), with health and failures
+    beside it;
   - the six hooks (`initialize`, `start`, `pause`, `resume`, `stop`,
     `dispose`) and their contracts;
+  - what a component depends on, and what it waits for;
   - retirement, with its `DisposeReason` and `StateIntent`.
 - **Resources** (`ResourceRealization`).
 - **Connections** (`BindingState`, `DataAvailability`).
-- **Ports and pipes:** when they accept, deliver, close and cancel.
 
 ### Changing the graph
 
@@ -183,12 +183,13 @@ The states, transitions and obligations of each of the following:
   - rechecks the preview;
   - drains and stops what changes;
   - commits;
-  - creates, binds and starts, in the order data dependencies require;
+  - creates, connects and starts;
   - reports.
 - **Updates:** an update is assessed, then applied at a boundary the graph
   sets (`UpdateBoundary`: pause, stop or replace).
 - **Removal and directives:**
-  - removal follows its `RemovalPolicy` (reject, cascade, orphan or drain);
+  - a removal is never refused: what reads a removed component finishes
+    its output and waits;
   - one-time directives replace, restart or erase a component.
 - **Convergence:** acceptance comes before realization, retryable failures
   are retried, and the graph reaches the desired state or reports why it
@@ -196,40 +197,38 @@ The states, transitions and obligations of each of the following:
 
 ### Data flow
 
-- Order within each producer stream, backpressure, fan-out to several
-  subscribers, and when a producer may confirm an output.
-- Delivery to reactions, and what `Accepted` and `Handled` completion mean.
-- What pausing, stopping, failing, replacing or removing a component does to
-  its connections:
-  - switching edges off and on, and recording what is skipped meanwhile;
-  - catch-up and re-reads;
-  - the history a producer keeps for a returning subscriber.
-- Journals: retention, subscriber cursors and admission.
-- Starting state (bootstrap), and its handover to live changes.
+- One buffer for each OUT port of a component, with a position for each
+  reader, and the join that puts the records of several IN ports in order.
+- What a record holds: the schema and the transforms of a port, the two
+  times of a record, and the chain in its id.
+- What a reader does when its sender stops, fails or waits.
+- A sender that never waits for a reader, and a reader that loses its place
+  at a full buffer and is in error; what a sender and the graph can find
+  out about a reader; and a buffer whose size its component changes.
+- The switch of the flow: start, stop, and drain and then stop.
+- The flow with the states of the components: which state lets data flow,
+  and what a stop, a removal and a new object of a component do to the data.
+- How a component that is not a source starts: empty, from its senders or
+  from a bootstrap provider.
+- A graph that logs none of the data that flows, and a graph that logs all
+  of it.
 
 ### Transactions
 
-- **Source transactions:**
-  - a source frames the changes of one upstream transaction as one envelope,
-    within limits (`SourceTransactionLimits`);
-  - keeping source transactions whole in a continuous model requires atomic
-    publication on a persistent store.
-- **The transaction model:** continuous models run as steps of one
-  transaction for each input, and the input position and output commit
-  together ([transaction model](../../docs/reference/transaction-model.md)).
-- **Transactional delivery:** reactions and pipes that deliver and
-  acknowledge atomically.
+- One step of a component is one transaction: the record that it read, the
+  change of its state and the records that it sends.
+- **Source transactions:** the changes of one transaction of a source's
+  outside system, within limits (`SourceTransactionLimits`).
 - **Participation:** how a component declares that it takes part, and what
   holds across failures.
 
 ### Recovery
 
-- Completion boundaries, from admission to external effects, and a process
-  restart at any point.
-- Replay of unconfirmed output, fencing after an uncertain commit, and
-  exactly-once effects.
-- Resets and rebootstrap, and what survives with volatile and with persistent
-  stores.
+- A component that fails and comes back, and a component that restarts
+  completely.
+- A restart of the process, for a graph that logs none of its data and for
+  one that logs all of it.
+- Resets, and the loss of a store.
 
 ## Authority
 
@@ -271,14 +270,21 @@ Where an accepted model covers an area:
     abstracts away, and its bounds.
 - **State and actions:**
   - The actions describe the mechanism the graph uses.
-  - They also describe the environment: components, hooks, stores and pipes
-    may do anything their contracts permit, such as succeed, fail, hang until
+  - They also describe the environment: components, hooks and stores may do
+    anything their contracts permit, such as succeed, fail, hang until
     cancelled, or face a process restart at any point.
   - Nondeterminism (`nondet`, `any`) expresses this freedom.
 - **Properties:**
   - A safety property is a `val` invariant.
   - A liveness property is a `temporal` property with explicit fairness:
     `weakFair(action, (vars)) implies eventually(goal)`.
+  - Fairness is given only to the steps that the graph, DrasiLib or a
+    component takes by itself (`ownStep` in each model). A request, a
+    failure, a command and a crash are never fair steps: nothing says that
+    they happen. Every model that has steps states in this way that things
+    finish: a stop returns, a removal ends, a change of a host ends, the
+    graph comes to rest, and a wait ends once its cause is fixed. These
+    checks take every hook to return.
   - TLC, as Quint runs it, does not report deadlocks, so a progress property
     can also be an invariant over quiescent states: when nothing more can
     happen, the goal holds.
@@ -291,6 +297,12 @@ Where an accepted model covers an area:
   - Instances at the end of the file fix the constants that TLC checks.
   - Every property holds in the instances of the specified behavior.
   - The instances of other values show what goes wrong.
+  - Quint gives the whole file to the checker as one text, and a file with
+    many instances does not compile (`RangeError: Invalid string length`).
+    So `check.py` gives each run a copy of every model in which only the
+    instance that the run checks is left, and the number of instances of a
+    file has no limit there. `quint verify` by hand on a large file can
+    still fail in that way.
 - **Checks:** each check is a comment line, optionally followed by
   `-- note`:
 
@@ -309,13 +321,29 @@ Where an accepted model covers an area:
   - **A witness:** a property that states the absence of a situation, so its
     violation shows the model reaches that situation. Every property that
     holds has a witness, so that a passing check is not vacuous.
+- **Random runs:** an example graph that is too large for the checker
+  declares long random runs on a comment line, which `simulate.py` makes:
+
+  ```text
+  // run: <instance> <property> <holds|violated> <runs> <steps>
+  ```
+
+  A random run that holds says less than a check: a run that was not tried
+  can still break the property. Use such a line beside the checks of smaller
+  graphs, never in their place.
 - **Names:**
   - Use DrasiLib's names for types, enum variants, trait methods and
     controller operations, and the terms of the
     [glossary](../../docs/glossary.md).
   - Write "reaction" for the output role, "subscriber" for the receiver of a
     connection, and "continuous model" for the role a Continuous Query has.
-- **Bounds:** keep each check under a minute, and preferably to seconds.
+  - `mcg` and `lcg` keep the words of their rules: a sender is the producer
+    of a connection, and a reader is its subscriber. Their headers say so.
+    A rule of `graph_flow` keeps the words of the model that it speaks of.
+- **Bounds:** keep each check under a minute, and preferably to seconds. A
+  whole-run check (`temporal`) needs far more time than an invariant: put it
+  on an instance of two components or on a small instance of its own, and
+  keep it to minutes.
 
 ## From checks to proofs
 
@@ -338,52 +366,68 @@ recorded from DrasiLib against the specification.
 
 ## Status
 
-- **Accepted models:** `component_state`, `graph_topology`, `data_flow`,
-  `changing_graph` and `dependency_wait`, accepted on 2026-12-19, and
-  `process_restart`, `starting_state` and `transaction`, accepted on
-  2026-12-20. They state a design, and none of them has a behavior switch.
-  The code does not follow them yet: the header of each lists where
-  DrasiLib differs, and the code is being changed to follow them. In
-  `graph_topology` the rules for matching what a part requires against what
-  another provides are the code's rules.
-- **The accepted models of data:** `process_restart`, `starting_state` and
-  `transaction` cover data across a restart of the process, the handover
-  from a starting state to the changes after it, and the changes of one
-  source transaction kept whole. The code was compared with their rules on
-  2026-12-20, and the header of each lists where DrasiLib differs, with what
-  was confirmed in the code apart from what was only reported. The largest
-  differences: on a pipe that keeps its changes in memory a producer counts
-  an output as delivered when the pipe has accepted it, not when its
-  subscriber has saved it; a transactional delivery is one write for each
-  operation and not for each source transaction; and nothing says whether
-  a starting state is exact. No check compares the code with them. Each has
-  instances for the weak parts of a path: a pushed source on a pipe that
-  keeps its changes in memory, a continuous model whose state does not
-  outlive the process, a reaction that confirms what it has only taken, a
-  starting state that is not exact for a subscriber that counts, and a
-  source that does not give whole transactions. Those instances show the
-  loss or the repeat as a witness, because the design promises nothing
-  there. One more instance shows a fault that a rule forbids: a source that
-  only reads goes on after a transaction above the limit, and a stored
-  transaction never reaches the graph.
-- **Design models that are not accepted yet:** `drasilib_unit` and
-  `unit_change`, written on 2026-12-20 from the rules of DrasiLib as a unit:
-  what a host can expect when it uses DrasiLib as a black box. They state a
-  design, and neither has a behavior switch. The header of each lists where
-  DrasiLib differs: DrasiLib has no all-or-nothing change, and a node holds
-  one object. Every all-or-nothing change has a time limit and the host can
-  withdraw it, so no finding is open in them. No check compares the code
-  with these two models. For them, `component_state` got one more reason
-  for Pending on 2026-12-20: a node that waits for its change.
-  `dependency_wait` does not have such a node yet: its rule W2 says that a
-  component is Pending exactly when a finding holds its build, and that
-  rule must be stated again before it can.
-- **Models that are not accepted:** the other models were written from the
-  code and its documentation. Their properties have not been reviewed as the
-  rules, and their behavior switches do not yet state their specified
-  values. Where one of them describes what an accepted model replaces
-  (`component_lifecycle` and `start_group` against `component_state`), the
-  accepted model is the rule.
+- **The models:** ten, and they state one design. None describes
+  DrasiLib's current behavior, and none has a behavior switch. The header
+  of each lists its rules and where DrasiLib differs today.
+- **Accepted models:** all ten.
+  - `component_state`, `graph_topology` and `dependency_wait` are the models
+    of the plumbing: the state of a component, the parts of a graph and
+    what can connect to what, and what a component waits for before it can
+    be built or started. They were accepted on 2026-12-19, and their
+    present text is of 2026-12-28. They have no data on their connections.
+    In `graph_topology` the rules for matching what a part requires against
+    what another provides are the code's rules, for the parts that the
+    design has.
+  - `mcg` and `lcg`, accepted on 2026-12-28, are the models of the data flow
+    and of how a component starts: `mcg` for a graph that logs none of the
+    data that flows, and `lcg` for a graph that logs all of it. They were
+    written from the rules of that design, which their headers list, and
+    not from the code. Their present text is of 2026-12-29: a sender never
+    waits for a reader, and in a logged graph a push or a reduce that would
+    drop a record that the store does not have waits for the store.
+  - `graph_flow`, `graph_flow_logged` and `unit_flow`, accepted on
+    2026-12-29, are the joins: models that import two others whole and
+    check that their rules hold together. `graph_flow` has the states of
+    `component_state` and the flow of `mcg` on a graph that changes while
+    data flows. `graph_flow_logged` has the states and the flow of `lcg`,
+    with a crash. `unit_flow` has a change of a host (`unit_change`) and
+    the flow of `mcg`. Each header lists the rules that the join adds (G1
+    to G9, LG1 to LG6, UF1 to UF5).
+  - `drasilib_unit` and `unit_change`, accepted on 2026-12-29, were written
+    from the rules of DrasiLib as a unit: what a host can expect when it
+    uses DrasiLib as a black box. The header of each lists where DrasiLib
+    differs: DrasiLib has no all-or-nothing change, and a node holds one
+    object. Every all-or-nothing change has a time limit and the host can
+    withdraw it, so no finding is open in them. For them, `component_state`
+    has one more reason for Pending: a node that waits for its change.
+    `dependency_wait` does not have such a node yet: its rule W2 says that
+    a component is Pending exactly when a finding holds its build, and that
+    rule must be stated again before it can. In `unit_change` a damaged
+    object that comes back when a change is put back leaves its component
+    Failed, from Stopped or Blocked: that one change of a state is not in
+    the table of `component_state`.
+- **Example graphs:** `tutorial_graphs.qnt` is not a model of its own. It
+  holds graphs of `graph_flow` that are taken from the tutorials of Drasi
+  Server: the small ones are checked, and the large ones have long random
+  runs (`simulate.py`).
+- **The plumbing and the flow:** the two agree, and `graph_flow` checks them
+  together (`graph_flow_logged` for a graph that logs its data).
+  - Data flows through a component only while it is Running and its switch
+    is on.
+  - What a producer does never changes the state of its subscribers. A
+    subscriber whose producer is not built, has stopped or has failed stays
+    as it is, and can be Running before its producer is. It waits for its
+    data by the rules of the flow, and goes on by itself when the producer
+    is back.
+  - Only a producer that leaves the graph changes its subscribers: each
+    finishes its work and is Blocked.
+  - A component that runs and gets no data has a cause that the graph can
+    name: a component before it that does not run, or whose switch is off.
+- **The code:** no code follows `mcg`, `lcg` or `graph_flow` yet, and the
+  code was compared with them only in part: the header of each lists the
+  differences that were confirmed. DrasiLib still holds back a subscriber
+  whose producer does not run, and a connection has a pipe with parts of its
+  own (headers of `component_state` and `graph_topology`).
 - **Proofs:** no property is proved yet, and the proof tooling is not set up
   in this repository.
 - **Conformance:** two checks compare the code with `component_state.qnt`,
@@ -399,7 +443,9 @@ recorded from DrasiLib against the specification.
     the model's table. The check does not show that the code takes the
     model's path: a retry of a failed creation goes through Disposing and
     Pending, and a retry of a started component goes through Stopped, where
-    the model goes to Creating and to Starting directly.
+    the model goes to Creating and to Starting directly. It judges each
+    change on its own, so it does not show that a subscriber stays as it is
+    when its producer stops.
   - No test yet replays a run of a model against the code. CI runs neither
     `check.py` nor `conformance.py`.
 
@@ -407,36 +453,32 @@ What the models cover in each area:
 
 | Area | Covered by the models | Not yet covered |
 |---|---|---|
-| The graph and its schema | The parts of a graph (components with roles, ports, connections and pipes, resources and slots), which ports a role has, what can connect to what, the absence of a cycle, and, as a design, what a change of the graph may do and what the graph reports about a definition: the faults that refuse an entry (a kind that is not known is one, and so is a kind whose plugin is not installed when the entry is added or updated), and the findings that make a component wait (a plugin that goes away after its entry was accepted is one) (`graph_topology`) | Bootstrap pairing, shared `qos` channels, isolation groups, names and IDs, the other findings of a component whose plugin is missing, the format of a graph definition and the place of a fault in its text |
-| Roles | Sources, continuous models and reactions, as far as `pipe`, `catch_up` and `recovery_chain` need them; one abstract component in `component_lifecycle` | Services, bootstrap providers, resource roles, and each role's contract as a whole |
-| Capabilities and declarations | The recovery guarantees `assess` grants one chain (`recovery_chain`); a part of the capability set, a kind's four lists, the laws, and the match of an input, a slot and a scope, with a small catalogue of kinds; as a design, exactly-once delivery along a whole path, with the limit of a pipe and the way each connection catches up on that path, and the way each connection states that its subscriber catches up, from the ways that its kind lists (`graph_topology`) | Descriptions and their relational facts, port formats, the rest of the capability set, a declaration that follows the bound resources, a requirement other than exactly-once delivery along a whole path, a component on such a path that keeps no state, fingerprints |
-| Lifecycle | One component's creation, execution and retirement through the six hooks (`component_lifecycle`); start groups (`start_group`); the design of one state for each component, with what a component depends on, what the loss of a dependency does, retries, the requests that are valid in each state, the graph's change status and, apart from it, the list of what needs fixing when a component does not run (`component_state`); that design with data on every connection, with what a stop that drains must finish and a list of what needs fixing that shows a component that cannot publish (`changing_graph`); that design on a graph definition, where a component with a finding that holds its build is Pending, a component with a finding that holds its start is Blocked, and the list of what needs fixing names the problem that the finding names (`dependency_wait`) | The graph's state (`GraphState`), the lifecycle of resources and connections, updates in place, shutdown order, and the findings of a definition at a node that waits for its change (`dependency_wait` leaves out the two requests that make such a node) |
-| Changing the graph | Preview and reconciliation for seven of the fifteen mutations, removal policies, directives, erasure and convergence (`reconciliation`); as a design, components that are started, paused, stopped, replaced and removed and that fail while data flows, on small graphs, with the rebuilds that follow a replacement, and a removal that lets the subscribers that take go first (`changing_graph`); as a design, DrasiLib as a unit: the instance, a change as a definition with its revision and journal entry, best effort and all-or-nothing with a put-back, the staged object of a node, supplied objects, snapshots and the export (`drasilib_unit`), and those changes carried out on the components of `component_state` (`unit_change`) | The time limit of a change as a length of time, the directives of a definition request, a shutdown that does not complete, a connection that changes apart from its subscriber, the preview of what a removal throws away, the configuration change and its comparison, updates, resource and subscription mutations, renames and rebinds |
-| Data flow | Bounded pipes, fan-out, confirmation and stops (`pipe`); the QoS journal (`journal`); edge switching, skipped changes, re-reads and catch-up (`catch_up`); as a design, what a connection does while its two ends start, pause, stop and are replaced: when an edge is on, when a producer waits, and how a subscriber is made whole after it missed changes (`data_flow`); a lossless pipe that cuts off a subscriber that holds its producer for longer than a stated limit (`changing_graph`); as a design, a restart of the process at any moment on one source, continuous model and reaction, with pipes that keep their changes in memory or persist them, a change that was taken and not saved, and what the outside system of a reaction gets (`process_restart`), and the handover from a starting state to the changes after it, with a producer that goes on publishing (`starting_state`) | In the design: time (a limit may end at any moment); a restart of the process together with the starts, stops and replacements of one component (`process_restart` has only the restart, and `data_flow` has none); a starting state from a provider that is apart from the source, and for several inputs. Byte-bounded, broadcast, ranked-input, retained and external pipes; order across several inputs |
-| Transactions | Atomic publication of a continuous model's output (`recovery_chain`); as a design, the changes of one source transaction as one unit that every connection and every state has whole or not at all, a transaction above the limit for a source that only reads and for one that carries out the writes of its outside system, continuous models as steps of one transaction, and a delivery that is one write with its confirmation (`transaction`) | A step that fails, a write that the store neither confirms nor refuses, how a component declares that it takes part, and the limits of a source transaction as sizes and lengths of time |
-| Recovery | Restarts at any point along one source, continuous model and reaction chain (`recovery_chain`); catch-up across restarts (`catch_up`); journal retention (`journal`); as a design, what each part of one chain keeps and loses at a restart, and what the path then promises (`process_restart`) | Several chains, resets and rebootstrap, and the loss of a store |
+| The graph and its schema | The parts of a graph (components with roles, ports, connections, resources and slots), which ports a role has, what can connect to what, the absence of a cycle, what a change of the graph may do and what the graph reports about a definition: the faults that refuse an entry (a kind that is not known is one, and so is a kind whose plugin is not installed when the entry is added or updated), and the findings that make a component wait (a plugin that goes away after its entry was accepted is one) (`graph_topology`); what a cycle would do to the flow (`graph_flow`) | Bootstrap pairing, isolation groups, names and IDs, the other findings of a component whose plugin is missing, the format of a graph definition and the place of a fault in its text |
+| Roles | Sources, components that take input and reactions, as far as the flow needs them (`mcg`, `lcg`) | Services, bootstrap providers, resource roles, and each role's contract as a whole |
+| Capabilities and declarations | A part of the capability set, a kind's four lists, the law, and the match of a slot and of a scope, with a small catalogue of kinds (`graph_topology`) | Descriptions and their relational facts, what an OUT port says about its records, the rest of the capability set, a declaration that follows the bound resources, fingerprints |
+| Lifecycle | One state for each component, with the hooks and the requests that are valid in each state, what a component depends on, a producer or a resource that goes away, retries, the graph's change status and, apart from it, the list of what needs fixing when a component does not run (`component_state`); that design on a graph definition, where a component with a finding that holds its build is Pending, a component with a finding that holds its start is Blocked, and the list of what needs fixing names the problem that the finding names (`dependency_wait`); those states while data flows (`graph_flow`) | The graph's state (`GraphState`), health and readiness, the lifecycle of resources and connections, updates in place, shutdown order, and the findings of a definition at a node that waits for its change (`dependency_wait` leaves out the two requests that make such a node) |
+| Changing the graph | What a change of the graph may do and what it is refused for (`graph_topology`); DrasiLib as a unit: the instance, a change as a definition with its revision and journal entry, best effort and all-or-nothing with a put-back, the staged object of a node, supplied objects, snapshots and the export (`drasilib_unit`), and those changes carried out on the components of `component_state` (`unit_change`); components that are added, stopped, removed, added again and replaced, and that fail, while data flows (`graph_flow`), and the same in a graph that logs its data, with a crash (`graph_flow_logged`); a change of a host, with its switch to a staged object, its update in place and its put-back, while data flows (`unit_flow`) | The steps by which the graph carries out a change and their order, a change of a host while data flows in a graph that logs its data, the time limit of a change as a length of time, the directives of a definition request, a shutdown that does not complete, a connection that changes apart from its subscriber, the preview of what a removal throws away, the configuration change and its comparison, how an update is planned, resource and subscription mutations, renames and rebinds |
+| Data flow | The flow of change data between the components of one graph: one buffer for each OUT port with a position for each reader, the join that puts the records of several inputs of a component in order, one rule for a reader whose sender stops, fails or waits, a sender that never waits for a reader, a reader that loses its place at a full buffer and is in error until a person starts it, what a sender and the graph can find out about a reader, a buffer whose size its component changes, a component that fails and goes on from where it was, the three ways to start, the complete restart and the switch of the flow, for a graph that logs none of its data (`mcg`) and for one that logs all of it (`lcg`); and that flow with the states of the components, for a graph that logs none of its data (`graph_flow`) | What a record holds (schemas, transforms and the chain in its id), delayed work, lengths of time, and the flow with the states of the components for a graph that logs its data |
+| Transactions | One step of a component as one transaction: the record that it read, the change of its state and the records that it sends are kept together or not at all (`mcg`, `lcg`) | The changes of one transaction of a source's outside system as one unit, a transaction above the limits of a source, a delivery by a reaction that is one write with its confirmation, a write that the store neither confirms nor refuses, and how a component declares that it takes part |
+| Recovery | A restart of the process of a graph that logs none of its data, after which every component starts again by its way (`mcg`); a crash at any moment of a graph that logs its data, after which the whole graph is as its store has it, and the two edges that wait for that store (`lcg`) | What a source reads again from its outside system, what the outside system of a reaction gets again, resets, and the loss of a store |
 
 ## Models
 
+Every model states a design, not the code's current behavior.
+
 | Model | Area | What it covers | Defects it reproduces |
 |---|---|---|---|
-| `component_lifecycle.qnt` | Lifecycle | One component identity that the controller creates, activates, pauses, resumes, stops and retires, across construction generations and operation epochs; the `ComponentLifecycle` and `RealizationState` transitions against their documented diagrams; one component state derived from that pair, with the pairs and the transitions the model publishes | f6eebd313, CW-200 |
-| `component_state.qnt` | Lifecycle | A design, not the code's current behavior: the twelve states of a component, its transitions, the hooks and requests valid in each state, dependencies on producers and on a resource that one or more components are built with, a resource that the component which did not clean up holds while its other users wait, a producer that counts as started only when its start has finished, a connection that does not fit and keeps its subscriber Blocked while its producer runs, a start or stop request that only records whether the component is to run while it is not built or cannot start, a node that waits for its change, which the graph does not build until the change is applied, no start or stop request after a failed creation, a stop request that replaces a damaged object, the clean-up of a failed creation, the graph's own retries with a limit, the graph's change status, which is Changing or Settled and says only whether the graph still has a step of its own to take, and what needs fixing, as a list and not as a status: for each component that does not run, the problems at it, at the components that it waits for and at a component that holds a resource which one of those waits for, each with a request that is valid in that state and with the components that it holds back, so that a component that is started is in no entry | None; its header lists where DrasiLib differs |
-| `graph_topology.qnt` | The graph and its schema, capabilities | The parts of a graph, what can connect to what, and the match of what a part requires against what another provides, by the code's rules; and, as a design, what a change of the graph may do and what the graph reports: a change is refused only for a fault that the applied entry alone decides (an input that must deliver each change once through a pipe that can drop a change is one), for a kind whose plugin is not installed when the entry is added or updated, or for a cycle that it closes, and never for what another component requires; a plugin that goes away later refuses nothing, and its components wait; a part that is absent or does not fit makes the component that has the requirement wait, with a finding that names the component, the problem, the other part and what it must provide; an input that must deliver each change once waits while a connection on a path into it can lose a step (its pipe can drop a change, its pipe has a limit and the connection does not catch up by a replay, or the connection does not catch up in full after a stop); every data connection states how its subscriber catches up (a replay, a starting state, a pipe that keeps the changes in memory, a pipe that persists them, or changes only), from the ways that its kind lists; and `validate` gives, without a change, the answer that an apply gives, for one change or for a whole definition | None; its header lists where DrasiLib differs |
-| `data_flow.qnt` | Data flow | A design, not the code's current behavior: one producer's changes on the connections to its subscribers while both ends start, pause, stop and are replaced; when an edge is on, when a producer waits, and how a subscriber is made whole | None; its header lists where DrasiLib differs |
-| `changing_graph.qnt` | Changing the graph, lifecycle, data flow | A design: `component_state`, imported whole, with the rules of `data_flow` on every connection, on graphs of two and three components that are started, paused, stopped, restarted, replaced and removed and that fail while data flows; the rebuilds that follow the replacement of an object; a stop that drains and finishes only what the component can pass on; a lossless pipe that cuts off a subscriber after a stated limit; a removal that waits for the subscribers that take and throws away what the others had not taken; what needs fixing with the data, where a Running component that cannot publish is in the list and is held by a subscriber whose own wait has a cause, and where Settled means that work that waits can go on only when the list is empty; and the rule that the data is complete when every component runs and no step of the data is possible | None; its header names the rules that are its own |
-| `dependency_wait.qnt` | Lifecycle, the graph and its schema | A design: `component_state`, imported whole, on a graph definition that `graph_topology` judges at every state, on graphs of two and three components with a store or a plugin that goes away, a store with two users, a connection that does not fit and a fault on a path; the facts that the lifecycle model takes about a definition are the ones the topology model finds; a component with a finding that holds its build is Pending and never starts; a component with a finding that holds its start is Blocked; and the list of what needs fixing names the problem that each finding names, with the component that still holds a store in place of the store while its clean-up waits for a person. It has every step of `component_state` apart from the two requests of a change that is applied as a whole, so it has no node that waits for its change | None; its header names the rules that are its own |
-| `drasilib_unit.qnt` | Changing the graph, lifecycle | A design, not the code's current behavior, and not accepted yet: DrasiLib as a unit, as a host sees it. One instance that is built, started, stopped and shut down, and built again by a new process; a change as a definition that is refused whole or stored in one step with a revision and a journal entry; a change carried out as best effort or as all-or-nothing, with a put-back of the previous configuration when a part fails, when its time limit passes or when the host withdraws it; an update that fails; the active and the staged object of a node; objects that the host supplies, and the point from which the instance stops keeping its configuration; configuration snapshots and the export; the change status and the list of what needs fixing | None; its header lists where DrasiLib differs |
-| `unit_change.qnt` | Changing the graph, lifecycle | A design, not accepted yet: `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. Each step is a step of `component_state`, the switch, or a step that changes no component, and every property of `component_state` holds with the switch | None; its header lists what it adds to `component_state` |
-| `process_restart.qnt` | Recovery, data flow | A design: one source, one continuous model that keeps state and one reaction, with a restart of the process at any moment. What a restart loses and keeps; one write for the state, the position and the output; an output that is saved before it is published, and that is published again and not computed again until it is confirmed; a saved position that decides what a subscriber takes; a source that reads again, and a source that gets its changes pushed; a reaction that gets each change with an identity that never changes and confirms it when it is delivered, so that its outside system gets each change at least once, and exactly once when it drops repeats; and the weak parts of a path, each with what it does at a restart: a pushed source on a pipe that keeps its changes in memory, a continuous model whose state does not outlive the process, and a reaction that confirms what it has only taken | None; its header says what is known of where DrasiLib differs |
-| `starting_state.qnt` | Data flow | A design: one producer that goes on publishing, and one subscriber that takes a starting state and then the changes after it. The cut of a state; a connection that is on before the cut is fixed; parts that are saved, and one write that says that the state is complete and where the subscriber goes on; a state that is not complete and is never used; a subscriber that keeps its state across a restart, and one that takes a starting state after every restart; and a state that is not exact, which a subscriber that counts cannot take | None; its header says what is known of where DrasiLib differs |
-| `transaction.qnt` | Transactions | A design: the changes of one transaction of a source's outside system as one unit, through two continuous models and a reaction that writes to a store. A unit that every state has whole or not at all; a transaction above the limit, which the source never splits (a source that only reads its outside system fails and waits for a person, and a source that carries out the writes of that system refuses the transaction there and goes on); continuous models that are steps of one transaction, and two that a pipe joins; a delivery that is one write with its confirmation, and one that delivers first | None; its header says what is known of where DrasiLib differs |
-| `start_group.qnt` | Lifecycle | How the controller decides the members of a start group from `RequiresRunning` relationships and readiness requirements, and starts the members it held back | 93ba98c33 |
-| `reconciliation.qnt` | Changing the graph | The configuration owner's commit and reconcile, preview rechecks, directives, `RemovalPolicy`, erasure of removed components, reporting and convergence | 5049a017c, 4981c4655, 1a915be7f, 0cde14568, b84395968, CW-35, CW-145, CW-169, CW-198 |
-| `pipe.qnt` | Data flow | One producer's output port with a bounded pipe per edge: the pipe contracts, fan-out and confirmation, and the stop of a subscriber or of the whole graph | de09b4d64, f540d68a0, CW-199 |
-| `journal.qnt` | Data flow | A durable QoS multicast journal (`QosChannel`): lossless retention, subscriber cursors, rewinds and source admission | 70960b957 |
-| `catch_up.qnt` | Data flow, recovery | Catch-up of returning subscribers: edge switching, skip records, re-reads, port-view pins and catch-up from history, with the options for CW-121 | CW-121, CW-122, CW-123, CW-197 |
-| `recovery_chain.qnt` | Recovery, transactions | How a producer, a stateful continuous model and a reaction each survive a process restart at any point through their completion boundaries, and the guarantees `assess` grants | 64daa4cd4fe10fd3be176597a927a48db4c5750b (CW-170), 450e67e52, 6f5fa194f, CW-196 |
+| `component_state.qnt` | Lifecycle | The twelve states of a component, its transitions, the hooks and requests valid in each state, dependencies on the presence of its producers and on a resource that one or more components are built with, a producer that is not built, has stopped or has failed, which changes nothing in the state of its subscribers, a producer that leaves the graph, whose started subscribers finish their work and are Blocked, a resource that the component which did not clean up holds while its other users wait, a connection that does not fit and keeps its subscriber Blocked while its producer runs, a start or stop request that only records whether the component is to run while it is not built or cannot start, a node that waits for its change, which the graph does not build until the change is applied, no start or stop request after a failed creation, a stop request that replaces a damaged object, the clean-up of a failed creation, the graph's own retries with a limit, saved state that only a removal erases, the graph's change status, which is Changing or Settled and says only whether the graph still has a step of its own to take, and what needs fixing, as a list and not as a status: for each component that does not run, the problems at it, a producer of it that is not in the graph and a component that holds the resource it waits for, each with a request that is valid in that state and with the components that it holds back, so that a component that is started is in no entry | None; its header lists where DrasiLib differs |
+| `graph_topology.qnt` | The graph and its schema, capabilities | The parts of a graph, what can connect to what, and the match of what a part requires against what another provides, by the code's rules for the parts that the design has; what a change of the graph may do and what the graph reports: a connection has no parts of its own, and an input is matched to an output by the name and the kind of the port only; a change is refused only for a fault that the applied entry alone decides, for a kind whose plugin is not installed when the entry is added or updated, or for a cycle that it closes, and never for what another component requires; a plugin that goes away later refuses nothing, and its components wait; a part that is absent or does not fit makes the component that has the requirement wait, with a finding that names the component, the problem, the other part and what it must provide; a removal is never refused; and `validate` gives, without a change, the answer that an apply gives, for one change or for a whole definition | None; its header lists where DrasiLib differs |
+| `dependency_wait.qnt` | Lifecycle, the graph and its schema | `component_state`, imported whole, on a graph definition that `graph_topology` judges at every state, on graphs of two and three components with a store or a plugin that goes away, a store with two users and a connection that does not fit; the facts that the lifecycle model takes about a definition are the ones the topology model finds; a component with a finding that holds its build is Pending and never starts; a component with a finding that holds its start is Blocked, and a producer that is in the graph and does not run is no finding; and the list of what needs fixing names the problem that each finding names, with the component that still holds a store in place of the store while its clean-up waits for a person. It has every step of `component_state` apart from the two requests of a change that is applied as a whole, so it has no node that waits for its change | None; its header names the rules that are its own |
+| `mcg.qnt` | Data flow | The memory-based computation graph, which logs none of the data that flows. Components with IN ports and OUT ports; one buffer for each OUT port, with a position for each reader; the join of each component, with its window; one step of a component as one transaction; one rule for a reader whose sender stops, fails or waits (the graph tells it the Graph Time, it processes what was logged before, gives back the rest and waits, and so do its own readers); a sender that never waits: at a full buffer the oldest record goes, and a reader that had not processed it has lost its place and is in error until a person starts it, and then it restarts completely; what a sender and the graph can find out about each reader, and the readers that the graph calls slow; a buffer that its component makes larger or smaller, also before a push that would take the place of a reader; a component that comes back after a failure and goes on from where it was; the three ways to start (empty, from its inputs, from a provider), and a complete restart that goes on down the graph; the switch of the flow, with start, stop and drain; and a restart of the process, after which every component starts again | None; its header lists where DrasiLib differs |
+| `lcg.qnt` | Data flow, recovery | The logged computation graph, which logs all of the data that flows. The rules of a component, as the same text as in `mcg.qnt`, with one line of writes that takes every step of every component whole and in order; a store that may be a stated number of steps behind the graph; a source that answers "accepted" only for what the store has, and a reaction that is given only what the store has; a push or a reduce that waits for the store before it drops a record that the store does not have; and a crash at any moment, after which the graph is as the store has it | None; its header lists where DrasiLib differs |
+| `graph_flow.qnt` | Lifecycle, data flow, changing the graph | `component_state` and `mcg`, both imported whole, on one graph of two to four components. The components are added, built and started in any order, stopped, paused, restarted, removed, added again and replaced, and they fail; a resource goes away and comes back; the graph shuts down; and the user switches the flow of a component, all while data flows. Data flows only through a component that is Running with its switch on; a sender that does not run changes nothing in the state of its readers, which wait and go on by themselves; a stop with a drain is the drain of the flow, and `stop` returns when it is over; a component that leaves the graph has no position, and its readers finish its output; a new object that the graph builds begins again, and its readers restart completely; every wait has a cause that the graph names; a component that is in error in the flow is Failed with a failure that the graph does not retry, and a start request of the user ends the error; and only a graph with a cycle never gets its starting data. Every property of `component_state` and every shared rule of `mcg` holds on the joined steps | None; its header lists the nine rules of the join |
+| `drasilib_unit.qnt` | Changing the graph, lifecycle | DrasiLib as a unit, as a host sees it. One instance that is built, started, stopped and shut down, and built again by a new process; a change as a definition that is refused whole or stored in one step with a revision and a journal entry; a change carried out as best effort or as all-or-nothing, with a put-back of the previous configuration when a part fails, when its time limit passes or when the host withdraws it; the preparation of an all-or-nothing change, which changes nothing in the running graph: a component that is not built yet stays as it is, and the graph builds it from the settings from before the change; an update that fails; the active and the staged object of a node; objects that the host supplies, and the point from which the instance stops keeping its configuration; configuration snapshots and the export; the change status and the list of what needs fixing | None; its header lists where DrasiLib differs |
+| `unit_change.qnt` | Changing the graph, lifecycle | `component_state`, imported whole, with the definitions of `drasilib_unit` carried out on its components: additions, removals, updates in place, the switch from the active object of a node to its staged object, and an all-or-nothing change with its put-back, whose new components wait for the change with their staged objects and whose removals are last. The preparation of an all-or-nothing change is isolated from the running graph: a component that the graph builds meanwhile gets the settings from before the change. An open change keeps the object that a switch replaced, a damaged one too, and a damaged object that comes back at a put-back leaves its component Failed. Each step is a step of `component_state`, the switch, or a step that changes no component, and every property of `component_state` holds with the switch, with that one change of a state added to its table | None; its header lists what it adds to `component_state` |
+| `graph_flow_logged.qnt` | Lifecycle, data flow, recovery, changing the graph | `component_state` and `lcg`, both imported whole, on one graph of two or three components that are added, stopped, removed, added again and replaced, and that fail, while data flows and is logged, with a crash at any moment. The flow follows the states as in `graph_flow`, and each change of the flow that follows a state goes onto the line of writes; a new object of a component that stayed in the graph goes on from what the graph kept for it; only a removal erases that; after a crash every component is built again and the data is as the store has it; and a component that is in error is Failed as in `graph_flow`, and is in error still after a crash | None; its header lists the six rules of the join |
+| `unit_flow.qnt` | Changing the graph, lifecycle, data flow | `unit_change` and `mcg` on one graph of two or three components, while a host gives a definition as best effort or as all-or-nothing and data flows. The flow follows the states as in `graph_flow`; at a switch to a new object a component keeps its data or begins again, as it answered when it was asked what the change loses, and a switch back follows the same answer; a staged object takes no part in the flow; an update on the same object changes nothing in the flow; and a component that is in error in the flow is Failed, until it begins again with a new object | None; its header lists the five rules of the join |
+| `tutorial_graphs.qnt` | Lifecycle, data flow | Not a model: eight graphs of `graph_flow` from the tutorials of Drasi Server, from two components to the largest tutorial graph. The graphs of up to four components are checked (the one of four components with one change of its source); the larger ones, and that graph with two changes, have long random runs | None |
 
 ## Running the checks
 
@@ -451,12 +493,16 @@ From the repository root:
 python3 lib/spec/check.py                               # typecheck every model and run every check
 python3 lib/spec/check.py --list                        # list the checks
 python3 lib/spec/check.py --list | grep FINDING         # list the suspected defects the models found
-python3 lib/spec/check.py --filter catch_up --verbose   # run some checks and show any failure's output
+python3 lib/spec/check.py --filter mcg.qnt --verbose    # run some checks and show any failure's output
+python3 lib/spec/check.py --progress                    # also print a line when each run of the checker ends
+python3 lib/spec/simulate.py                            # make the random runs that the models declare
 ```
 
-`make spec` runs the first command. A full run takes about 15 minutes with the
-default four jobs on a 10-core machine; `--filter` narrows it to the models a
-change touches.
+`make spec` runs the first command. A full run takes about 70 minutes at
+its defaults on an 18-core machine (1,344 checks in 543 runs of the checker
+on 2026-12-30); `--filter` narrows it to the models a change touches. The
+random runs of `simulate.py` take more than an hour: each line has a fixed
+seed, and the simulator then uses one thread.
 
 How the runner behaves:
 
@@ -464,8 +510,9 @@ How the runner behaves:
   the model declares. A `violated` check that holds means the model no longer
   reproduces what it should, so it fails too.
 - **Batching:** TLC checks the invariants that an instance must hold together,
-  in one run. When that run finds a violation, the runner checks each of them
-  again on its own to tell which.
+  in one run, and the whole-run checks that it must hold together in a
+  second run. When such a run finds a violation, the runner checks each of
+  them again on its own to tell which.
 - **Isolation:**
   - Each concurrent run uses its own Apalache server port: `--port` sets the
     first, and `--jobs` sets how many runs share the machine.

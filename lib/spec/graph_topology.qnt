@@ -6,32 +6,41 @@
 // what a change of the graph may do, and what the graph reports about a
 // definition and about itself.
 //
-// The matching rules are DrasiLib's own, read from its code. What a change
-// may do and what the graph reports are a design. The design follows three
-// decisions: any component can be removed, a component waits for a part
-// that is absent or that does not fit, and the graph can always say what is
-// wrong (`component_state.qnt`). DrasiLib differs from it today (see "Where
-// DrasiLib differs today").
+// The matching rules are DrasiLib's own, read from its code, for the parts
+// that the design has. What a change may do and what the graph reports are
+// a design. The design follows three decisions: any component can be
+// removed, a component waits for a part that is absent or that does not
+// fit, and the graph can always say what is wrong (`component_state.qnt`).
+// DrasiLib differs from it today (see "Where DrasiLib differs today").
+//
+// This model has no data on its connections. `mcg.qnt` and `lcg.qnt` state
+// how data flows between the components of a graph. In their words the
+// producer of a connection is a sender, and its subscriber is a reader.
 //
 // What it describes:
-// - The parts: components with a role (`ComponentRole`), ports with a
-//   direction and a kind (`PortDirection`, `PortKind`), connections from an
-//   output port to an input port through a pipe (`PipeKind`), resources with
-//   a role (`ResourceRole`: state store, secret store, identity provider),
-//   and slots that bind a component to a resource.
-// - Which ports a role has (`validate_role`,
+// - K1. The parts: components with a role (`ComponentRole`), ports with a
+//   direction and a kind (`PortDirection`, `PortKind`), connections,
+//   resources with a role (`ResourceRole`: state store, secret store,
+//   identity provider), and slots that bind a component to a resource.
+// - K2. A connection joins an input port of one component, the subscriber, to
+//   an output port of another, the producer. It has no parts of its own. An
+//   input is matched to an output by the name and the kind of the port only.
+//   A component names its bootstrap provider in the same way, through a port
+//   of the kind `bootstrap`.
+// - K3. Which ports a role has (`validate_role`,
 //   lib/src/graph/engine/validation.rs).
-// - Claims: a capability at a site (`Claim`, `Site`,
-//   components/contracts/src/component/capability.rs). A kind publishes four
-//   lists (`KindCapabilities`: provides, mayProvide, requires, mayRequire)
-//   and an instance declares claims within them (`InstanceDeclaration`).
-// - The laws: what a provided claim implies (`provided_closure`).
-// - The three places a requirement is matched: an input against the
-//   producer's output and the connection (`connection_provides`,
-//   `match_input`, `check_edge`), a slot against the resource bound to it
-//   (`check_dependency`), and the component against its scope
-//   (`match_scope`, `environment`), all in components/contracts/src/component.
-// - The connections have no cycle (`dependency_order`, validation.rs).
+// - K4. Claims: a capability at a site (`Claim`, `Site`,
+//   components/contracts/src/component/capability.rs). The sites are the
+//   component itself and its slots. A kind publishes four lists
+//   (`KindCapabilities`: provides, mayProvide, requires, mayRequire) and an
+//   instance declares claims within them (`InstanceDeclaration`).
+// - The law: `configurationPersistence` also provides `stableComponentIds`
+//   (`provided_closure`).
+// - K5. The two places a requirement is matched: a slot against the resource
+//   bound to it (`check_dependency`), and the component against its scope
+//   (`match_scope`, `environment`), all in
+//   components/contracts/src/component.
+// - K6. The connections have no cycle (`dependency_order`, validation.rs).
 // - Changes: a component or a resource is added, updated or removed. The
 //   graph's check accepts or refuses each change as a whole.
 // - The answer to a change, to a definition that is only validated, and to
@@ -41,23 +50,20 @@
 // - T1. The check refuses a change only for a fault of the entry that the
 //   change applies, and only for a fault that this entry decides: a kind or
 //   setting that does not exist, a slot that the kind does not have, a
-//   required slot that is not bound, a connection whose own end is wrong
-//   (an input port that the kind does not have, a pipe that does not suit
-//   the port, a `qos` pipe without a store, a limit on a pipe that cannot
-//   have one), a connection that does not state how its subscriber catches
-//   up, or states a way that the kind does not list for its input, an input
-//   that must deliver each change once through a pipe that can drop a
-//   change, a scope requirement that only the host can meet, or a
-//   connection that closes a cycle. A change is also refused when an entry
-//   that it adds or updates names a kind whose plugin is not installed. A
-//   refused change changes nothing. No change is refused for what another
-//   component requires.
+//   required slot that is not bound, a connection into an input port that
+//   the kind does not have, a scope requirement that only the host can
+//   meet, or a connection that closes a cycle. A change is also refused
+//   when an entry that it adds or updates names a kind whose plugin is not
+//   installed. A refused change changes nothing. No change is refused for
+//   what another component requires.
 // - T2. A part that is absent, or that is present and does not fit, is
 //   never a fault. The component that has the requirement waits, and a
 //   finding says why. A component that waits for a resource or for its
 //   scope cannot be built (Pending in `component_state`). A component that
-//   waits for a producer, for a pipe's store or for a path cannot start
-//   (Blocked). The producer of a component that waits is not held back.
+//   waits for a producer, or whose connection does not fit its producer,
+//   cannot start (Blocked). A connection does not fit when its producer
+//   does not have the output port that the connection names, of the kind of
+//   the input port. The producer of a component that waits is not held back.
 //   A plugin that goes away after its entries were accepted, or that is
 //   missing when the process starts again, is such an absent part. Its
 //   components cannot be built, a finding names the kind, and the other
@@ -67,30 +73,6 @@
 // - T3. A removal is never refused.
 // - T4. A requirement is matched again whenever a part that decides it
 //   changes, with the same rules.
-// - T5. A guarantee holds along a whole path. An input that must deliver
-//   each change once waits while a connection on a path into it can lose a
-//   step. There are three ways. Its pipe can drop a change. Its pipe states
-//   a limit, after which it cuts its subscriber off (`changing_graph.qnt`,
-//   rule C4), and the connection does not catch up by a replay. Or the
-//   connection does not catch up in full after a stop: it states a
-//   starting state, changes only, or a pipe that keeps the changes in
-//   memory only. The finding names that connection. A starting state at a
-//   component's first start comes through its bootstrap connection and is
-//   no such loss. The input's own connection is not a wait: the entry alone
-//   decides it, so a pipe there that can drop a change is a fault (T1), as
-//   a way to catch up that is not in full is (T6).
-// - T6. Every data connection states how its subscriber catches up after it
-//   missed changes (`data_flow.qnt`, rule F5): by a replay, by a starting
-//   state, because the pipe keeps the changes in memory, because the pipe
-//   persists them, or by the stated choice to follow changes only. The
-//   author of a component lists the ways that each input of its kind can
-//   use, and the author of the graph picks one of them for each connection.
-//   The check refuses a connection that states none, or one that the kind
-//   does not list. An input that must deliver each change once states a
-//   replay or a pipe that persists the changes, and a replay when its pipe
-//   has a limit. A subscriber waits while its producer and its pipe do not
-//   give the way that its connection states. So a producer never waits for
-//   its subscribers before it starts.
 //
 // The design for what the graph reports:
 // - D1. Every reason why a component cannot be built or cannot start is a
@@ -100,8 +82,7 @@
 //   part, and what that part must provide and does not. It says whether the
 //   component cannot be built or cannot start.
 // - D3. A finding names every part that decides it. It comes and goes only
-//   with a change of the component it is at, of a part it names or, for a
-//   path, of a component on that path.
+//   with a change of the component it is at or of a part it names.
 // - V1. Validation is the check without the change. `validate` answers from
 //   the graph and the proposed graph alone: whether the change is accepted,
 //   the faults of a refused change, and the findings that an accepted
@@ -113,14 +94,17 @@
 //
 // Where DrasiLib differs today (docs/reference/capabilities.md, "When checks
 // run" and "Connection rules"):
-// - A graph definition that names an absent secret store is refused (rule
-//   R3), and so is one whose scope lacks `secrets` or `identity` (M1.k,
-//   M1.l). The design makes these wait. An absent producer of an input, an
-//   absent bootstrap provider, an absent state store (of a component, an
-//   admission journal, a pipe or the defaults) and an absent identity
-//   provider make the component wait, as T2 says
-//   (`ComponentRecord::awaiting`, components/contracts; `resolve_waits`,
-//   lib/src/definition/compile.rs).
+// - An absent producer of an input, an absent bootstrap provider, an absent
+//   state store, an absent secret store and an absent identity provider
+//   make the component wait, as T2 says, and so does a scope without
+//   `secrets` or `identity`, also for a member of an isolation group
+//   (`ComponentRecord::awaiting`, components/contracts; `resolve_waits` and
+//   `scope_waits`, lib/src/definition/compile.rs; `scope_resources`,
+//   lib/src/definition/compatibility.rs). The list of what needs fixing has
+//   one cause for each part that is absent. For a kind that requires
+//   `identity` of its scope and an entry that names an absent identity
+//   provider, that is the absent provider alone; `findingsAt` gives two
+//   findings there, the absent resource and the scope's `identity`.
 // - A removal of a component is not refused for what a reader requires: a
 //   definition, a merge, `Request::removal`, `remove_component` and a host's
 //   change leave each reader waiting for the removed name, as T3 says
@@ -139,22 +123,30 @@
 //   terminal Binding failure (`GraphError::Incompatible`,
 //   lib/src/graph/engine/error.rs). The design never refuses for a
 //   mismatch, and shows it as a wait with a finding, not as a failure.
-// - A path is checked only for a component that declares `recovery` (M1.f).
-//   An input that requires `exactlyOnceDelivery` is matched against its own
-//   connection only (`match_input`). When that connection's pipe can drop a
-//   change, the definition check refuses the definition at the input's
-//   `pipe` (`inputs` and `connection_lossy`,
-//   lib/src/definition/compatibility.rs), as T1 does. It does so while the
-//   producer is in the definition; T1 does so also while it is absent.
-// - A `qos` pipe states its retention: `backpressure`, or `pruneOldest`,
-//   which drops (capabilities.md). It has no limit after which it cuts one
-//   subscriber off.
-// - A connection does not state how its subscriber catches up, and a kind
-//   does not list the ways that its inputs can use. A component
-//   may start after its subscribers (`Wait::StartsAfterSubscribers`), and a
-//   subscriber that commits its progress and can catch up in no way is
-//   refused when the connection is bound (`CatchUpUnavailable`,
-//   lib/AGENTS.md).
+// - DrasiLib matches claims on a connection, and the design has none. A
+//   kind claims capabilities at its output ports and requires capabilities
+//   at its input ports (`Site::Output`, `Site::Input`;
+//   `Capability::RestartableOutput`, `OutputIdentity`, `Replay`,
+//   `StartingState`, `ExactlyOnceDelivery`;
+//   components/contracts/src/component/capability.rs). A connection has a
+//   pipe (`PipeEntry`, `PipeKind`: `bounded`, `broadcast`, `retained`,
+//   `qos`; components/contracts/src/definition/entries.rs), which provides
+//   more: its transport terms, `persistence`, `replay` and
+//   `exactlyOnceDelivery` (`connection_provides`, capability.rs).
+//   `match_input` (components/contracts/src/component/compatibility.rs)
+//   matches what an input requires against the output of its producer and
+//   against the connection. A `retained` or `qos` pipe names a state store,
+//   and a component waits while that store is absent (`Awaiting::inputs`,
+//   components/contracts). In the design an input is matched to an output
+//   by the name and the kind of the port only.
+// - For a component that declares `recovery`, the producers on the paths
+//   into it are checked (`recovery`, lib/src/definition/compatibility.rs).
+//   A subscriber that commits its progress and can catch up in no way is
+//   refused when its connection is bound
+//   (`Incompatibility::CatchUpUnavailable`,
+//   lib/src/graph/engine/port_progress.rs). The design has neither check.
+//   `mcg.qnt` and `lcg.qnt` state how a subscriber starts, and how it goes
+//   on after it or its producer stopped.
 // - Validation: `DrasiLib::preview` and `DrasiLib::validate`
 //   (lib/src/lib_core/api.rs) compile and check a definition without storing
 //   it. `preview` answers with the change, or with a `DefinitionError` that
@@ -181,10 +173,11 @@
 //   lifecycle.rs) and its failure.
 //
 // Abstracted away:
-// - The capability set is a part of DrasiLib's 23 entries: the ones that
-//   decide the catalogue below. `atomicCommit`, `rankedEventOrder`,
-//   `transactions`, `temporaryStorage`, `childInstanceIsolation` and
-//   `reconstructible` are left out.
+// - The capability set is the part of DrasiLib's 23 entries that is asked
+//   of a slot or of a scope (`Capability::dimension`), without
+//   `temporaryStorage`, `childInstanceIsolation` and `reconstructible`.
+// - What a port carries: the schema and the transforms of a port (rules C3
+//   and C4 of `mcg.qnt`).
 // - A component's declaration is fixed by its kind and one setting (its
 //   mode). In DrasiLib `declare` also sees the claims of the bound
 //   resources.
@@ -192,9 +185,10 @@
 //   "Standard kinds"): `source` for a network source with or without
 //   `admission`, `query` for a stateful continuous model, `reaction` for a
 //   reaction that claims nothing, `deliveryReaction` for a delivery
-//   reaction, `procedureReaction` for a stored-procedure reaction. Each kind
-//   has at most one port of each sort. The journal store of an admitted
-//   source is folded into its `admission` slot.
+//   reaction, `procedureReaction` for a stored-procedure reaction,
+//   `bootstrapProvider` for a bootstrap provider. Each kind has at most one
+//   port of each sort. The journal store of an admitted source is folded
+//   into its `admission` slot.
 // - The catalogue is fixed. A kind that is not in it is refused. A kind
 //   that is in it can lose its plugin and get it back (`missing`).
 //   DrasiLib lets a component wait for a kind whose factory is not
@@ -206,21 +200,8 @@
 //   subscribers, are made from the catalogue as if the plugin were there.
 //   DrasiLib cannot ask a plugin that is not loaded what its component
 //   requires.
-// - What each pipe kind provides is taken from capabilities.md, "Connection
-//   rules". Which terms each pipe provider reports was not read in the code.
-// - A bootstrap connection is matched only by its port kind. Bootstrap
-//   pairing (R2), a shared `qos` channel (R6), admission journals (R5), a
-//   plugin's own rules (R7), recovery paths (M1.f, `recovery_chain.qnt`),
-//   fingerprints, isolation groups and IDs are not modelled.
-// - T5 does not ask anything of the source's own reading of its outside
-//   system, and it does not ask that every component on the path keeps its
-//   state.
-// - A `qos` pipe keeps changes for its subscribers on any store. On a store
-//   without `persistence` it keeps them only while the process lives: a
-//   connection that states "kept in memory" needs no more, and one that
-//   states "persisted" needs a store with `persistence`. No model has a
-//   restart of the process, so the difference shows only in what each way
-//   is accepted for.
+// - Bootstrap pairing (R2), admission journals (R5), a plugin's own rules
+//   (R7), fingerprints, isolation groups and IDs.
 // - The place of a fault or a finding in a definition's text, and the words
 //   of a message.
 // - Binding itself (`BindingState`) and the lifecycle of a resource.
@@ -234,14 +215,12 @@ module graph_topology {
 
   type Capability = str
   // A capability at a site of the component that claims it. `where` is
-  // "component", "input", "output" or "slot"; `name` names the port or slot.
+  // "component" or "slot"; `name` names the slot.
   type Claim = { cap: Capability, where: str, name: str }
   type Port = { name: str, direction: str, kind: str }
   type Kind = {
     role: str,
     ports: Set[Port],
-    // The ways to catch up that the data inputs of the kind can use (T6).
-    catchUps: Set[str],
     slots: Set[str],
     provides: Set[Claim],
     mayProvide: Set[Claim],
@@ -249,11 +228,11 @@ module graph_topology {
     mayRequire: Set[Claim],
   }
   type Declaration = { known: bool, provides: Set[Claim], requires: Set[Claim] }
-  // An input of a subscriber: the producer's output port, the subscriber's
-  // input port, the pipe between them, the store of a `qos` pipe, how the
-  // subscriber catches up after it missed changes, and whether the pipe
-  // states a limit after which it cuts the subscriber off.
-  type Connection = { producer: str, output: str, input: str, pipe: str, store: str, catchUp: str, limit: bool }
+  // An input of a subscriber: the producer, the output port of the producer
+  // and the input port of the subscriber. The kind of the input port says
+  // what the connection is for: `data`, or `bootstrap` for the bootstrap
+  // provider that the component names.
+  type Connection = { producer: str, output: str, input: str }
   type Binding = { slot: str, resource: str }
   type ComponentEntry = { name: str, kind: str, mode: str, inputs: Set[Connection], slots: Set[Binding] }
   type ResourceEntry = { name: str, kind: str }
@@ -263,14 +242,12 @@ module graph_topology {
   type Refusal = { rule: str, at: str }
   // Why a component of the graph waits (D2). `at` is the component that
   // waits. `problem` says what is wrong. `part` is the other part that the
-  // problem names: a producer, a store or a resource; for a path it is the
-  // subscriber of the connection that can drop a change; for a scope
-  // capability it is empty. `via` is the store of the connection's pipe,
-  // when the problem also depends on that store. `needs` is what the part
-  // must provide and does not: a capability, an output port or a way to
-  // catch up. It is empty when the part is absent. `holds` says what the
-  // component cannot do: "build" or "start".
-  type Finding = { at: str, problem: str, part: str, via: str, needs: str, holds: str }
+  // problem names: a producer, a resource, or the kind whose plugin is not
+  // installed; for a scope capability it is empty. `needs` is what the part
+  // must provide and does not: a capability or an output port. It is empty
+  // when the part is absent. `holds` says what the component cannot do:
+  // "build" or "start".
+  type Finding = { at: str, problem: str, part: str, needs: str, holds: str }
   // The answer to a change (V1): whether it is accepted, the faults of a
   // refused change, and the findings that an accepted change makes and
   // clears.
@@ -293,16 +270,6 @@ module graph_topology {
   // Names, as DrasiLib writes them
   // ------------------------------------------------------------------
 
-  pure val RestartableOutput = "restartableOutput"
-  pure val OutputIdentityVolatile = "outputIdentity(volatile)"
-  pure val OutputIdentityDurable = "outputIdentity(durable)"
-  pure val Replay = "replay"
-  pure val StartingState = "startingState"
-  pure val ExactlyOnceDelivery = "exactlyOnceDelivery"
-  pure val FifoPerStream = "fifoPerStream"
-  pure val Backpressure = "backpressure"
-  pure val ExplicitAcknowledgement = "explicitAcknowledgement"
-  pure val RetainedHistory = "retainedHistory"
   pure val Persistence = "persistence"
   pure val IndexedState = "indexedState"
   pure val KeyValueState = "keyValueState"
@@ -311,8 +278,6 @@ module graph_topology {
   pure val Secrets = "secrets"
   pure val Identity = "identity"
 
-  // The capabilities that an input requires of the producer's output itself.
-  pure val OF_THE_OUTPUT = Set(OutputIdentityVolatile, OutputIdentityDurable, StartingState, Replay)
   // The scope capabilities, and those among them that a resource of the
   // graph provides. The others come from the host only.
   pure val SCOPE = Set(StableComponentIds, ConfigurationPersistence, Secrets, Identity)
@@ -330,33 +295,12 @@ module graph_topology {
   pure val Reaction = "reaction"
   pure val BootstrapProvider = "bootstrapProvider"
 
-  pure val Bounded = "bounded"
-  pure val Broadcast = "broadcast"
-  pure val Qos = "qos"
-  // The state lane of a bootstrap connection.
-  pure val Lane = "lane"
-
-  // The ways a subscriber catches up (T6).
-  pure val ByReplay = "replay"
-  pure val ByStartingState = "startingState"
-  pure val KeptInMemory = "keptInMemory"
-  pure val PersistedByPipe = "persistedByPipe"
-  pure val ChangesOnly = "changesOnly"
-  pure val CATCH_UPS = Set(ByReplay, ByStartingState, KeptInMemory, PersistedByPipe, ChangesOnly)
-  // The ways that give the subscriber every change it missed, also across a
-  // restart of the process.
-  pure val FULL_CATCH_UPS = Set(ByReplay, PersistedByPipe)
-  // What a connection on a path must do and does not, in a finding.
-  pure val FullCatchUp = "replay or persistedByPipe"
-
   pure val MemoryStore = "memoryStore"
   pure val DurableStore = "durableStore"
   pure val IdentityProvider = "identityProvider"
   pure val SecretStore = "secretStore"
 
   pure def own(cap: Capability): Claim = { cap: cap, where: Component, name: "" }
-  pure def onInput(cap: Capability, port: str): Claim = { cap: cap, where: Input, name: port }
-  pure def onOutput(cap: Capability, port: str): Claim = { cap: cap, where: Output, name: port }
   pure def onSlot(cap: Capability, slot: str): Claim = { cap: cap, where: Slot, name: slot }
   pure def port(name: str, direction: str, kind: str): Port = { name: name, direction: direction, kind: kind }
 
@@ -367,65 +311,53 @@ module graph_topology {
   pure val NO_CLAIMS: Set[Claim] = Set()
   pure val NO_PORTS: Set[Port] = Set()
   pure val NO_SLOTS: Set[str] = Set()
-  pure val NO_CATCH_UPS: Set[str] = Set()
 
   pure def kindOf(kind: str): Kind =
     if (kind == "source") {
       role: Source,
       ports: Set(port("out", Output, Data)),
-      catchUps: NO_CATCH_UPS,
       slots: Set("admission"),
-      provides: Set(onOutput(OutputIdentityVolatile, "out")),
-      mayProvide: Set(onOutput(RestartableOutput, "out"), onOutput(OutputIdentityDurable, "out"),
-        onOutput(Replay, "out"), own(Persistence)),
+      provides: NO_CLAIMS,
+      mayProvide: Set(own(Persistence)),
       requires: NO_CLAIMS,
       mayRequire: Set(onSlot(Persistence, "admission"), onSlot(IndexedState, "admission"), own(StableComponentIds)),
     } else if (kind == "query") {
       role: ContinuousModel,
       ports: Set(port("in", Input, Data), port("out", Output, Data), port("seed", Input, Bootstrap)),
-      catchUps: CATCH_UPS,
       slots: Set("processing"),
-      provides: Set(onOutput(StartingState, "out")),
-      mayProvide: Set(onOutput(RestartableOutput, "out"), onOutput(OutputIdentityVolatile, "out"),
-        onOutput(OutputIdentityDurable, "out"), onOutput(Replay, "out"), own(Persistence)),
+      provides: NO_CLAIMS,
+      mayProvide: Set(own(Persistence)),
       requires: Set(onSlot(IndexedState, "processing")),
-      mayRequire: Set(onInput(RestartableOutput, "in"), onSlot(Persistence, "processing"), own(StableComponentIds)),
+      mayRequire: Set(onSlot(Persistence, "processing"), own(StableComponentIds)),
     } else if (kind == "reaction") {
       role: Reaction,
       ports: Set(port("in", Input, Data)),
-      catchUps: CATCH_UPS,
       slots: NO_SLOTS,
       provides: NO_CLAIMS, mayProvide: NO_CLAIMS, requires: NO_CLAIMS, mayRequire: NO_CLAIMS,
     } else if (kind == "deliveryReaction") {
       role: Reaction,
       ports: Set(port("in", Input, Data)),
-      catchUps: FULL_CATCH_UPS,
       slots: Set("delivery"),
       provides: NO_CLAIMS,
       mayProvide: NO_CLAIMS,
-      requires: Set(onInput(ExactlyOnceDelivery, "in"), onSlot(Persistence, "delivery"), onSlot(KeyValueState, "delivery")),
+      requires: Set(onSlot(Persistence, "delivery"), onSlot(KeyValueState, "delivery")),
       mayRequire: NO_CLAIMS,
     } else if (kind == "procedureReaction") {
       role: Reaction,
       ports: Set(port("in", Input, Data)),
-      // It acts on each change: it cannot use a starting state, and its
-      // author does not let it follow changes only.
-      catchUps: Set(ByReplay, KeptInMemory, PersistedByPipe),
       slots: Set("delivery"),
       provides: NO_CLAIMS,
       mayProvide: NO_CLAIMS,
       requires: Set(own(StableComponentIds), onSlot(Persistence, "delivery"), onSlot(KeyValueState, "delivery")),
-      mayRequire: Set(onInput(OutputIdentityVolatile, "in"), onInput(ExactlyOnceDelivery, "in"), own(Identity)),
+      mayRequire: Set(own(Identity)),
     } else if (kind == "bootstrapProvider") {
       role: BootstrapProvider,
       ports: Set(port("state", Output, Bootstrap)),
-      catchUps: NO_CATCH_UPS,
       slots: NO_SLOTS,
       provides: NO_CLAIMS, mayProvide: NO_CLAIMS, requires: NO_CLAIMS, mayRequire: NO_CLAIMS,
     } else {
       role: "",
       ports: NO_PORTS,
-      catchUps: NO_CATCH_UPS,
       slots: NO_SLOTS,
       provides: NO_CLAIMS, mayProvide: NO_CLAIMS, requires: NO_CLAIMS, mayRequire: NO_CLAIMS,
     }
@@ -440,30 +372,26 @@ module graph_topology {
       { known: true, provides: NO_CLAIMS, requires: NO_CLAIMS }
     else if (kind == "source" and mode == "admitted")
       { known: true,
-        provides: Set(onOutput(RestartableOutput, "out"), onOutput(OutputIdentityDurable, "out"),
-          onOutput(Replay, "out"), own(Persistence)),
+        provides: Set(own(Persistence)),
         requires: Set(onSlot(Persistence, "admission"), onSlot(IndexedState, "admission"), own(StableComponentIds)) }
     else if (kind == "query" and mode == "volatile")
-      { known: true, provides: Set(onOutput(OutputIdentityVolatile, "out")), requires: NO_CLAIMS }
+      { known: true, provides: NO_CLAIMS, requires: NO_CLAIMS }
     else if (kind == "query" and mode == "persistent")
       { known: true,
-        provides: Set(onOutput(RestartableOutput, "out"), onOutput(OutputIdentityVolatile, "out"),
-          onOutput(OutputIdentityDurable, "out"), onOutput(Replay, "out"), own(Persistence)),
-        requires: Set(onInput(RestartableOutput, "in"), onSlot(Persistence, "processing"), own(StableComponentIds)) }
+        provides: Set(own(Persistence)),
+        requires: Set(onSlot(Persistence, "processing"), own(StableComponentIds)) }
     else if (kind == "reaction" and mode == "plain")
       { known: true, provides: NO_CLAIMS, requires: NO_CLAIMS }
     else if (kind == "deliveryReaction" and mode == "delivery")
       { known: true, provides: NO_CLAIMS, requires: NO_CLAIMS }
-    else if (kind == "procedureReaction" and mode == "atLeastOnce")
-      { known: true, provides: NO_CLAIMS, requires: Set(onInput(OutputIdentityVolatile, "in")) }
     else if (kind == "procedureReaction" and mode == "identity")
-      { known: true, provides: NO_CLAIMS, requires: Set(onInput(ExactlyOnceDelivery, "in"), own(Identity)) }
+      { known: true, provides: NO_CLAIMS, requires: Set(own(Identity)) }
     else if (kind == "bootstrapProvider" and mode == "plain")
       { known: true, provides: NO_CLAIMS, requires: NO_CLAIMS }
     else
       { known: false, provides: NO_CLAIMS, requires: NO_CLAIMS }
 
-  pure val MODES = Set("volatile", "admitted", "persistent", "plain", "delivery", "atLeastOnce", "identity")
+  pure val MODES = Set("volatile", "admitted", "persistent", "plain", "delivery", "identity")
 
   pure def declared(kind: str, mode: str): Declaration = {
     val on = turnedOn(kind, mode)
@@ -481,16 +409,8 @@ module graph_topology {
     else Set()
 
   // ------------------------------------------------------------------
-  // The laws and the three matches
+  // The law and the two matches
   // ------------------------------------------------------------------
-
-  // `provided_closure`: a durable output identity is also a volatile one and
-  // a restartable output; `configurationPersistence` gives stable IDs.
-  pure def closure(claims: Set[Claim]): Set[Claim] =
-    claims
-      .union(claims.filter(c => c.cap == OutputIdentityDurable).map(c => { ...c, cap: OutputIdentityVolatile }))
-      .union(claims.filter(c => c.cap == OutputIdentityDurable).map(c => { ...c, cap: RestartableOutput }))
-      .union(claims.filter(c => c.cap == ConfigurationPersistence).map(c => { ...c, cap: StableComponentIds }))
 
   pure def named(g: Graph, name: str): Set[ComponentEntry] = g.components.filter(e => e.name == name)
   pure def present(g: Graph, name: str): bool = g.components.exists(e => e.name == name)
@@ -498,46 +418,8 @@ module graph_topology {
   pure def resourceClaims(g: Graph, name: str): Set[Capability] =
     g.resources.filter(r => r.name == name).map(r => resourceProvides(r.kind)).flatten()
 
-  // What the producer provides at one output port, with the laws applied.
-  pure def outputProvides(g: Graph, producer: str, output: str): Set[Capability] =
-    named(g, producer)
-      .map(e => closure(declared(e.kind, e.mode).provides).filter(c => c.where == Output and c.name == output).map(c => c.cap))
-      .flatten()
-
-  pure def pipeTerms(g: Graph, k: Connection): Set[Capability] =
-    if (k.pipe == Bounded) Set(FifoPerStream, Backpressure)
-    else if (k.pipe == Broadcast) Set(FifoPerStream)
-    else if (k.pipe == Qos)
-      Set(FifoPerStream, Backpressure, ExplicitAcknowledgement, RetainedHistory)
-        .union(if (resourceClaims(g, k.store).contains(Persistence)) Set(Persistence, Replay) else Set())
-    else Set()
-
-  // `connection_provides`: the pipe's terms; `persistence` and `replay` only
-  // from a lossless pipe; `exactlyOnceDelivery` from a lossless pipe, a
-  // durable output identity and a replay by the producer or the connection.
-  pure def connectionProvides(g: Graph, k: Connection): Set[Capability] = {
-    val terms = pipeTerms(g, k)
-    val lossless = terms.contains(Backpressure)
-    val kept = if (lossless) terms else terms.exclude(Set(Persistence, Replay))
-    val out = outputProvides(g, k.producer, k.output)
-    if (lossless and out.contains(OutputIdentityDurable) and (out.contains(Replay) or kept.contains(Replay)))
-      kept.union(Set(ExactlyOnceDelivery))
-    else kept
-  }
-
-  // `match_input`, for one required capability.
-  pure def inputMet(cap: Capability, out: Set[Capability], connection: Set[Capability]): bool =
-    if (cap == RestartableOutput) out.contains(cap) or connection.contains(Persistence)
-    else if (cap == ExactlyOnceDelivery) out.contains(OutputIdentityDurable) and connection.contains(cap)
-    else if (OF_THE_OUTPUT.contains(cap)) out.contains(cap)
-    else connection.contains(cap)
-
   pure def requiredAt(e: ComponentEntry, where: str, name: str): Set[Capability] =
     declared(e.kind, e.mode).requires.filter(c => c.where == where and c.name == name).map(c => c.cap)
-
-  pure def unmetInput(g: Graph, e: ComponentEntry, k: Connection): Set[Capability] =
-    requiredAt(e, Input, k.input)
-      .filter(cap => not(inputMet(cap, outputProvides(g, k.producer, k.output), connectionProvides(g, k))))
 
   // `check_dependency`: each capability required of a slot is provided by
   // the resource bound to it.
@@ -545,7 +427,8 @@ module graph_topology {
     requiredAt(e, Slot, b.slot).filter(cap => not(resourceClaims(g, b.resource).contains(cap)))
 
   // `environment`: what the host and the resources of the graph provide to
-  // every component.
+  // every component, with the law applied (`provided_closure`:
+  // `configurationPersistence` gives stable IDs).
   pure def environment(g: Graph): Set[Capability] = {
     val provided = HOST.union(g.resources.map(r => resourceProvides(r.kind)).flatten().intersect(FROM_A_RESOURCE))
     if (provided.contains(ConfigurationPersistence)) provided.union(Set(StableComponentIds)) else provided
@@ -563,15 +446,8 @@ module graph_topology {
     kindOf(e.kind).ports.filter(p => p.direction == direction and p.name == name).map(p => p.kind)
 
   // The subscriber's own end of a connection is wrong: it names an input
-  // port that the kind does not have, a pipe that does not suit the port's
-  // kind, a `qos` pipe without a store, or a limit on a pipe that does not
-  // make its producer wait. The entry alone decides this.
-  pure def ownEndWrong(e: ComponentEntry, k: Connection): bool = or {
-    portKinds(e, Input, k.input) == Set(),
-    (k.pipe == Lane) != (portKinds(e, Input, k.input) == Set(Bootstrap)),
-    (k.pipe == Qos) != (k.store != ""),
-    k.limit and not(Set(Bounded, Qos).contains(k.pipe)),
-  }
+  // port that the kind does not have. The entry alone decides this.
+  pure def ownEndWrong(e: ComponentEntry, k: Connection): bool = portKinds(e, Input, k.input) == Set()
 
   // The producer has the output port that the connection names, of the kind
   // of the subscriber's input port. It can be judged only while the producer
@@ -579,89 +455,22 @@ module graph_topology {
   pure def outputThere(g: Graph, e: ComponentEntry, k: Connection): bool =
     named(g, k.producer).forall(p => portKinds(p, Output, k.output) == portKinds(e, Input, k.input))
 
-  // Both ends of the connection are present, and so is its pipe's store.
-  pure def resolved(g: Graph, k: Connection): bool =
-    present(g, k.producer) and (k.pipe != Qos or resourcePresent(g, k.store))
-
   pure def edges(g: Graph): Set[(str, str)] =
     g.components.map(e => e.inputs.map(k => (k.producer, e.name))).flatten()
 
   // Every pair joined by a path of connections. The connections of absent
-  // producers count, so that an addition cannot close a cycle unseen.
+  // producers count, so that an addition cannot close a cycle unseen. A path
+  // that passes no component twice has at most as many connections as the
+  // graph has components, so that many rounds find every pair.
   pure def reach(g: Graph): Set[(str, str)] =
-    0.to(3).fold(edges(g), (found, i) =>
+    0.to(g.components.size()).fold(edges(g), (found, i) =>
       found.union(tuples(found, edges(g)).filter(p => p._1._2 == p._2._1).map(p => (p._1._1, p._2._2))))
-
-  // The pipe makes its producer wait when it is full, so it drops nothing
-  // that it accepted. The entry alone decides this.
-  pure def makesProducerWait(k: Connection): bool = Set(Bounded, Qos).contains(k.pipe)
-
-  // T1 and T5: an input that must deliver each change once does not read
-  // through a pipe that can drop a change. No producer and no replay can
-  // give back what such a pipe dropped. The entry alone decides this.
-  pure def ownPipeKeepsEachChange(e: ComponentEntry, k: Connection): bool =
-    (k.pipe != Lane and requiredAt(e, Input, k.input).contains(ExactlyOnceDelivery)) implies makesProducerWait(k)
-
-  // T6: a data connection states one of the five ways, and a bootstrap
-  // connection states none. Only a `qos` pipe keeps the changes. An input
-  // that must deliver each change once states a way that gives it every
-  // change: a replay or a pipe that persists the changes, and a replay when
-  // its pipe has a limit. The entry alone decides this.
-  pure def catchUpStated(e: ComponentEntry, k: Connection): bool =
-    if (k.pipe == Lane) k.catchUp == ""
-    else and {
-      CATCH_UPS.contains(k.catchUp),
-      Set(KeptInMemory, PersistedByPipe).contains(k.catchUp) implies k.pipe == Qos,
-      requiredAt(e, Input, k.input).contains(ExactlyOnceDelivery) implies and {
-        FULL_CATCH_UPS.contains(k.catchUp),
-        k.limit implies k.catchUp == ByReplay,
-      },
-    }
-
-  // T6: the way that a data connection states is one that the kind lists
-  // for its inputs. The entry and its kind decide this.
-  pure def catchUpOffered(e: ComponentEntry, k: Connection): bool =
-    (k.pipe != Lane and CATCH_UPS.contains(k.catchUp)) implies kindOf(e.kind).catchUps.contains(k.catchUp)
-
-  // T6: the producer and the pipe give the way that the connection states.
-  // A starting state comes from the producer's output or through a bootstrap
-  // connection of the subscriber.
-  pure def catchUpThere(g: Graph, e: ComponentEntry, k: Connection): bool =
-    if (k.catchUp == ByReplay)
-      outputProvides(g, k.producer, k.output).contains(Replay) or connectionProvides(g, k).contains(Replay)
-    else if (k.catchUp == ByStartingState)
-      outputProvides(g, k.producer, k.output).contains(StartingState) or e.inputs.exists(j => j.pipe == Lane)
-    else if (k.catchUp == KeptInMemory) pipeTerms(g, k).contains(RetainedHistory)
-    else if (k.catchUp == PersistedByPipe)
-      pipeTerms(g, k).contains(RetainedHistory) and pipeTerms(g, k).contains(Persistence)
-    else k.catchUp == ChangesOnly
-
-  // The data connections on the paths into a component, its own left out.
-  pure def upstream(g: Graph, name: str): Set[(ComponentEntry, Connection)] =
-    g.components.map(x => x.inputs.filter(j => j.pipe != Lane).map(j => (x, j))).flatten()
-      .filter(xj => xj._1.name != name and reach(g).contains((xj._1.name, name)))
-
-  // T5: the connections on the paths into a component whose input must
-  // deliver each change once, that have a pipe which can drop a change, or
-  // a pipe with a limit and no replay.
-  pure def weakLinks(g: Graph, e: ComponentEntry): Set[(ComponentEntry, Connection)] =
-    if (e.inputs.exists(k => requiredAt(e, Input, k.input).contains(ExactlyOnceDelivery)))
-      upstream(g, e.name).filter(xj =>
-        not(pipeTerms(g, xj._2).contains(Backpressure)) or (xj._2.limit and xj._2.catchUp != ByReplay))
-    else Set()
-
-  // T5: the connections on those paths that do not catch up in full after a
-  // stop.
-  pure def skippingLinks(g: Graph, e: ComponentEntry): Set[(ComponentEntry, Connection)] =
-    if (e.inputs.exists(k => requiredAt(e, Input, k.input).contains(ExactlyOnceDelivery)))
-      upstream(g, e.name).filter(xj => not(FULL_CATCH_UPS.contains(xj._2.catchUp)))
-    else Set()
 
   // ------------------------------------------------------------------
   // The check: the faults of an entry (T1)
   // ------------------------------------------------------------------
 
-  // The scope capabilities that the host provides, with the laws applied.
+  // The scope capabilities that the host provides, with the law applied.
   pure val HOST_SCOPE: Set[Capability] =
     if (HOST.contains(ConfigurationPersistence)) HOST.union(Set(StableComponentIds)) else HOST
 
@@ -675,9 +484,6 @@ module graph_topology {
         or d.requires.exists(c => c.where == Slot and not(e.slots.exists(b => b.slot == c.name)))) "slot" else "",
       if (e.inputs.exists(k => ownEndWrong(e, k))) "ports" else "",
       if (requiredAt(e, Component, "").intersect(SCOPE).exclude(FROM_A_RESOURCE).exclude(HOST_SCOPE) != Set()) "scope" else "",
-      if (e.inputs.exists(k => not(catchUpStated(e, k)))) "catch-up" else "",
-      if (e.inputs.exists(k => not(catchUpOffered(e, k)))) "catch-up of the kind" else "",
-      if (e.inputs.exists(k => not(ownPipeKeepsEachChange(e, k)))) "pipe can drop a change" else "",
     ).exclude(Set(""))
   }
 
@@ -694,7 +500,6 @@ module graph_topology {
 
   // A part that the component names is absent.
   pure val AbsentProducer = "absent producer"
-  pure val AbsentPipeStore = "absent pipe store"
   pure val AbsentResource = "absent resource"
   // No resource of the graph provides a scope capability that a resource
   // can provide (`secrets`, `identity`).
@@ -703,66 +508,40 @@ module graph_topology {
   pure val PluginMissing = "plugin not installed"
   // A part is present and does not fit.
   pure val NoSuchOutput = "no such output"
-  pure val InputNotMet = "input requirement not met"
-  pure val CatchUpNotGiven = "catch-up not given"
-  pure val PipeStoreLacks = "pipe store lacks"
   pure val SlotNotMet = "slot requirement not met"
-  pure val PathDrops = "path can drop a change"
-  pure val PathSkips = "path can skip a change"
 
-  pure val PROBLEMS = Set(AbsentProducer, AbsentPipeStore, AbsentResource, ScopeNotProvided, PluginMissing,
-    NoSuchOutput, InputNotMet, CatchUpNotGiven, PipeStoreLacks, SlotNotMet, PathDrops, PathSkips)
+  pure val PROBLEMS = Set(AbsentProducer, AbsentResource, ScopeNotProvided, PluginMissing,
+    NoSuchOutput, SlotNotMet)
   // The problems whose `part` is a resource. The `part` of the others is a
-  // component.
-  pure val ABOUT_A_RESOURCE = Set(AbsentPipeStore, AbsentResource, PipeStoreLacks, SlotNotMet)
+  // component, a kind or empty.
+  pure val ABOUT_A_RESOURCE = Set(AbsentResource, SlotNotMet)
   // The problems that keep a component from being built. The others keep it
   // from starting.
   pure val HOLDS_BUILD = Set(AbsentResource, SlotNotMet, ScopeNotProvided, PluginMissing)
 
   pure val NO_FINDINGS: Set[Finding] = Set()
 
-  pure def finding(at: str, problem: str, part: str, via: str, needs: str): Finding =
-    { at: at, problem: problem, part: part, via: via, needs: needs,
+  pure def finding(at: str, problem: str, part: str, needs: str): Finding =
+    { at: at, problem: problem, part: part, needs: needs,
       holds: if (HOLDS_BUILD.contains(problem)) "build" else "start" }
 
-  // The findings of one input. A requirement is matched only while both
-  // ends and the pipe's store are present and the producer has the port.
-  pure def inputFindings(g: Graph, e: ComponentEntry, k: Connection): Set[Finding] = {
-    val store = if (k.pipe == Qos) k.store else ""
-    val judged = resolved(g, k) and outputThere(g, e, k)
-    val absentProducer =
-      if (not(present(g, k.producer))) Set(finding(e.name, AbsentProducer, k.producer, "", "")) else NO_FINDINGS
-    val absentStore =
-      if (k.pipe == Qos and not(resourcePresent(g, k.store))) Set(finding(e.name, AbsentPipeStore, k.store, "", ""))
-      else NO_FINDINGS
-    val storeLacks =
-      if (k.pipe == Qos and resourcePresent(g, k.store) and not(resourceClaims(g, k.store).contains(IndexedState)))
-        Set(finding(e.name, PipeStoreLacks, k.store, "", IndexedState))
-      else NO_FINDINGS
-    val noOutput =
-      if (present(g, k.producer) and not(outputThere(g, e, k))) Set(finding(e.name, NoSuchOutput, k.producer, "", k.output))
-      else NO_FINDINGS
-    val unmet =
-      if (judged) unmetInput(g, e, k).map(cap => finding(e.name, InputNotMet, k.producer, store, cap)) else NO_FINDINGS
-    val catchUp =
-      if (judged and k.pipe != Lane and not(catchUpThere(g, e, k)))
-        Set(finding(e.name, CatchUpNotGiven, k.producer, store, k.catchUp))
-      else NO_FINDINGS
-    absentProducer.union(absentStore).union(storeLacks).union(noOutput).union(unmet).union(catchUp)
-  }
+  // The findings of one input: its producer is absent, or is present and
+  // does not have the port.
+  pure def inputFindings(g: Graph, e: ComponentEntry, k: Connection): Set[Finding] =
+    if (not(present(g, k.producer))) Set(finding(e.name, AbsentProducer, k.producer, ""))
+    else if (not(outputThere(g, e, k))) Set(finding(e.name, NoSuchOutput, k.producer, k.output))
+    else NO_FINDINGS
 
   pure def slotFindings(g: Graph, e: ComponentEntry, b: Binding): Set[Finding] =
-    if (not(resourcePresent(g, b.resource))) Set(finding(e.name, AbsentResource, b.resource, "", ""))
-    else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, "", cap))
+    if (not(resourcePresent(g, b.resource))) Set(finding(e.name, AbsentResource, b.resource, ""))
+    else unmetSlot(g, e, b).map(cap => finding(e.name, SlotNotMet, b.resource, cap))
 
   // Every finding at one component.
   pure def findingsAt(g: Graph, e: ComponentEntry): Set[Finding] =
     e.inputs.map(k => inputFindings(g, e, k)).flatten()
       .union(e.slots.map(b => slotFindings(g, e, b)).flatten())
-      .union(unmetScope(g, e).intersect(FROM_A_RESOURCE).map(cap => finding(e.name, ScopeNotProvided, "", "", cap)))
-      .union(weakLinks(g, e).map(xj => finding(e.name, PathDrops, xj._1.name, "", ExactlyOnceDelivery)))
-      .union(skippingLinks(g, e).map(xj => finding(e.name, PathSkips, xj._1.name, "", FullCatchUp)))
-      .union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, "", "")) else NO_FINDINGS)
+      .union(unmetScope(g, e).intersect(FROM_A_RESOURCE).map(cap => finding(e.name, ScopeNotProvided, "", cap)))
+      .union(if (g.missing.contains(e.kind)) Set(finding(e.name, PluginMissing, e.kind, "")) else NO_FINDINGS)
 
   // V2: what needs fixing in a graph.
   pure def findings(g: Graph): Set[Finding] = g.components.map(e => findingsAt(g, e)).flatten()
@@ -775,17 +554,9 @@ module graph_topology {
   // ------------------------------------------------------------------
 
   // The connection can be bound: its producer is present and has the output
-  // port, the store of its pipe is present and can hold the pipe, the
-  // producer and the connection provide what the input requires, and the
-  // way to catch up is there.
-  pure def bindable(g: Graph, e: ComponentEntry, k: Connection): bool = and {
-    present(g, k.producer),
-    outputThere(g, e, k),
-    k.pipe == Qos implies (resourcePresent(g, k.store) and resourceClaims(g, k.store).contains(IndexedState)),
-    requiredAt(e, Input, k.input).forall(cap =>
-      inputMet(cap, outputProvides(g, k.producer, k.output), connectionProvides(g, k))),
-    k.pipe == Lane or catchUpThere(g, e, k),
-  }
+  // port, of the kind of the input port.
+  pure def bindable(g: Graph, e: ComponentEntry, k: Connection): bool =
+    present(g, k.producer) and outputThere(g, e, k)
 
   // The component's object can be built: the plugin of its kind is
   // installed, every slot has a resource that provides what the slot
@@ -797,10 +568,8 @@ module graph_topology {
     requiredAt(e, Component, "").intersect(SCOPE).subseteq(environment(g)),
   }
 
-  // The component can start: every input can be bound, and no path into an
-  // input that must deliver each change once can drop or skip a change.
-  pure def canStart(g: Graph, e: ComponentEntry): bool =
-    e.inputs.forall(k => bindable(g, e, k)) and weakLinks(g, e) == Set() and skippingLinks(g, e) == Set()
+  // The component can start: every input can be bound.
+  pure def canStart(g: Graph, e: ComponentEntry): bool = e.inputs.forall(k => bindable(g, e, k))
 
   // ------------------------------------------------------------------
   // Validation (V1)
@@ -910,7 +679,7 @@ module graph_topology {
   // Properties of the catalogue
   // ------------------------------------------------------------------
 
-  // An instance's claims lie within its kind's lists, and the lists do not
+  // [K4] An instance's claims lie within its kind's lists, and the lists do not
   // overlap (capabilities.md, "A kind's four lists").
   val declarationsWithinKindLists = tuples(KINDS, MODES).forall(km => {
     val kind = kindOf(km._1)
@@ -925,31 +694,16 @@ module graph_topology {
     }
   })
 
-  // A claim is at a site that the kind has (`validate_role` and the sites of
-  // capabilities.md).
+  // [K4] A claim is at the component, or at a slot that the kind has.
   val claimsAtSitesOfTheKind = KINDS.forall(name => {
     val kind = kindOf(name)
     kind.provides.union(kind.mayProvide).union(kind.requires).union(kind.mayRequire).forall(c => or {
-      c.where == Component,
+      c.where == Component and c.name == "",
       c.where == Slot and kind.slots.contains(c.name),
-      kind.ports.exists(p => p.direction == c.where and p.name == c.name),
     })
   })
 
-  // T6: a kind lists ways to catch up exactly when it has a data input, and
-  // only ways that exist. A kind whose input must always deliver each
-  // change once lists only the ways that give every change.
-  val kindsListTheirCatchUps = KINDS.forall(name => {
-    val kind = kindOf(name)
-    and {
-      kind.catchUps.subseteq(CATCH_UPS),
-      (kind.catchUps != Set()) == kind.ports.exists(p => p.direction == Input and p.kind == Data),
-      kind.requires.exists(c => c.where == Input and c.cap == ExactlyOnceDelivery)
-        implies kind.catchUps.subseteq(Set(ByReplay, PersistedByPipe)),
-    }
-  })
-
-  // `validate_role`: the ports of each role.
+  // [K3] `validate_role`: the ports of each role.
   val rolesHaveTheirPorts = KINDS.forall(name => {
     val kind = kindOf(name)
     val dataIn = kind.ports.filter(p => p.direction == Input and p.kind == Data).size()
@@ -974,17 +728,18 @@ module graph_topology {
   // The connections that can be bound.
   def bound: Set[(ComponentEntry, Connection)] = connections.filter(ek => bindable(graph, ek._1, ek._2))
 
+  // [K1] Every part of the graph has a name of its own.
   val namesAreUnique = and {
     graph.components.forall(a => graph.components.forall(b => a.name == b.name implies a == b)),
     graph.resources.forall(a => graph.resources.forall(b => a.name == b.name implies a == b)),
   }
 
-  // T1: no entry of the graph has a fault of its own, and the graph has no
+  // [T1] No entry of the graph has a fault of its own, and the graph has no
   // cycle, also after a removal. So the graph, validated as a definition on
   // its own, is accepted while every plugin is installed.
   val acceptedEntriesHaveNoFault = refusals(graph) == Set()
 
-  // T1: a change is refused only when the entry that it applies has a
+  // [T1] A change is refused only when the entry that it applies has a
   // fault. The answer also names the other components of a cycle that the
   // entry closes. A change of a resource is never refused.
   val refusedOnlyForItsOwnEntry = not(last.answer.accepted) implies and {
@@ -993,7 +748,7 @@ module graph_topology {
     last.answer.refused.forall(r => r.at == last.name or r.rule == "cycle"),
   }
 
-  // What can connect to what: a connection that can be bound joins an
+  // [K2] What can connect to what: a connection that can be bound joins an
   // output port of the producer to an input port of the subscriber, of one
   // port kind.
   val connectionsJoinOutputToInput = bound.forall(ek =>
@@ -1002,16 +757,29 @@ module graph_topology {
       portKinds(p, Output, ek._2.output) == portKinds(ek._1, Input, ek._2.input),
     }))
 
-  // A source has no producer. A reaction has no subscriber that can be
+  // [K3] A source has no producer. A reaction has no subscriber that can be
   // bound.
   val rolesConnectTheRightWay = and {
     connections.forall(ek => kindOf(ek._1.kind).role != Source and kindOf(ek._1.kind).role != BootstrapProvider),
     bound.forall(ek => named(graph, ek._2.producer).forall(p => kindOf(p.kind).role != Reaction)),
   }
 
+  // A ring of `n` components: each reads the one before it, and the first
+  // reads the last.
+  pure val RING: List[str] = List("r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7")
+  pure def ring(n: int): Graph = { ...EMPTY, components: 0.to(n - 1).map(i =>
+    { name: RING[i], kind: "", mode: "", slots: Set(),
+      inputs: Set({ producer: RING[(i + n - 1) % n], output: "", input: "" }) }) }
+
+  // [K6] A ring is a cycle, whatever its length: the search follows a path
+  // as far as the graph has components. The property reads no state.
+  val aRingOfAnyLengthIsACycle = 1.to(8).forall(n =>
+    ring(n).components.forall(e => reach(ring(n)).contains((e.name, e.name))) and hasCycle(ring(n).components))
+
+  // [K6] The connections of the graph have no cycle.
   val noCycle = graph.components.forall(e => not(reach(graph).contains((e.name, e.name))))
 
-  // D1: no component waits without a finding, and no finding is at a
+  // [D1, T2] No component waits without a finding, and no finding is at a
   // component that has what it needs. A component can be built exactly when
   // it has no finding that holds its build, and it can start exactly when
   // it has no finding that holds its start.
@@ -1020,7 +788,7 @@ module graph_topology {
     canStart(graph, e) == not(findingsAt(graph, e).exists(f => f.holds == "start")),
   })
 
-  // D2: a finding says what is wrong. An absent part is named and is
+  // [D2] A finding says what is wrong. An absent part is named and is
   // absent. A part that does not fit is named and is present, and the
   // finding says what it must provide.
   val findingSaysWhatIsWrong = findings(graph).forall(f => and {
@@ -1029,11 +797,9 @@ module graph_topology {
     (f.holds == "build") == HOLDS_BUILD.contains(f.problem),
     (f.holds == "start") == not(HOLDS_BUILD.contains(f.problem)),
     f.problem == AbsentProducer implies (f.part != "" and not(present(graph, f.part)) and f.needs == ""),
-    Set(AbsentPipeStore, AbsentResource).contains(f.problem)
-      implies (f.part != "" and not(resourcePresent(graph, f.part)) and f.needs == ""),
-    Set(NoSuchOutput, InputNotMet, CatchUpNotGiven, PathDrops, PathSkips).contains(f.problem)
-      implies (present(graph, f.part) and f.part != f.at and f.needs != ""),
-    Set(PipeStoreLacks, SlotNotMet).contains(f.problem) implies (resourcePresent(graph, f.part) and f.needs != ""),
+    f.problem == AbsentResource implies (f.part != "" and not(resourcePresent(graph, f.part)) and f.needs == ""),
+    f.problem == NoSuchOutput implies (present(graph, f.part) and f.part != f.at and f.needs != ""),
+    f.problem == SlotNotMet implies (resourcePresent(graph, f.part) and f.needs != ""),
     f.problem == ScopeNotProvided implies (f.part == "" and FROM_A_RESOURCE.contains(f.needs)),
     f.problem == PluginMissing implies (graph.missing.contains(f.part) and f.needs == ""
       and graph.components.exists(e => e.name == f.at and e.kind == f.part)),
@@ -1046,19 +812,13 @@ module graph_topology {
     c.part == "component" and not(ABOUT_A_RESOURCE.contains(f.problem)) and f.problem != PluginMissing and c.name == f.part,
     c.part == "plugin" and f.problem == PluginMissing and c.name == f.part,
     c.part == "resource" and ABOUT_A_RESOURCE.contains(f.problem) and c.name == f.part,
-    c.part == "resource" and f.via != "" and c.name == f.via,
     c.part == "resource" and f.problem == ScopeNotProvided,
-    // A component on the path from the connection that can drop or skip a
-    // change.
-    Set(PathDrops, PathSkips).contains(f.problem) and c.part == "component" and and {
-      reach(before).union(reach(graph)).contains((f.part, c.name)),
-      reach(before).union(reach(graph)).contains((c.name, f.at)),
-    },
   }
+  // [D3] A finding comes and goes only with a change of the component that it is at or of a part that it names.
   val findingChangesOnlyWithItsParts = findings(before).union(findings(graph)).forall(f =>
     not(touches(f, last)) implies (findings(before).contains(f) == findings(graph).contains(f)))
 
-  // V1: the answer of validation is what then happened. An accepted change
+  // [V1, T4] The answer of validation is what then happened. An accepted change
   // gives the proposed graph, and the graph's findings are the earlier ones
   // without those the answer cleared and with those it made. A refused
   // change changes nothing (T1).
@@ -1071,131 +831,139 @@ module graph_topology {
       last.answer.made == Set(),
       last.answer.cleared == Set(),
     }
+  // [T1] A refused change changes nothing.
   val refusedChangeChangesNothing = not(last.answer.accepted) implies graph == before
-  // T3: a removal is never refused.
+  // [T3] A removal is never refused.
   val removalNeverRefused = last.op == "remove" implies last.answer.accepted
 
-  // T2: a plugin that goes away or returns is never refused, and it changes
+  // [T2] A plugin that goes away or returns is never refused, and it changes
   // no entry and no resource of the graph.
   val pluginChangeKeepsTheDefinition = last.part == "plugin" implies and {
     last.answer.accepted,
     graph.components == before.components,
     graph.resources == before.resources,
   }
-  // T1: no entry enters the graph, and none is updated, while the plugin of
+  // [T1] No entry enters the graph, and none is updated, while the plugin of
   // its kind is not installed.
   val noEntryAppliedWithoutItsPlugin =
     graph.components.exclude(before.components).forall(e => not(graph.missing.contains(e.kind)))
-  // T2: a missing plugin holds the build of the components of its kind, and
+  // [T2] A missing plugin holds the build of the components of its kind, and
   // of no other component.
   val missingPluginHoldsOnlyItsKind = graph.components.forall(e =>
     findingsAt(graph, e).exists(f => f.problem == PluginMissing) == graph.missing.contains(e.kind))
 
-  // A component that waits for nothing has everything it requires.
+  // [D1, K5] A component that waits for nothing has everything it requires: each
+  // input has its producer, with the output port of the kind of the input
+  // port, each required slot has a resource that provides what the slot
+  // requires, and the scope provides what the component requires of it.
   val satisfiedHasAllItRequires = graph.components.forall(e => satisfied(graph, e) implies and {
-    e.inputs.forall(k => present(graph, k.producer) and unmetInput(graph, e, k) == Set()),
+    e.inputs.forall(k => named(graph, k.producer).exists(p => and {
+      portKinds(p, Output, k.output) != Set(),
+      portKinds(p, Output, k.output) == portKinds(e, Input, k.input),
+    })),
     declared(e.kind, e.mode).requires.forall(c => c.where == Slot implies
       e.slots.exists(b => b.slot == c.name and resourceClaims(graph, b.resource).contains(c.cap))),
     unmetScope(graph, e) == Set(),
   })
 
-  // A connection that can be bound and is required to deliver each change
-  // once has a lossless pipe, a producer with a durable output identity and
-  // a replay.
-  val exactlyOnceNeedsLosslessDurableReplay = bound.forall(ek =>
-    requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery) implies and {
-      pipeTerms(graph, ek._2).contains(Backpressure),
-      outputProvides(graph, ek._2.producer, ek._2.output).contains(OutputIdentityDurable),
-      outputProvides(graph, ek._2.producer, ek._2.output).contains(Replay) or pipeTerms(graph, ek._2).contains(Replay),
-    })
+  // ------------------------------------------------------------------
+  // Properties that read the entries and the kinds only
+  // ------------------------------------------------------------------
+  // They do not call the functions of the check and of the match, so they
+  // notice when one of those functions is wrong.
 
-  // A subscriber that requires a restartable output is bound to an output
-  // without one only through a lossless pipe on a store that provides
-  // persistence.
-  val volatileOutputNeedsDurablePipe = bound.forall(ek =>
-    (requiredAt(ek._1, Input, ek._2.input).contains(RestartableOutput)
-      and not(outputProvides(graph, ek._2.producer, ek._2.output).contains(RestartableOutput))) implies and {
-      ek._2.pipe == Qos,
-      resourceClaims(graph, ek._2.store).contains(Persistence),
-    })
+  // The scope capabilities that the host gives: those it provides, and
+  // stable IDs when it provides `configurationPersistence` (the law).
+  pure def hostGives(cap: Capability): bool = or {
+    HOST.contains(cap),
+    cap == StableComponentIds and HOST.contains(ConfigurationPersistence),
+  }
+  // The scope gives a capability: the host gives it, or it is one that a
+  // resource can provide and a resource of the graph provides it.
+  pure def scopeGives(g: Graph, cap: Capability): bool = or {
+    hostGives(cap),
+    FROM_A_RESOURCE.contains(cap) and g.resources.exists(r => resourceProvides(r.kind).contains(cap)),
+  }
+  // What an entry requires: the claims of its kind and those of its setting.
+  pure def claimsOf(e: ComponentEntry): Set[Claim] =
+    kindOf(e.kind).requires.union(turnedOn(e.kind, e.mode).requires)
+  pure def scopeClaimsOf(e: ComponentEntry): Set[Capability] =
+    claimsOf(e).filter(c => c.where == Component and SCOPE.contains(c.cap)).map(c => c.cap)
+  // The producer `p` has the output port that the connection names, of the
+  // kind of the input port.
+  pure def hasTheOutput(p: ComponentEntry, e: ComponentEntry, k: Connection): bool =
+    kindOf(p.kind).ports.exists(o => o.direction == Output and o.name == k.output
+      and kindOf(e.kind).ports.exists(i => i.direction == Input and i.name == k.input and i.kind == o.kind))
+  // Some of the components form a cycle: there is a group in which each one
+  // reads a component of the same group.
+  pure def hasCycle(components: Set[ComponentEntry]): bool =
+    components.powerset().exists(group => group != Set()
+      and group.forall(e => e.inputs.exists(k => group.exists(p => p.name == k.producer))))
+  // The entry has the fault that the rule names, when it is applied to the
+  // graph `g`. These are the faults of T1, and there is no other.
+  pure def hasFault(g: Graph, e: ComponentEntry, rule: str): bool =
+    if (rule == "kind") not(turnedOn(e.kind, e.mode).known)
+    else if (rule == "slot") or {
+      e.slots.exists(b => not(b.slot.in(kindOf(e.kind).slots))),
+      claimsOf(e).exists(c => c.where == Slot and e.slots.forall(b => b.slot != c.name)),
+    }
+    else if (rule == "ports")
+      e.inputs.exists(k => kindOf(e.kind).ports.forall(p => p.direction != Input or p.name != k.input))
+    else if (rule == "scope")
+      scopeClaimsOf(e).exists(cap => not(FROM_A_RESOURCE.contains(cap)) and not(hostGives(cap)))
+    else if (rule == "cycle") hasCycle(g.components.filter(x => x.name != e.name).union(Set(e)))
+    else if (rule == "plugin") g.missing.contains(e.kind)
+    else false
 
-  // T5: a component that can start, and whose input must deliver each
-  // change once, is never reached through a pipe that can drop a change.
-  val exactlyOnceNeverAfterAPipeThatDrops = connections.forall(ek =>
-    (canStart(graph, ek._1) and requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery)) implies
-      connections.forall(xj =>
-        (xj._2.pipe != Lane and (xj._1.name == ek._1.name or reach(graph).contains((xj._1.name, ek._1.name))))
-          implies xj._2.pipe != Broadcast))
+  // [T1] Every entry of the graph follows its kind. Its setting exists. The
+  // kind has each slot that it binds, and each required slot is bound. The
+  // kind has each input port that it connects. The host gives what only the
+  // host can give.
+  val entriesFollowTheirKind = graph.components.forall(e =>
+    Set("kind", "slot", "ports", "scope").forall(rule => not(hasFault(graph, e, rule))))
 
-  // T5: a component that can start, and whose input must deliver each
-  // change once, is never reached through a pipe with a limit, unless that
-  // connection catches up by a replay.
-  val exactlyOnceNeverAfterACutOffWithoutReplay = connections.forall(ek =>
-    (canStart(graph, ek._1) and requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery)) implies
-      connections.forall(xj =>
-        (xj._2.pipe != Lane and (xj._1.name == ek._1.name or reach(graph).contains((xj._1.name, ek._1.name))))
-          implies (xj._2.limit implies xj._2.catchUp == ByReplay)))
+  // [T1, T2] A change is refused only for a fault that T1 lists, and the
+  // entry really has each fault that the answer gives for it. So a part that
+  // is absent, or that does not fit, is never the reason.
+  val refusedOnlyForARealFault = not(last.answer.accepted) implies
+    COMPONENT_MENU.exists(e => e.name == last.name
+      and last.answer.refused.forall(r => r.at == last.name implies hasFault(before, e, r.rule)))
 
-  // T5: a component that can start, and whose input must deliver each
-  // change once, is never reached through a connection that does not catch
-  // up in full after a stop.
-  val exactlyOnceNeverAfterAConnectionThatSkips = connections.forall(ek =>
-    (canStart(graph, ek._1) and requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery)) implies
-      connections.forall(xj =>
-        (xj._2.pipe != Lane and (xj._1.name == ek._1.name or reach(graph).contains((xj._1.name, ek._1.name))))
-          implies Set(ByReplay, PersistedByPipe).contains(xj._2.catchUp)))
+  // [K6] No group of components reads only itself in a circle: in every group
+  // there is a component that reads no component of the group.
+  val everyGroupHasAFirst = not(hasCycle(graph.components))
 
-  // T5: a finding for a path names the connection that can lose a step: the
-  // connection of another component, on a path into the one that waits. For
-  // a drop, its pipe can drop a change, or has a limit without a replay.
-  // For a skip, it does not catch up in full.
-  val pathFindingNamesTheConnection = findings(graph).forall(f => and {
-    f.problem == PathDrops implies and {
-      f.part != f.at,
-      named(graph, f.part).exists(x => x.inputs.exists(j =>
-        j.pipe == Broadcast or (j.limit and j.catchUp != ByReplay))),
-      reach(graph).contains((f.part, f.at)),
-    },
-    f.problem == PathSkips implies and {
-      f.part != f.at,
-      named(graph, f.part).exists(x => x.inputs.exists(j =>
-        j.pipe != Lane and not(Set(ByReplay, PersistedByPipe).contains(j.catchUp)))),
-      reach(graph).contains((f.part, f.at)),
-    },
+  // [K2, D2] What a finding says is missing is really missing. The producer
+  // does not have the output port, of the kind of the input port. The
+  // resource does not provide the capability, and a slot that is bound to it
+  // requires it. The scope does not give the capability, and the component
+  // requires it.
+  val findingNamesOnlyWhatIsMissing = findings(graph).forall(f =>
+    graph.components.filter(e => e.name == f.at).forall(e => and {
+      f.problem == NoSuchOutput implies e.inputs.exists(k => k.producer == f.part and k.output == f.needs
+        and graph.components.forall(p => p.name == f.part implies not(hasTheOutput(p, e, k)))),
+      f.problem == SlotNotMet implies and {
+        e.slots.exists(b => b.resource == f.part and claimsOf(e).contains(onSlot(f.needs, b.slot))),
+        graph.resources.forall(r => r.name == f.part implies not(resourceProvides(r.kind).contains(f.needs))),
+      },
+      f.problem == ScopeNotProvided implies (scopeClaimsOf(e).contains(f.needs) and not(scopeGives(graph, f.needs))),
+    }))
+
+  // [K5, D1] A component is matched against what its scope really gives. For
+  // each capability that it requires of its scope, it has a finding exactly
+  // when neither the host nor a resource of the graph gives it.
+  val scopeIsWhatHostAndResourcesGive = graph.components.forall(e =>
+    scopeClaimsOf(e).forall(cap => scopeGives(graph, cap)
+      == not(findingsAt(graph, e).exists(f => f.problem == ScopeNotProvided and f.needs == cap))))
+
+  // [V2, D1] The list of what needs fixing leaves out no component that
+  // waits, and has none that does not. It has a finding that holds the build
+  // of a component exactly when the component cannot be built, and one that
+  // holds its start exactly when it cannot start.
+  val listNamesEveryWait = graph.components.forall(e => and {
+    findings(graph).exists(f => f.at == e.name and f.holds == "build") == not(canBuild(graph, e)),
+    findings(graph).exists(f => f.at == e.name and f.holds == "start") == not(canStart(graph, e)),
   })
-
-  // T6: every data connection that can be bound has the way to catch up
-  // that it states.
-  val statedCatchUpIsThere = bound.forall(ek => ek._2.pipe != Lane implies or {
-    ek._2.catchUp == ChangesOnly,
-    ek._2.catchUp == ByReplay and (outputProvides(graph, ek._2.producer, ek._2.output).contains(Replay)
-      or (ek._2.pipe == Qos and resourceClaims(graph, ek._2.store).contains(Persistence))),
-    ek._2.catchUp == KeptInMemory and ek._2.pipe == Qos,
-    ek._2.catchUp == PersistedByPipe and ek._2.pipe == Qos and resourceClaims(graph, ek._2.store).contains(Persistence),
-    ek._2.catchUp == ByStartingState and (outputProvides(graph, ek._2.producer, ek._2.output).contains(StartingState)
-      or ek._1.inputs.exists(j => j.pipe == Lane)),
-  })
-
-  // T6: an input that must deliver each change once catches up by a replay
-  // or from a pipe that persists the changes, and by a replay when its pipe
-  // has a limit.
-  val exactlyOnceCatchesUpInFull = connections.forall(ek =>
-    requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery) implies and {
-      Set(ByReplay, PersistedByPipe).contains(ek._2.catchUp),
-      ek._2.limit implies ek._2.catchUp == ByReplay,
-    })
-
-  // T1 and T5: no input of the graph that must deliver each change once
-  // reads through a pipe that can drop a change, also while its producer is
-  // absent.
-  val exactlyOnceNeverThroughAPipeThatDrops = connections.forall(ek =>
-    (ek._2.pipe != Lane and requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery))
-      implies Set(Bounded, Qos).contains(ek._2.pipe))
-
-  // T6: the way to catch up of every data connection of the graph is one
-  // that its kind lists.
-  val statedCatchUpIsOfferedByTheKind = connections.forall(ek =>
-    ek._2.pipe != Lane implies kindOf(ek._1.kind).catchUps.contains(ek._2.catchUp))
 
   // ------------------------------------------------------------------
   // Witnesses
@@ -1211,83 +979,37 @@ module graph_topology {
         and satisfied(graph, p) and p.inputs.exists(j => isSatisfied(graph, j.producer))))))
   // T2: a component waits for a part that is absent.
   val witnessNoWaitForProducer = not(waitsFor(AbsentProducer))
-  val witnessNoWaitForPipeStore = not(waitsFor(AbsentPipeStore))
   val witnessNoWaitForResource = not(waitsFor(AbsentResource))
   val witnessNoWaitForScope = not(waitsFor(ScopeNotProvided))
   // T2: a component waits for a part that is present and does not fit.
   val witnessNoWaitForOutput = not(waitsFor(NoSuchOutput))
-  val witnessNoWaitForInputRequirement = not(waitsFor(InputNotMet))
   val witnessNoWaitForSlotRequirement = not(waitsFor(SlotNotMet))
-  val witnessNoWaitForPath = not(waitsFor(PathDrops))
-  val witnessNoWaitForPathThatSkips = not(waitsFor(PathSkips))
-  // A component waits for a path because of a pipe with a limit.
-  val witnessNoWaitForPathWithALimit =
-    not(findings(graph).exists(f => f.problem == PathDrops
-      and named(graph, f.part).exists(x => x.inputs.forall(j => j.pipe != Broadcast))))
-  // A component whose input must deliver each change once waits for
-  // nothing after a pipe with a limit, because that connection catches up
-  // by a replay.
-  val witnessNoStartAfterALimitWithReplay =
-    not(graph.components.exists(e => satisfied(graph, e)
-      and e.inputs.exists(k => requiredAt(e, Input, k.input).contains(ExactlyOnceDelivery))
-      and upstream(graph, e.name).exists(xj => xj._2.limit)))
-  // A connection states that its pipe persists the changes, and the store
-  // of the pipe does not provide persistence: the subscriber waits.
-  val witnessNoWaitForPersistingStore =
-    not(findings(graph).exists(f => f.problem == CatchUpNotGiven and f.needs == PersistedByPipe and f.via != ""))
-  val witnessNoWaitForCatchUp = not(waitsFor(CatchUpNotGiven))
   // T1: each fault of an entry is refused.
   val witnessNoRefusedKind = not(refusedFor("kind"))
   val witnessNoRefusedSlot = not(refusedFor("slot"))
   val witnessNoRefusedPorts = not(refusedFor("ports"))
   val witnessNoRefusedCycle = not(refusedFor("cycle"))
   val witnessNoRefusedScope = not(refusedFor("scope"))
-  val witnessNoRefusedCatchUp = not(refusedFor("catch-up"))
-  // A connection states a way to catch up that its kind does not list, and
-  // the entry has no other fault.
-  val witnessNoRefusedCatchUpOfTheKind =
-    not(not(last.answer.accepted) and last.answer.refused.forall(r => r.rule == "catch-up of the kind"))
-  // An input that must deliver each change once names a pipe that can drop
-  // a change, and the entry has no other fault.
-  val witnessNoRefusedPipeThatDrops =
-    not(not(last.answer.accepted) and last.answer.refused.forall(r => r.rule == "pipe can drop a change"))
-  // The same entry is refused while the graph has no component, so while
-  // the producer that it names is absent.
-  val witnessNoRefusedPipeThatDropsBeforeItsProducer =
-    not(not(last.answer.accepted) and last.answer.refused.forall(r => r.rule == "pipe can drop a change")
-      and graph.components == Set())
-  // A subscriber that requires a restartable output is bound to a producer
-  // without one, through a durable pipe.
-  val witnessNoVolatileThroughDurablePipe =
-    not(bound.exists(ek => requiredAt(ek._1, Input, ek._2.input).contains(RestartableOutput)
-      and not(outputProvides(graph, ek._2.producer, ek._2.output).contains(RestartableOutput))))
+  // A component is joined to the bootstrap provider that it names, and it
+  // waits for nothing.
   val witnessNoBootstrapConnection =
-    not(connections.exists(ek => ek._2.pipe == Lane and present(graph, ek._2.producer) and satisfied(graph, ek._1)))
+    not(connections.exists(ek => portKinds(ek._1, Input, ek._2.input) == Set(Bootstrap)
+      and present(graph, ek._2.producer) and satisfied(graph, ek._1)))
   // An accepted removal makes a component wait that waited for nothing.
   val witnessNoRemovalMakesWait =
     not(last.op == "remove" and graph.components.exists(e => isSatisfied(before, e.name) and not(satisfied(graph, e))))
-  // The update of a producer or of a resource is accepted, and it makes a
-  // component wait that waited for nothing. The answer says so.
+  // The update of another part is accepted, and it makes a component wait
+  // that waited for nothing. The answer says so.
   val witnessNoUpdateMakesAnotherWait =
     not(last.op == "apply" and last.existed and last.answer.accepted
       and last.answer.made.exists(f => f.at != last.name and isSatisfied(before, f.at)))
-  // A component waits for a producer. A producer that does not fit it is
-  // added and accepted. The component waits on, for a new reason.
+  // A connection names an output port that its producer does not have. It
+  // is accepted while the producer is absent. The producer is added and
+  // accepted, and the component waits on, for a new reason.
   val witnessNoAdditionLeavesWaiting =
     not(last.op == "apply" and not(last.existed) and last.part == "component" and last.answer.accepted
       and last.answer.cleared.exists(f => f.problem == AbsentProducer and f.part == last.name
         and last.answer.made.exists(m => m.at == f.at and m.part == last.name)))
-  // A connection names an output port that its producer does not have. It
-  // is accepted while the producer is absent, and it is a finding when the
-  // producer is added.
-  val witnessNoShapeFoundLate =
-    not(last.op == "apply" and not(last.existed) and last.answer.accepted
-      and last.answer.made.exists(f => f.at != last.name and f.problem == NoSuchOutput))
-  // A component changes its own pipe to one that can drop a change. The
-  // change is accepted, and a component after it waits for the path.
-  val witnessNoPipeChangeMakesAnotherWait =
-    not(last.op == "apply" and last.existed and last.answer.accepted
-      and last.answer.made.exists(f => f.problem == PathDrops and f.at != last.name))
   // D3: a finding at one component is cleared by a change of the part that
   // it names, and that component then waits for nothing.
   val witnessNoFindingClearedByItsPart =
@@ -1315,6 +1037,11 @@ module graph_topology {
   val witnessNoSameEntryAppliedWithoutPlugin =
     not(last.op == "apply" and last.part == "component" and last.answer.accepted
       and graph.components.exists(e => e.name == last.name and graph.missing.contains(e.kind)))
+  // The law: a component requires stable IDs and waits for nothing, and the
+  // host gives them only through `configurationPersistence`.
+  val witnessNoStableIdsByTheLaw =
+    not(graph.components.exists(e => scopeClaimsOf(e).contains(StableComponentIds) and satisfied(graph, e))
+      and not(HOST.contains(StableComponentIds)))
   // The graph as it is stored, validated as a new definition, is refused
   // while a plugin of one of its kinds is missing.
   val witnessNoStoredDefinitionRefusedAsNew =
@@ -1323,21 +1050,6 @@ module graph_topology {
   // answer of its validation lists the finding.
   val witnessNoDefinitionValidatedWithFindings =
     not(graph.components.size() >= 2 and validate(EMPTY, graph).accepted and validate(EMPTY, graph).made != Set())
-  // A component that waits for nothing catches up in each of the four ways.
-  def catchesUp(way: str): bool =
-    bound.exists(ek => satisfied(graph, ek._1) and ek._2.catchUp == way)
-  val witnessNoCatchUpByReplay = not(catchesUp(ByReplay))
-  val witnessNoCatchUpByStartingState = not(catchesUp(ByStartingState))
-  val witnessNoCatchUpKeptInMemory = not(catchesUp(KeptInMemory))
-  val witnessNoCatchUpPersistedByPipe = not(catchesUp(PersistedByPipe))
-  val witnessNoCatchUpChangesOnly = not(catchesUp(ChangesOnly))
-  // An input that must deliver each change once is satisfied through a pipe
-  // that persists the changes.
-  val witnessNoExactlyOnceFromAPersistingPipe = not(connections.exists(ek => and {
-    satisfied(graph, ek._1),
-    requiredAt(ek._1, Input, ek._2.input).contains(ExactlyOnceDelivery),
-    ek._2.catchUp == PersistedByPipe,
-  }))
 }
 
 // ----------------------------------------------------------------------
@@ -1346,10 +1058,9 @@ module graph_topology {
 
 // A source, a query and a reaction in a chain, with one state store. The
 // menu has a volatile and an admitted source, a volatile and a persistent
-// query read through a bounded, a broadcast or a `qos` pipe, with and
-// without a limit and with each way to catch up, a reaction that claims
-// nothing and a delivery reaction, and a memory and a durable store. No
-// entry of the menu has a fault of its own, so no change is refused.
+// query, a reaction that claims nothing and a delivery reaction, and a
+// memory and a durable store. No entry of the menu has a fault of its own,
+// so no change is refused.
 // check: graph_topology_chain invariant declarationsWithinKindLists holds
 // check: graph_topology_chain invariant claimsAtSitesOfTheKind holds
 // check: graph_topology_chain invariant rolesHaveTheirPorts holds
@@ -1364,59 +1075,31 @@ module graph_topology {
 // check: graph_topology_chain invariant findingChangesOnlyWithItsParts holds
 // check: graph_topology_chain invariant answerMatchesTheGraph holds
 // check: graph_topology_chain invariant satisfiedHasAllItRequires holds
-// check: graph_topology_chain invariant exactlyOnceNeedsLosslessDurableReplay holds
-// check: graph_topology_chain invariant volatileOutputNeedsDurablePipe holds
-// check: graph_topology_chain invariant exactlyOnceNeverAfterAPipeThatDrops holds
-// check: graph_topology_chain invariant pathFindingNamesTheConnection holds
-// check: graph_topology_chain invariant statedCatchUpIsThere holds
-// check: graph_topology_chain invariant exactlyOnceNeverThroughAPipeThatDrops holds
-// check: graph_topology_chain invariant exactlyOnceNeverAfterACutOffWithoutReplay holds
-// check: graph_topology_chain invariant exactlyOnceNeverAfterAConnectionThatSkips holds
-// check: graph_topology_chain invariant statedCatchUpIsOfferedByTheKind holds
-// check: graph_topology_chain invariant kindsListTheirCatchUps holds
-// check: graph_topology_chain invariant exactlyOnceCatchesUpInFull holds
 // check: graph_topology_chain invariant refusedChangeChangesNothing holds
 // check: graph_topology_chain invariant removalNeverRefused holds
+// check: graph_topology_chain invariant entriesFollowTheirKind holds
+// check: graph_topology_chain invariant everyGroupHasAFirst holds
+// check: graph_topology_chain invariant findingNamesOnlyWhatIsMissing holds
+// check: graph_topology_chain invariant scopeIsWhatHostAndResourcesGive holds
+// check: graph_topology_chain invariant listNamesEveryWait holds
 // check: graph_topology_chain invariant witnessNoSatisfiedChain violated -- witness
 // check: graph_topology_chain invariant witnessNoWaitForProducer violated -- witness
-// check: graph_topology_chain invariant witnessNoWaitForPipeStore violated -- witness
 // check: graph_topology_chain invariant witnessNoWaitForResource violated -- witness
-// check: graph_topology_chain invariant witnessNoWaitForInputRequirement violated -- witness: a delivery reaction waits while its query has no durable output identity
 // check: graph_topology_chain invariant witnessNoWaitForSlotRequirement violated -- witness: a persistent query waits while its store does not provide `persistence`
-// check: graph_topology_chain invariant witnessNoWaitForPath violated -- witness: a reaction that requires `exactlyOnceDelivery` waits after a query that reads its source through a pipe that can drop changes
-// check: graph_topology_chain invariant witnessNoWaitForCatchUp violated -- witness: a connection that states a replay waits while neither its producer nor its pipe can replay
-// check: graph_topology_chain invariant witnessNoVolatileThroughDurablePipe violated -- witness
 // check: graph_topology_chain invariant witnessNoRemovalMakesWait violated -- witness: any part can be removed, and the components that named it wait
-// check: graph_topology_chain invariant witnessNoUpdateMakesAnotherWait violated -- witness: the update of a producer or a store is accepted, and a subscriber or user that waited for nothing now waits; the answer to the update lists the finding
-// check: graph_topology_chain invariant witnessNoAdditionLeavesWaiting violated -- witness: a component that waits for a producer does not decide what that producer may be; a producer that does not fit it is accepted, and the component waits for a new reason
-// check: graph_topology_chain invariant witnessNoPipeChangeMakesAnotherWait violated -- witness: a query changes its pipe to one that can drop changes; the change is accepted and the reaction after it waits
+// check: graph_topology_chain invariant witnessNoUpdateMakesAnotherWait violated -- witness: the update of a store is accepted, and a component that waited for nothing now waits; the answer to the update lists the finding
 // check: graph_topology_chain invariant witnessNoFindingClearedByItsPart violated -- witness: a change of the part that a finding names clears it
 // check: graph_topology_chain invariant witnessNoFindingClearedAtItself violated -- witness: a change of the component that waits clears its finding
 // check: graph_topology_chain invariant witnessNoDefinitionValidatedWithFindings violated -- witness: a whole definition is accepted with a component that waits, and its validation lists the finding
-// check: graph_topology_chain invariant witnessNoCatchUpByReplay violated -- witness
-// check: graph_topology_chain invariant witnessNoCatchUpByStartingState violated -- witness
-// check: graph_topology_chain invariant witnessNoCatchUpKeptInMemory violated -- witness
-// check: graph_topology_chain invariant witnessNoCatchUpPersistedByPipe violated -- witness
-// check: graph_topology_chain invariant witnessNoCatchUpChangesOnly violated -- witness
-// check: graph_topology_chain invariant witnessNoWaitForPathThatSkips violated -- witness: a delivery reaction waits while its query follows changes only from the source, and the finding names the query
-// check: graph_topology_chain invariant witnessNoWaitForPathWithALimit violated -- witness: a delivery reaction waits while its query reads through a pipe with a limit and does not catch up by a replay
-// check: graph_topology_chain invariant witnessNoStartAfterALimitWithReplay violated -- witness: a pipe with a limit is on the path, its connection catches up by a replay, and the delivery reaction waits for nothing
-// check: graph_topology_chain invariant witnessNoWaitForPersistingStore violated -- witness: a connection states that its pipe persists the changes, and it waits while the store of the pipe keeps them in memory only
 module graph_topology_chain {
   import graph_topology(
     COMPONENT_MENU = Set(
       { name: "src", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
       { name: "src", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "store" }) },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "persistedByPipe", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "keptInMemory", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "persistedByPipe", limit: true }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: true }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "startingState", limit: false }), slots: Set() },
-      { name: "r", kind: "deliveryReaction", mode: "delivery", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) }
+      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "src", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "q", kind: "query", mode: "persistent", inputs: Set({ producer: "src", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "q", output: "out", input: "in" }), slots: Set() },
+      { name: "r", kind: "deliveryReaction", mode: "delivery", inputs: Set({ producer: "q", output: "out", input: "in" }), slots: Set({ slot: "delivery", resource: "store" }) }
     ),
     RESOURCE_MENU = Set({ name: "store", kind: "memoryStore" }, { name: "store", kind: "durableStore" }),
     HOST = Set("stableComponentIds"),
@@ -1426,12 +1109,7 @@ module graph_topology_chain {
 }
 
 // A source and a stored-procedure reaction that requires `identity` of its
-// scope, with a durable store and an identity provider. One entry of the
-// reaction states a way to catch up that its kind does not list. One reads
-// through a pipe that persists the changes. Three more are refused for an
-// input that must deliver each change once: one through that pipe with a
-// limit, one through a pipe that keeps the changes in memory only, and one
-// through a pipe that can drop a change.
+// scope, with a durable store and an identity provider.
 // check: graph_topology_scope invariant acceptedEntriesHaveNoFault holds
 // check: graph_topology_scope invariant refusedOnlyForItsOwnEntry holds
 // check: graph_topology_scope invariant noSilentWait holds
@@ -1439,38 +1117,21 @@ module graph_topology_chain {
 // check: graph_topology_scope invariant findingChangesOnlyWithItsParts holds
 // check: graph_topology_scope invariant answerMatchesTheGraph holds
 // check: graph_topology_scope invariant satisfiedHasAllItRequires holds
-// check: graph_topology_scope invariant exactlyOnceNeedsLosslessDurableReplay holds
-// check: graph_topology_scope invariant statedCatchUpIsThere holds
-// check: graph_topology_scope invariant exactlyOnceNeverThroughAPipeThatDrops holds
-// check: graph_topology_scope invariant exactlyOnceNeverAfterACutOffWithoutReplay holds
-// check: graph_topology_scope invariant exactlyOnceNeverAfterAConnectionThatSkips holds
-// check: graph_topology_scope invariant statedCatchUpIsOfferedByTheKind holds
-// check: graph_topology_scope invariant kindsListTheirCatchUps holds
-// check: graph_topology_scope invariant exactlyOnceCatchesUpInFull holds
 // check: graph_topology_scope invariant refusedChangeChangesNothing holds
 // check: graph_topology_scope invariant removalNeverRefused holds
+// check: graph_topology_scope invariant entriesFollowTheirKind holds
+// check: graph_topology_scope invariant findingNamesOnlyWhatIsMissing holds
+// check: graph_topology_scope invariant scopeIsWhatHostAndResourcesGive holds
+// check: graph_topology_scope invariant listNamesEveryWait holds
 // check: graph_topology_scope invariant witnessNoWaitForScope violated -- witness
-// check: graph_topology_scope invariant witnessNoWaitForInputRequirement violated -- witness: a reaction that requires `exactlyOnceDelivery` waits after a source without admission
-// check: graph_topology_scope invariant witnessNoWaitForCatchUp violated -- witness: a reaction that delivers each change at least once states a replay, and waits after a source that cannot replay
 // check: graph_topology_scope invariant witnessNoFindingClearedByItsPart violated -- witness: an identity provider is added, and the reaction that waited for `identity` waits for nothing
 // check: graph_topology_scope invariant witnessNoRemovalMakesWait violated -- witness: any part can be removed, and the components that named it wait
-// check: graph_topology_scope invariant witnessNoRefusedCatchUpOfTheKind violated -- witness: a connection that states a way to catch up which its kind does not list is refused, and for nothing else
-// check: graph_topology_scope invariant witnessNoRefusedCatchUp violated -- witness: an input that must deliver each change once is refused when its pipe has a limit and its connection does not catch up by a replay, and when its pipe keeps the changes in memory only
-// check: graph_topology_scope invariant witnessNoRefusedPipeThatDrops violated -- witness: an input that must deliver each change once is refused when its pipe can drop a change, and for nothing else
-// check: graph_topology_scope invariant witnessNoRefusedPipeThatDropsBeforeItsProducer violated -- witness: the same entry is refused while the producer that it names is absent
-// check: graph_topology_scope invariant witnessNoExactlyOnceFromAPersistingPipe violated -- witness: an input that must deliver each change once is satisfied through a pipe that persists the changes
 module graph_topology_scope {
   import graph_topology(
     COMPONENT_MENU = Set(
       { name: "src", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
       { name: "src", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "atLeastOnce", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "atLeastOnce", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "persistedByPipe", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "persistedByPipe", limit: true }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "qos", store: "store", catchUp: "keptInMemory", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "replay", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) }
+      { name: "r", kind: "procedureReaction", mode: "identity", inputs: Set({ producer: "src", output: "out", input: "in" }), slots: Set({ slot: "delivery", resource: "store" }) }
     ),
     RESOURCE_MENU = Set({ name: "store", kind: "durableStore" }, { name: "idp", kind: "identityProvider" }),
     HOST = Set("stableComponentIds"),
@@ -1481,10 +1142,10 @@ module graph_topology_scope {
 
 // Entries with a fault of their own, which the check must refuse, on a host
 // that provides nothing: a setting that does not exist, a slot the kind does
-// not have, a source with an input, a cycle, a source that needs stable IDs,
-// and a connection that does not state how its subscriber catches up. And
-// entries that are accepted and wait: a bootstrap output joined to a data
-// input, and a reaction named as a producer.
+// not have, a source with an input, a cycle, and a source that needs stable
+// IDs. And entries that are accepted and wait: a bootstrap output joined to
+// a data input, and a reaction named as a producer. One entry of the query
+// names a bootstrap provider and nothing else.
 // check: graph_topology_shapes invariant declarationsWithinKindLists holds
 // check: graph_topology_shapes invariant claimsAtSitesOfTheKind holds
 // check: graph_topology_shapes invariant rolesHaveTheirPorts holds
@@ -1498,38 +1159,36 @@ module graph_topology_scope {
 // check: graph_topology_shapes invariant findingSaysWhatIsWrong holds
 // check: graph_topology_shapes invariant findingChangesOnlyWithItsParts holds
 // check: graph_topology_shapes invariant answerMatchesTheGraph holds
-// check: graph_topology_shapes invariant statedCatchUpIsThere holds
-// check: graph_topology_shapes invariant exactlyOnceNeverThroughAPipeThatDrops holds
-// check: graph_topology_shapes invariant exactlyOnceNeverAfterACutOffWithoutReplay holds
-// check: graph_topology_shapes invariant exactlyOnceNeverAfterAConnectionThatSkips holds
-// check: graph_topology_shapes invariant statedCatchUpIsOfferedByTheKind holds
-// check: graph_topology_shapes invariant kindsListTheirCatchUps holds
 // check: graph_topology_shapes invariant refusedChangeChangesNothing holds
 // check: graph_topology_shapes invariant removalNeverRefused holds
+// check: graph_topology_shapes invariant entriesFollowTheirKind holds
+// check: graph_topology_shapes invariant refusedOnlyForARealFault holds
+// check: graph_topology_shapes invariant everyGroupHasAFirst holds
+// check: graph_topology_shapes invariant findingNamesOnlyWhatIsMissing holds
+// check: graph_topology_shapes invariant scopeIsWhatHostAndResourcesGive holds
+// check: graph_topology_shapes invariant listNamesEveryWait holds
 // check: graph_topology_shapes invariant witnessNoBootstrapConnection violated -- witness
 // check: graph_topology_shapes invariant witnessNoRefusedKind violated -- witness
 // check: graph_topology_shapes invariant witnessNoRefusedSlot violated -- witness
 // check: graph_topology_shapes invariant witnessNoRefusedPorts violated -- witness
 // check: graph_topology_shapes invariant witnessNoRefusedCycle violated -- witness
 // check: graph_topology_shapes invariant witnessNoRefusedScope violated -- witness
-// check: graph_topology_shapes invariant witnessNoRefusedCatchUp violated -- witness: a connection that states no way to catch up is refused, also while its producer is absent
 // check: graph_topology_shapes invariant witnessNoWaitForOutput violated -- witness: a query waits while the component that it names as its producer has no data output
-// check: graph_topology_shapes invariant witnessNoShapeFoundLate violated -- witness: a connection that names an output port of the wrong kind is accepted while its producer is absent; when the producer is added, the addition is accepted and the subscriber waits
+// check: graph_topology_shapes invariant witnessNoAdditionLeavesWaiting violated -- witness: a component that waits for a producer does not decide what that producer may be; a connection that names an output port of the wrong kind is accepted while its producer is absent, and when the producer is added, the addition is accepted and the subscriber waits for a new reason
 module graph_topology_shapes {
   import graph_topology(
     COMPONENT_MENU = Set(
       { name: "boot", kind: "bootstrapProvider", mode: "plain", inputs: Set(), slots: Set() },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "boot", output: "state", input: "seed", pipe: "lane", store: "", catchUp: "", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "boot", output: "state", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "q2", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "q2", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "delivery", resource: "store" }) },
-      { name: "q2", kind: "query", mode: "volatile", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "q2", kind: "query", mode: "volatile", inputs: Set({ producer: "r", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set({ slot: "processing", resource: "store" }) },
-      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "changesOnly", limit: false }), slots: Set() },
-      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "", limit: false }), slots: Set() },
+      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "boot", output: "state", input: "seed" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "boot", output: "state", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "q2", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "q", kind: "query", mode: "volatile", inputs: Set({ producer: "q2", output: "out", input: "in" }), slots: Set({ slot: "delivery", resource: "store" }) },
+      { name: "q2", kind: "query", mode: "volatile", inputs: Set({ producer: "q", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "q2", kind: "query", mode: "volatile", inputs: Set({ producer: "r", output: "out", input: "in" }), slots: Set({ slot: "processing", resource: "store" }) },
+      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "q", output: "out", input: "in" }), slots: Set() },
       { name: "src", kind: "source", mode: "persistent", inputs: Set(), slots: Set() },
       { name: "src", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "store" }) },
-      { name: "src", kind: "source", mode: "volatile", inputs: Set({ producer: "q", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set() }
+      { name: "src", kind: "source", mode: "volatile", inputs: Set({ producer: "q", output: "out", input: "in" }), slots: Set() }
     ),
     RESOURCE_MENU = Set({ name: "store", kind: "memoryStore" }),
     HOST = Set(),
@@ -1539,8 +1198,8 @@ module graph_topology_shapes {
 }
 
 // A source and a reaction whose plugin can go away and return. The reaction
-// has two entries, so that an update of it can be tried while its plugin
-// is missing.
+// has two entries, one that reads the source and one that reads nothing, so
+// that an update of it can be tried while its plugin is missing.
 // check: graph_topology_plugin invariant acceptedEntriesHaveNoFault holds
 // check: graph_topology_plugin invariant refusedOnlyForItsOwnEntry holds
 // check: graph_topology_plugin invariant noSilentWait holds
@@ -1548,9 +1207,10 @@ module graph_topology_shapes {
 // check: graph_topology_plugin invariant findingChangesOnlyWithItsParts holds
 // check: graph_topology_plugin invariant answerMatchesTheGraph holds
 // check: graph_topology_plugin invariant satisfiedHasAllItRequires holds
-// check: graph_topology_plugin invariant statedCatchUpIsThere holds
 // check: graph_topology_plugin invariant refusedChangeChangesNothing holds
 // check: graph_topology_plugin invariant removalNeverRefused holds
+// check: graph_topology_plugin invariant refusedOnlyForARealFault holds
+// check: graph_topology_plugin invariant listNamesEveryWait holds
 // check: graph_topology_plugin invariant pluginChangeKeepsTheDefinition holds
 // check: graph_topology_plugin invariant noEntryAppliedWithoutItsPlugin holds
 // check: graph_topology_plugin invariant missingPluginHoldsOnlyItsKind holds
@@ -1565,12 +1225,38 @@ module graph_topology_plugin {
   import graph_topology(
     COMPONENT_MENU = Set(
       { name: "src", kind: "source", mode: "volatile", inputs: Set(), slots: Set() },
-      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "bounded", store: "", catchUp: "changesOnly", limit: false }), slots: Set() },
-      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "src", output: "out", input: "in", pipe: "broadcast", store: "", catchUp: "changesOnly", limit: false }), slots: Set() }
+      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "src", output: "out", input: "in" }), slots: Set() },
+      { name: "r", kind: "reaction", mode: "plain", inputs: Set(), slots: Set() }
     ),
     RESOURCE_MENU = Set({ name: "store", kind: "memoryStore" }),
     HOST = Set(),
     PLUGINS_THAT_GO = Set("reaction"),
     MAX_CHANGES = 5
+  ).*
+}
+
+// A host that gives stable IDs only through `configurationPersistence`, with
+// a source that requires them. And a reaction with a slot that its kind does
+// not have, which the check must refuse: its kind requires no slot, so
+// nothing else is wrong with it. Three changes reach the whole graph: the
+// store, the source and the reaction.
+// check: graph_topology_law invariant entriesFollowTheirKind holds
+// check: graph_topology_law invariant aRingOfAnyLengthIsACycle holds
+// check: graph_topology_law invariant refusedOnlyForARealFault holds
+// check: graph_topology_law invariant noSilentWait holds
+// check: graph_topology_law invariant satisfiedHasAllItRequires holds
+// check: graph_topology_law invariant scopeIsWhatHostAndResourcesGive holds
+// check: graph_topology_law invariant witnessNoStableIdsByTheLaw violated -- witness: a source that requires stable IDs waits for nothing on a host that provides `configurationPersistence` and does not name stable IDs
+// check: graph_topology_law invariant witnessNoRefusedSlot violated -- witness: an entry with a slot that its kind does not have is refused, also when no required slot is unbound
+module graph_topology_law {
+  import graph_topology(
+    COMPONENT_MENU = Set(
+      { name: "src", kind: "source", mode: "admitted", inputs: Set(), slots: Set({ slot: "admission", resource: "store" }) },
+      { name: "r", kind: "reaction", mode: "plain", inputs: Set({ producer: "src", output: "out", input: "in" }), slots: Set({ slot: "delivery", resource: "store" }) }
+    ),
+    RESOURCE_MENU = Set({ name: "store", kind: "durableStore" }),
+    HOST = Set("configurationPersistence"),
+    PLUGINS_THAT_GO = Set(),
+    MAX_CHANGES = 3
   ).*
 }
